@@ -131,7 +131,7 @@ public final class BytecodeUtils {
     public static String classBehaviorDigest(byte[] bytes) {
         ClassNode cn = parseCodeOnly(bytes);
         StringBuilder sb = new StringBuilder(4096);
-        int normalizedClassAccess = cn.access & ~Opcodes.ACC_SUPER;
+        int normalizedClassAccess = (cn.access & 0xFFFF) & ~Opcodes.ACC_SUPER;
         sb.append("C:").append(cn.name)
                 .append("|A:").append(normalizedClassAccess)
                 .append("|S:").append(cn.superName)
@@ -162,7 +162,7 @@ public final class BytecodeUtils {
         ClassNode e = parseCodeOnly(expectedBytes);
         ClassNode a = parseCodeOnly(actualBytes);
         if (!Objects.equals(e.name, a.name)) return "name " + e.name + " vs " + a.name;
-        if ((e.access & ~Opcodes.ACC_SUPER) != (a.access & ~Opcodes.ACC_SUPER)) {
+        if (((e.access & 0xFFFF) & ~Opcodes.ACC_SUPER) != ((a.access & 0xFFFF) & ~Opcodes.ACC_SUPER)) {
             return "class access " + e.access + " vs " + a.access;
         }
         if (!Objects.equals(e.superName, a.superName)) return "super " + e.superName + " vs " + a.superName;

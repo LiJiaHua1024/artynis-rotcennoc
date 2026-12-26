@@ -79,6 +79,16 @@ class BytecodeUtilsTest {
         assertNull(BytecodeUtils.firstBehaviorDifference(withDebug, withoutDebug));
         assertNotEquals(BytecodeUtils.classBehaviorDigest(withDebug), BytecodeUtils.classBehaviorDigest(mutated));
         assertNotNull(BytecodeUtils.firstBehaviorDifference(withDebug, mutated));
+
+        // ASM maps the JVM Deprecated attribute to synthetic bit ACC_DEPRECATED (0x20000),
+        // which HotSpot JvmtiClassFileReconstituter omits on readback.
+        org.objectweb.asm.tree.ClassNode depCn = BytecodeUtils.parseCodeOnly(withoutDebug);
+        depCn.access |= Opcodes.ACC_DEPRECATED;
+        ClassWriter depCw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        depCn.accept(depCw);
+        byte[] withDeprecatedAttr = depCw.toByteArray();
+        assertEquals(BytecodeUtils.classBehaviorDigest(withoutDebug), BytecodeUtils.classBehaviorDigest(withDeprecatedAttr));
+        assertNull(BytecodeUtils.firstBehaviorDifference(withoutDebug, withDeprecatedAttr));
     }
 
     @Test
