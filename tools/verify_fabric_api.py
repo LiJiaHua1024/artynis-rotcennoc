@@ -27,13 +27,15 @@ JAVA_DIR = ROOT / "tools" / "java"
 
 
 def find_jdk17() -> Path:
-    env_home = os.environ.get("JAVA_HOME")
-    if env_home and (Path(env_home) / "bin" / "javac.exe").exists():
-        return Path(env_home)
     default = Path(r"C:\Program Files\Java\jdk-17")
-    if (default / "bin" / "javac.exe").exists():
-        return default
-    raise FileNotFoundError("JDK 17 not found")
+    env_home = os.environ.get("JAVA_HOME")
+    for cand in ([Path(env_home)] if env_home else []) + [default]:
+        java_exe = cand / "bin" / "java.exe"
+        if java_exe.exists() and (cand / "bin" / "javac.exe").exists():
+            out = subprocess.check_output([str(java_exe), "-version"], stderr=subprocess.STDOUT, text=True)
+            if '"17.' in out or "version 17" in out:
+                return cand
+    raise FileNotFoundError("JDK 17 not found; set JAVA_HOME to JDK 17")
 
 
 def get_fabric_classpath(side: str) -> tuple[list[str], dict]:

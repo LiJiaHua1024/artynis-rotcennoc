@@ -27,13 +27,15 @@ LOG_FILE = CACHE / "logs" / "bytecode_verify.log"
 
 
 def java17_exe() -> str:
+    default = Path(r"C:\Program Files\Java\jdk-17")
     env_home = os.environ.get("JAVA_HOME")
-    if env_home:
-        cand = Path(env_home) / "bin" / ("java.exe" if os.name == "nt" else "java")
-        if cand.exists():
-            return str(cand)
-    default = Path(r"C:\Program Files\Java\jdk-17\bin\java.exe")
-    return str(default) if default.exists() else "java"
+    for cand in ([Path(env_home)] if env_home else []) + [default]:
+        java_exe = cand / "bin" / ("java.exe" if os.name == "nt" else "java")
+        if java_exe.exists():
+            out = subprocess.check_output([str(java_exe), "-version"], stderr=subprocess.STDOUT, text=True)
+            if '"17.' in out or "version 17" in out:
+                return str(java_exe)
+    raise FileNotFoundError("JDK 17 not found; set JAVA_HOME to JDK 17")
 
 
 def build_fabric_client_classpath() -> tuple[list[str], str, dict]:

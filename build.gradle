@@ -29,3 +29,10 @@ subprojects {
         }
     }
 }
+
+tasks.register('verifyPatchEngine', Exec) {
+    group = 'verification'
+    description = 'Re-runs Task 02 patch engine verification Criteria 1 through 5.'
+    workingDir rootDir
+    commandLine 'uv', 'run', '--project', 'tools', 'python', 'tools/verify_all.py'
+}
