@@ -61,6 +61,7 @@ public final class VerifierHarnessMod {
     private boolean chunksForced;
     private boolean executed;
     private int ticks;
+    private DaemonServer activeDaemon;
 
     public VerifierHarnessMod() {
         TraceLogAppender.install();
@@ -68,7 +69,14 @@ public final class VerifierHarnessMod {
     }
 
     private void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || executed) {
+        if (event.phase != TickEvent.Phase.END) {
+            return;
+        }
+        if (activeDaemon != null) {
+            activeDaemon.checkIdleTimeout();
+            return;
+        }
+        if (executed) {
             return;
         }
         String outProp = System.getProperty("rotcennoc.verifier.out");
@@ -98,6 +106,25 @@ public final class VerifierHarnessMod {
         List<String> requested = "all".equalsIgnoreCase(scenProp)
                 ? Scenarios.ALL
                 : Arrays.stream(scenProp.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList();
+
+        if ("daemon".equals(phase)) {
+            try {
+                int port = Integer.parseInt(System.getProperty("rotcennoc.verifier.daemon.port", "0"));
+                String token = System.getProperty("rotcennoc.verifier.daemon.token", "local");
+                Path readyFile = Path.of(System.getProperty("rotcennoc.verifier.daemon.readyFile",
+                        outDir.resolve("ready.json").toString()));
+                long idleSec = Long.parseLong(System.getProperty("rotcennoc.verifier.daemon.idleTimeoutSec", "600"));
+                String srvJar = System.getProperty("rotcennoc.verifier.daemon.forgeServerJar", "");
+                String uniJar = System.getProperty("rotcennoc.verifier.daemon.forgeUniversalJar", "");
+                DaemonServer daemon = new DaemonServer(server, level, token, readyFile, idleSec, srvJar, uniJar);
+                daemon.start(port);
+                this.activeDaemon = daemon;
+            } catch (Throwable t) {
+                LOGGER.error("Failed to start verifier daemon", t);
+                server.halt(false);
+            }
+            return;
+        }
 
         JsonObject timings = new JsonObject();
         timings.addProperty("phase", phase);
@@ -288,7 +315,6 @@ public final class VerifierHarnessMod {
         try {
             level.setBlock(Scenarios.S09_BE_POS, TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState(), 3);
             BlockEntity beforeBe = level.getBlockEntity(Scenarios.S09_BE_POS);
-            int beforeId = System.identityHashCode(beforeBe);
             if (beforeBe instanceof TestBlockEntity tbe) {
                 tbe.setVanillaVal(123);
                 tbe.getPersistentData().putString("verifier_note", "persisted_across_restart");
@@ -299,39 +325,13 @@ public final class VerifierHarnessMod {
             boolean saved = server.saveEverything(true, true, true);
             s09Probe.addProperty("saved", saved);
 
-            int cx = Scenarios.S09_BE_POS.getX() >> 4;
-            int cz = Scenarios.S09_BE_POS.getZ() >> 4;
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    level.setChunkForced(cx + dx, cz + dz, false);
-                }
-            }
-            long unloadStart = System.nanoTime();
-            int unloadTicks = 0;
-            boolean unloaded = false;
-            for (int i = 1; i <= 60; i++) {
-                unloadTicks = i;
-                level.getChunkSource().tick(() -> true, true);
-                if (level.getChunkSource().getChunkNow(cx, cz) == null) {
-                    unloaded = true;
-                    break;
-                }
-            }
-            double unloadMs = (System.nanoTime() - unloadStart) / 1_000_000.0;
-            s09Probe.addProperty("unloaded", unloaded);
-            s09Probe.addProperty("unloadTicks", unloadTicks);
-            s09Probe.addProperty("unloadMs", unloadMs);
-
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    level.setChunkForced(cx + dx, cz + dz, true);
-                }
-            }
-            level.getChunk(cx, cz);
-            BlockEntity afterBe = level.getBlockEntity(Scenarios.S09_BE_POS);
-            int afterId = System.identityHashCode(afterBe);
-            s09Probe.addProperty("newInstance", afterBe != null && afterBe != beforeBe && afterId != beforeId);
-            if (afterBe instanceof TestBlockEntity tbe) {
+            WorldResetter.UnloadStats unload = WorldResetter.unloadAndReloadS09Chunk(server, level, beforeBe);
+            s09Probe.addProperty("unloaded", unload.evicted());
+            s09Probe.addProperty("unloadTicks", unload.ticks());
+            s09Probe.addProperty("unloadMs", unload.elapsedMs());
+            s09Probe.addProperty("beforeBeRemoved", beforeBe != null && beforeBe.isRemoved());
+            s09Probe.addProperty("newInstance", unload.newInstance());
+            if (unload.reloadedBlockEntity() instanceof TestBlockEntity tbe) {
                 s09Probe.addProperty("reloadedVanillaVal", tbe.getVanillaVal());
                 s09Probe.addProperty("reloadedNote", tbe.getPersistentData().getString("verifier_note"));
                 s09Probe.addProperty("reloadedCapCounter", tbe.getCapability(TestCounterCapability.CAPABILITY)

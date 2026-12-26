@@ -53,6 +53,12 @@ public final class BytecodeUtils {
         return cn;
     }
 
+    public static ClassNode parseCodeOnly(byte[] bytes) {
+        ClassNode cn = new ClassNode(Opcodes.ASM9);
+        new ClassReader(bytes).accept(cn, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        return cn;
+    }
+
     public static String methodKey(String internalClassName, String name, String desc) {
         return internalClassName + "#" + name + desc;
     }
@@ -63,8 +69,9 @@ public final class BytecodeUtils {
 
     /**
      * Produces a deterministic text representation of a method's executable bytecode
-     * (instructions + try-catch table), ignoring debug LineNumberNodes and LocalVariableTables
-     * so JVMTI reconstituted bytecode from HotSpot can be reliably compared to original bytes.
+     * (instructions + try-catch table), ignoring debug LineNumberNodes, FrameNodes, and
+     * debug-only unreferenced LabelNodes so JVMTI reconstituted bytecode from HotSpot
+     * matches startup-captured bytecode identically.
      */
     public static String methodBodySignature(MethodNode mn) {
         Textifier textifier = new Textifier();
@@ -75,8 +82,12 @@ public final class BytecodeUtils {
             }
         }
         if (mn.instructions != null) {
+            Set<org.objectweb.asm.tree.LabelNode> usedLabels = collectReferencedLabels(mn);
             for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                 if (insn instanceof LineNumberNode || insn instanceof FrameNode) {
+                    continue;
+                }
+                if (insn instanceof org.objectweb.asm.tree.LabelNode ln && !usedLabels.contains(ln)) {
                     continue;
                 }
                 insn.accept(tmv);
@@ -87,16 +98,42 @@ public final class BytecodeUtils {
         return sw.toString();
     }
 
+    private static Set<org.objectweb.asm.tree.LabelNode> collectReferencedLabels(MethodNode mn) {
+        Set<org.objectweb.asm.tree.LabelNode> used = new HashSet<>();
+        if (mn.tryCatchBlocks != null) {
+            for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
+                if (tcb.start != null) used.add(tcb.start);
+                if (tcb.end != null) used.add(tcb.end);
+                if (tcb.handler != null) used.add(tcb.handler);
+            }
+        }
+        if (mn.instructions != null) {
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof org.objectweb.asm.tree.JumpInsnNode ji && ji.label != null) {
+                    used.add(ji.label);
+                } else if (insn instanceof org.objectweb.asm.tree.TableSwitchInsnNode ts) {
+                    if (ts.dflt != null) used.add(ts.dflt);
+                    if (ts.labels != null) used.addAll(ts.labels);
+                } else if (insn instanceof org.objectweb.asm.tree.LookupSwitchInsnNode ls) {
+                    if (ls.dflt != null) used.add(ls.dflt);
+                    if (ls.labels != null) used.addAll(ls.labels);
+                }
+            }
+        }
+        return used;
+    }
+
     /**
      * SHA-256 fingerprint of a class's schema (super, interfaces, access, fields) and every
-     * method's normalized bytecode body. Robust against constant-pool renumbering during
-     * HotSpot JVMTI classfile reconstitution.
+     * method's normalized bytecode body. Robust against constant-pool renumbering and debug-label
+     * differences during HotSpot JVMTI classfile reconstitution.
      */
     public static String classBehaviorDigest(byte[] bytes) {
-        ClassNode cn = parse(bytes);
+        ClassNode cn = parseCodeOnly(bytes);
         StringBuilder sb = new StringBuilder(4096);
+        int normalizedClassAccess = cn.access & ~Opcodes.ACC_SUPER;
         sb.append("C:").append(cn.name)
-                .append("|A:").append(cn.access)
+                .append("|A:").append(normalizedClassAccess)
                 .append("|S:").append(cn.superName)
                 .append("|I:").append(cn.interfaces).append('\n');
 
@@ -118,8 +155,41 @@ public final class BytecodeUtils {
         return sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
     }
 
+    /** Returns a short human-readable description of the first structural or method diff, or null if equal. */
+    public static String firstBehaviorDifference(byte[] expectedBytes, byte[] actualBytes) {
+        ClassNode e = parseCodeOnly(expectedBytes);
+        ClassNode a = parseCodeOnly(actualBytes);
+        if (!Objects.equals(e.name, a.name)) return "name " + e.name + " vs " + a.name;
+        if ((e.access & ~Opcodes.ACC_SUPER) != (a.access & ~Opcodes.ACC_SUPER)) {
+            return "class access " + e.access + " vs " + a.access;
+        }
+        if (!Objects.equals(e.superName, a.superName)) return "super " + e.superName + " vs " + a.superName;
+        if (!Objects.equals(e.interfaces, a.interfaces)) return "interfaces " + e.interfaces + " vs " + a.interfaces;
+        Map<String, String> ef = new LinkedHashMap<>();
+        for (FieldNode f : e.fields) ef.put(f.name, f.desc + ":" + f.access + ":" + Objects.toString(f.value, ""));
+        Map<String, String> af = new LinkedHashMap<>();
+        for (FieldNode f : a.fields) af.put(f.name, f.desc + ":" + f.access + ":" + Objects.toString(f.value, ""));
+        if (!ef.equals(af)) return "fields differ";
+        Map<String, MethodNode> em = new LinkedHashMap<>();
+        for (MethodNode m : e.methods) em.put(methodSig(m), m);
+        Map<String, MethodNode> am = new LinkedHashMap<>();
+        for (MethodNode m : a.methods) am.put(methodSig(m), m);
+        if (!em.keySet().equals(am.keySet())) return "method keys differ";
+        for (String sig : em.keySet()) {
+            MethodNode m1 = em.get(sig);
+            MethodNode m2 = am.get(sig);
+            if (m1.access != m2.access) return "method access " + sig + ": " + m1.access + " vs " + m2.access;
+            String b1 = methodBodySignature(m1);
+            String b2 = methodBodySignature(m2);
+            if (!b1.equals(b2)) {
+                return "method body differs in " + sig + " (expected len=" + b1.length() + ", actual len=" + b2.length() + ")";
+            }
+        }
+        return null;
+    }
+
     public static Map<String, String> methodDigests(byte[] bytes) {
-        ClassNode cn = parse(bytes);
+        ClassNode cn = parseCodeOnly(bytes);
         Map<String, String> out = new LinkedHashMap<>();
         List<MethodNode> methods = new ArrayList<>(cn.methods);
         methods.sort((a, b) -> methodSig(a).compareTo(methodSig(b)));

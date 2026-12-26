@@ -77,8 +77,9 @@ public final class HunkAnalyzer {
     }
 
     public static Summary analyzeAll(ForgeEnvSetup env) throws IOException {
+        // Use vanillaSrgServerJar (dedicated server classes only) to separate server vs client-only patches.
         Set<String> serverClasses = new HashSet<>();
-        try (ZipFile zf = new ZipFile(env.forgeServerJar().toFile())) {
+        try (ZipFile zf = new ZipFile(env.vanillaSrgServerJar().toFile())) {
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 String n = en.nextElement().getName();

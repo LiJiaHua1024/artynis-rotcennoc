@@ -3,18 +3,35 @@ package io.github.lijiahua1024.rotcennoc.verifier.mutator;
 import com.google.gson.Gson;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
+import javax.tools.Diagnostic;
+import javax.tools.DiagnosticCollector;
+import javax.tools.FileObject;
+import javax.tools.ForwardingJavaFileManager;
+import javax.tools.JavaCompiler;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
+import javax.tools.StandardJavaFileManager;
+import javax.tools.StandardLocation;
+import javax.tools.ToolProvider;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 import java.util.jar.JarOutputStream;
@@ -27,16 +44,25 @@ import java.util.zip.ZipFile;
  *
  * Given a mutation spec (single Forge patch hunk reversal or targeted sabotage edit),
  * extracts the official SRG-named source from ForgeGradle's patched.jar (or Forge API sources),
- * applies the exact edit, compiles with JDK 17 javac, verifies bytecode changed,
- * and builds an isolated mutated Forge server or universal jar.
+ * applies the exact edit, compiles with JDK 17 (in-process JavaCompiler with fallback to javac),
+ * verifies bytecode changed, and either returns compiled classes in memory (for fast hot-swap)
+ * or builds an isolated mutated Forge server or universal jar (for restart mode).
  */
 public final class ForgeMutator {
     private final ForgeEnvSetup env;
     private final List<String> compileClasspath;
+    private final List<File> compileClasspathFiles;
+    private final JavaCompiler inProcessCompiler;
+    private final Map<String, String> sourceCache = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, byte[]>> cleanClassCache = new ConcurrentHashMap<>();
+    private final Map<String, byte[]> baseMainClassCache = new ConcurrentHashMap<>();
 
     public ForgeMutator(ForgeEnvSetup env) throws IOException {
         this.env = env;
         this.compileClasspath = buildCompileClasspath(env);
+        this.compileClasspathFiles = this.compileClasspath.stream().map(File::new).toList();
+        JavaCompiler sys = ToolProvider.getSystemJavaCompiler();
+        this.inProcessCompiler = (sys != null && Runtime.version().feature() == 17) ? sys : null;
     }
 
     public record Edit(
@@ -127,17 +153,10 @@ public final class ForgeMutator {
     }
 
     public CompiledClasses compileMutatedClasses(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
-        Files.createDirectories(outDir);
         long t0 = System.nanoTime();
         boolean isUniversal = "universal".equals(spec.resolvedTargetJar());
-        Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
-        String javaEntry = spec.className() + ".java";
-        String source = readZipText(sourceZip, javaEntry);
-        if (source == null) {
-            throw new IllegalArgumentException("Source entry not found in " + sourceZip + ": " + javaEntry);
-        }
+        String originalNormalized = loadCleanSource(spec.className(), isUniversal);
 
-        String originalNormalized = normalizeLf(source);
         String mutated = originalNormalized;
         for (Edit edit : spec.edits()) {
             mutated = applyEdit(spec, mutated, edit);
@@ -145,18 +164,10 @@ public final class ForgeMutator {
         if (mutated.equals(originalNormalized)) {
             throw new IllegalStateException("Mutation " + spec.id() + " produced no source change");
         }
-
-        Path srcRoot = outDir.resolve("src");
-        Path clsRoot = outDir.resolve("classes");
-        Path javaFile = srcRoot.resolve(javaEntry);
-        Files.createDirectories(javaFile.getParent());
-        Files.createDirectories(clsRoot);
-        Files.writeString(javaFile, mutated, StandardCharsets.UTF_8);
         double extractEditMs = (System.nanoTime() - t0) / 1_000_000.0;
 
         long tCompile0 = System.nanoTime();
-        compile(javaFile, clsRoot, outDir.resolve("javac.log"));
-        Map<String, byte[]> compiled = readCompiledClasses(clsRoot);
+        Map<String, byte[]> compiled = compileSource(spec.className(), mutated, outDir);
         double javacMs = (System.nanoTime() - tCompile0) / 1_000_000.0;
 
         String mainClassEntry = spec.className() + ".class";
@@ -164,38 +175,142 @@ public final class ForgeMutator {
             throw new IllegalStateException("Compiled output missing " + mainClassEntry + " for " + spec.id());
         }
 
-        Path baseJar = isUniversal ? env.forgeUniversalJar() : env.forgeServerJar();
-        byte[] originalMainBytes = readZipBytes(baseJar, mainClassEntry);
+        byte[] originalMainBytes = loadBaseMainClassBytes(spec.className(), isUniversal);
         if (originalMainBytes != null && Arrays.equals(originalMainBytes, compiled.get(mainClassEntry))) {
             throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for " + mainClassEntry);
         }
         return new CompiledClasses(spec.className(), spec.resolvedTargetJar(), compiled, extractEditMs, javacMs);
     }
 
+    /**
+     * Compiles (or returns cached) unmodified Forge-patched bytecode for {@code className},
+     * used as the diff baseline for ASM method-body splicing.
+     */
+    public Map<String, byte[]> getOrCompileCleanClasses(String className, String targetJar)
+            throws IOException, InterruptedException {
+        boolean isUniversal = "universal".equals(targetJar);
+        String cacheKey = (isUniversal ? "U:" : "S:") + className;
+        Map<String, byte[]> cached = cleanClassCache.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+        String src = loadCleanSource(className, isUniversal);
+        Map<String, byte[]> compiled = compileSource(className, src, null);
+        cleanClassCache.put(cacheKey, compiled);
+        return compiled;
+    }
+
     public CompiledClasses compileCleanClasses(String className, String targetJar, Path outDir)
             throws IOException, InterruptedException {
-        Files.createDirectories(outDir);
         long t0 = System.nanoTime();
         boolean isUniversal = "universal".equals(targetJar);
+        String source = loadCleanSource(className, isUniversal);
+        double extractMs = (System.nanoTime() - t0) / 1_000_000.0;
+
+        long tCompile0 = System.nanoTime();
+        Map<String, byte[]> compiled = compileSource(className, source, outDir);
+        double javacMs = (System.nanoTime() - tCompile0) / 1_000_000.0;
+        return new CompiledClasses(className, isUniversal ? "universal" : "server", compiled, extractMs, javacMs);
+    }
+
+    private String loadCleanSource(String className, boolean isUniversal) throws IOException {
+        String key = (isUniversal ? "U:" : "S:") + className;
+        String cached = sourceCache.get(key);
+        if (cached != null) {
+            return cached;
+        }
         Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
         String javaEntry = className + ".java";
         String source = readZipText(sourceZip, javaEntry);
         if (source == null) {
             throw new IllegalArgumentException("Source entry not found in " + sourceZip + ": " + javaEntry);
         }
+        String norm = normalizeLf(source);
+        sourceCache.put(key, norm);
+        return norm;
+    }
+
+    private byte[] loadBaseMainClassBytes(String className, boolean isUniversal) throws IOException {
+        String key = (isUniversal ? "U:" : "S:") + className;
+        if (baseMainClassCache.containsKey(key)) {
+            return baseMainClassCache.get(key);
+        }
+        Path baseJar = isUniversal ? env.forgeUniversalJar() : env.forgeServerJar();
+        byte[] bytes = readZipBytes(baseJar, className + ".class");
+        if (bytes != null) {
+            baseMainClassCache.put(key, bytes);
+        }
+        return bytes;
+    }
+
+    private Map<String, byte[]> compileSource(String className, String sourceCode, Path optionalDiskOutDir)
+            throws IOException, InterruptedException {
+        if (inProcessCompiler != null) {
+            return compileInMemory(className, sourceCode);
+        }
+        Path outDir = optionalDiskOutDir != null
+                ? optionalDiskOutDir
+                : Files.createTempDirectory("rotcennoc-javac-");
+        Files.createDirectories(outDir);
         Path srcRoot = outDir.resolve("src");
         Path clsRoot = outDir.resolve("classes");
-        Path javaFile = srcRoot.resolve(javaEntry);
+        Path javaFile = srcRoot.resolve(className + ".java");
         Files.createDirectories(javaFile.getParent());
         Files.createDirectories(clsRoot);
-        Files.writeString(javaFile, normalizeLf(source), StandardCharsets.UTF_8);
-        double extractMs = (System.nanoTime() - t0) / 1_000_000.0;
-
-        long tCompile0 = System.nanoTime();
+        Files.writeString(javaFile, sourceCode, StandardCharsets.UTF_8);
         compile(javaFile, clsRoot, outDir.resolve("javac.log"));
-        Map<String, byte[]> compiled = readCompiledClasses(clsRoot);
-        double javacMs = (System.nanoTime() - tCompile0) / 1_000_000.0;
-        return new CompiledClasses(className, isUniversal ? "universal" : "server", compiled, extractMs, javacMs);
+        return readCompiledClasses(clsRoot);
+    }
+
+    private Map<String, byte[]> compileInMemory(String className, String sourceCode) throws IOException {
+        DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+        Map<String, ByteArrayOutputStream> outputs = new LinkedHashMap<>();
+        try (StandardJavaFileManager stdFm = inProcessCompiler.getStandardFileManager(
+                diagnostics, Locale.ROOT, StandardCharsets.UTF_8)) {
+            stdFm.setLocation(StandardLocation.CLASS_PATH, compileClasspathFiles);
+            ForwardingJavaFileManager<StandardJavaFileManager> memFm =
+                    new ForwardingJavaFileManager<>(stdFm) {
+                        @Override
+                        public JavaFileObject getJavaFileForOutput(Location location, String name,
+                                                                   JavaFileObject.Kind kind, FileObject sibling) {
+                            String relPath = name.replace('.', '/') + kind.extension;
+                            ByteArrayOutputStream baos = new ByteArrayOutputStream(4096);
+                            outputs.put(relPath, baos);
+                            return new SimpleJavaFileObject(URI.create("mem:///" + relPath), kind) {
+                                @Override
+                                public OutputStream openOutputStream() {
+                                    return baos;
+                                }
+                            };
+                        }
+                    };
+            JavaFileObject srcObj = new SimpleJavaFileObject(
+                    URI.create("string:///" + className + ".java"), JavaFileObject.Kind.SOURCE) {
+                @Override
+                public CharSequence getCharContent(boolean ignoreEncodingErrors) {
+                    return sourceCode;
+                }
+            };
+            List<String> opts = List.of("-encoding", "UTF-8", "--release", "17", "-proc:none");
+            JavaCompiler.CompilationTask task = inProcessCompiler.getTask(
+                    null, memFm, diagnostics, opts, null, Collections.singletonList(srcObj));
+            boolean ok = Boolean.TRUE.equals(task.call());
+            if (!ok) {
+                StringBuilder err = new StringBuilder("In-process javac failed compiling " + className + ":\n");
+                for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
+                    if (d.getKind() == Diagnostic.Kind.ERROR) {
+                        err.append("  line ").append(d.getLineNumber()).append(": ")
+                                .append(d.getMessage(Locale.ROOT)).append('\n');
+                    }
+                }
+                throw new IllegalStateException(err.toString());
+            }
+        }
+        Map<String, byte[]> compiled = new LinkedHashMap<>(outputs.size());
+        for (Map.Entry<String, ByteArrayOutputStream> e : outputs.entrySet()) {
+            compiled.put(e.getKey(), e.getValue().toByteArray());
+        }
+        return compiled;
     }
 
     private static Map<String, byte[]> readCompiledClasses(Path clsRoot) throws IOException {

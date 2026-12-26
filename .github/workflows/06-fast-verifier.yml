@@ -11,34 +11,30 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Which Task 06 verification job to run'
+        description: 'Which Task 06 verification suite to run'
         type: choice
-        default: probe
+        default: smoke
         options:
-          - probe
-          - unit
+          - smoke
+          - full06
 
 concurrency:
   group: task06-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  step1-probe:
-    if: github.event_name == 'push' || inputs.mode == 'probe' || inputs.mode == 'unit'
+  # ==================== FAST SMOKE + PROBE (1 job, runs on push or mode=smoke) ====================
+  smoke-and-probe:
+    if: github.event_name == 'push' || inputs.mode == 'smoke'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           cache-read-only: false
 
@@ -57,37 +53,415 @@ jobs:
             fast-mc-cache-v2-${{ runner.os }}-
             full-mc-cache-v2-${{ runner.os }}-
 
-      - name: Build verifier and run unit tests
+      - name: Build verifier, agent jar, and run unit tests
         run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
 
       - name: Setup Forge server and verifier mods
-        if: inputs.mode != 'unit'
         run: ./gradlew --no-daemon :verifier:verifierSetup
 
-      - name: Run 1,938-hunk structural analysis
-        if: inputs.mode != 'unit'
+      - name: Run updated 1,938-hunk analysis and JVMTI/s09 probe
         run: |
-          mkdir -p task06-reports
-          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-hunks --out task06-reports/hunk-analysis.json"
+          mkdir -p task06-smoke
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-hunks --out task06-smoke/hunk-analysis.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="probe-fast --out task06-smoke/probe-report.json"
 
-      - name: Run JVMTI / ModLauncher / Coverage / s09 unload probe
-        if: inputs.mode != 'unit'
+      - name: Generate clean Forge baseline
+        run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+
+      - name: Smoke-test check CLI (auto-start daemon, reuse daemon, s09 reload, P41 unload, P20 fallback, P21 pass)
         run: |
-          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="probe-fast --out task06-reports/probe-report.json"
+          set +e
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P01a_s01_onLivingHurt_call --out task06-smoke/check-P01a.json"
+          RC_P01A=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P03_s02_onBlockBreakEvent --out task06-smoke/check-P03.json"
+          RC_P03=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P39_s09_load_ForgeData --out task06-smoke/check-P39.json"
+          RC_P39=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P41_s10_isAreaLoaded_guard --out task06-smoke/check-P41.json"
+          RC_P41=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P21_s03_getItem_delegate --out task06-smoke/check-P21.json"
+          RC_P21=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P20_s03_isEmpty_delegate --out task06-smoke/check-P20.json"
+          RC_P20=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
+          set -e
+          echo "CLI exit codes: P01a=$RC_P01A P03=$RC_P03 P39=$RC_P39 P41=$RC_P41 P21=$RC_P21 P20=$RC_P20"
+          test "$RC_P01A" -eq 1
+          test "$RC_P03" -eq 1
+          test "$RC_P39" -eq 1
+          test "$RC_P41" -eq 1
+          test "$RC_P21" -eq 0
+          test "$RC_P20" -eq 1
 
-      - name: Measure 6-phase timing breakdown on representative restart mutations
-        if: inputs.mode != 'unit'
+      - name: Run Criterion 4 revert fault injection and NO_COVERAGE check
         run: |
-          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
-          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="timing-breakdown verifier/mutations.json --ids P01a_s01_onLivingHurt_call,P03_s02_onBlockBreakEvent,P11_s03_ctor3_capNBT,P37_s09_save_ForgeData --out task06-reports/timing-breakdown.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="revert-fault-test --out task06-smoke/revert-fault.json"
 
-      - name: Upload Task 06 probe reports and logs
+      - name: Ensure no background daemon remains
+        if: always()
+        run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop" || true
+
+      - name: Upload smoke reports and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task06-step1-reports
+          name: task06-smoke-reports
           path: |
-            task06-reports/*.json
+            task06-smoke/*.json
             verifier/.cache/probe-fast/run/probe.log
+            verifier/.cache/daemon/**/daemon.log
           if-no-files-found: warn
           retention-days: 7
+
+  # ==================== FULL TASK 06 SUITE (<= 8 concurrent jobs, strictly <= 9) ====================
+  full-prepare:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'full06'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Build, test, setup, baseline, and hunk analysis
+        run: |
+          mkdir -p task06-full/prepare
+          ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-hunks --out task06-full/prepare/hunk-analysis.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="probe-fast --out task06-full/prepare/probe-report.json"
+
+      - name: Upload baseline traces
+        uses: actions/upload-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: |
+            verifier/.cache/baseline-traces/*.jsonl
+            verifier/.cache/baseline-traces/timings-*.json
+          retention-days: 7
+
+      - name: Upload prepare reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task06-prepare-reports
+          path: task06-full/prepare/*.json
+          retention-days: 7
+
+  # Stage 2 parallel total: 3 + 2 + 1 + 1 + 1 = 8 concurrent jobs (<= 9 limit)
+  restart-reverts:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - name: Run restart-mode patch-reverts shard ${{ matrix.shard }}/3
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="patch-reverts verifier/mutations.json 1 --shard ${{ matrix.shard }}/3 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/restart-reverts/shard-${{ matrix.shard }}-of-3.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-restart-reverts-${{ matrix.shard }}
+          path: verifier/.cache/shards/restart-reverts/shard-${{ matrix.shard }}-of-3.json
+          retention-days: 7
+
+  restart-adv:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - name: Run restart-mode adversarial shard ${{ matrix.shard }}/2
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="adversarial verifier/adversarial-mutations.json 1 --shard ${{ matrix.shard }}/2 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/restart-adv/shard-${{ matrix.shard }}-of-2.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-restart-adv-${{ matrix.shard }}
+          path: verifier/.cache/shards/restart-adv/shard-${{ matrix.shard }}-of-2.json
+          retention-days: 7
+
+  fast-catalogs:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - name: Run all 44 patch reverts + 36 adversarial in fast mode
+        run: |
+          mkdir -p task06-fast-out
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="fast-catalog patch-reverts verifier/mutations.json --mode auto --baseline-dir verifier/.cache/baseline-traces --out task06-fast-out/fast-reverts.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="fast-catalog adversarial verifier/adversarial-mutations.json --mode auto --baseline-dir verifier/.cache/baseline-traces --out task06-fast-out/fast-adv.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-fast-catalog-reports
+          path: task06-fast-out/*.json
+          retention-days: 7
+
+  swap-stress-200:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - name: Criterion 3 — 200 consecutive hot-swaps with per-revert self-comparison and memory tracking
+        run: |
+          mkdir -p task06-stress-out
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="swap-stress --swaps 200 --baseline-dir verifier/.cache/baseline-traces --out task06-stress-out/swap-stress-200.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-stress-reports
+          path: task06-stress-out/*.json
+          retention-days: 7
+
+  fault-and-cli:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - name: Criterion 4 fault injection, NO_COVERAGE check, and agent check CLI test
+        run: |
+          mkdir -p task06-fault-out
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="revert-fault-test --baseline-dir verifier/.cache/baseline-traces --out task06-fault-out/revert-fault.json"
+          set +e
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P01a_s01_onLivingHurt_call --baseline-dir verifier/.cache/baseline-traces --out task06-fault-out/cli-first-cold.json"
+          RC1=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P02_s01_onLivingDamage --baseline-dir verifier/.cache/baseline-traces --out task06-fault-out/cli-second-warm.json"
+          RC2=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P21_s03_getItem_delegate --baseline-dir verifier/.cache/baseline-traces --out task06-fault-out/cli-third-pass.json"
+          RC3=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
+          set -e
+          test "$RC1" -eq 1
+          test "$RC2" -eq 1
+          test "$RC3" -eq 0
+      - name: Cleanup daemon
+        if: always()
+        run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-fault-reports
+          path: task06-fault-out/*.json
+          retention-days: 7
+
+  parity-and-shuffle:
+    needs: [full-prepare, restart-reverts, restart-adv, fast-catalogs, swap-stress-200, fault-and-cli]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-baseline-traces
+          path: verifier/.cache/baseline-traces
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: task06-restart-reverts-*
+          merge-multiple: true
+          path: collected/restart-reverts
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: task06-restart-adv-*
+          merge-multiple: true
+          path: collected/restart-adv
+      - uses: actions/download-artifact@v4
+        with:
+          name: task06-fast-catalog-reports
+          path: collected/fast
+
+      - name: Criterion 1 (44+36 exact parity) and Criterion 2 (5x shuffled full rounds)
+        run: |
+          mkdir -p task06-final-out
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="merge-mutations patch-reverts --catalog verifier/mutations.json --shards-dir collected/restart-reverts --expected-shards 3 --out task06-final-out/restart-reverts-merged.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="merge-mutations adversarial --catalog verifier/adversarial-mutations.json --shards-dir collected/restart-adv --expected-shards 2 --out task06-final-out/restart-adv-merged.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task06-final-out/restart-reverts-merged.json --fast collected/fast/fast-reverts.json --out task06-final-out/parity-reverts.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task06-final-out/restart-adv-merged.json --fast collected/fast/fast-adv.json --out task06-final-out/parity-adv.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="shuffle-verify --reverts-restart task06-final-out/restart-reverts-merged.json --adv-restart task06-final-out/restart-adv-merged.json --rounds 5 --seed 20261226 --out task06-final-out/shuffle-5x.json"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-final-reports
+          path: task06-final-out/*.json
+          retention-days: 14

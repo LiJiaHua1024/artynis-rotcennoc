@@ -140,6 +140,74 @@ public final class ForgeServerRunner {
         return launchForge(workDir, outDir, seed, side, phase, scenariosCsv, logFile, jvmArgs);
     }
 
+    /**
+     * Starts a detached resident Forge daemon server with the verifier Java agent attached.
+     * Redirects stdin from the OS null device and stdout/stderr to {@code logFile} so the
+     * background daemon does not block parent CLI processes or CI step completion.
+     */
+    public Process startDaemonProcess(Path workDir, Path outDir, long seed, Path readyFile,
+                                      String token, int idleTimeoutSec, Path logFile)
+            throws IOException, InterruptedException {
+        deleteTree(workDir);
+        Files.createDirectories(workDir);
+        Files.createDirectories(outDir);
+        if (readyFile.getParent() != null) {
+            Files.createDirectories(readyFile.getParent());
+        }
+        Files.deleteIfExists(readyFile);
+        prepareRunDir(workDir, seed, null, null);
+
+        Path agentJar = env.agentJar();
+        if (!Files.exists(agentJar)) {
+            throw new IllegalStateException("Missing verifier agent jar at " + agentJar + "; run :verifier:agentJar");
+        }
+
+        List<String> cmd = new ArrayList<>();
+        if (!ForgeEnvSetup.isWindows() && options.lowPriority()) {
+            cmd.add("nice");
+            cmd.add("-n");
+            cmd.add("10");
+        }
+        cmd.add(env.java17Exe().toString());
+        cmd.add("-Xmx1536M");
+        if (options.maxThreads() > 0) {
+            int mt = options.maxThreads();
+            cmd.add("-XX:ActiveProcessorCount=" + mt);
+            cmd.add("-XX:CICompilerCount=" + Math.max(2, mt));
+            cmd.add("-XX:ParallelGCThreads=" + mt);
+            cmd.add("-XX:ConcGCThreads=" + Math.max(1, mt / 2));
+        }
+        cmd.add("-Dfile.encoding=UTF-8");
+        cmd.add("-javaagent:" + agentJar.toAbsolutePath());
+        cmd.add("-Drotcennoc.verifier.out=" + outDir.toAbsolutePath());
+        cmd.add("-Drotcennoc.verifier.side=forge-server");
+        cmd.add("-Drotcennoc.verifier.seed=" + seed);
+        cmd.add("-Drotcennoc.verifier.phase=daemon");
+        cmd.add("-Drotcennoc.verifier.scenarios=all");
+        cmd.add("-Drotcennoc.verifier.daemon.port=0");
+        cmd.add("-Drotcennoc.verifier.daemon.token=" + token);
+        cmd.add("-Drotcennoc.verifier.daemon.readyFile=" + readyFile.toAbsolutePath());
+        cmd.add("-Drotcennoc.verifier.daemon.idleTimeoutSec=" + idleTimeoutSec);
+        cmd.add("-Drotcennoc.verifier.daemon.forgeServerJar=" + env.forgeServerJar().toAbsolutePath());
+        cmd.add("-Drotcennoc.verifier.daemon.forgeUniversalJar=" + env.forgeUniversalJar().toAbsolutePath());
+        String argsFile = ForgeEnvSetup.isWindows() ? "win_args.txt" : "unix_args.txt";
+        cmd.add("@libraries/net/minecraftforge/forge/" + ForgeEnvSetup.FORGE_FULL + "/" + argsFile);
+        cmd.add("--nogui");
+
+        ProcessBuilder pb = new ProcessBuilder(cmd);
+        pb.directory(workDir.toFile());
+        pb.redirectInput(ProcessBuilder.Redirect.from(new java.io.File(ForgeEnvSetup.isWindows() ? "NUL" : "/dev/null")));
+        pb.redirectErrorStream(true);
+        pb.redirectOutput(logFile.toFile());
+        Process proc = pb.start();
+
+        if (ForgeEnvSetup.isWindows() && (options.lowPriority() || (options.pinAffinity() && options.maxThreads() > 0))) {
+            applyWindowsProcessLimits(proc.pid(), options.lowPriority(),
+                    options.pinAffinity() ? options.maxThreads() : 0);
+        }
+        return proc;
+    }
+
     private void prepareRunDir(Path workDir, long seed, Path mutatedServerJar, Path mutatedUniversalJar)
             throws IOException, InterruptedException {
         Files.writeString(workDir.resolve("eula.txt"), "eula=true\n", StandardCharsets.US_ASCII);

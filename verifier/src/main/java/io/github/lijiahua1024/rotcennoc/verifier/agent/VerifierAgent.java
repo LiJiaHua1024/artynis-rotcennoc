@@ -5,6 +5,9 @@ import io.github.lijiahua1024.rotcennoc.verifier.agent.boot.CoverageRuntime;
 import java.lang.instrument.ClassDefinition;
 import java.lang.instrument.ClassFileTransformer;
 import java.lang.instrument.Instrumentation;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryPoolMXBean;
+import java.lang.management.MemoryUsage;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.security.ProtectionDomain;
@@ -335,11 +338,45 @@ public final class VerifierAgent {
             String expectedDigest = getOriginalDigest(name);
             String liveDigest = BytecodeUtils.classBehaviorDigest(live);
             if (!expectedDigest.equals(liveDigest)) {
-                mismatches.add(name + ": live digest " + liveDigest + " != original digest " + expectedDigest);
+                byte[] orig = ORIGINAL_BYTES.get(name);
+                String detail = orig != null ? BytecodeUtils.firstBehaviorDifference(orig, live) : "no orig";
+                mismatches.add(name + ": live digest " + liveDigest + " != original digest " + expectedDigest
+                        + " (" + detail + ")");
             }
         }
         READBACK_CAPTURE.clear();
         return mismatches;
+    }
+
+    /** Returns heap and Metaspace memory stats (bytes) for leak tracking across swaps. */
+    public static Map<String, Long> memoryStats(boolean runGc) {
+        if (runGc) {
+            System.gc();
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        Map<String, Long> stats = new LinkedHashMap<>();
+        MemoryUsage heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
+        stats.put("heapUsedBytes", heap.getUsed());
+        stats.put("heapCommittedBytes", heap.getCommitted());
+        stats.put("heapMaxBytes", heap.getMax());
+        long metaUsed = -1L;
+        long metaCommitted = -1L;
+        for (MemoryPoolMXBean pool : ManagementFactory.getMemoryPoolMXBeans()) {
+            if ("Metaspace".equals(pool.getName())) {
+                MemoryUsage u = pool.getUsage();
+                metaUsed = u.getUsed();
+                metaCommitted = u.getCommitted();
+                break;
+            }
+        }
+        stats.put("metaspaceUsedBytes", metaUsed);
+        stats.put("metaspaceCommittedBytes", metaCommitted);
+        stats.put("loadedClassCount", (long) ManagementFactory.getClassLoadingMXBean().getLoadedClassCount());
+        return stats;
     }
 
     /**
