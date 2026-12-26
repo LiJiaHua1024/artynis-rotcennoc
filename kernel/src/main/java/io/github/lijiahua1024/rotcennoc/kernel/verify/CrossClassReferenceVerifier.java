@@ -11,6 +11,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
@@ -81,10 +82,12 @@ public final class CrossClassReferenceVerifier {
         Map<String, byte[]> addedMcBytes = loadJarClasses(remappedAddedMcJar);
         Map<String, byte[]> forgeUnivBytes = loadJarClasses(remappedForgeUniversalJar);
 
-        // Apply post-Mixin bytecode for targets of our hand-written patches/ Mixin config so
-        // Criterion 2 validates both Forge references to hand-written conflict methods (e.g. LootTable#freeze)
-        // and all cross-class references emitted by our own Mixins.
-        Map<String, byte[]> effectivePatchedByDot = new HashMap<>(patchedByDot);
+        // Apply Fabric's ClassTweaker (AccessWideners) first and then Mixin bytecode for targets of our
+        // hand-written patches/ Mixin config, mirroring KnotClassDelegate (GameTransformer -> ClassTweaker -> Mixin).
+        Map<String, byte[]> effectivePatchedByDot = new HashMap<>(patchedByDot.size());
+        for (Map.Entry<String, byte[]> e : patchedByDot.entrySet()) {
+            effectivePatchedByDot.put(e.getKey(), applyClassTweakerIfNeeded(e.getKey().replace('.', '/'), e.getValue()));
+        }
         List<String> appliedPostMixinTargets = new ArrayList<>();
         Set<String> patchMixinTargets = discoverPatchMixinTargetInternals(launcher.getTargetClassLoader());
         if (!patchMixinTargets.isEmpty()) {
@@ -159,7 +162,7 @@ public final class CrossClassReferenceVerifier {
             } else {
                 byte[] vanilla = launcher.getClassByteArray(dot, false);
                 if (vanilla != null) {
-                    scanClassBytes(vanilla, "unpatched_vanilla", resolver, issues, refsChecked);
+                    scanClassBytes(applyClassTweakerIfNeeded(inter, vanilla), "unpatched_vanilla", resolver, issues, refsChecked);
                     unpatchedScanned++;
                 }
             }
@@ -182,6 +185,19 @@ public final class CrossClassReferenceVerifier {
         LOGGER.info("CrossClassReferenceVerifier finished in {}ms: scanned(patched={}, unpatched={}, added={}, forge={}, postMixinTargets={}), refs={}, issues={}",
                 elapsed, patchedScanned, unpatchedScanned, addedScanned, forgeScanned, appliedPostMixinTargets.size(), refsChecked[0], issues.size());
         return report;
+    }
+
+    private static byte[] applyClassTweakerIfNeeded(String internalName, byte[] bytes) {
+        if (bytes == null) return null;
+        var classTweaker = FabricLoaderImpl.INSTANCE.getClassTweaker();
+        if (classTweaker == null || !classTweaker.getTargets().contains(internalName)) {
+            return bytes;
+        }
+        ClassReader cr = new ClassReader(bytes);
+        ClassWriter cw = new ClassWriter(cr, 0);
+        ClassVisitor cv = classTweaker.createClassVisitor(FabricLoaderImpl.ASM_VERSION, cw, null);
+        cr.accept(cv, 0);
+        return cw.toByteArray();
     }
 
     private static Set<String> discoverPatchMixinTargetInternals(ClassLoader cl) throws IOException {
@@ -680,12 +696,12 @@ public final class CrossClassReferenceVerifier {
             if (b != null) return b;
             try {
                 b = launcher.getClassByteArray(dot, false);
-                if (b != null) return b;
+                if (b != null) return applyClassTweakerIfNeeded(internalName, b);
             } catch (IOException ignored) {}
             String res = internalName + ".class";
             if (cl != null) {
                 try (InputStream is = cl.getResourceAsStream(res)) {
-                    if (is != null) return is.readAllBytes();
+                    if (is != null) return applyClassTweakerIfNeeded(internalName, is.readAllBytes());
                 } catch (IOException ignored) {}
             }
             try (InputStream is = ClassLoader.getSystemResourceAsStream(res)) {

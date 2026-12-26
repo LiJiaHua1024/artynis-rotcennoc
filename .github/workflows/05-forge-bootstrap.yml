@@ -238,15 +238,25 @@ jobs:
         run: uv run --project tools python tools/verify_cross_refs.py
 
       - name: Boot Forge 47.4.32 on Fabric 0.20.1 (dedicated server)
+        id: boot-server
+        continue-on-error: true
         run: uv run --project tools python tools/verify_forge_boot.py --side server
 
       - name: Boot Forge 47.4.32 on Fabric 0.20.1 (client under Xvfb + Mesa)
+        id: boot-client
+        continue-on-error: true
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
           MESA_GL_VERSION_OVERRIDE: '3.3'
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" uv run --project tools python tools/verify_forge_boot.py --side client
+
+      - name: Assert Step 3 boot passed on both server and client
+        run: |
+          echo "server=${{ steps.boot-server.outcome }} client=${{ steps.boot-client.outcome }}"
+          test "${{ steps.boot-server.outcome }}" = "success"
+          test "${{ steps.boot-client.outcome }}" = "success"
 
       - name: Upload Step 3 boot logs and analysis (text/JSON only, no jars)
         if: always()
