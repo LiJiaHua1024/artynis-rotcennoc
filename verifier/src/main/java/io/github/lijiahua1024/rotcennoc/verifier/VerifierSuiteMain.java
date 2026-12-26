@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
+import io.github.lijiahua1024.rotcennoc.verifier.mutator.HunkAnalyzer;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -136,7 +137,7 @@ public final class VerifierSuiteMain {
             return switch (key) {
                 case "parallel", "max-threads", "shard", "out", "baseline-dir",
                         "shards-dir", "expected-shards", "expected-runs", "catalog",
-                        "limit", "runs", "count", "seed" -> true;
+                        "limit", "runs", "count", "seed", "ids" -> true;
                 default -> false;
             };
         }
@@ -325,6 +326,15 @@ public final class VerifierSuiteMain {
                 printMutationMerge(merged);
                 yield merged.passed();
             }
+            case "timing-breakdown" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("mutations.json").toString()));
+                String idsCsv = cli.opt("ids", "P01a_s01_onLivingHurt_call,P03_s02_onBlockBreakEvent,P11_s03_ctor3_capNBT,P37_s09_save_ForgeData");
+                yield suite.runTimingBreakdown(catalog, idsCsv, outPath);
+            }
+            case "probe-fast" -> suite.runFastProbe(outPath);
+            case "analyze-hunks" -> suite.runAnalyzeHunks(outPath);
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -985,6 +995,135 @@ public final class VerifierSuiteMain {
         Files.writeString(outFile, PRETTY_GSON.toJson(summary), StandardCharsets.UTF_8);
         System.out.println("[VerifyAll] Summary written to " + outFile);
         return det.passed && patchRep.passed && advRep.passed && randRep.passed;
+    }
+
+    public boolean runTimingBreakdown(Path catalogFile, String idsCsv, Path outPath) throws Exception {
+        runBaseline(false);
+        ForgeMutator mutator = new ForgeMutator(env());
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<String> wanted = java.util.Arrays.stream(idsCsv.split(","))
+                .map(String::strip).filter(s -> !s.isEmpty()).toList();
+        List<ForgeMutator.MutationSpec> selected = new ArrayList<>();
+        for (String id : wanted) {
+            allSpecs.stream().filter(s -> s.id().equals(id)).findFirst()
+                    .ifPresentOrElse(selected::add, () -> {
+                        throw new IllegalArgumentException("Unknown mutation id: " + id);
+                    });
+        }
+        List<String> allScenarios = readScenarioList();
+        List<String> singleBootScenarios = allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+
+        JsonArray items = new JsonArray();
+        System.out.println("=== RESTART-MODE TIMING BREAKDOWN (ms) ===");
+        System.out.printf(Locale.ROOT, "%-32s %8s %8s %8s %8s %8s %8s %8s %8s%n",
+                "mutation", "edit+jvc", "repack", "prepDir", "boot", "scens", "shutdn", "compare", "total");
+        for (ForgeMutator.MutationSpec spec : selected) {
+            long tAll0 = System.nanoTime();
+            Path mutBase = env().cacheDir().resolve("timing-probe").resolve(spec.id());
+            ForgeServerRunner.deleteTree(mutBase);
+            ForgeMutator.TimedMutatedBuild built = mutator.buildTimed(spec, mutBase.resolve("build"));
+
+            boolean needsReload = SAVE_RELOAD.equals(spec.scenario()) || "all".equalsIgnoreCase(spec.scenario());
+            List<String> targetScenarios = needsReload ? allScenarios : singleBootScenarios;
+
+            Path workDir = mutBase.resolve("run");
+            Path actualTraces = mutBase.resolve("traces");
+            ForgeServerRunner.RunResult runRes = runner().run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
+                    targetScenarios, built.build().mutatedServerJar(), built.build().mutatedUniversalJar());
+
+            long tCmp0 = System.nanoTime();
+            Path cmpDir = mutBase.resolve("cmp");
+            Path forgeSub = cmpDir.resolve("forge");
+            Files.createDirectories(forgeSub);
+            Path scenListFile = cmpDir.resolve("scenarios.txt");
+            Files.writeString(scenListFile, String.join("\n", targetScenarios) + "\n", StandardCharsets.UTF_8);
+            for (String s : targetScenarios) {
+                Files.copy(baselineDir().resolve(s + ".jsonl"), forgeSub.resolve(s + ".jsonl"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            List<Verdict> verdicts = CompareMain.run(scenListFile, forgeSub, actualTraces, rulesFile);
+            double compareMs = (System.nanoTime() - tCmp0) / 1_000_000.0;
+            double totalMs = (System.nanoTime() - tAll0) / 1_000_000.0;
+
+            ForgeServerRunner.PhaseTimings pt = runRes.phaseTimings();
+            double compileMs = built.timings().extractEditMs() + built.timings().javacMs();
+            double repackMs = built.timings().repackageJarMs();
+            double bootMs = pt.boot1StartupMs() + pt.boot2StartupMs();
+            double scenMs = pt.boot1ScenariosMs() + pt.boot2ScenariosMs();
+            double shutMs = pt.boot1ShutdownMs() + pt.boot2ShutdownMs();
+
+            System.out.printf(Locale.ROOT, "%-32s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f%n",
+                    spec.id(), compileMs, repackMs, pt.prepareDirMs(), bootMs, scenMs, shutMs, compareMs, totalMs);
+
+            JsonObject row = new JsonObject();
+            row.addProperty("id", spec.id());
+            row.addProperty("scenario", spec.scenario());
+            row.addProperty("twoBoot", needsReload);
+            row.addProperty("extractEditMs", built.timings().extractEditMs());
+            row.addProperty("javacMs", built.timings().javacMs());
+            row.addProperty("repackageJarMs", repackMs);
+            row.addProperty("prepareDirMs", pt.prepareDirMs());
+            row.addProperty("bootStartupMs", bootMs);
+            row.addProperty("scenariosMs", scenMs);
+            row.addProperty("shutdownMs", shutMs);
+            row.addProperty("compareMs", compareMs);
+            row.addProperty("totalMs", totalMs);
+            row.addProperty("exitCode", CompareMain.exitCode(verdicts));
+            items.add(row);
+        }
+        JsonObject root = new JsonObject();
+        root.add("items", items);
+        if (outPath != null) {
+            writeJson(outPath, root);
+        }
+        return true;
+    }
+
+    public boolean runFastProbe(Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        Path workDir = env().cacheDir().resolve("probe-fast").resolve("run");
+        Path probeOut = env().cacheDir().resolve("probe-fast").resolve("out");
+        ForgeServerRunner.deleteTree(probeOut);
+        Files.createDirectories(probeOut);
+        Path logFile = workDir.resolve("probe.log");
+        List<String> extraArgs = List.of(
+                "-Drotcennoc.verifier.probe.forgeJar=" + env().forgeServerJar().toAbsolutePath()
+        );
+        int rc = runner().runWithAgent(workDir, probeOut, DEFAULT_SEED, "probe", "probe", "all", logFile, extraArgs);
+        Path reportFile = probeOut.resolve("probe-report.json");
+        if (rc != 0 || !Files.exists(reportFile)) {
+            System.err.println("[ProbeFast] Failed: exit=" + rc + ", log=" + logFile);
+            if (Files.exists(logFile)) {
+                String logText = Files.readString(logFile, StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 4000)));
+            }
+            return false;
+        }
+        String text = Files.readString(reportFile, StandardCharsets.UTF_8);
+        System.out.println("=== FAST VERIFIER AGENT PROBE REPORT ===");
+        System.out.println(text);
+        if (outPath != null) {
+            Path abs = outPath.toAbsolutePath().normalize();
+            if (abs.getParent() != null) {
+                Files.createDirectories(abs.getParent());
+            }
+            Files.writeString(abs, text, StandardCharsets.UTF_8);
+        }
+        return true;
+    }
+
+    public boolean runAnalyzeHunks(Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        HunkAnalyzer.Summary summary = HunkAnalyzer.analyzeAll(env());
+        String json = PRETTY_GSON.toJson(summary);
+        System.out.println("=== FORGE 47.4.32 HUNK CLASSIFICATION (1,938 HUNKS) ===");
+        System.out.println(json);
+        if (outPath != null) {
+            writeJson(outPath, summary);
+        }
+        return summary.totalHunks() == 1938;
     }
 
     private List<String> readScenarioList() throws IOException {

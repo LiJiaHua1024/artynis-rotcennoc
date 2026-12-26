@@ -1,10 +1,25 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
+import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import net.minecraft.commands.Commands;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayerGameMode;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -12,11 +27,18 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 
 /**
  * In-game Forge mod that executes verifier scenarios deterministically and writes TraceWriter JSONL files.
@@ -84,6 +106,13 @@ public final class VerifierHarnessMod {
 
         try {
             Files.createDirectories(outDir);
+            if ("probe".equals(phase)) {
+                runAgentProbe(server, level, outDir, seed);
+                return;
+            }
+            long scenariosStartEpoch = System.currentTimeMillis();
+            long scenariosStartNano = System.nanoTime();
+            timings.addProperty("scenariosStartEpochMs", scenariosStartEpoch);
             if ("reload".equals(phase)) {
                 for (String name : requested) {
                     if (!"s09_block_entity_save_reload".equals(name)) {
@@ -104,6 +133,10 @@ public final class VerifierHarnessMod {
                     perScenarioMs.addProperty(name, (System.nanoTime() - t0) / 1_000_000.0);
                 }
             }
+            long scenariosEndEpoch = System.currentTimeMillis();
+            double totalScenariosMs = (System.nanoTime() - scenariosStartNano) / 1_000_000.0;
+            timings.addProperty("scenariosEndEpochMs", scenariosEndEpoch);
+            timings.addProperty("totalScenariosMs", totalScenariosMs);
             timings.add("scenariosMs", perScenarioMs);
             Path timingFile = outDir.resolve("timings-" + phase + ".json");
             Files.writeString(timingFile,
@@ -114,6 +147,205 @@ public final class VerifierHarnessMod {
             TraceLogAppender.unbind();
             server.halt(false);
         }
+    }
+
+    /**
+     * Step-1 diagnostic probe: validates ModLauncher ClassTransformer access, transform parity on
+     * all 10 scenario target classes, JVMTI redefine/restore/readback, CoverageRuntime probes,
+     * and s09 true chunk unload + disk reload without restarting the JVM.
+     */
+    @SuppressWarnings("unchecked")
+    private static void runAgentProbe(MinecraftServer server, ServerLevel level, Path outDir, long seed)
+            throws Exception {
+        JsonObject report = new JsonObject();
+        ClassLoader sysCl = ClassLoader.getSystemClassLoader();
+        Class<?> agentCls = Class.forName("io.github.lijiahua1024.rotcennoc.verifier.agent.VerifierAgent", false, sysCl);
+        Class<?> bcCls = Class.forName("io.github.lijiahua1024.rotcennoc.verifier.agent.BytecodeUtils", false, sysCl);
+        Class<?> covCls = Class.forName("io.github.lijiahua1024.rotcennoc.verifier.agent.boot.CoverageRuntime", false, sysCl);
+
+        // Touch all 10 target classes so they are guaranteed loaded
+        Class<?>[] targets = new Class<?>[]{
+                LivingEntity.class,
+                ServerPlayerGameMode.class,
+                ItemStack.class,
+                Explosion.class,
+                Commands.class,
+                AnvilMenu.class,
+                ServerGamePacketListenerImpl.class,
+                FriendlyByteBuf.class,
+                BlockEntity.class,
+                CropBlock.class
+        };
+
+        Method inspectM = agentCls.getMethod("initAndInspectModLauncher", Class.class);
+        Map<String, Object> mlInfo = (Map<String, Object>) inspectM.invoke(null, LivingEntity.class);
+        report.add("modLauncher", new GsonBuilder().create().toJsonTree(mlInfo));
+
+        // 1. Check ModLauncher ClassTransformer parity against startup-captured original bytes
+        String forgeJarPath = System.getProperty("rotcennoc.verifier.probe.forgeJar", "");
+        JsonObject transformParity = new JsonObject();
+        if (!forgeJarPath.isBlank() && Files.exists(Path.of(forgeJarPath))) {
+            Method transformM = agentCls.getMethod("transformWithForge", String.class, byte[].class);
+            Method getOrigM = agentCls.getMethod("getOriginalBytes", String.class);
+            Method digestM = bcCls.getMethod("classBehaviorDigest", byte[].class);
+            try (ZipFile zf = new ZipFile(forgeJarPath)) {
+                for (Class<?> tc : targets) {
+                    String internal = tc.getName().replace('.', '/');
+                    JsonObject entry = new JsonObject();
+                    ZipEntry ze = zf.getEntry(internal + ".class");
+                    byte[] origBytes = (byte[]) getOrigM.invoke(null, internal);
+                    entry.addProperty("origCaptured", origBytes != null);
+                    if (ze != null && origBytes != null) {
+                        byte[] raw;
+                        try (InputStream is = zf.getInputStream(ze)) {
+                            raw = is.readAllBytes();
+                        }
+                        byte[] transformed = (byte[]) transformM.invoke(null, internal, raw);
+                        String origDigest = (String) digestM.invoke(null, (Object) origBytes);
+                        String transDigest = (String) digestM.invoke(null, (Object) transformed);
+                        String rawDigest = (String) digestM.invoke(null, (Object) raw);
+                        entry.addProperty("rawMatchesOrig", rawDigest.equals(origDigest));
+                        entry.addProperty("transformedMatchesOrig", transDigest.equals(origDigest));
+                        entry.addProperty("exactByteMatch", Arrays.equals(origBytes, transformed));
+                        entry.addProperty("rawLen", raw.length);
+                        entry.addProperty("origLen", origBytes.length);
+                        entry.addProperty("transformedLen", transformed.length);
+                    }
+                    transformParity.add(internal, entry);
+                }
+            }
+        }
+        report.add("transformParity", transformParity);
+
+        // 2. Test redefine + restore + JVMTI readback on LivingEntity & ItemStack
+        JsonObject redefineProbe = new JsonObject();
+        Method redefineM = agentCls.getMethod("redefine", Map.class);
+        Method restoreM = agentCls.getMethod("restoreOriginals", List.class);
+        Method verifyM = agentCls.getMethod("verifyRestoredBytecode", List.class);
+        Method getOrigM = agentCls.getMethod("getOriginalBytes", String.class);
+        for (String internal : List.of("net/minecraft/world/entity/LivingEntity", "net/minecraft/world/item/ItemStack")) {
+            JsonObject rp = new JsonObject();
+            try {
+                byte[] orig = (byte[]) getOrigM.invoke(null, internal);
+                Map<String, byte[]> map = new LinkedHashMap<>();
+                map.put(internal, orig);
+                redefineM.invoke(null, map);
+                restoreM.invoke(null, List.of(internal));
+                List<String> mismatches = (List<String>) verifyM.invoke(null, List.of(internal));
+                rp.addProperty("ok", mismatches.isEmpty());
+                rp.add("mismatches", new GsonBuilder().create().toJsonTree(mismatches));
+            } catch (Throwable t) {
+                rp.addProperty("ok", false);
+                rp.addProperty("error", t.toString() + (t.getCause() != null ? " / " + t.getCause() : ""));
+            }
+            redefineProbe.add(internal, rp);
+        }
+        report.add("redefineProbe", redefineProbe);
+
+        // 3. Test CoverageRuntime instrumentation on LivingEntity + CropBlock while running s01 & s10
+        JsonObject covProbe = new JsonObject();
+        try {
+            Method enableCovM = agentCls.getMethod("enableCoverageInstrumentation", Set.class);
+            Method disableCovM = agentCls.getMethod("disableCoverageInstrumentation", List.class);
+            Method beginM = covCls.getMethod("beginRecording");
+            Method endM = covCls.getMethod("endRecordingAndSnapshot");
+
+            Set<String> covSet = Set.of(
+                    "net/minecraft/world/entity/LivingEntity",
+                    "net/minecraft/world/level/block/CropBlock"
+            );
+            List<String> instrumented = (List<String>) enableCovM.invoke(null, covSet);
+            covProbe.addProperty("instrumentedCount", instrumented.size());
+
+            beginM.invoke(null);
+            Path tmpTrace = outDir.resolve("probe-s01.jsonl");
+            try (ScenarioContext ctx = ScenarioContext.openTrace(server, tmpTrace, "s01_living_hurt", seed, "probe")) {
+                Scenarios.runMain("s01_living_hurt", server, level, ctx, seed);
+                ctx.complete();
+            }
+            List<String> hitS01 = (List<String>) endM.invoke(null);
+            Files.deleteIfExists(tmpTrace);
+
+            disableCovM.invoke(null, instrumented);
+            List<String> postCovMismatches = (List<String>) verifyM.invoke(null, instrumented);
+
+            covProbe.addProperty("hitCountS01", hitS01.size());
+            covProbe.addProperty("s01HitLivingHurt",
+                    hitS01.stream().anyMatch(k -> k.startsWith("net/minecraft/world/entity/LivingEntity#m_6475_(")));
+            covProbe.addProperty("s01HitCropRandomTick",
+                    hitS01.stream().anyMatch(k -> k.startsWith("net/minecraft/world/level/block/CropBlock#m_213898_(")));
+            covProbe.addProperty("restoreVerified", postCovMismatches.isEmpty());
+            JsonArray sampleHits = new JsonArray();
+            hitS01.stream().limit(15).forEach(sampleHits::add);
+            covProbe.add("sampleHits", sampleHits);
+        } catch (Throwable t) {
+            covProbe.addProperty("error", t.toString() + (t.getCause() != null ? " / " + t.getCause() : ""));
+        }
+        report.add("coverageProbe", covProbe);
+
+        // 4. Test s09 true chunk unload + disk reload without restarting JVM
+        JsonObject s09Probe = new JsonObject();
+        try {
+            level.setBlock(Scenarios.S09_BE_POS, TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState(), 3);
+            BlockEntity beforeBe = level.getBlockEntity(Scenarios.S09_BE_POS);
+            int beforeId = System.identityHashCode(beforeBe);
+            if (beforeBe instanceof TestBlockEntity tbe) {
+                tbe.setVanillaVal(123);
+                tbe.getPersistentData().putString("verifier_note", "persisted_across_restart");
+                tbe.getPersistentData().putInt("verifier_num", 456);
+                tbe.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(77));
+                tbe.setChanged();
+            }
+            boolean saved = server.saveEverything(true, true, true);
+            s09Probe.addProperty("saved", saved);
+
+            int cx = Scenarios.S09_BE_POS.getX() >> 4;
+            int cz = Scenarios.S09_BE_POS.getZ() >> 4;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    level.setChunkForced(cx + dx, cz + dz, false);
+                }
+            }
+            long unloadStart = System.nanoTime();
+            int unloadTicks = 0;
+            boolean unloaded = false;
+            for (int i = 1; i <= 60; i++) {
+                unloadTicks = i;
+                level.getChunkSource().tick(() -> true, true);
+                if (level.getChunkSource().getChunkNow(cx, cz) == null) {
+                    unloaded = true;
+                    break;
+                }
+            }
+            double unloadMs = (System.nanoTime() - unloadStart) / 1_000_000.0;
+            s09Probe.addProperty("unloaded", unloaded);
+            s09Probe.addProperty("unloadTicks", unloadTicks);
+            s09Probe.addProperty("unloadMs", unloadMs);
+
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    level.setChunkForced(cx + dx, cz + dz, true);
+                }
+            }
+            level.getChunk(cx, cz);
+            BlockEntity afterBe = level.getBlockEntity(Scenarios.S09_BE_POS);
+            int afterId = System.identityHashCode(afterBe);
+            s09Probe.addProperty("newInstance", afterBe != null && afterBe != beforeBe && afterId != beforeId);
+            if (afterBe instanceof TestBlockEntity tbe) {
+                s09Probe.addProperty("reloadedVanillaVal", tbe.getVanillaVal());
+                s09Probe.addProperty("reloadedNote", tbe.getPersistentData().getString("verifier_note"));
+                s09Probe.addProperty("reloadedCapCounter", tbe.getCapability(TestCounterCapability.CAPABILITY)
+                        .map(TestCounterCapability.ITestCounter::getValue).orElse(-1));
+            }
+            level.setBlock(Scenarios.S09_BE_POS, Blocks.AIR.defaultBlockState(), 3);
+        } catch (Throwable t) {
+            s09Probe.addProperty("error", t.toString());
+        }
+        report.add("s09UnloadProbe", s09Probe);
+
+        Files.writeString(outDir.resolve("probe-report.json"),
+                new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(report),
+                StandardCharsets.UTF_8);
     }
 
     private static void stabilizeWorld(MinecraftServer server, ServerLevel level) {

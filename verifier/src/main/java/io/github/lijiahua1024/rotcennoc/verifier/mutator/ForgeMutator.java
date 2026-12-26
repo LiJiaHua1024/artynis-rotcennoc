@@ -71,6 +71,30 @@ public final class ForgeMutator {
     ) {
     }
 
+    public record BuildTimings(
+            double extractEditMs,
+            double javacMs,
+            double repackageJarMs,
+            double totalBuildMs
+    ) {
+    }
+
+    public record TimedMutatedBuild(
+            MutatedBuild build,
+            BuildTimings timings,
+            Map<String, byte[]> compiledClasses
+    ) {
+    }
+
+    public record CompiledClasses(
+            String className,
+            String targetJar,
+            Map<String, byte[]> classes,
+            double extractEditMs,
+            double javacMs
+    ) {
+    }
+
     public static List<MutationSpec> loadCatalog(Path file) throws IOException {
         MutationSpec[] specs = new Gson().fromJson(Files.readString(file, StandardCharsets.UTF_8), MutationSpec[].class);
         if (specs == null) {
@@ -80,7 +104,31 @@ public final class ForgeMutator {
     }
 
     public MutatedBuild build(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
+        return buildTimed(spec, outDir).build();
+    }
+
+    public TimedMutatedBuild buildTimed(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
+        long tStart = System.nanoTime();
+        CompiledClasses compiled = compileMutatedClasses(spec, outDir);
+        boolean isUniversal = "universal".equals(spec.resolvedTargetJar());
+        Path baseJar = isUniversal ? env.forgeUniversalJar() : env.forgeServerJar();
+
+        long tRepack0 = System.nanoTime();
+        Path outJar = outDir.resolve(isUniversal ? "mutated-universal.jar" : "mutated-server.jar");
+        repackageJar(baseJar, outJar, spec.className(), compiled.classes());
+        double repackMs = (System.nanoTime() - tRepack0) / 1_000_000.0;
+        double totalMs = (System.nanoTime() - tStart) / 1_000_000.0;
+
+        MutatedBuild mb = new MutatedBuild(spec.id(), isUniversal ? null : outJar, isUniversal ? outJar : null,
+                compiled.classes().size());
+        return new TimedMutatedBuild(mb,
+                new BuildTimings(compiled.extractEditMs(), compiled.javacMs(), repackMs, totalMs),
+                compiled.classes());
+    }
+
+    public CompiledClasses compileMutatedClasses(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
         Files.createDirectories(outDir);
+        long t0 = System.nanoTime();
         boolean isUniversal = "universal".equals(spec.resolvedTargetJar());
         Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
         String javaEntry = spec.className() + ".java";
@@ -104,16 +152,13 @@ public final class ForgeMutator {
         Files.createDirectories(javaFile.getParent());
         Files.createDirectories(clsRoot);
         Files.writeString(javaFile, mutated, StandardCharsets.UTF_8);
+        double extractEditMs = (System.nanoTime() - t0) / 1_000_000.0;
 
+        long tCompile0 = System.nanoTime();
         compile(javaFile, clsRoot, outDir.resolve("javac.log"));
+        Map<String, byte[]> compiled = readCompiledClasses(clsRoot);
+        double javacMs = (System.nanoTime() - tCompile0) / 1_000_000.0;
 
-        Map<String, byte[]> compiled = new HashMap<>();
-        try (Stream<Path> stream = Files.walk(clsRoot)) {
-            for (Path p : stream.filter(f -> f.toString().endsWith(".class")).toList()) {
-                String rel = clsRoot.relativize(p).toString().replace('\\', '/');
-                compiled.put(rel, Files.readAllBytes(p));
-            }
-        }
         String mainClassEntry = spec.className() + ".class";
         if (!compiled.containsKey(mainClassEntry)) {
             throw new IllegalStateException("Compiled output missing " + mainClassEntry + " for " + spec.id());
@@ -124,10 +169,44 @@ public final class ForgeMutator {
         if (originalMainBytes != null && Arrays.equals(originalMainBytes, compiled.get(mainClassEntry))) {
             throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for " + mainClassEntry);
         }
+        return new CompiledClasses(spec.className(), spec.resolvedTargetJar(), compiled, extractEditMs, javacMs);
+    }
 
-        Path outJar = outDir.resolve(isUniversal ? "mutated-universal.jar" : "mutated-server.jar");
-        repackageJar(baseJar, outJar, spec.className(), compiled);
-        return new MutatedBuild(spec.id(), isUniversal ? null : outJar, isUniversal ? outJar : null, compiled.size());
+    public CompiledClasses compileCleanClasses(String className, String targetJar, Path outDir)
+            throws IOException, InterruptedException {
+        Files.createDirectories(outDir);
+        long t0 = System.nanoTime();
+        boolean isUniversal = "universal".equals(targetJar);
+        Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
+        String javaEntry = className + ".java";
+        String source = readZipText(sourceZip, javaEntry);
+        if (source == null) {
+            throw new IllegalArgumentException("Source entry not found in " + sourceZip + ": " + javaEntry);
+        }
+        Path srcRoot = outDir.resolve("src");
+        Path clsRoot = outDir.resolve("classes");
+        Path javaFile = srcRoot.resolve(javaEntry);
+        Files.createDirectories(javaFile.getParent());
+        Files.createDirectories(clsRoot);
+        Files.writeString(javaFile, normalizeLf(source), StandardCharsets.UTF_8);
+        double extractMs = (System.nanoTime() - t0) / 1_000_000.0;
+
+        long tCompile0 = System.nanoTime();
+        compile(javaFile, clsRoot, outDir.resolve("javac.log"));
+        Map<String, byte[]> compiled = readCompiledClasses(clsRoot);
+        double javacMs = (System.nanoTime() - tCompile0) / 1_000_000.0;
+        return new CompiledClasses(className, isUniversal ? "universal" : "server", compiled, extractMs, javacMs);
+    }
+
+    private static Map<String, byte[]> readCompiledClasses(Path clsRoot) throws IOException {
+        Map<String, byte[]> compiled = new HashMap<>();
+        try (Stream<Path> stream = Files.walk(clsRoot)) {
+            for (Path p : stream.filter(f -> f.toString().endsWith(".class")).toList()) {
+                String rel = clsRoot.relativize(p).toString().replace('\\', '/');
+                compiled.put(rel, Files.readAllBytes(p));
+            }
+        }
+        return compiled;
     }
 
     private String applyEdit(MutationSpec spec, String source, Edit edit) throws IOException {

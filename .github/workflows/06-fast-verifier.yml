@@ -1,0 +1,93 @@
+name: Task 06 Fast Verifier
+
+on:
+  push:
+    branches:
+      - task/06
+    paths:
+      - 'verifier/**'
+      - 'testmods/**'
+      - '.github/workflows/06-fast-verifier.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Task 06 verification job to run'
+        type: choice
+        default: probe
+        options:
+          - probe
+          - unit
+
+concurrency:
+  group: task06-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  step1-probe:
+    if: github.event_name == 'push' || inputs.mode == 'probe' || inputs.mode == 'unit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Build verifier and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Setup Forge server and verifier mods
+        if: inputs.mode != 'unit'
+        run: ./gradlew --no-daemon :verifier:verifierSetup
+
+      - name: Run 1,938-hunk structural analysis
+        if: inputs.mode != 'unit'
+        run: |
+          mkdir -p task06-reports
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-hunks --out task06-reports/hunk-analysis.json"
+
+      - name: Run JVMTI / ModLauncher / Coverage / s09 unload probe
+        if: inputs.mode != 'unit'
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="probe-fast --out task06-reports/probe-report.json"
+
+      - name: Measure 6-phase timing breakdown on representative restart mutations
+        if: inputs.mode != 'unit'
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="timing-breakdown verifier/mutations.json --ids P01a_s01_onLivingHurt_call,P03_s02_onBlockBreakEvent,P11_s03_ctor3_capNBT,P37_s09_save_ForgeData --out task06-reports/timing-breakdown.json"
+
+      - name: Upload Task 06 probe reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task06-step1-reports
+          path: |
+            task06-reports/*.json
+            verifier/.cache/probe-fast/run/probe.log
+          if-no-files-found: warn
+          retention-days: 7

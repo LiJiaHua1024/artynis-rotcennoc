@@ -178,6 +178,14 @@ public final class ForgeEnvSetup {
         return repoRoot.resolve("verifier/harness/build/libs/rotcennoc-verifier-harness-0.1.0.jar");
     }
 
+    public Path agentJar() {
+        return repoRoot.resolve("verifier/build/libs/artynis-rotcennoc-verifier-agent.jar");
+    }
+
+    public Path bootJar() {
+        return repoRoot.resolve("verifier/build/libs/artynis-rotcennoc-verifier-boot.jar");
+    }
+
     private static Path gradleUserHome() {
         String gradleHome = System.getenv("GRADLE_USER_HOME");
         if (gradleHome != null && !gradleHome.isBlank()) {
@@ -246,19 +254,39 @@ public final class ForgeEnvSetup {
                     : List.of("sh", gradlew.toString());
         }
 
-        if (!Files.exists(testModJar())) {
+        if (!Files.exists(testModJar()) || isDirNewerThan(repoRoot.resolve("testmods/src"), testModJar())) {
             List<String> cmd = new java.util.ArrayList<>(wrapperCmd);
             cmd.addAll(List.of("--no-daemon", "build"));
             runGradle(repoRoot.resolve("testmods"), cmd);
         }
-        if (!Files.exists(harnessModJar())) {
-            Path verifierJar = repoRoot.resolve("verifier/build/libs/artynis-rotcennoc-verifier-0.1.0.jar");
+        Path verifierJar = repoRoot.resolve("verifier/build/libs/artynis-rotcennoc-verifier-0.1.0.jar");
+        boolean harnessStale = !Files.exists(harnessModJar())
+                || isDirNewerThan(repoRoot.resolve("verifier/harness/src"), harnessModJar())
+                || (Files.exists(verifierJar)
+                && Files.getLastModifiedTime(verifierJar).compareTo(Files.getLastModifiedTime(harnessModJar())) > 0);
+        if (harnessStale) {
             if (!Files.exists(verifierJar)) {
                 throw new IllegalStateException("Missing verifier jar at " + verifierJar + "; run :verifier:jar first");
             }
             List<String> cmd = new java.util.ArrayList<>(wrapperCmd);
             cmd.addAll(List.of("-p", repoRoot.resolve("verifier/harness").toString(), "--no-daemon", "build"));
             runGradle(repoRoot.resolve("verifier/harness"), cmd);
+        }
+    }
+
+    private static boolean isDirNewerThan(Path dir, Path targetFile) throws IOException {
+        if (!Files.exists(dir) || !Files.exists(targetFile)) {
+            return true;
+        }
+        var targetTime = Files.getLastModifiedTime(targetFile);
+        try (var stream = Files.walk(dir)) {
+            return stream.filter(Files::isRegularFile).anyMatch(p -> {
+                try {
+                    return Files.getLastModifiedTime(p).compareTo(targetTime) > 0;
+                } catch (IOException e) {
+                    return true;
+                }
+            });
         }
     }
 
