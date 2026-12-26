@@ -7,6 +7,11 @@
   "authors": ["LiJiaHua1024"],
   "license": "LGPL-2.1-only",
   "environment": "*",
+  "entrypoints": {
+    "preLaunch": [
+      "io.github.lijiahua1024.rotcennoc.kernel.ArtynisPreLaunch"
+    ]
+  },
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "1.20.1",

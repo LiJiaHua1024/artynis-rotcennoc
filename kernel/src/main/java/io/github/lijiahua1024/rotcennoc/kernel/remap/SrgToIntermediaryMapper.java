@@ -1,0 +1,279 @@
+package io.github.lijiahua1024.rotcennoc.kernel.remap;
+
+import org.objectweb.asm.*;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.MethodRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Bidirectional Mojang/SRG -> Fabric Intermediary mapper with full class hierarchy lookup
+ * and InvokeDynamic lambda SAM method-name remapping.
+ */
+public final class SrgToIntermediaryMapper {
+    private final Map<String, String> obfToMoj = new HashMap<>();
+    private final Map<String, String> obfToInter = new HashMap<>();
+    private final Map<String, String> mojToInter = new HashMap<>();
+    private final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
+    private final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
+    private final Map<String, Map<String, String>> obfMethodToSrg = new HashMap<>();
+    private final Map<String, Map<String, String>> obfMethodToInter = new HashMap<>();
+    private final Map<String, Map<String, String>> mojSrgFieldToInter = new HashMap<>();
+    private final Map<String, Map<String, String>> mojSrgMethodToInter = new HashMap<>();
+    private final Map<String, List<String>> mojParents = new HashMap<>();
+
+    public void load(Path mojangMap, Path mcpZip, Path intermediaryJar, Path... hierarchyJars) throws IOException {
+        loadProguardMojang(mojangMap);
+        loadTsrg(mcpZip);
+        loadTinyIntermediary(intermediaryJar);
+        buildBridge();
+        for (Path jar : hierarchyJars) {
+            if (jar != null && Files.exists(jar)) {
+                loadHierarchy(jar);
+            }
+        }
+    }
+
+    private void loadProguardMojang(Path path) throws IOException {
+        try (BufferedReader br = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+            String line;
+            while ((line = br.readLine()) != null) {
+                if (line.isEmpty() || line.startsWith("#") || Character.isWhitespace(line.charAt(0))) continue;
+                int arrow = line.indexOf(" -> ");
+                if (arrow < 0 || !line.endsWith(":")) continue;
+                String moj = line.substring(0, arrow).trim().replace('.', '/');
+                String obf = line.substring(arrow + 4, line.length() - 1).trim().replace('.', '/');
+                obfToMoj.put(obf, moj);
+            }
+        }
+    }
+
+    private void loadTsrg(Path zipPath) throws IOException {
+        try (ZipFile zf = new ZipFile(zipPath.toFile())) {
+            ZipEntry e = zf.getEntry("config/joined.tsrg");
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(zf.getInputStream(e), StandardCharsets.UTF_8))) {
+                br.readLine();
+                String curObf = null;
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.isEmpty()) continue;
+                    if (!line.startsWith("\t")) {
+                        curObf = line.split(" ")[0];
+                    } else if (!line.startsWith("\t\t") && curObf != null) {
+                        String[] p = line.substring(1).split(" ");
+                        if (p.length == 3) {
+                            obfFieldToSrg.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[0], p[1]);
+                        } else if (p.length == 4 && p[1].startsWith("(")) {
+                            obfMethodToSrg.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[0] + p[1], p[2]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void loadTinyIntermediary(Path jarPath) throws IOException {
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            ZipEntry e = zf.getEntry("mappings/mappings.tiny");
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(zf.getInputStream(e), StandardCharsets.UTF_8))) {
+                br.readLine();
+                String curObf = null;
+                String line;
+                while ((line = br.readLine()) != null) {
+                    if (line.isEmpty()) continue;
+                    if (line.startsWith("c\t")) {
+                        String[] p = line.split("\t");
+                        curObf = p[1];
+                        obfToInter.put(curObf, p[2]);
+                    } else if (line.startsWith("\tf\t") && curObf != null) {
+                        String[] p = line.split("\t");
+                        obfFieldToInter.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[3], p[4]);
+                    } else if (line.startsWith("\tm\t") && curObf != null) {
+                        String[] p = line.split("\t");
+                        obfMethodToInter.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[3] + p[2], p[4]);
+                    }
+                }
+            }
+        }
+    }
+
+    private void buildBridge() {
+        for (Map.Entry<String, String> e : obfToMoj.entrySet()) {
+            String inter = obfToInter.get(e.getKey());
+            if (inter != null) mojToInter.put(e.getValue(), inter);
+        }
+        Remapper obfToMojRemapper = new Remapper() {
+            @Override public String map(String internalName) { return obfToMoj.getOrDefault(internalName, internalName); }
+        };
+        for (Map.Entry<String, Map<String, String>> ce : obfFieldToInter.entrySet()) {
+            String obf = ce.getKey();
+            String moj = obfToMoj.getOrDefault(obf, obf);
+            Map<String, String> srgF = obfFieldToSrg.getOrDefault(obf, Collections.emptyMap());
+            Map<String, String> dst = mojSrgFieldToInter.computeIfAbsent(moj, k -> new HashMap<>());
+            for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
+                dst.put(srgF.getOrDefault(fe.getKey(), fe.getKey()), fe.getValue());
+            }
+        }
+        for (Map.Entry<String, Map<String, String>> ce : obfMethodToInter.entrySet()) {
+            String obf = ce.getKey();
+            String moj = obfToMoj.getOrDefault(obf, obf);
+            Map<String, String> srgM = obfMethodToSrg.getOrDefault(obf, Collections.emptyMap());
+            Map<String, String> dst = mojSrgMethodToInter.computeIfAbsent(moj, k -> new HashMap<>());
+            for (Map.Entry<String, String> me : ce.getValue().entrySet()) {
+                String obfKey = me.getKey();
+                int paren = obfKey.indexOf('(');
+                String obfName = obfKey.substring(0, paren);
+                String obfDesc = obfKey.substring(paren);
+                String srgName = srgM.getOrDefault(obfKey, obfName);
+                String mojDesc = obfToMojRemapper.mapMethodDesc(obfDesc);
+                dst.put(srgName + mojDesc, me.getValue());
+            }
+        }
+    }
+
+    public void loadHierarchy(Path jarPath) throws IOException {
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (!ze.getName().endsWith(".class")) continue;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    ClassReader cr = new ClassReader(is);
+                    List<String> ps = mojParents.computeIfAbsent(cr.getClassName(), k -> new ArrayList<>());
+                    if (cr.getSuperName() != null && !ps.contains(cr.getSuperName())) ps.add(cr.getSuperName());
+                    if (cr.getInterfaces() != null) {
+                        for (String itf : cr.getInterfaces()) {
+                            if (!ps.contains(itf)) ps.add(itf);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    public String mapClass(String moj) {
+        if (moj == null) return null;
+        String direct = mojToInter.get(moj);
+        if (direct != null) return direct;
+        int dollar = moj.lastIndexOf('$');
+        while (dollar > 0) {
+            String outer = moj.substring(0, dollar);
+            String mappedOuter = mojToInter.get(outer);
+            if (mappedOuter != null) return mappedOuter + moj.substring(dollar);
+            dollar = moj.lastIndexOf('$', dollar - 1);
+        }
+        return moj;
+    }
+
+    public String mapMethodName(String mojOwner, String srgName, String mojDesc) {
+        if ("<init>".equals(srgName) || "<clinit>".equals(srgName)) return srgName;
+        String key = srgName + mojDesc;
+        Deque<String> q = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgMethodToInter.get(cur);
+            if (m != null && m.containsKey(key)) return m.get(key);
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        return srgName;
+    }
+
+    public String mapFieldName(String mojOwner, String srgName) {
+        Deque<String> q = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgFieldToInter.get(cur);
+            if (m != null && m.containsKey(srgName)) return m.get(srgName);
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        return srgName;
+    }
+
+    public Remapper createRemapper() {
+        return new Remapper() {
+            @Override
+            public String map(String internalName) {
+                return mapClass(internalName);
+            }
+
+            @Override
+            public String mapMethodName(String owner, String name, String descriptor) {
+                return SrgToIntermediaryMapper.this.mapMethodName(owner, name, descriptor);
+            }
+
+            @Override
+            public String mapFieldName(String owner, String name, String descriptor) {
+                return SrgToIntermediaryMapper.this.mapFieldName(owner, name);
+            }
+        };
+    }
+
+    public ClassNode remapClassToNode(byte[] srgClassBytes, Remapper remapper) {
+        ClassNode cn = new ClassNode();
+        new ClassReader(srgClassBytes).accept(new ForgeClassRemapper(cn, remapper), 0);
+        return cn;
+    }
+
+    public byte[] remapClassToBytes(byte[] srgClassBytes, Remapper remapper) {
+        ClassWriter cw = new ClassWriter(0);
+        new ClassReader(srgClassBytes).accept(new ForgeClassRemapper(cw, remapper), 0);
+        return cw.toByteArray();
+    }
+
+    /**
+     * Extends ASM ClassRemapper to also remap InvokeDynamic SAM interface method names
+     * (e.g., LambdaMetafactory calls targeting obfuscated Minecraft functional interfaces).
+     */
+    private final class ForgeClassRemapper extends ClassRemapper {
+        ForgeClassRemapper(ClassVisitor cv, Remapper remapper) {
+            super(Opcodes.ASM9, cv, remapper);
+        }
+
+        @Override
+        protected MethodVisitor createMethodRemapper(MethodVisitor mv) {
+            return new MethodRemapper(Opcodes.ASM9, mv, remapper) {
+                @Override
+                public void visitInvokeDynamicInsn(String name, String descriptor, Handle bsm, Object... bsmArgs) {
+                    String mappedName = name;
+                    if (bsm != null && "java/lang/invoke/LambdaMetafactory".equals(bsm.getOwner())
+                            && bsmArgs != null && bsmArgs.length >= 1 && bsmArgs[0] instanceof Type samMethodType) {
+                        Type retType = Type.getReturnType(descriptor);
+                        if (retType.getSort() == Type.OBJECT) {
+                            String samOwner = retType.getInternalName();
+                            mappedName = SrgToIntermediaryMapper.this.mapMethodName(samOwner, name, samMethodType.getDescriptor());
+                        }
+                    }
+                    Object[] mappedArgs = new Object[bsmArgs.length];
+                    for (int i = 0; i < bsmArgs.length; i++) {
+                        mappedArgs[i] = remapper.mapValue(bsmArgs[i]);
+                    }
+                    mv.visitInvokeDynamicInsn(
+                            mappedName,
+                            remapper.mapMethodDesc(descriptor),
+                            (Handle) remapper.mapValue(bsm),
+                            mappedArgs
+                    );
+                }
+            };
+        }
+    }
+}

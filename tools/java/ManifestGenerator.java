@@ -1131,6 +1131,74 @@ public final class ManifestGenerator {
                             return new MethodRecord(cls, cr2.inter, fmn.name, iName, fmn.desc, iDesc, methodKind(fmn), true);
                         });
                     }
+
+                    // G4: Ensure any synthetic Forge field ($SwitchMap$..., anonymous val$...) referenced by
+                    // manifest methods is added to addedFields, and for anonymous classes using val$ fields,
+                    // include all methods accessing val$ (including <init>) so captured locals stay initialized.
+                    ClassRecord crFinal = data.classes.get(cls);
+                    if (crFinal != null && !crFinal.methods.isEmpty()
+                            && !(isAnonymousClassName(cls) && !Objects.equals(vcn.superName, fcn.superName))) {
+                        Map<String, FieldNode> vFieldMap = new HashMap<>();
+                        for (FieldNode vfn : vcn.fields) vFieldMap.put(vfn.name + ":" + vfn.desc, vfn);
+                        Map<String, FieldNode> fFieldMap = new HashMap<>();
+                        for (FieldNode ffn : fcn.fields) fFieldMap.put(ffn.name + ":" + ffn.desc, ffn);
+
+                        boolean usesValField = false;
+                        Set<String> neededSynthFields = new LinkedHashSet<>();
+                        for (MethodRecord mr : crFinal.methods.values()) {
+                            MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                            if (fmn == null || fmn.instructions == null) continue;
+                            for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                                if (insn instanceof FieldInsnNode fi && fi.owner.equals(cls)) {
+                                    String fk = fi.name + ":" + fi.desc;
+                                    if (!vFieldMap.containsKey(fk) && fFieldMap.containsKey(fk)) {
+                                        neededSynthFields.add(fk);
+                                        if (fi.name.startsWith("val$")) usesValField = true;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (usesValField && isAnonymousClassName(cls)) {
+                            // Include all vanilla methods of this anonymous class whose Forge counterpart reads/writes val$*
+                            for (MethodNode fmn : fcn.methods) {
+                                if (fmn.instructions == null) continue;
+                                boolean touchesVal = false;
+                                for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                                    if (insn instanceof FieldInsnNode fi && fi.owner.equals(cls)) {
+                                        String fk = fi.name + ":" + fi.desc;
+                                        if (!vFieldMap.containsKey(fk) && fFieldMap.containsKey(fk)) {
+                                            neededSynthFields.add(fk);
+                                            if (fi.name.startsWith("val$")) touchesVal = true;
+                                        }
+                                    }
+                                }
+                                if (touchesVal) {
+                                    MethodNode vmn = findMethod(vcn, fmn.name, fmn.desc);
+                                    if (vmn != null) {
+                                        String sig = fmn.name + fmn.desc;
+                                        MethodRecord mr = crFinal.methods.computeIfAbsent(sig, s -> {
+                                            String iName = srgToInter.mapMethodName(cls, fmn.name, fmn.desc);
+                                            String iDesc = srgToInter.mapMethodDesc(fmn.desc);
+                                            MethodRecord r = new MethodRecord(cls, crFinal.inter, fmn.name, iName, fmn.desc, iDesc, methodKind(fmn), false);
+                                            r.vanillaReturnCount = countReturnInsns(vmn);
+                                            r.forgeReturnCount = countReturnInsns(fmn);
+                                            return r;
+                                        });
+                                        data.modifiedVanillaMethodsByInter.putIfAbsent(mr.interKey(), mr);
+                                    }
+                                }
+                            }
+                        }
+
+                        for (String fk : neededSynthFields) {
+                            FieldNode ffn = fFieldMap.get(fk);
+                            String fInterName = srgToInter.mapFieldName(cls, ffn.name, ffn.desc);
+                            String fInterDesc = srgToInter.mapDesc(ffn.desc);
+                            crFinal.addedFields.putIfAbsent(fk,
+                                    new FieldRecord(cls, crFinal.inter, ffn.name, fInterName, null, ffn.desc, fInterDesc, ffn.access, true));
+                        }
+                    }
                 }
             }
         }
@@ -2407,10 +2475,18 @@ public final class ManifestGenerator {
                 }
                 if (conflictingMethodRef != null) {
                     fr.action = "conflict";
+                    byte[] fb = forgeBytes.get(cr.moj);
+                    ClassNode fcn = fb != null ? readClassNode(fb) : null;
                     for (MethodRecord mr : cr.methods.values()) {
-                        if (mr.isAdded) continue;
-                        MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
-                        if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) {
+                        boolean coupled = false;
+                        if (!mr.isAdded) {
+                            MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
+                            if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) coupled = true;
+                        } else if (fcn != null) {
+                            MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                            if (fmn != null && methodAccessesField(fmn, cr.moj, fr.srgName, fr.forgeDescMoj)) coupled = true;
+                        }
+                        if (coupled) {
                             ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
                                     k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
                             if (ce.sources.stream().noneMatch(s -> "field_coupling".equals(s.source))) {
@@ -2432,18 +2508,16 @@ public final class ManifestGenerator {
         int replaceMethods = 0, addMethods = 0, conflictMethods = 0;
         for (ClassRecord cr : data.classes.values()) {
             for (MethodRecord mr : cr.methods.values()) {
-                if (mr.isAdded) {
+                ConflictEntry ce = conflicts.get(mr.interKey());
+                if (ce != null && ce.active) {
+                    mr.action = "conflict";
+                    conflictMethods++;
+                } else if (mr.isAdded) {
                     mr.action = "add";
                     addMethods++;
                 } else {
-                    ConflictEntry ce = conflicts.get(mr.interKey());
-                    if (ce != null && ce.active) {
-                        mr.action = "conflict";
-                        conflictMethods++;
-                    } else {
-                        mr.action = "replace";
-                        replaceMethods++;
-                    }
+                    mr.action = "replace";
+                    replaceMethods++;
                 }
             }
         }

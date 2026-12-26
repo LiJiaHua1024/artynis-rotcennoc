@@ -278,7 +278,7 @@ def main() -> None:
                 if ref not in modified_methods_by_key:
                     errors.append(f"Hunk {hid} references missing modified_method {ref}")
             elif kind == "added_method":
-                if ref not in added_methods_by_key:
+                if ref not in added_methods_by_key and ref not in modified_methods_by_key:
                     errors.append(f"Hunk {hid} references missing added_method {ref}")
             elif kind == "added_field":
                 if ref not in added_fields_by_key:

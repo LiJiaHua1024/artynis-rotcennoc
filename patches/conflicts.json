@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 101,
-    "active_conflicts": 88,
+    "total_entries": 102,
+    "active_conflicts": 89,
     "render_only_conflicts": 13
   },
   "conflicts": [
@@ -2029,6 +2029,32 @@
           "annotation": "@ModifyVariable",
           "injection_point": "LOAD [ordinal=1]",
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#<init>(Lnet/minecraft/class_1308;DIF)V",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/world/entity/Mob;DIF)V",
+      "desc_inter": "(Lnet/minecraft/class_1308;DIF)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
         }
       ]
     },
