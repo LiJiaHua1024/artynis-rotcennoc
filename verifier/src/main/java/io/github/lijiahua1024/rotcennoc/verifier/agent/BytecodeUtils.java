@@ -241,8 +241,15 @@ public final class BytecodeUtils {
             return new SpliceResult(false, "superclass changed: " + clean.superName + " -> " + mut.superName,
                     List.of(), null);
         }
+        if (!Objects.equals(orig.superName, clean.superName)) {
+            return new SpliceResult(false, "loaded superclass mismatch: " + orig.superName + " vs " + clean.superName,
+                    List.of(), null);
+        }
         if (!Objects.equals(new LinkedHashSet<>(clean.interfaces), new LinkedHashSet<>(mut.interfaces))) {
             return new SpliceResult(false, "implemented interfaces changed", List.of(), null);
+        }
+        if (!Objects.equals(new LinkedHashSet<>(orig.interfaces), new LinkedHashSet<>(clean.interfaces))) {
+            return new SpliceResult(false, "loaded interfaces mismatch", List.of(), null);
         }
 
         // Check fields (name, desc, access, constant value)
@@ -311,6 +318,10 @@ public final class BytecodeUtils {
             origMethods.put(methodSig(m), m);
         }
 
+        Set<String> cleanFieldKeys = new HashSet<>();
+        for (FieldNode f : clean.fields) {
+            cleanFieldKeys.add(f.name + ":" + f.desc);
+        }
         Set<String> changedSet = new HashSet<>(changedSigs);
         for (String sig : changedSigs) {
             MethodNode om = origMethods.get(sig);
@@ -322,7 +333,7 @@ public final class BytecodeUtils {
                     != (mm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE))) {
                 return new SpliceResult(false, "loaded method static/private mismatch: " + sig, changedSigs, null);
             }
-            String refErr = verifySelfReferences(orig.name, mm, origFields, origMethods, cleanMethods, changedSet);
+            String refErr = verifySelfReferences(orig.name, mm, cleanFieldKeys, origFields, origMethods, cleanMethods, changedSet);
             if (refErr != null) {
                 return new SpliceResult(false, refErr, changedSigs, null);
             }
@@ -359,6 +370,7 @@ public final class BytecodeUtils {
     private static String verifySelfReferences(
             String ownerName,
             MethodNode mutatedMethod,
+            Set<String> cleanFieldKeys,
             Map<String, FieldNode> origFields,
             Map<String, MethodNode> origMethods,
             Map<String, MethodNode> cleanMethods,
@@ -369,8 +381,11 @@ public final class BytecodeUtils {
         }
         for (AbstractInsnNode insn = mutatedMethod.instructions.getFirst(); insn != null; insn = insn.getNext()) {
             if (insn instanceof FieldInsnNode fi && ownerName.equals(fi.owner)) {
-                if (!origFields.containsKey(fi.name + ":" + fi.desc)) {
-                    return "mutated method references field missing in loaded class: " + fi.name + ":" + fi.desc;
+                String fk = fi.name + ":" + fi.desc;
+                // Only validate fields declared on this class; inherited superclass/interface fields
+                // are resolved by javac against the verified identical superclass/interface hierarchy.
+                if (cleanFieldKeys.contains(fk) && !origFields.containsKey(fk)) {
+                    return "mutated method references field missing in loaded class: " + fk;
                 }
             } else if (insn instanceof MethodInsnNode mi && ownerName.equals(mi.owner)) {
                 String targetSig = mi.name + mi.desc;
@@ -408,15 +423,20 @@ public final class BytecodeUtils {
             Map<String, MethodNode> cleanMethods,
             Set<String> changedSigs
     ) {
+        // javac emits owner=SubClass for inherited superclass/interface calls (e.g. LivingEntity -> Entity,
+        // BlockEntity -> CapabilityProvider). If the target is not declared in cleanMethods, it is inherited
+        // through the verified identical superclass/interface hierarchy and needs no local declaration in orig.
+        MethodNode cleanTarget = cleanMethods.get(targetSig);
+        if (cleanTarget == null) {
+            return null;
+        }
         MethodNode origTarget = origMethods.get(targetSig);
         if (origTarget == null) {
             return "mutated method references method missing in loaded class: " + targetSig;
         }
         // Synthetic lambdas/accessors may have shifted numbering between Mojang binary and ForgeFlower recompile.
         if ((origTarget.access & Opcodes.ACC_SYNTHETIC) != 0 && !changedSigs.contains(targetSig)) {
-            MethodNode cleanTarget = cleanMethods.get(targetSig);
-            if (cleanTarget == null
-                    || !methodBodySignature(origTarget).equals(methodBodySignature(cleanTarget))) {
+            if (!methodBodySignature(origTarget).equals(methodBodySignature(cleanTarget))) {
                 return "synthetic helper mismatch between loaded class and recompiled source: " + targetSig;
             }
         }

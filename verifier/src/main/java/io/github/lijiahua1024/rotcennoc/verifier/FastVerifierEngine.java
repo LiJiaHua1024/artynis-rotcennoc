@@ -307,6 +307,7 @@ public final class FastVerifierEngine {
                         "ERROR", "NEEDS_RESTART", reason, reason,
                         false, true, compileMs, daemonMs, 0.0, totalMs);
             }
+            System.out.println("[FastVerifier] Falling back to RESTART for " + id + ": " + reason);
             return runRestartFallback(specForFallback, allScenarios, reason, changedMethods, tAll0);
         }
 

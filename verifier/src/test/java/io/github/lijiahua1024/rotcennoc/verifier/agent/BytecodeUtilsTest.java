@@ -203,6 +203,63 @@ class BytecodeUtilsTest {
         assertTrue(hits.contains("pkg/ComplexFlow#safeDiv(II)I"));
     }
 
+    public static class InheritedBase {
+        protected int baseVal = 7;
+
+        public int baseDouble(int x) {
+            return x * 2;
+        }
+    }
+
+    @Test
+    void spliceAllowsInheritedSuperclassMethodAndFieldCalls() throws Exception {
+        String baseInternal = InheritedBase.class.getName().replace('.', '/');
+        byte[] cleanSub = generateSubClass("pkg/ChildSample", baseInternal, 1);
+        byte[] mutSub = generateSubClass("pkg/ChildSample", baseInternal, 10);
+
+        BytecodeUtils.SpliceResult res = BytecodeUtils.analyzeAndSplice(
+                cleanSub, cleanSub, mutSub, getClass().getClassLoader());
+        assertTrue(res.eligible(), () -> "Expected eligible, got: " + res.reason());
+        assertEquals(List.of("calc(I)I"), res.changedMethods());
+
+        Class<?> cls = defineBytes("pkg.ChildSample", res.splicedBytes());
+        Object inst = cls.getDeclaredConstructor().newInstance();
+        int r = (int) cls.getMethod("calc", int.class).invoke(inst, 5);
+        // baseDouble(5)=10 + baseVal(7) + bonus(10) = 27
+        assertEquals(27, r);
+    }
+
+    private static byte[] generateSubClass(String internalName, String superInternal, int bonus) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, superInternal, null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, superInternal, "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        // Mirrors javac bytecode: invokes inherited baseDouble and reads inherited baseVal with owner=SubClass
+        MethodVisitor calc = cw.visitMethod(Opcodes.ACC_PUBLIC, "calc", "(I)I", null, null);
+        calc.visitCode();
+        calc.visitVarInsn(Opcodes.ALOAD, 0);
+        calc.visitVarInsn(Opcodes.ILOAD, 1);
+        calc.visitMethodInsn(Opcodes.INVOKEVIRTUAL, internalName, "baseDouble", "(I)I", false);
+        calc.visitVarInsn(Opcodes.ALOAD, 0);
+        calc.visitFieldInsn(Opcodes.GETFIELD, internalName, "baseVal", "I");
+        calc.visitInsn(Opcodes.IADD);
+        calc.visitIntInsn(Opcodes.BIPUSH, bonus);
+        calc.visitInsn(Opcodes.IADD);
+        calc.visitInsn(Opcodes.IRETURN);
+        calc.visitMaxs(0, 0);
+        calc.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static byte[] stripDebugInfo(byte[] bytes) {
         org.objectweb.asm.tree.ClassNode cn = BytecodeUtils.parseCodeOnly(bytes);
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);

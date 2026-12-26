@@ -442,6 +442,9 @@ public final class ForgeMutator {
 
     private static void repackageJar(Path baseJar, Path outJar, String internalClassName,
                                      Map<String, byte[]> replacementClasses) throws IOException {
+        if (outJar.getParent() != null) {
+            Files.createDirectories(outJar.getParent());
+        }
         String mainEntry = internalClassName + ".class";
         String innerPrefix = internalClassName + "$";
         try (JarFile in = new JarFile(baseJar.toFile());

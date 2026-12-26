@@ -461,6 +461,31 @@ public final class VerifierAgent {
         return null;
     }
 
+    /** Clears all {@link Map}-typed instance fields on {@code target}; returns number of maps cleared. */
+    public static int clearMapFields(Object target) throws Exception {
+        if (target == null) {
+            return 0;
+        }
+        int cleared = 0;
+        for (Class<?> cur = target.getClass(); cur != null && cur != Object.class; cur = cur.getSuperclass()) {
+            openModuleForField(cur);
+            for (Field f : cur.getDeclaredFields()) {
+                if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
+                    continue;
+                }
+                if (Map.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    Object val = f.get(target);
+                    if (val instanceof Map<?, ?> m) {
+                        m.clear();
+                        cleared++;
+                    }
+                }
+            }
+        }
+        return cleared;
+    }
+
     /**
      * Temporarily instruments the specified loaded classes with {@code CoverageRuntime.hit(id)}
      * entry probes using JVMTI {@code retransformClasses}. Processes in small batches and isolates

@@ -57,6 +57,7 @@ public final class WorldResetter {
             level.setBlock(S10_CROP_POS.offset(0, 2, 0), Blocks.AIR.defaultBlockState(), 3);
             ensureS10UnloadedAreaEvicted(server, level);
         }
+        resetRandomSequences(level);
         level.random.setSeed(seed);
     }
 
@@ -70,7 +71,34 @@ public final class WorldResetter {
         level.setBlock(S10_CROP_POS.offset(0, 2, 0), Blocks.AIR.defaultBlockState(), 3);
         ensureS10UnloadedAreaEvicted(server, level);
         Scenarios.forceLoadArenaChunks(level);
+        resetRandomSequences(level);
         level.random.setSeed(seed);
+    }
+
+    /**
+     * Clears Minecraft 1.20.1's {@code ServerLevel.randomSequences} ({@code RandomSequences}) map
+     * so deterministic loot-table RNG streams (e.g. {@code minecraft:entities/pig} in s04) start
+     * from step 0 identically to a freshly booted Forge server.
+     */
+    public static void resetRandomSequences(ServerLevel level) {
+        try {
+            ClassLoader sysCl = ClassLoader.getSystemClassLoader();
+            Class<?> agentCls = Class.forName(
+                    "io.github.lijiahua1024.rotcennoc.verifier.agent.VerifierAgent", false, sysCl);
+            Object randSeqs = agentCls.getMethod("readFieldByTypeOrName", Object.class, String.class)
+                    .invoke(null, level, "RandomSequences");
+            if (randSeqs == null) {
+                throw new IllegalStateException("Could not locate RandomSequences field on ServerLevel");
+            }
+            int cleared = (int) agentCls.getMethod("clearMapFields", Object.class).invoke(null, randSeqs);
+            if (cleared <= 0) {
+                throw new IllegalStateException("No Map field cleared on RandomSequences: " + randSeqs.getClass());
+            }
+        } catch (RuntimeException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to reset ServerLevel RandomSequences", e);
+        }
     }
 
     public static void clearAllArenaEntities(ServerLevel level) {
