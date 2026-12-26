@@ -9,11 +9,12 @@ on:
       mode:
         description: 'Run mode'
         type: choice
-        default: step3
+        default: step4_5
         options:
           - step1
           - step2
           - step3
+          - step4_5
           - probe
           - full
 
@@ -181,7 +182,7 @@ jobs:
           retention-days: 3
 
   step3-boot:
-    if: (inputs.mode || 'step3') == 'step3' || inputs.mode == 'full'
+    if: inputs.mode == 'step3' || inputs.mode == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -269,6 +270,166 @@ jobs:
             .cache/analysis/forge_boot_*.json
             .cache/logs/crossref_verify_*.log
             .cache/logs/forge_boot_*.log
+          retention-days: 3
+
+  step4-worldrun:
+    if: (inputs.mode || 'step4_5') == 'step4_5' || inputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore full MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Ensure cache populated (skip mods)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Build kernel and patches
+        run: ./gradlew --no-daemon :kernel:build :patches:build
+
+      - name: Verify Criterion 2 cross-class references (includes MainShutdownThreadMixin)
+        run: uv run --project tools python tools/verify_cross_refs.py
+
+      - name: Run Criterion 3 world run (dedicated server, 1200t + restart + WARN/ERROR diff)
+        id: worldrun-server
+        continue-on-error: true
+        run: uv run --project tools python tools/verify_world_run.py --side server
+
+      - name: Run Criterion 3 world run (client under Xvfb + Mesa, 1200t + restart + WARN/ERROR diff)
+        id: worldrun-client
+        continue-on-error: true
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" uv run --project tools python tools/verify_world_run.py --side client
+
+      - name: Assert Criterion 3 passed on both server and client
+        run: |
+          echo "server=${{ steps.worldrun-server.outcome }} client=${{ steps.worldrun-client.outcome }}"
+          test "${{ steps.worldrun-server.outcome }}" = "success"
+          test "${{ steps.worldrun-client.outcome }}" = "success"
+
+      - name: Upload Criterion 3 world run reports and logs (text/JSON only, no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task05-step4-worldrun
+          path: |
+            .cache/analysis/crossref_classification.json
+            .cache/analysis/worldrun_*.json
+            .cache/probe/worldrun_report*.txt
+            .cache/logs/worldrun/*.log
+          retention-days: 3
+
+  step5-parity:
+    if: (inputs.mode || 'step4_5') == 'step4_5' || inputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore full MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Ensure cache populated (skip mods)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Build kernel and patches
+        run: ./gradlew --no-daemon :kernel:build :patches:build
+
+      - name: Run Criterion 4 Forge lifecycle & registry parity (server + client under Xvfb + Mesa)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" uv run --project tools python tools/verify_forge_parity.py --side both
+
+      - name: Upload Criterion 4 parity reports and logs (text/JSON only, no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task05-step5-parity
+          path: |
+            .cache/analysis/parity_*.json
+            .cache/analysis/forge_parity_report*.json
+            .cache/probe/forge_parity_report*.txt
+            .cache/logs/parity/*.log
           retention-days: 3
 
   probe:

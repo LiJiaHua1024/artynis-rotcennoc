@@ -14,7 +14,8 @@
     "MinecraftMixin"
   ],
   "server": [
-    "MainMixin"
+    "MainMixin",
+    "MainShutdownThreadMixin"
   ],
   "injectors": {
     "defaultRequire": 1
