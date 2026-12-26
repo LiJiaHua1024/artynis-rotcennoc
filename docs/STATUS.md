@@ -12,12 +12,15 @@
 ## 下一步，按顺序做
 
 1. `tasks/04-remote-testing.md`：让测试在 GitHub Actions 上跑
-2. `tasks/05-forge-bootstrap.md`：阶段 1 第 2 段
+2. 任务 04 合并后，下面两个可以同时做：
+   - `tasks/05-forge-bootstrap.md`：阶段 1 第 2 段
+   - `tasks/06-fast-verifier.md`：加快验证，阶段 3 开始前必须完成
 
 ## 进度
 
 - 任务 04：未开始
 - 任务 05：未开始，等任务 04
+- 任务 06：未开始，等任务 04
 
 ## 等待决定
 
