@@ -47710,9 +47710,6 @@
     {
       "moj": "net/minecraft/world/level/storage/loot/LootDataManager",
       "inter": "net/minecraft/class_60",
-      "superseded_vanilla_methods": [
-        "method_51195(Lnet/minecraft/class_8490;Ljava/util/Map;Lnet/minecraft/class_2960;Lcom/google/gson/JsonElement;)V"
-      ],
       "methods": [
         {
           "srg": "lambda$scheduleElementParse$4",

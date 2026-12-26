@@ -532,6 +532,10 @@ public final class PatchEngine {
         for (int i = 0; i < target.methods.size(); i++) {
             MethodNode existing = target.methods.get(i);
             if (existing.name.equals(name) && existing.desc.equals(desc)) {
+                // Never narrow extensibility: if vanilla method was non-final, do not add ACC_FINAL
+                if ((existing.access & Opcodes.ACC_FINAL) == 0 && (copy.access & Opcodes.ACC_FINAL) != 0) {
+                    copy.access &= ~Opcodes.ACC_FINAL;
+                }
                 target.methods.set(i, copy);
                 return;
             }

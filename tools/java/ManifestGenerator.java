@@ -3379,57 +3379,9 @@ public final class ManifestGenerator {
             }
         }
 
-        // 4e) Dead vanilla private synthetic lambdas calling active superseded_vanilla_methods
-        // (e.g. LootDataManager#method_51195 replaced by Forge's lambda$scheduleElementParse$4 while LootDataType#method_51204 was superseded).
-        Set<String> activeSupersededMojTargets = new HashSet<>();
-        for (ClassRecord cr : data.classes.values()) {
-            if (cr.removedVanillaMethodsForChangedFields.isEmpty()) continue;
-            boolean hasConflictField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
-            if (hasConflictField) continue;
-            ClassNode vcn = vanillaNodeCache.get(cr.moj);
-            if (vcn == null) continue;
-            for (MethodNode vmn : vcn.methods) {
-                String iSig = srgToInter.mapMethodName(cr.moj, vmn.name, vmn.desc) + srgToInter.mapMethodDesc(vmn.desc);
-                if (cr.removedVanillaMethodsForChangedFields.contains(iSig)) {
-                    activeSupersededMojTargets.add(cr.moj + "#" + vmn.name + vmn.desc);
-                }
-            }
-        }
-        if (!activeSupersededMojTargets.isEmpty()) {
-            for (ClassRecord cr : data.classes.values()) {
-                boolean hasConflictField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
-                if (hasConflictField) continue;
-                ClassNode vcn = vanillaNodeCache.get(cr.moj);
-                ClassNode fcn = forgeNodeCache.get(cr.moj);
-                if (vcn == null || fcn == null) continue;
-                for (MethodNode vmn : vcn.methods) {
-                    int privSynth = Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC;
-                    if ((vmn.access & privSynth) != privSynth) continue;
-                    if (findMethod(fcn, vmn.name, vmn.desc) != null) continue;
-                    if (findReferencedMethod(vmn, activeSupersededMojTargets) == null) continue;
-                    // Verify no kept-vanilla method in the same class still calls this dead lambda
-                    Set<String> selfSig = Set.of(cr.moj + "#" + vmn.name + vmn.desc);
-                    boolean stillUsedByKeptVanilla = false;
-                    for (MethodNode otherVmn : vcn.methods) {
-                        if (otherVmn == vmn) continue;
-                        MethodRecord omr = cr.methods.get(otherVmn.name + otherVmn.desc);
-                        boolean keptVanilla = (omr == null);
-                        if (!keptVanilla) {
-                            ConflictEntry oce = conflicts.get(omr.interKey());
-                            keptVanilla = (oce != null && oce.active);
-                        }
-                        if (keptVanilla && findReferencedMethod(otherVmn, selfSig) != null) {
-                            stillUsedByKeptVanilla = true;
-                            break;
-                        }
-                    }
-                    if (!stillUsedByKeptVanilla) {
-                        String iSig = srgToInter.mapMethodName(cr.moj, vmn.name, vmn.desc) + srgToInter.mapMethodDesc(vmn.desc);
-                        cr.removedVanillaMethodsForChangedFields.add(iSig);
-                    }
-                }
-            }
-        }
+        // Note: Do NOT delete vanilla private synthetic lambdas calling superseded_vanilla_methods
+        // (e.g. LootDataManager#method_51195): Fabric API's fabric-resource-conditions-api-v1:LootManagerMixin
+        // injects into method_51195, and patches/ LootDataTypeMixin restores a delegating 2-arg LootDataType#method_51204.
 
         // Apply active conflict actions onto manifest methods
         int replaceMethods = 0, addMethods = 0, conflictMethods = 0;

@@ -2,6 +2,7 @@ package net.minecraftforge.fml.loading;
 
 import com.mojang.logging.LogUtils;
 import cpw.mods.modlauncher.api.INameMappingService;
+import cpw.mods.modlauncher.api.ServiceRunner;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.moddiscovery.BackgroundScanHandler;
 import net.minecraftforge.fml.loading.moddiscovery.ModFile;
@@ -55,6 +56,7 @@ public class FMLLoader {
         versionInfo = new VersionInfo(versionArguments);
         coreModProvider = coreMods;
         srgNameFunction = srgToIntermediary;
+        commonLaunchHandler = new ArtynisLaunchHandler(launchHandlerName, dist, naming);
         LOGGER.debug(LogMarkers.CORE, "Initialized Artynis FMLLoader: dist={}, versionInfo={}", dist, versionInfo);
     }
 
@@ -140,5 +142,52 @@ public class FMLLoader {
 
     public static VersionInfo versionInfo() {
         return versionInfo;
+    }
+
+    private static final class ArtynisLaunchHandler extends CommonLaunchHandler {
+        private final String handlerName;
+        private final Dist handlerDist;
+        private final String handlerNaming;
+
+        ArtynisLaunchHandler(String handlerName, Dist handlerDist, String handlerNaming) {
+            this.handlerName = handlerName;
+            this.handlerDist = handlerDist;
+            this.handlerNaming = handlerNaming;
+        }
+
+        @Override
+        public String name() {
+            return handlerName;
+        }
+
+        @Override
+        public Dist getDist() {
+            return handlerDist;
+        }
+
+        @Override
+        public String getNaming() {
+            return handlerNaming;
+        }
+
+        @Override
+        public boolean isProduction() {
+            return true;
+        }
+
+        @Override
+        public boolean isData() {
+            return false;
+        }
+
+        @Override
+        public LocatedPaths getMinecraftPaths() {
+            return new LocatedPaths(List.of(), null, List.of(), List.of());
+        }
+
+        @Override
+        protected ServiceRunner makeService(String[] arguments, ModuleLayer gameLayer) {
+            return () -> {};
+        }
     }
 }
