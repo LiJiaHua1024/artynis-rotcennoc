@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 137,
-    "active_conflicts": 123,
+    "total_entries": 141,
+    "active_conflicts": 127,
     "render_only_conflicts": 14
   },
   "conflicts": [
@@ -1427,10 +1427,9 @@
       "render_only": false,
       "has_render_conflict": false,
       "mods": [
-        "fabric-api",
-        "artynis:anon_val_coupling"
+        "fabric-api"
       ],
-      "reason_summary": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer) | Anonymous class shares captured val$ fields with conflicting method",
+      "reason_summary": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)",
       "details": [
         {
           "mod": "fabric-api",
@@ -1439,14 +1438,6 @@
           "annotation": "@ModifyVariable",
           "injection_point": "net.fabricmc.fabric.mixin.client.rendering.shader.ShaderProgramImportProcessorMixin",
           "reason": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)"
-        },
-        {
-          "mod": "artynis:anon_val_coupling",
-          "render_mod": false,
-          "source": "anon_val_coupling",
-          "annotation": "ANON_VAL_FIELD",
-          "injection_point": "net/minecraft/client/renderer/ShaderInstance$1",
-          "reason": "Anonymous class shares captured val$ fields with conflicting method"
         }
       ]
     },
@@ -2135,15 +2126,15 @@
       "mods": [
         "artynis:method_coupling"
       ],
-      "reason_summary": "References conflicting Forge-added method in net/minecraft/tags/TagFile: [remove()Ljava/util/List;]",
+      "reason_summary": "References conflicting Forge-added method net/minecraft/tags/TagFile#remove()Ljava/util/List;",
       "details": [
         {
           "mod": "artynis:method_coupling",
           "render_mod": false,
           "source": "method_coupling",
           "annotation": "ADDED_METHOD_REF",
-          "injection_point": "net/minecraft/tags/TagFile",
-          "reason": "References conflicting Forge-added method in net/minecraft/tags/TagFile: [remove()Ljava/util/List;]"
+          "injection_point": "net/minecraft/tags/TagFile#remove()Ljava/util/List;",
+          "reason": "References conflicting Forge-added method net/minecraft/tags/TagFile#remove()Ljava/util/List;"
         }
       ]
     },
@@ -3058,6 +3049,32 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_1845#method_8071(Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;)V",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43502_",
+      "inter_method": "method_8071",
+      "desc_moj": "(Lnet/minecraft/world/item/Item;Lnet/minecraft/world/item/Item;Lnet/minecraft/world/item/Item;)V",
+      "desc_inter": "(Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:method_coupling"
+      ],
+      "reason_summary": "References conflicting Forge-added method net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
+      "details": [
+        {
+          "mod": "artynis:method_coupling",
+          "render_mod": false,
+          "source": "method_coupling",
+          "annotation": "ADDED_METHOD_REF",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
+          "reason": "References conflicting Forge-added method net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_1845#method_20361(Lnet/minecraft/class_1842;)Z",
       "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
       "inter_class": "net/minecraft/class_1845",
@@ -3080,6 +3097,32 @@
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_",
           "reason": "Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845#method_8074(Lnet/minecraft/class_1842;Lnet/minecraft/class_1792;Lnet/minecraft/class_1842;)V",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43513_",
+      "inter_method": "method_8074",
+      "desc_moj": "(Lnet/minecraft/world/item/alchemy/Potion;Lnet/minecraft/world/item/Item;Lnet/minecraft/world/item/alchemy/Potion;)V",
+      "desc_inter": "(Lnet/minecraft/class_1842;Lnet/minecraft/class_1792;Lnet/minecraft/class_1842;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:method_coupling"
+      ],
+      "reason_summary": "References conflicting Forge-added method net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
+      "details": [
+        {
+          "mod": "artynis:method_coupling",
+          "render_mod": false,
+          "source": "method_coupling",
+          "annotation": "ADDED_METHOD_REF",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
+          "reason": "References conflicting Forge-added method net/minecraft/world/item/alchemy/PotionBrewing$Mix#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V"
         }
       ]
     },
@@ -3543,6 +3586,32 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_2609#method_11192(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
+      "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+      "inter_class": "net/minecraft/class_2609",
+      "srg_method": "m_155005_",
+      "inter_method": "method_11192",
+      "desc_moj": "(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z",
+      "desc_inter": "(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:static_modifier_coupling"
+      ],
+      "reason_summary": "Forge changed ACC_STATIC on net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155005_(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z while kept-vanilla caller net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V invokes it with vanilla staticness",
+      "details": [
+        {
+          "mod": "artynis:static_modifier_coupling",
+          "render_mod": false,
+          "source": "static_modifier_coupling",
+          "annotation": "ACC_STATIC",
+          "injection_point": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V",
+          "reason": "Forge changed ACC_STATIC on net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155005_(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z while kept-vanilla caller net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V invokes it with vanilla staticness"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_2609#method_31651(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2609;)V",
       "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
       "inter_class": "net/minecraft/class_2609",
@@ -3565,6 +3634,32 @@
           "annotation": "@ModifyArg",
           "injection_point": "INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;",
           "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2609#method_11203(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
+      "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+      "inter_class": "net/minecraft/class_2609",
+      "srg_method": "m_266209_",
+      "inter_method": "method_11203",
+      "desc_moj": "(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z",
+      "desc_inter": "(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:static_modifier_coupling"
+      ],
+      "reason_summary": "Forge changed ACC_STATIC on net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_266209_(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z while kept-vanilla caller net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V invokes it with vanilla staticness",
+      "details": [
+        {
+          "mod": "artynis:static_modifier_coupling",
+          "render_mod": false,
+          "source": "static_modifier_coupling",
+          "annotation": "ACC_STATIC",
+          "injection_point": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V",
+          "reason": "Forge changed ACC_STATIC on net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_266209_(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z while kept-vanilla caller net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V invokes it with vanilla staticness"
         }
       ]
     },

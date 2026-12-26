@@ -40,6 +40,8 @@ public final class ArtynisPatchInstaller {
     private static volatile boolean installed = false;
     private static PatchEngine installedEngine;
     private static Map<String, byte[]> installedPatchedClasses;
+    private static Path installedRemappedForgeUniversal;
+    private static Path installedRemappedAddedMc;
 
     private ArtynisPatchInstaller() {}
 
@@ -146,13 +148,14 @@ public final class ArtynisPatchInstaller {
             int evicted = evictStaleClassInfo(transformedInternal);
             installedEngine = engine;
             installedPatchedClasses = merged;
+            installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
+            installedRemappedAddedMc = prepared.remappedAddedMcClasses();
             installed = true;
 
             LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted) in {}ms",
                     trigger, transformed, recomputedFrames, skippedMissingOnSide, evicted, System.currentTimeMillis() - t0);
 
             runOptionalPreMixinDump(launcher, mapper, manifest, merged, prepared.remappedAddedMcClasses());
-            runOptionalCrossRefVerification(engine, merged, launcher, prepared.remappedForgeUniversal(), prepared.remappedAddedMcClasses());
         } catch (Throwable t) {
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
         }
@@ -232,19 +235,33 @@ public final class ArtynisPatchInstaller {
         }
     }
 
-    private static void runOptionalCrossRefVerification(
-            PatchEngine engine, Map<String, byte[]> merged, FabricLauncher launcher,
-            Path remappedForgeUniversal, Path remappedAddedMc
-    ) throws IOException {
+    public static void runOptionalCrossRefVerification() {
         String outPath = KernelConfig.crossRefVerifyOutput();
         if (outPath == null || outPath.isBlank()) return;
-        Path jsonOut = Path.of(outPath).toAbsolutePath();
-        String fname = jsonOut.getFileName().toString();
-        String txtName = fname.endsWith(".json") ? fname.substring(0, fname.length() - 5) + ".txt" : fname + ".txt";
-        Path txtOut = jsonOut.resolveSibling(txtName);
-        CrossClassReferenceVerifier.verify(engine, merged, launcher, remappedForgeUniversal, remappedAddedMc, jsonOut, txtOut);
-        if (KernelConfig.exitAfterCrossRefVerify()) {
-            System.exit(0);
+        if (installedEngine == null || installedPatchedClasses == null) {
+            throw new IllegalStateException("PatchEngine not installed before CrossClassReferenceVerifier");
+        }
+        try {
+            Path jsonOut = Path.of(outPath).toAbsolutePath();
+            String fname = jsonOut.getFileName().toString();
+            String txtName = fname.endsWith(".json") ? fname.substring(0, fname.length() - 5) + ".txt" : fname + ".txt";
+            Path txtOut = jsonOut.resolveSibling(txtName);
+            CrossClassReferenceVerifier.verify(
+                    installedEngine,
+                    installedPatchedClasses,
+                    FabricLauncherBase.getLauncher(),
+                    installedRemappedForgeUniversal,
+                    installedRemappedAddedMc,
+                    jsonOut,
+                    txtOut
+            );
+            if (KernelConfig.exitAfterCrossRefVerify()) {
+                System.exit(0);
+            }
+        } catch (RuntimeException re) {
+            throw re;
+        } catch (Throwable t) {
+            throw new RuntimeException("CrossClassReferenceVerifier failed", t);
         }
     }
 

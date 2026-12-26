@@ -2,11 +2,15 @@ package io.github.lijiahua1024.rotcennoc.kernel.verify;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchEngine;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
@@ -57,6 +61,7 @@ public final class CrossClassReferenceVerifier {
             int unpatchedVanillaScanned,
             int addedMcScanned,
             int forgeUniversalScanned,
+            List<String> postMixinPatchTargets,
             long totalRefsChecked,
             List<Issue> issues
     ) {}
@@ -74,13 +79,32 @@ public final class CrossClassReferenceVerifier {
         Map<String, byte[]> addedMcBytes = loadJarClasses(remappedAddedMcJar);
         Map<String, byte[]> forgeUnivBytes = loadJarClasses(remappedForgeUniversalJar);
 
-        Resolver resolver = new Resolver(patchedByDot, addedMcBytes, forgeUnivBytes, launcher, launcher.getTargetClassLoader());
+        // Apply post-Mixin bytecode for targets of our hand-written patches/ Mixin config so
+        // Criterion 2 validates both Forge references to hand-written conflict methods (e.g. LootTable#freeze)
+        // and all cross-class references emitted by our own Mixins.
+        Map<String, byte[]> effectivePatchedByDot = new HashMap<>(patchedByDot);
+        List<String> appliedPostMixinTargets = new ArrayList<>();
+        Set<String> patchMixinTargets = discoverPatchMixinTargetInternals(launcher.getTargetClassLoader());
+        for (String targetInter : patchMixinTargets) {
+            String dot = targetInter.replace('/', '.');
+            byte[] postMixin = launcher.getClassByteArray(dot, true);
+            if (postMixin != null) {
+                effectivePatchedByDot.put(dot, postMixin);
+                appliedPostMixinTargets.add(targetInter);
+            }
+        }
+        if (!appliedPostMixinTargets.isEmpty()) {
+            LOGGER.info("Loaded post-Mixin bytecode for {} hand-written patch target(s): {}",
+                    appliedPostMixinTargets.size(), appliedPostMixinTargets);
+        }
+
+        Resolver resolver = new Resolver(effectivePatchedByDot, addedMcBytes, forgeUnivBytes, launcher, launcher.getTargetClassLoader());
 
         // Collect all vanilla classes present on this side
         SrgToIntermediaryMapper mapper = engine.mapper();
         PatchManifest manifest = engine.manifest();
         TreeSet<String> allVanillaInter = new TreeSet<>();
-        for (String dot : patchedByDot.keySet()) {
+        for (String dot : effectivePatchedByDot.keySet()) {
             String internal = dot.replace('.', '/');
             if (isVanillaPrefix(internal)) allVanillaInter.add(internal);
         }
@@ -114,7 +138,7 @@ public final class CrossClassReferenceVerifier {
 
         for (String inter : allVanillaInter) {
             String dot = inter.replace('/', '.');
-            byte[] patched = patchedByDot.get(dot);
+            byte[] patched = effectivePatchedByDot.get(dot);
             if (patched != null) {
                 scanClassBytes(patched, "patched_vanilla", resolver, issues, refsChecked);
                 patchedScanned++;
@@ -138,11 +162,80 @@ public final class CrossClassReferenceVerifier {
         }
 
         long elapsed = System.currentTimeMillis() - t0;
-        Report report = new Report(patchedScanned, unpatchedScanned, addedScanned, forgeScanned, refsChecked[0], issues);
+        Report report = new Report(patchedScanned, unpatchedScanned, addedScanned, forgeScanned,
+                List.copyOf(appliedPostMixinTargets), refsChecked[0], issues);
         writeReports(report, elapsed, jsonOut, txtOut);
-        LOGGER.info("CrossClassReferenceVerifier finished in {}ms: scanned(patched={}, unpatched={}, added={}, forge={}), refs={}, issues={}",
-                elapsed, patchedScanned, unpatchedScanned, addedScanned, forgeScanned, refsChecked[0], issues.size());
+        LOGGER.info("CrossClassReferenceVerifier finished in {}ms: scanned(patched={}, unpatched={}, added={}, forge={}, postMixinTargets={}), refs={}, issues={}",
+                elapsed, patchedScanned, unpatchedScanned, addedScanned, forgeScanned, appliedPostMixinTargets.size(), refsChecked[0], issues.size());
         return report;
+    }
+
+    private static Set<String> discoverPatchMixinTargetInternals(ClassLoader cl) throws IOException {
+        TreeSet<String> targets = new TreeSet<>();
+        if (cl == null) return targets;
+        try (InputStream is = cl.getResourceAsStream("artynis_rotcennoc_patches.mixins.json")) {
+            if (is == null) return targets;
+            JsonObject cfg = JsonParser.parseString(new String(is.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            String pkg = cfg.has("package") ? cfg.get("package").getAsString() : "";
+            String pkgPrefix = pkg.isEmpty() ? "" : pkg.replace('.', '/') + "/";
+            List<String> mixinEntries = new ArrayList<>();
+            collectJsonStrings(cfg.getAsJsonArray("mixins"), mixinEntries);
+            EnvType env = FabricLoader.getInstance().getEnvironmentType();
+            if (env == EnvType.CLIENT) {
+                collectJsonStrings(cfg.getAsJsonArray("client"), mixinEntries);
+            } else {
+                collectJsonStrings(cfg.getAsJsonArray("server"), mixinEntries);
+            }
+            for (String entry : mixinEntries) {
+                String res = pkgPrefix + entry.replace('.', '/') + ".class";
+                try (InputStream mis = cl.getResourceAsStream(res)) {
+                    if (mis == null) {
+                        throw new IllegalStateException("Declared patches mixin class missing on classpath: " + res);
+                    }
+                    ClassReader cr = new ClassReader(mis.readAllBytes());
+                    cr.accept(new ClassVisitor(Opcodes.ASM9) {
+                        @Override
+                        public AnnotationVisitor visitAnnotation(String descriptor, boolean visible) {
+                            if (!"Lorg/spongepowered/asm/mixin/Mixin;".equals(descriptor)) return null;
+                            return new AnnotationVisitor(Opcodes.ASM9) {
+                                @Override
+                                public AnnotationVisitor visitArray(String name) {
+                                    if ("value".equals(name)) {
+                                        return new AnnotationVisitor(Opcodes.ASM9) {
+                                            @Override
+                                            public void visit(String n, Object value) {
+                                                if (value instanceof Type t) {
+                                                    targets.add(t.getInternalName());
+                                                }
+                                            }
+                                        };
+                                    }
+                                    if ("targets".equals(name)) {
+                                        return new AnnotationVisitor(Opcodes.ASM9) {
+                                            @Override
+                                            public void visit(String n, Object value) {
+                                                if (value instanceof String s && !s.isBlank()) {
+                                                    targets.add(s.replace('.', '/'));
+                                                }
+                                            }
+                                        };
+                                    }
+                                    return null;
+                                }
+                            };
+                        }
+                    }, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                }
+            }
+        }
+        return targets;
+    }
+
+    private static void collectJsonStrings(JsonArray arr, List<String> out) {
+        if (arr == null) return;
+        for (JsonElement el : arr) {
+            if (el.isJsonPrimitive()) out.add(el.getAsString());
+        }
     }
 
     private static void scanClassBytes(
@@ -389,6 +482,9 @@ public final class CrossClassReferenceVerifier {
             root.addProperty("unpatched_vanilla_scanned", report.unpatchedVanillaScanned());
             root.addProperty("added_mc_scanned", report.addedMcScanned());
             root.addProperty("forge_universal_scanned", report.forgeUniversalScanned());
+            JsonArray pmArr = new JsonArray();
+            report.postMixinPatchTargets().forEach(pmArr::add);
+            root.add("post_mixin_patch_targets", pmArr);
             root.addProperty("total_refs_checked", report.totalRefsChecked());
             root.addProperty("total_issues", report.issues().size());
             root.addProperty("unique_issue_targets", grouped.size());
@@ -411,13 +507,19 @@ public final class CrossClassReferenceVerifier {
                 o.addProperty("count", list.size());
                 o.addProperty("detail", list.get(0).detail());
                 JsonArray callers = new JsonArray();
-                Set<String> uniqCallers = new LinkedHashSet<>();
+                Set<String> allCallers = new LinkedHashSet<>();
                 for (Issue is : list) {
-                    uniqCallers.add(is.callerClass() + "#" + is.callerMethod());
-                    if (uniqCallers.size() >= 10) break;
+                    allCallers.add(is.callerClass() + "#" + is.callerMethod());
                 }
-                uniqCallers.forEach(callers::add);
-                o.add("sample_callers", callers);
+                allCallers.forEach(callers::add);
+                o.add("callers", callers);
+                JsonArray sampleCallers = new JsonArray();
+                int sampleCount = 0;
+                for (String c : allCallers) {
+                    sampleCallers.add(c);
+                    if (++sampleCount >= 10) break;
+                }
+                o.add("sample_callers", sampleCallers);
                 arr.add(o);
             }
             root.add("grouped_issues", arr);
@@ -433,6 +535,7 @@ public final class CrossClassReferenceVerifier {
             sb.append("unpatched_vanilla_scanned=").append(report.unpatchedVanillaScanned()).append('\n');
             sb.append("added_mc_scanned=").append(report.addedMcScanned()).append('\n');
             sb.append("forge_universal_scanned=").append(report.forgeUniversalScanned()).append('\n');
+            sb.append("post_mixin_patch_targets=").append(report.postMixinPatchTargets()).append('\n');
             sb.append("total_refs_checked=").append(report.totalRefsChecked()).append('\n');
             sb.append("total_issues=").append(report.issues().size()).append(" (unique_targets=").append(grouped.size()).append(")\n");
             sb.append("by_kind=").append(byKind).append('\n');

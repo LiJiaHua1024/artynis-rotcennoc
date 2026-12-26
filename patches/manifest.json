@@ -10,9 +10,9 @@
     "added_classes": 8,
     "affected_classes": 778,
     "modified_vanilla_methods": 1757,
-    "replace_methods": 1634,
-    "conflict_methods": 123,
-    "added_methods": 976,
+    "replace_methods": 1630,
+    "conflict_methods": 127,
+    "added_methods": 977,
     "access_transformers": 457,
     "coremod_scripts": 4,
     "runtime_enum_extender_classes": 12,
@@ -6087,6 +6087,16 @@
           "hunk_ids": [
             "patches/net/minecraft/client/gui/screens/worldselection/WorldSelectionList.java.patch#1"
           ]
+        },
+        {
+          "srg": "access$100",
+          "inter": "access$100",
+          "desc_moj": "(Lnet/minecraft/client/gui/screens/worldselection/WorldSelectionList;DD)Lnet/minecraft/client/gui/components/AbstractSelectionList$Entry;",
+          "desc_inter": "(Lnet/minecraft/class_528;DD)Lnet/minecraft/class_350$class_351;",
+          "kind": "synthetic",
+          "source": "patch",
+          "action": "add",
+          "hunk_ids": []
         }
       ]
     },
@@ -36863,7 +36873,7 @@
           "desc_inter": "(Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;)V",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -36891,7 +36901,7 @@
           "desc_inter": "(Lnet/minecraft/class_1842;Lnet/minecraft/class_1792;Lnet/minecraft/class_1842;)V",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -44125,7 +44135,7 @@
           "desc_inter": "(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 6,
           "forge_returns": 6,
           "hunk_ids": [
@@ -44168,7 +44178,7 @@
           "desc_inter": "(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -47700,6 +47710,9 @@
     {
       "moj": "net/minecraft/world/level/storage/loot/LootDataManager",
       "inter": "net/minecraft/class_60",
+      "superseded_vanilla_methods": [
+        "method_51195(Lnet/minecraft/class_8490;Ljava/util/Map;Lnet/minecraft/class_2960;Lcom/google/gson/JsonElement;)V"
+      ],
       "methods": [
         {
           "srg": "lambda$scheduleElementParse$4",
