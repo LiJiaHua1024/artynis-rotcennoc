@@ -16,6 +16,8 @@ import org.objectweb.asm.*;
 import org.objectweb.asm.tree.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.MixinEnvironment;
+import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -85,10 +87,22 @@ public final class CrossClassReferenceVerifier {
         Map<String, byte[]> effectivePatchedByDot = new HashMap<>(patchedByDot);
         List<String> appliedPostMixinTargets = new ArrayList<>();
         Set<String> patchMixinTargets = discoverPatchMixinTargetInternals(launcher.getTargetClassLoader());
-        for (String targetInter : patchMixinTargets) {
-            String dot = targetInter.replace('/', '.');
-            byte[] postMixin = launcher.getClassByteArray(dot, true);
-            if (postMixin != null) {
+        if (!patchMixinTargets.isEmpty()) {
+            Object activeTransformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+            if (!(activeTransformer instanceof IMixinTransformer mixinTransformer)) {
+                throw new IllegalStateException("Active Mixin transformer unavailable during CrossClassReferenceVerifier: " + activeTransformer);
+            }
+            for (String targetInter : patchMixinTargets) {
+                String dot = targetInter.replace('/', '.');
+                byte[] preMixin = effectivePatchedByDot.get(dot);
+                if (preMixin == null) {
+                    preMixin = launcher.getClassByteArray(dot, true);
+                }
+                if (preMixin == null) continue;
+                byte[] postMixin = mixinTransformer.transformClassBytes(dot, dot, preMixin);
+                if (postMixin == null) {
+                    throw new IllegalStateException("Mixin transformer returned null bytecode for " + dot);
+                }
                 effectivePatchedByDot.put(dot, postMixin);
                 appliedPostMixinTargets.add(targetInter);
             }
@@ -507,15 +521,20 @@ public final class CrossClassReferenceVerifier {
                 o.addProperty("count", list.size());
                 o.addProperty("detail", list.get(0).detail());
                 JsonArray callers = new JsonArray();
-                Set<String> allCallers = new LinkedHashSet<>();
+                JsonObject callerCountsObj = new JsonObject();
+                Map<String, Integer> callerCounts = new LinkedHashMap<>();
                 for (Issue is : list) {
-                    allCallers.add(is.callerClass() + "#" + is.callerMethod());
+                    callerCounts.merge(is.callerClass() + "#" + is.callerMethod(), 1, Integer::sum);
                 }
-                allCallers.forEach(callers::add);
+                callerCounts.forEach((c, cnt) -> {
+                    callers.add(c);
+                    callerCountsObj.addProperty(c, cnt);
+                });
                 o.add("callers", callers);
+                o.add("caller_counts", callerCountsObj);
                 JsonArray sampleCallers = new JsonArray();
                 int sampleCount = 0;
-                for (String c : allCallers) {
+                for (String c : callerCounts.keySet()) {
                     sampleCallers.add(c);
                     if (++sampleCount >= 10) break;
                 }

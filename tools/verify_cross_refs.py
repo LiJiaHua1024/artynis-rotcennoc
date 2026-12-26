@@ -53,8 +53,9 @@ CATEGORY_DESCRIPTIONS = {
         "absent on Linux/Windows per Mojang OS library rules)."
     ),
     "server_forge_client_pkg": (
-        "Forge client-only classes under net/minecraftforge/client/** referencing client-only Minecraft classes "
-        "or members inherited from missing client superclasses; never loaded on dedicated server (present identically on real Forge server)."
+        "Forge client-only classes (net/minecraftforge/client/**, ForgeSnapshotsModClient, "
+        "ForgeSpawnEggItem$ColorRegisterHandler) referencing client-only Minecraft classes or members inherited "
+        "from missing client superclasses; never loaded on dedicated server (identical on real Forge server)."
     ),
     "server_forge_client_fluid_ext": (
         "ForgeMod$2$1#getTintColor (IClientFluidTypeExtensions) -> BiomeColors (class_1163); only invoked by "
@@ -69,8 +70,21 @@ CATEGORY_DESCRIPTIONS = {
         "overload used by ConnectScreen/ServerStatusPinger (server calls checkIPv6(InetAddress))."
     ),
     "server_forge_dist_guarded_gui": (
-        "PlayMessages$OpenContainer#lambda$handle$* -> MenuScreens/MenuAccess; guarded by "
+        "PlayMessages$OpenContainer#lambda$handle$* -> MenuScreens/MenuAccess/LocalPlayer/Minecraft; guarded by "
         "DistExecutor.unsafeRunWhenOn(Dist.CLIENT, ...), never executed on dedicated server."
+    ),
+    "server_forge_client_network_handlers": (
+        "Client-only network send/receive paths (PlayMessages$SpawnEntity#lambda$handle$1, "
+        "PacketDistributor#lambda$clientToServer$4, SimpleChannel#sendToServer, ConfigSync#receiveSyncedConfig) "
+        "referencing Minecraft/ClientLevel/ClientPacketListener; never invoked on dedicated server."
+    ),
+    "server_forge_logical_sided_client": (
+        "LogicalSidedProvider#lambda$static$0 (CLIENTWORLD provider) -> Minecraft (class_310); only invoked when "
+        "LogicalSide == CLIENT."
+    ),
+    "server_forge_client_config_screen": (
+        "MinecraftForge#lambda$registerConfigScreen$0 -> Screen (class_437); ModListScreen Config button factory, "
+        "only invoked on physical client."
     ),
     "server_vanilla_client_recipe_book": (
         "RecipeBookMenu#getRecipeBookCategories (class_1729) -> RecipeBookCategories (class_314); client-only "
@@ -202,7 +216,10 @@ def classify_caller(
         return None
 
     if source_group == "forge_universal":
-        if caller_class.startswith("net/minecraftforge/client/"):
+        if caller_class.startswith("net/minecraftforge/client/") or caller_class in {
+            "net/minecraftforge/forge/snapshots/ForgeSnapshotsModClient",
+            "net/minecraftforge/common/ForgeSpawnEggItem$ColorRegisterHandler",
+        }:
             if kind == "MISSING_CLASS":
                 return "server_forge_client_pkg"
             if kind in ("MISSING_FIELD", "MISSING_METHOD"):
@@ -254,9 +271,38 @@ def classify_caller(
                 "net/minecraft/class_3929",
                 "net/minecraft/class_3929$class_3930",
                 "net/minecraft/class_3936",
+                "net/minecraft/class_746",
+                "net/minecraft/class_310",
             }
         ):
             return "server_forge_dist_guarded_gui"
+
+        if kind == "MISSING_CLASS" and (
+            (caller_class == "net/minecraftforge/network/PlayMessages$SpawnEntity"
+             and caller_method.startswith("lambda$handle$")
+             and target == "net/minecraft/class_638")
+            or (caller == "net/minecraftforge/network/PacketDistributor#lambda$clientToServer$4(Lnet/minecraft/class_2596;)V"
+                and target in {"net/minecraft/class_634", "net/minecraft/class_310"})
+            or (caller == "net/minecraftforge/network/simple/SimpleChannel#sendToServer(Ljava/lang/Object;)V"
+                and target in {"net/minecraft/class_634", "net/minecraft/class_310"})
+            or (caller == "net/minecraftforge/network/ConfigSync#receiveSyncedConfig(Lnet/minecraftforge/network/HandshakeMessages$S2CConfigData;Ljava/util/function/Supplier;)V"
+                and target == "net/minecraft/class_310")
+        ):
+            return "server_forge_client_network_handlers"
+
+        if (
+            kind == "MISSING_CLASS"
+            and caller == "net/minecraftforge/common/util/LogicalSidedProvider#lambda$static$0(Ljava/util/function/Supplier;)Ljava/util/Optional;"
+            and target == "net/minecraft/class_310"
+        ):
+            return "server_forge_logical_sided_client"
+
+        if (
+            kind == "MISSING_CLASS"
+            and caller == "net/minecraftforge/common/MinecraftForge#lambda$registerConfigScreen$0(Ljava/util/function/Function;Lnet/minecraft/class_310;Lnet/minecraft/class_437;)Lnet/minecraft/class_437;"
+            and target == "net/minecraft/class_437"
+        ):
+            return "server_forge_client_config_screen"
 
         return None
 
@@ -293,14 +339,15 @@ def classify_side(side: str, report: dict, client_missing_classes: set[str]) -> 
             unclassified.append({**item, "reason": "empty_callers"})
             continue
 
-        matched_cats: set[str] = set()
+        caller_counts: dict[str, int] = item.get("caller_counts") or {}
         bad_callers: list[str] = []
+        matched_by_cat: Counter[str] = Counter()
         for caller in callers:
             cat = classify_caller(side, source_group, kind, target, caller, client_missing_classes)
             if cat is None:
                 bad_callers.append(caller)
             else:
-                matched_cats.add(cat)
+                matched_by_cat[cat] += caller_counts.get(caller, 1)
 
         if bad_callers:
             unclassified.append({
@@ -312,10 +359,9 @@ def classify_side(side: str, report: dict, client_missing_classes: set[str]) -> 
                 "unclassified_callers": bad_callers[:20],
             })
         else:
-            # Attribute full count to the matched category (sorted primary if multiple unreachable rules share a target)
-            primary_cat = sorted(matched_cats)[0]
-            category_ref_counts[primary_cat] += count
-            category_target_sets.setdefault(primary_cat, set()).add(target)
+            for cat, c_refs in matched_by_cat.items():
+                category_ref_counts[cat] += c_refs
+                category_target_sets.setdefault(cat, set()).add(target)
 
     return {
         "side": side,
