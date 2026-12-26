@@ -36,7 +36,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.ServiceLoader;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -78,10 +77,9 @@ public final class ArtynisFmlBootstrap {
             };
         };
 
-        ICoreModProvider coreModProvider = ServiceLoader
-                .load(ICoreModProvider.class, ArtynisFmlBootstrap.class.getClassLoader())
-                .findFirst()
-                .orElse(null);
+        // Coremods are already applied pre-Mixin by ForgeCoreModEngine in PatchEngine; instantiating
+        // Forge's CoreModProvider would touch ModLauncher's Launcher.INSTANCE.blackboard().
+        ICoreModProvider coreModProvider = null;
 
         // 1. Initialize FMLLoader statics BEFORE anything references FMLEnvironment or VersionInfo
         FMLLoader.initForArtynis(dist, gameDir, versionArgs, coreModProvider, srgToInter);
@@ -105,14 +103,14 @@ public final class ArtynisFmlBootstrap {
             throw new IllegalStateException("Minecraft mod container reported zero origin paths");
         }
 
-        SecureJar mcJar = SecureJar.from(mcPaths.toArray(Path[]::new));
+        SecureJar mcJar = ZipSecureJar.from(mcPaths.get(0), "minecraft");
         ModFile mcModFile = new ModFile(
                 mcJar,
                 new ArtynisModProvider("minecraft", false),
                 ArtynisFmlBootstrap::buildMinecraftModFileInfo
         );
 
-        SecureJar forgeJar = SecureJar.from(remappedForgeUniversalJar);
+        SecureJar forgeJar = ZipSecureJar.from(remappedForgeUniversalJar, "forge");
         ModFile forgeModFile = new ModFile(
                 forgeJar,
                 new ArtynisModProvider("forge", true),
@@ -200,7 +198,9 @@ public final class ArtynisFmlBootstrap {
             }
             Path root = modFile.getSecureJar().getRootPath();
             try (Stream<Path> walk = Files.walk(root)) {
-                walk.filter(Files::isRegularFile).forEach(pathConsumer);
+                walk.filter(Files::isRegularFile)
+                        .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
+                        .forEach(pathConsumer);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to scan mod file " + modFile.getFilePath(), e);
             }
