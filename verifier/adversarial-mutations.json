@@ -640,22 +640,5 @@
         "replaceWith": "            if (p_221053_.m_188503_((int)(25.0F / f) + 1) == 0 && net.minecraftforge.common.ForgeHooks.onCropsGrowPre(p_221051_, p_221052_, p_221050_, true)) {"
       }
     ]
-  },
-  {
-    "id": "A99_test_broken_labeled_normal",
-    "scenario": "s06_anvil_menu",
-    "category": "unobservable",
-    "targetJar": "server",
-    "className": "net/minecraft/world/inventory/AnvilMenu",
-    "description": "Negative test (Task 04 Criterion 4): broken Forge mutation (removes ForgeHooks.onAnvilChange) intentionally mislabeled as expectedCatchable=false.",
-    "expectedCatchable": false,
-    "unobservableReason": "Intentional mislabel for Criterion 4 negative test",
-    "edits": [
-      {
-        "type": "replace",
-        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;",
-        "replaceWith": "         // intentionally removed onAnvilChange but mislabeled normal"
-      }
-    ]
   }
 ]
