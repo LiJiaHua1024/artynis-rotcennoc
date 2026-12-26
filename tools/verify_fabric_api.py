@@ -165,6 +165,7 @@ def run_single_audit(
     if with_engine:
         cmd.extend([
             f"-Dartynis.cache.dir={CACHE}",
+            f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
             f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
             f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
             "-Dartynis.audit.collectAll=true",

@@ -16,6 +16,7 @@ tasks.register('verifierSetup', JavaExec) {
     group = 'verification'
     description = 'Install Forge 47.4.32 into verifier/.cache and build testmods + harness'
     dependsOn tasks.named('jar')
+    workingDir = rootProject.projectDir
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
     args 'setup'
@@ -26,6 +27,7 @@ tasks.register('verifierRun', JavaExec) {
     group = 'verification'
     description = 'Run any VerifierSuiteMain subcommand via -PverifierArgs="..."'
     dependsOn tasks.named('jar')
+    workingDir = rootProject.projectDir
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
     systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
@@ -42,6 +44,7 @@ tasks.register('verifyAll', JavaExec) {
     group = 'verification'
     description = 'Run all verifier criteria (default parallel=1; pass -PallowLocalFull=true when running locally)'
     dependsOn tasks.named('test'), tasks.named('jar')
+    workingDir = rootProject.projectDir
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
     systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
