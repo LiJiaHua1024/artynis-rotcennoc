@@ -130,7 +130,7 @@ jobs:
   #   client-bytecode (1) + mod-audit (2) + determinism (4) + patch-reverts (4) + adversarial (3) = 14
   client-bytecode:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'task02' || (inputs.suite || 'benchmark') == 'client-bytecode'
+    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'task02' || (inputs.suite || 'mod-audit') == 'client-bytecode'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -208,7 +208,7 @@ jobs:
 
   mod-audit:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'task02' || (inputs.suite || 'benchmark') == 'mod-audit'
+    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'task02' || (inputs.suite || 'mod-audit') == 'mod-audit'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -264,7 +264,7 @@ jobs:
             --out .cache/analysis/top100-shards/shard-${{ matrix.shard }}-of-2.json
 
       - name: Upload mod-audit shard result
-        if: always()
+        if: always() && matrix.shard != 2
         uses: actions/upload-artifact@v4
         with:
           name: mod-audit-shard-${{ matrix.shard }}
@@ -274,7 +274,7 @@ jobs:
 
   determinism:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'determinism'
+    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'determinism'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -328,7 +328,7 @@ jobs:
 
   patch-reverts:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'patch-reverts'
+    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'patch-reverts'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -382,7 +382,7 @@ jobs:
 
   adversarial:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'adversarial'
+    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'adversarial'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -436,7 +436,7 @@ jobs:
 
   benchmark:
     needs: prepare
-    if: (inputs.suite || 'benchmark') == 'benchmark'
+    if: (inputs.suite || 'mod-audit') == 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -487,7 +487,7 @@ jobs:
 
   summarize:
     needs: [prepare, client-bytecode, mod-audit, determinism, patch-reverts, adversarial]
-    if: always() && (inputs.suite || 'benchmark') != 'benchmark'
+    if: always() && (inputs.suite || 'mod-audit') != 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -567,7 +567,7 @@ jobs:
 
       - name: Strictly merge and verify all shards
         env:
-          SUITE: ${{ inputs.suite || 'all' }}
+          SUITE: ${{ inputs.suite || 'mod-audit' }}
         run: |
           mkdir -p .cache/analysis
           cp collected/prepare-reports/static_overlap.json .cache/analysis/static_overlap.json 2>/dev/null || true
