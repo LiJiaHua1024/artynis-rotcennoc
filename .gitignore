@@ -1,0 +1,20 @@
+# Build output
+build/
+.gradle/
+out/
+
+# Downloaded Minecraft, Forge and mod files, and game run directories
+.cache/
+run/
+run-*/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# IDE and logs
+.idea/
+.vscode/
+*.iml
+*.log

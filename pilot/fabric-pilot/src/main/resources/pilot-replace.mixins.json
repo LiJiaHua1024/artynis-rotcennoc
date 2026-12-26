@@ -1,0 +1,21 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.artynis.pilot.replace.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "plugin": "dev.artynis.pilot.replace.PilotReplaceMixinPlugin",
+  "priority": 0,
+  "mixins": [
+    "S1LivingEntityReplaceAnchorMixin",
+    "S2ServerPlayerGameModeReplaceAnchorMixin",
+    "S3ItemStackReplaceAnchorMixin",
+    "S3HolderReplaceAnchorMixin",
+    "S4ExplosionReplaceAnchorMixin"
+  ],
+  "client": [
+    "S5ChatScreenReplaceAnchorMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

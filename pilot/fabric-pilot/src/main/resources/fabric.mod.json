@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "id": "pilot_fabric",
+  "version": "${version}",
+  "name": "Artynis Pilot Fabric",
+  "description": "Pilot comparison of Replace vs Insert strategies for tasks/01-pilot.md",
+  "authors": ["Artynis"],
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "preLaunch": [
+      "dev.artynis.pilot.replace.PilotPreLaunch"
+    ],
+    "main": [
+      "dev.artynis.pilot.runner.PilotFabricRunner"
+    ],
+    "client": [
+      "dev.artynis.pilot.runner.PilotFabricClientRunner"
+    ]
+  },
+  "mixins": [
+    "pilot-replace.mixins.json",
+    "pilot-insert.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "1.20.1",
+    "java": ">=17",
+    "fabric-api": "*"
+  }
+}

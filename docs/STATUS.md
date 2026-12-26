@@ -1,0 +1,29 @@
+# 当前状态
+
+更新：2026-12-26
+
+- 阶段 0 试路：过关。审阅见 `reports/01-pilot-review.md`
+- 下一步，可以同时做，各用一个会话：
+  - `tasks/02-patch-engine.md`（阶段 1 第一段）
+  - `tasks/03-verifier.md`（阶段 2）
+- 执行者：Gemini 4 Neon
+- 还没有初始化 Git，没有 GitHub 仓库
+
+## 两个会话同时进行时
+
+- 02 只写 `kernel/`、`patches/`、`tools/`；03 只写 `verifier/`、`testmods/`
+- 各自只更新下面自己那一行
+- 两边都要启动游戏，同时运行的实例合计不超过 6 个
+
+## 进度
+
+- 任务 02：未开始
+- 任务 03：未开始
+
+## 等待决定
+
+无
+
+## 给云端执行者
+
+Gemini Work 看不到本机 E 盘，云端能否启动 Minecraft 也没测过。用它之前，仓库要先推到 GitHub，这一步需要用户授权。
