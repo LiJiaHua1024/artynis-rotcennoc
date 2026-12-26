@@ -379,6 +379,50 @@ public final class VerifierAgent {
         return stats;
     }
 
+    /** Diagnostic helper to read private fields on Minecraft internals via agent module-open. */
+    public static Map<String, String> inspectFields(Object target, Set<String> typeOrNameHints) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (target == null) {
+            return out;
+        }
+        for (Class<?> cur = target.getClass(); cur != null && cur != Object.class; cur = cur.getSuperclass()) {
+            openModuleForField(cur);
+            for (Field f : cur.getDeclaredFields()) {
+                try {
+                    f.setAccessible(true);
+                    Object v = f.get(target);
+                    String key = cur.getSimpleName() + "." + f.getName() + "(" + f.getType().getSimpleName() + ")";
+                    if (typeOrNameHints.isEmpty() || typeOrNameHints.contains(f.getName())
+                            || typeOrNameHints.contains(f.getType().getSimpleName())) {
+                        if (v instanceof java.util.Map<?, ?> m) {
+                            out.put(key, "Map(size=" + m.size() + ")");
+                        } else if (v instanceof java.util.Collection<?> c) {
+                            out.put(key, "Collection(size=" + c.size() + ")");
+                        } else {
+                            out.put(key, String.valueOf(v));
+                        }
+                    }
+                } catch (Throwable t) {
+                    out.put(f.getName(), "ERR:" + t);
+                }
+            }
+        }
+        return out;
+    }
+
+    public static Object readFieldByTypeOrName(Object target, String nameOrSimpleType) throws Exception {
+        for (Class<?> cur = target.getClass(); cur != null && cur != Object.class; cur = cur.getSuperclass()) {
+            openModuleForField(cur);
+            for (Field f : cur.getDeclaredFields()) {
+                if (f.getName().equals(nameOrSimpleType) || f.getType().getSimpleName().equals(nameOrSimpleType)) {
+                    f.setAccessible(true);
+                    return f.get(target);
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Temporarily instruments the specified loaded classes with {@code CoverageRuntime.hit(id)}
      * entry probes using JVMTI {@code retransformClasses}. Returns the list of actually instrumented

@@ -329,8 +329,22 @@ public final class VerifierHarnessMod {
             s09Probe.addProperty("unloaded", unload.evicted());
             s09Probe.addProperty("unloadTicks", unload.ticks());
             s09Probe.addProperty("unloadMs", unload.elapsedMs());
+            s09Probe.addProperty("chunkNowNullAtEnd", unload.chunkNowWasNull());
             s09Probe.addProperty("beforeBeRemoved", beforeBe != null && beforeBe.isRemoved());
             s09Probe.addProperty("newInstance", unload.newInstance());
+            s09Probe.addProperty("levelNoSave", level.noSave());
+            s09Probe.addProperty("forcedChunksCount", level.getForcedChunks().size());
+            s09Probe.addProperty("s09InForcedChunks",
+                    level.getForcedChunks().contains(net.minecraft.world.level.ChunkPos.asLong(
+                            Scenarios.S09_BE_POS.getX() >> 4, Scenarios.S09_BE_POS.getZ() >> 4)));
+            try {
+                Method inspM = agentCls.getMethod("inspectFields", Object.class, Set.class);
+                Map<String, String> cmFields = (Map<String, String>) inspM.invoke(
+                        null, level.getChunkSource().chunkMap, Set.of());
+                s09Probe.add("chunkMapFields", new GsonBuilder().create().toJsonTree(cmFields));
+            } catch (Throwable t) {
+                s09Probe.addProperty("chunkMapInspectErr", t.toString());
+            }
             if (unload.reloadedBlockEntity() instanceof TestBlockEntity tbe) {
                 s09Probe.addProperty("reloadedVanillaVal", tbe.getVanillaVal());
                 s09Probe.addProperty("reloadedNote", tbe.getPersistentData().getString("verifier_note"));

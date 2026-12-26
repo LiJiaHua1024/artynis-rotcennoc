@@ -139,7 +139,9 @@ public final class BytecodeUtils {
 
         List<String> fields = new ArrayList<>();
         for (FieldNode fn : cn.fields) {
-            fields.add(fn.name + ":" + fn.desc + ":" + fn.access + ":" + Objects.toString(fn.value, ""));
+            // JVMTI ClassFileReconstituter can differ on ConstantValue / internal field access bits;
+            // redefineClasses cannot mutate field metadata anyway, so hash field identity + all method bodies.
+            fields.add(fn.name + ":" + fn.desc);
         }
         Collections.sort(fields);
         for (String f : fields) {
@@ -149,7 +151,7 @@ public final class BytecodeUtils {
         List<MethodNode> methods = new ArrayList<>(cn.methods);
         methods.sort((a, b) -> methodSig(a).compareTo(methodSig(b)));
         for (MethodNode mn : methods) {
-            sb.append("M:").append(mn.name).append(mn.desc).append(":").append(mn.access).append('\n');
+            sb.append("M:").append(mn.name).append(mn.desc).append(":").append(mn.access & 0xFFFF).append('\n');
             sb.append(methodBodySignature(mn)).append('\n');
         }
         return sha256Hex(sb.toString().getBytes(StandardCharsets.UTF_8));
@@ -166,9 +168,9 @@ public final class BytecodeUtils {
         if (!Objects.equals(e.superName, a.superName)) return "super " + e.superName + " vs " + a.superName;
         if (!Objects.equals(e.interfaces, a.interfaces)) return "interfaces " + e.interfaces + " vs " + a.interfaces;
         Map<String, String> ef = new LinkedHashMap<>();
-        for (FieldNode f : e.fields) ef.put(f.name, f.desc + ":" + f.access + ":" + Objects.toString(f.value, ""));
+        for (FieldNode f : e.fields) ef.put(f.name, f.desc);
         Map<String, String> af = new LinkedHashMap<>();
-        for (FieldNode f : a.fields) af.put(f.name, f.desc + ":" + f.access + ":" + Objects.toString(f.value, ""));
+        for (FieldNode f : a.fields) af.put(f.name, f.desc);
         if (!ef.equals(af)) return "fields differ";
         Map<String, MethodNode> em = new LinkedHashMap<>();
         for (MethodNode m : e.methods) em.put(methodSig(m), m);
@@ -178,7 +180,9 @@ public final class BytecodeUtils {
         for (String sig : em.keySet()) {
             MethodNode m1 = em.get(sig);
             MethodNode m2 = am.get(sig);
-            if (m1.access != m2.access) return "method access " + sig + ": " + m1.access + " vs " + m2.access;
+            if ((m1.access & 0xFFFF) != (m2.access & 0xFFFF)) {
+                return "method access " + sig + ": " + m1.access + " vs " + m2.access;
+            }
             String b1 = methodBodySignature(m1);
             String b2 = methodBodySignature(m2);
             if (!b1.equals(b2)) {

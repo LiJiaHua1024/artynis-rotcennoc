@@ -293,7 +293,7 @@ public final class DaemonServer {
         // Warm-load all scenarios cleanly first so every class referenced by any scenario is loaded in JVM
         for (String scen : Scenarios.ALL) {
             WorldResetter.resetBeforeScenario(server, level, seed, scen);
-            runScenarioSinglePass(scen, scratchDir.resolve("warmup"), seed, "coverage-warmup");
+            runScenarioSinglePass(scen, scratchDir.resolve("warmup"), seed, "coverage-warmup", false);
         }
         WorldResetter.resetAfterRun(server, level, seed);
 
@@ -311,7 +311,7 @@ public final class DaemonServer {
                 WorldResetter.resetBeforeScenario(server, level, seed, scen);
                 mBeginRecording.invoke(null);
                 try {
-                    runScenarioSinglePass(scen, scratchDir.resolve("profile"), seed, "coverage-profile");
+                    runScenarioSinglePass(scen, scratchDir.resolve("profile"), seed, "coverage-profile", false);
                 } finally {
                     List<String> hits = (List<String>) mEndRecording.invoke(null);
                     Set<String> hitSet = new LinkedHashSet<>(hits);
@@ -379,7 +379,7 @@ public final class DaemonServer {
         for (String scen : scenarios) {
             WorldResetter.resetBeforeScenario(server, level, seed, scen);
             long s0 = System.nanoTime();
-            runScenarioSinglePass(scen, traceDir, seed, side);
+            runScenarioSinglePass(scen, traceDir, seed, side, true);
             perScen.addProperty(scen, (System.nanoTime() - s0) / 1_000_000.0);
         }
         WorldResetter.resetAfterRun(server, level, seed);
@@ -520,12 +520,17 @@ public final class DaemonServer {
         boolean scenarioThrewError = false;
         String crashDetail = "";
         JsonObject mutScenMs = new JsonObject();
+        boolean s09NeedsRestart = false;
         try {
             for (String scen : targetScenarios) {
                 WorldResetter.resetBeforeScenario(server, level, seed, scen);
                 long s0 = System.nanoTime();
-                ScenarioRunOutcome out = runScenarioSinglePass(scen, mutatedTraceDir, seed, side);
+                ScenarioRunOutcome out = runScenarioSinglePass(scen, mutatedTraceDir, seed, side, true);
                 mutScenMs.addProperty(scen, (System.nanoTime() - s0) / 1_000_000.0);
+                if (out.needsRestart) {
+                    s09NeedsRestart = true;
+                    break;
+                }
                 if (out.crashed) {
                     scenarioCrashed = true;
                     crashDetail = out.errorText;
@@ -575,6 +580,11 @@ public final class DaemonServer {
 
         WorldResetter.resetAfterRun(server, level, seed);
 
+        if (s09NeedsRestart) {
+            return needsRestartResp("save-reload scenario requires fresh JVM restart",
+                    allChangedMethodKeys, targetScenarios);
+        }
+
         // Layer 3: Post-revert self-comparison trace collection (client compares against baseline with CompareMain)
         double runRevertCheckMs = 0.0;
         if (verifyRevertSelfCheck && !scenarioThrewError && req.has("revertTraceDir")) {
@@ -583,7 +593,7 @@ public final class DaemonServer {
             long tRev0 = System.nanoTime();
             for (String scen : targetScenarios) {
                 WorldResetter.resetBeforeScenario(server, level, seed, scen);
-                runScenarioSinglePass(scen, revertTraceDir, seed, "forge-server");
+                runScenarioSinglePass(scen, revertTraceDir, seed, "forge-server", true);
             }
             WorldResetter.resetAfterRun(server, level, seed);
             runRevertCheckMs = (System.nanoTime() - tRev0) / 1_000_000.0;
@@ -638,14 +648,15 @@ public final class DaemonServer {
         return ordered;
     }
 
-    private record ScenarioRunOutcome(boolean crashed, boolean threwError, String errorText) {
+    private record ScenarioRunOutcome(boolean crashed, boolean threwError, boolean needsRestart, String errorText) {
     }
 
-    private ScenarioRunOutcome runScenarioSinglePass(String name, Path outDir, long seed, String side)
+    private ScenarioRunOutcome runScenarioSinglePass(String name, Path outDir, long seed, String side,
+                                                     boolean requireFreshS09Reload)
             throws IOException {
         Files.createDirectories(outDir);
         if (SAVE_RELOAD.equals(name)) {
-            return runS09SaveUnloadReload(outDir, seed, side);
+            return runS09SaveUnloadReload(outDir, seed, side, requireFreshS09Reload);
         }
         Path traceFile = outDir.resolve(name + ".jsonl");
         try (ScenarioContext ctx = ScenarioContext.openTrace(server, traceFile, name, seed, side)) {
@@ -653,18 +664,19 @@ public final class DaemonServer {
             try {
                 Scenarios.runMain(name, server, level, ctx, seed);
                 ctx.complete();
-                return new ScenarioRunOutcome(false, false, "");
+                return new ScenarioRunOutcome(false, false, false, "");
             } catch (Throwable t) {
                 LOGGER.error("Scenario {} crashed in daemon", name, t);
                 ctx.crash(t);
-                return new ScenarioRunOutcome(true, t instanceof Error, t.toString());
+                return new ScenarioRunOutcome(true, t instanceof Error, false, t.toString());
             } finally {
                 TraceLogAppender.unbind();
             }
         }
     }
 
-    private ScenarioRunOutcome runS09SaveUnloadReload(Path outDir, long seed, String side) throws IOException {
+    private ScenarioRunOutcome runS09SaveUnloadReload(Path outDir, long seed, String side,
+                                                      boolean requireFreshReload) throws IOException {
         Path stageFile = outDir.resolve(SAVE_RELOAD + ".phase1.stage");
         Path traceFile = outDir.resolve(SAVE_RELOAD + ".jsonl");
         Files.deleteIfExists(stageFile);
@@ -684,7 +696,7 @@ public final class DaemonServer {
                     crashCtx.crash(t);
                 }
                 Files.deleteIfExists(stageFile);
-                return new ScenarioRunOutcome(true, t instanceof Error, t.toString());
+                return new ScenarioRunOutcome(true, t instanceof Error, false, t.toString());
             } finally {
                 TraceLogAppender.unbind();
             }
@@ -692,11 +704,11 @@ public final class DaemonServer {
 
         // True chunk unload & disk reload (with TraceLogAppender unbound, matching real restart)
         WorldResetter.UnloadStats unload = WorldResetter.unloadAndReloadS09Chunk(server, level, beforeBe);
-        if (!unload.evicted() || !unload.newInstance()) {
+        if (requireFreshReload && (!unload.evicted() || !unload.newInstance())) {
             Files.deleteIfExists(stageFile);
-            throw new IllegalStateException("s09 chunk unload did not produce a fresh disk-reloaded BlockEntity "
-                    + "(evicted=" + unload.evicted() + ", newInstance=" + unload.newInstance()
-                    + ", ticks=" + unload.ticks() + ")");
+            return new ScenarioRunOutcome(false, false, true,
+                    "s09 chunk did not evict in-process (evicted=" + unload.evicted()
+                            + ", newInstance=" + unload.newInstance() + ")");
         }
 
         try (ScenarioContext ctx = ScenarioContext.openReloadTrace(
@@ -705,11 +717,11 @@ public final class DaemonServer {
             try {
                 Scenarios.runReload(SAVE_RELOAD, server, level, ctx);
                 ctx.complete();
-                return new ScenarioRunOutcome(false, false, "");
+                return new ScenarioRunOutcome(false, false, false, "");
             } catch (Throwable t) {
                 LOGGER.error("Scenario {} reload phase crashed in daemon", SAVE_RELOAD, t);
                 ctx.crash(t);
-                return new ScenarioRunOutcome(true, t instanceof Error, t.toString());
+                return new ScenarioRunOutcome(true, t instanceof Error, false, t.toString());
             } finally {
                 TraceLogAppender.unbind();
             }

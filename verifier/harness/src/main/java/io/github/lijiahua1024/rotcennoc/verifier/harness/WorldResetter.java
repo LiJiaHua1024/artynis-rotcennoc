@@ -99,12 +99,16 @@ public final class WorldResetter {
 
         int ticks = 0;
         boolean evicted = false;
+        boolean chunkNowWasNull = false;
         for (int i = 1; i <= 300; i++) {
             ticks = i;
             level.getChunkSource().tick(() -> true, true);
             drainExecutors(server, level);
             boolean beGone = (beforeBe == null) || beforeBe.isRemoved();
             boolean chunkGone = level.getChunkSource().getChunkNow(cx, cz) == null;
+            if (chunkGone) {
+                chunkNowWasNull = true;
+            }
             if (beGone && chunkGone) {
                 // Run two extra drain passes to ensure pendingUnloads callbacks finish cleanly.
                 for (int extra = 0; extra < 2; extra++) {
@@ -129,11 +133,12 @@ public final class WorldResetter {
         boolean newInstance = afterBe != null && afterBe != beforeBe
                 && (beforeBe == null || beforeBe.isRemoved());
         double elapsedMs = (System.nanoTime() - t0) / 1_000_000.0;
-        return new UnloadStats(evicted, newInstance, ticks, elapsedMs, afterBe);
+        return new UnloadStats(evicted, chunkNowWasNull, newInstance, ticks, elapsedMs, afterBe);
     }
 
     public record UnloadStats(
             boolean evicted,
+            boolean chunkNowWasNull,
             boolean newInstance,
             int ticks,
             double elapsedMs,
