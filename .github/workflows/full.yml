@@ -77,9 +77,11 @@ jobs:
             verifier/.cache/downloads
             verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Build and run unit tests
         run: |
@@ -158,9 +160,9 @@ jobs:
             .cache/mc-assets
             .cache/mods
             .cache/mods-deps
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Install Xvfb and Mesa software renderer
         run: |
@@ -240,9 +242,9 @@ jobs:
             .cache/mc-assets
             .cache/mods
             .cache/mods-deps
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download static_overlap.json from prepare
         uses: actions/download-artifact@v4
@@ -296,9 +298,11 @@ jobs:
             verifier/.cache/downloads
             verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download clean baseline traces
         uses: actions/download-artifact@v4
@@ -348,9 +352,11 @@ jobs:
             verifier/.cache/downloads
             verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download clean baseline traces
         uses: actions/download-artifact@v4
@@ -400,9 +406,11 @@ jobs:
             verifier/.cache/downloads
             verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download clean baseline traces
         uses: actions/download-artifact@v4
@@ -452,9 +460,11 @@ jobs:
             verifier/.cache/downloads
             verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download clean baseline traces
         uses: actions/download-artifact@v4
@@ -505,9 +515,9 @@ jobs:
           path: |
             .cache/downloads
             .cache/mods
-          key: full-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v1-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
 
       - name: Download prepare reports
         uses: actions/download-artifact@v4
