@@ -214,9 +214,25 @@ def dump_fml_bootstrap_javap() -> None:
         "net.minecraftforge.server.ServerLifecycleHooks",
         "net.minecraftforge.internal.ForgeBindings",
         "net.minecraftforge.common.ForgeStatesProvider",
-        "net.minecraftforge.fml.LifecycleEventProvider",
     ]
     run_javap(jars, forge_classes, OUT / "forge_bootstrap_javap.txt", ["-p", "-c"])
+
+    eventbus_classes = [
+        "net.minecraftforge.eventbus.service.ModLauncherService",
+        "net.minecraftforge.eventbus.EventBusEngine",
+        "net.minecraftforge.eventbus.EventSubclassTransformer",
+        "net.minecraftforge.eventbus.EventAccessTransformer",
+        "net.minecraftforge.eventbus.BusBuilderImpl",
+        "net.minecraftforge.eventbus.ModLauncherFactory",
+        "net.minecraftforge.eventbus.ClassLoaderFactory",
+        "net.minecraftforge.eventbus.EventBus",
+        "net.minecraftforge.eventbus.ASMEventHandler",
+        "net.minecraftforge.eventbus.api.EventListenerHelper",
+        "net.minecraftforge.fml.loading.ImmediateWindowHandler",
+        "net.minecraftforge.fml.ModStateManager",
+        "net.minecraftforge.fml.loading.LanguageLoadingProvider",
+    ]
+    run_javap(jars, eventbus_classes, OUT / "eventbus_and_fml_extra_javap.txt", ["-p", "-c"])
 
 
 def dump_fabric_api_hooks() -> None:

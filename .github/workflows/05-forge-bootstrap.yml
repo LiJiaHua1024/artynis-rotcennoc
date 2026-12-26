@@ -61,10 +61,15 @@ jobs:
       - name: Probe Forge internals, coremods, FML, and Fabric hooks
         run: uv run --project tools python tools/probe_forge_internals.py
 
+      - name: Dump real Forge client & server transformed classes and diff launch transforms
+        run: uv run --project tools python tools/dump_real_forge_classes.py
+
       - name: Upload probe dumps (text only, no jars)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: task05-probe
-          path: .cache/probe/*.txt
+          path: |
+            .cache/probe/*.txt
+            .cache/logs/forge_dump_*.log
           retention-days: 3
