@@ -130,7 +130,7 @@ jobs:
   #   client-bytecode (1) + mod-audit (2) + determinism (4) + patch-reverts (4) + adversarial (3) = 14
   client-bytecode:
     needs: prepare
-    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'task02' || (inputs.suite || 'all') == 'client-bytecode'
+    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'task02' || (inputs.suite || 'benchmark') == 'client-bytecode'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -208,7 +208,7 @@ jobs:
 
   mod-audit:
     needs: prepare
-    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'task02' || (inputs.suite || 'all') == 'mod-audit'
+    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'task02' || (inputs.suite || 'benchmark') == 'mod-audit'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -274,7 +274,7 @@ jobs:
 
   determinism:
     needs: prepare
-    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'determinism'
+    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'determinism'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -328,7 +328,7 @@ jobs:
 
   patch-reverts:
     needs: prepare
-    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'patch-reverts'
+    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'patch-reverts'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -382,7 +382,7 @@ jobs:
 
   adversarial:
     needs: prepare
-    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'adversarial'
+    if: (inputs.suite || 'benchmark') == 'all' || (inputs.suite || 'benchmark') == 'verifier' || (inputs.suite || 'benchmark') == 'adversarial'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -436,7 +436,7 @@ jobs:
 
   benchmark:
     needs: prepare
-    if: (inputs.suite || 'all') == 'benchmark'
+    if: (inputs.suite || 'benchmark') == 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -487,7 +487,7 @@ jobs:
 
   summarize:
     needs: [prepare, client-bytecode, mod-audit, determinism, patch-reverts, adversarial]
-    if: always() && (inputs.suite || 'all') != 'benchmark'
+    if: always() && (inputs.suite || 'benchmark') != 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
