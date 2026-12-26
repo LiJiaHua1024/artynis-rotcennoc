@@ -8,6 +8,7 @@
     "LootTableMixin"
   ],
   "client": [
+    "BuiltInRegistriesAccessor",
     "BuiltInRegistriesMixin",
     "MinecraftMixin"
   ],

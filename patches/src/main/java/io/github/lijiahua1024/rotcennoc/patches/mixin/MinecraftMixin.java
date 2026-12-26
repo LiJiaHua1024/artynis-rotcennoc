@@ -81,6 +81,8 @@ public abstract class MinecraftMixin {
 
     @Inject(method = "onGameLoadFinished", at = @At("TAIL"))
     private void artynis$completeClientModLoading(CallbackInfo ci) {
-        ArtynisClientForgeBootstrap.completeClientModLoading((Minecraft) (Object) this);
+        ArtynisClientForgeBootstrap.completeClientModLoading(
+                (Minecraft) (Object) this, BuiltInRegistriesAccessor::artynis$freeze
+        );
     }
 }

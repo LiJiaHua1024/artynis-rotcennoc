@@ -20,6 +20,7 @@ import net.minecraftforge.fml.loading.moddiscovery.ModFileParser;
 import net.minecraftforge.fml.loading.moddiscovery.ModInfo;
 import net.minecraftforge.fml.loading.moddiscovery.NightConfigWrapper;
 import net.minecraftforge.forgespi.coremod.ICoreModProvider;
+import net.minecraftforge.forgespi.language.IConfigurable;
 import net.minecraftforge.forgespi.language.IModInfo;
 import net.minecraftforge.forgespi.locating.IModFile;
 import net.minecraftforge.forgespi.locating.IModProvider;
@@ -28,6 +29,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -165,7 +167,16 @@ public final class ArtynisFmlBootstrap {
         mcMod.set("description", "Minecraft");
         root.set("mods", List.of(mcMod));
         NightConfigWrapper wrapper = new NightConfigWrapper(root);
-        return new ModFileInfo(mf, wrapper, info -> {});
+        try {
+            Constructor<ModFileInfo> ctor = ModFileInfo.class.getDeclaredConstructor(
+                    ModFile.class, IConfigurable.class, Consumer.class
+            );
+            ctor.setAccessible(true);
+            Consumer<Object> noop = info -> {};
+            return ctor.newInstance(mf, wrapper, noop);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to construct synthetic minecraft ModFileInfo", e);
+        }
     }
 
     private static final class ArtynisModProvider implements IModProvider {
