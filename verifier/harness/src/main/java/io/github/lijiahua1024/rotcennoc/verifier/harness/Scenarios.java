@@ -322,12 +322,12 @@ public final class Scenarios {
                     GameType.SURVIVAL, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
                     watchPos, caseName, cancelBreak, expOverride, false, 5, true, true, false);
 
-            // Case C: Survival, full harvest + exp=13 + mineBlock-before-removeBlock ordering
+            // Case C: Survival, full harvest + exp=11 (splits into distinct orbs 7+3+1 so merge cannot happen)
             ItemStack damagedTool = new ItemStack(TestMod.TEST_BREAK_TOOL.get());
             damagedTool.setDamageValue(2);
             runS02Case(level, player, ctx, new BlockPos(204, 100, 200), "C_survival_harvest_order_exp",
                     GameType.SURVIVAL, damagedTool,
-                    watchPos, caseName, cancelBreak, expOverride, false, 13, false, true, false);
+                    watchPos, caseName, cancelBreak, expOverride, false, 11, false, true, false);
 
             // Case D: Survival, canHarvestBlock returns false even with Iron Pickaxe
             runS02Case(level, player, ctx, new BlockPos(206, 100, 200), "D_can_harvest_false_iron_pick",
@@ -1137,12 +1137,22 @@ public final class Scenarios {
         }
 
         List<ExperienceOrb> orbs = new ArrayList<>(level.getEntitiesOfClass(ExperienceOrb.class, box));
-        orbs.sort(Comparator.comparingInt(ExperienceOrb::getValue));
-        JsonArray orbArr = new JsonArray();
+        List<Integer> expandedOrbValues = new ArrayList<>();
         int totalXp = 0;
         for (ExperienceOrb orb : orbs) {
-            orbArr.add(orb.getValue());
-            totalXp += orb.getValue();
+            CompoundTag orbTag = new CompoundTag();
+            orb.saveWithoutId(orbTag);
+            int count = Math.max(1, orbTag.getShort("Count"));
+            int val = orb.getValue();
+            for (int c = 0; c < count; c++) {
+                expandedOrbValues.add(val);
+            }
+            totalXp += val * count;
+        }
+        expandedOrbValues.sort(Integer::compareTo);
+        JsonArray orbArr = new JsonArray();
+        for (int v : expandedOrbValues) {
+            orbArr.add(v);
         }
 
         JsonObject drops = new JsonObject();

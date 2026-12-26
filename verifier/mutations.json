@@ -1,0 +1,743 @@
+[
+  {
+    "id": "P01a_s01_onLivingHurt_call",
+    "scenario": "s01_living_hurt",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert ForgeHooks.onLivingHurt call in LivingEntity.m_6475_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);\n         if (p_21241_ <= 0) return;",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P01b_s01_onLivingHurt_zero_guard",
+    "scenario": "s01_living_hurt",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert early return 'if (p_21241_ <= 0) return;' after onLivingHurt in LivingEntity.m_6475_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);\n         if (p_21241_ <= 0) return;",
+        "replaceWith": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);"
+      }
+    ]
+  },
+  {
+    "id": "P02_s01_onLivingDamage",
+    "scenario": "s01_living_hurt",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert ForgeHooks.onLivingDamage call in LivingEntity.m_6475_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         f1 = net.minecraftforge.common.ForgeHooks.onLivingDamage(this, p_21240_, f1);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P03_s02_onBlockBreakEvent",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert ForgeHooks.onBlockBreakEvent back to vanilla canAttackBlock in ServerPlayerGameMode.m_9280_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      int exp = net.minecraftforge.common.ForgeHooks.onBlockBreakEvent(f_9244_, f_9247_, f_9245_, p_9281_);\n      if (exp == -1) {",
+        "replaceWith": "      int exp = 0;\n      if (!this.f_9245_.m_21205_().m_41720_().m_6777_(blockstate, this.f_9244_, p_9281_, this.f_9245_)) {"
+      }
+    ]
+  },
+  {
+    "id": "P04_s02_onBlockStartBreak",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert onBlockStartBreak check in ServerPlayerGameMode.m_9280_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         } else if (f_9245_.m_21205_().onBlockStartBreak(p_9281_, f_9245_)) {\n            return false;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P05_s02_creative_removeBlock",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert creative branch in ServerPlayerGameMode.m_9280_ back to vanilla playerWillDestroy + removeBlock + destroy",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (this.m_9295_()) {\n               removeBlock(p_9281_, false);\n               return true;",
+        "replaceWith": "            if (this.m_9295_()) {\n               block.m_5707_(this.f_9244_, p_9281_, blockstate, this.f_9245_);\n               boolean cflag = this.f_9244_.m_7471_(p_9281_, false);\n               if (cflag) {\n                  block.m_6786_(this.f_9244_, p_9281_, blockstate);\n               }\n               return true;"
+      }
+    ]
+  },
+  {
+    "id": "P06_s02_canHarvestBlock",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert blockstate.canHarvestBlock back to vanilla player.hasCorrectToolForDrops in ServerPlayerGameMode.m_9280_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               boolean flag1 = blockstate.canHarvestBlock(this.f_9244_, p_9281_, this.f_9245_); // previously player.hasCorrectToolForDrops(blockstate)",
+        "replaceWith": "               boolean flag1 = this.f_9245_.m_36298_(blockstate);"
+      }
+    ]
+  },
+  {
+    "id": "P07_s02_onPlayerDestroyItem",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert ForgeEventFactory.onPlayerDestroyItem call in ServerPlayerGameMode.m_9280_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (itemstack.m_41619_() && !itemstack1.m_41619_())\n                  net.minecraftforge.event.ForgeEventFactory.onPlayerDestroyItem(this.f_9245_, itemstack1, InteractionHand.MAIN_HAND);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P08_s02_mineBlock_removeBlock_order",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert execution order in ServerPlayerGameMode.m_9280_ so block removal runs before itemstack.mineBlock",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               boolean flag1 = blockstate.canHarvestBlock(this.f_9244_, p_9281_, this.f_9245_); // previously player.hasCorrectToolForDrops(blockstate)\n               itemstack.m_41686_(this.f_9244_, blockstate, p_9281_, this.f_9245_);\n               if (itemstack.m_41619_() && !itemstack1.m_41619_())\n                  net.minecraftforge.event.ForgeEventFactory.onPlayerDestroyItem(this.f_9245_, itemstack1, InteractionHand.MAIN_HAND);\n               boolean flag = removeBlock(p_9281_, flag1);",
+        "replaceWith": "               boolean flag1 = blockstate.canHarvestBlock(this.f_9244_, p_9281_, this.f_9245_);\n               boolean flag = removeBlock(p_9281_, flag1);\n               itemstack.m_41686_(this.f_9244_, blockstate, p_9281_, this.f_9245_);\n               if (itemstack.m_41619_() && !itemstack1.m_41619_())\n                  net.minecraftforge.event.ForgeEventFactory.onPlayerDestroyItem(this.f_9245_, itemstack1, InteractionHand.MAIN_HAND);"
+      }
+    ]
+  },
+  {
+    "id": "P09_s02_onDestroyedByPlayer",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert state.onDestroyedByPlayer in ServerPlayerGameMode.removeBlock back to vanilla playerWillDestroy + level.removeBlock",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      boolean removed = state.onDestroyedByPlayer(this.f_9244_, p_180235_1_, this.f_9245_, canHarvest, this.f_9244_.m_6425_(p_180235_1_));",
+        "replaceWith": "      state.m_60734_().m_5707_(this.f_9244_, p_180235_1_, state, this.f_9245_);\n      boolean removed = this.f_9244_.m_7471_(p_180235_1_, false);"
+      }
+    ]
+  },
+  {
+    "id": "P10_s02_popExperience",
+    "scenario": "s02_destroy_block",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Revert Forge popExperience drop in ServerPlayerGameMode.m_9280_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (flag && exp > 0)\n                  blockstate.m_60734_().m_49805_(f_9244_, p_9281_, exp);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P11_s03_ctor3_capNBT",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert this.capNBT assignment in 3-arg ItemStack constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.capNBT = p_41606_;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P12_s03_ctor3_forgeInit",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert this.forgeInit() call in 3-arg ItemStack constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_41587_ = p_41605_;\n      this.forgeInit();",
+        "replaceWith": "      this.f_41587_ = p_41605_;"
+      }
+    ]
+  },
+  {
+    "id": "P13_s03_ctor3_isDamageable",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert item.isDamageable(this) back to vanilla canBeDepleted() in 3-arg ItemStack constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (this.f_41589_.isDamageable(this)) {",
+        "replaceWith": "      if (this.f_41589_.m_41465_()) {"
+      }
+    ]
+  },
+  {
+    "id": "P14_s03_nbtCtor_readForgeCaps",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert reading ForgeCaps NBT in ItemStack(CompoundTag) constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.capNBT = p_41608_.m_128441_(\"ForgeCaps\") ? p_41608_.m_128469_(\"ForgeCaps\") : null;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P15_s03_nbtCtor_forgeInit",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert this.forgeInit() call in ItemStack(CompoundTag) constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.m_41720_().m_142312_(this.f_41590_);\n      }\n      this.forgeInit();",
+        "replaceWith": "         this.m_41720_().m_142312_(this.f_41590_);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P16_s03_nbtCtor_isDamageable",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert getItem().isDamageable(this) back to vanilla canBeDepleted() in ItemStack(CompoundTag) constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.forgeInit();\n\n      if (this.m_41720_().isDamageable(this)) {",
+        "replaceWith": "      this.forgeInit();\n\n      if (this.m_41720_().m_41465_()) {"
+      }
+    ]
+  },
+  {
+    "id": "P17_s03_save_serializeCaps",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert serializeCaps() writing ForgeCaps in ItemStack.m_41739_ (save)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      CompoundTag cnbt = this.serializeCaps();\n      if (cnbt != null && !cnbt.m_128456_()) {\n         p_41740_.m_128365_(\"ForgeCaps\", cnbt);\n      }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P18_s03_copy_serializeCaps",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert passing serializeCaps() in ItemStack.m_41777_ (copy)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         ItemStack itemstack = new ItemStack(this.m_41720_(), this.f_41587_, this.serializeCaps());",
+        "replaceWith": "         ItemStack itemstack = new ItemStack(this.m_41720_(), this.f_41587_);"
+      }
+    ]
+  },
+  {
+    "id": "P19_s03_isSameItemSameTags_caps",
+    "scenario": "s03_itemstack_caps",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert areCapsCompatible check in ItemStack.m_150942_ (isSameItemSameTags)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         return p_150943_.m_41619_() && p_150944_.m_41619_() ? true : Objects.equals(p_150943_.f_41590_, p_150944_.f_41590_) && p_150943_.areCapsCompatible(p_150944_);",
+        "replaceWith": "         return p_150943_.m_41619_() && p_150944_.m_41619_() ? true : Objects.equals(p_150943_.f_41590_, p_150944_.f_41590_);"
+      }
+    ]
+  },
+  {
+    "id": "P20_s03_isEmpty_delegate",
+    "scenario": "s03_itemstack_caps",
+    "category": "unobservable",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert delegate.get() to raw item field in ItemStack.m_41619_ (isEmpty)",
+    "expectedCatchable": false,
+    "unobservableReason": "Forge's field_to_method.js coremod rewrites reads of ItemStack.f_41589_ into ItemStack.m_41720_() (getItem), which calls isEmpty(), causing StackOverflowError during Forge bootstrap before traces can run.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return this == f_41583_ || this.f_41587_ <= 0 || this.delegate.get() == Items.f_41852_;",
+        "replaceWith": "      return this == f_41583_ || this.f_41589_ == Items.f_41852_ || this.f_41587_ <= 0;"
+      }
+    ]
+  },
+  {
+    "id": "P21_s03_getItem_delegate",
+    "scenario": "s03_itemstack_caps",
+    "category": "unobservable",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert delegate.get() to raw item field in ItemStack.m_41720_ (getItem)",
+    "expectedCatchable": false,
+    "unobservableReason": "Without runtime registry substitution re-binding an Item Holder.Reference after stack creation, delegate.get() returns the identical Item object as f_41589_.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return this.m_41619_() ? Items.f_41852_ : this.delegate.get();",
+        "replaceWith": "      return this.m_41619_() ? Items.f_41852_ : this.f_41589_;"
+      }
+    ]
+  },
+  {
+    "id": "P22_s04_position_init",
+    "scenario": "s04_explosion",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert Explosion.position field initialization in constructor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.position = new Vec3(this.f_46013_, this.f_46014_, this.f_46015_);",
+        "replaceWith": "      this.position = null;"
+      }
+    ]
+  },
+  {
+    "id": "P23_s04_onExplosionDetonate",
+    "scenario": "s04_explosion",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert ForgeEventFactory.onExplosionDetonate hunk (#3) in Explosion.m_46061_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P24_s04_canDropFromExplosion",
+    "scenario": "s04_explosion",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert blockstate.canDropFromExplosion hunk (#4) in Explosion.m_46075_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P25_s04_onBlockExploded",
+    "scenario": "s04_explosion",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert blockstate.onBlockExploded hunk (#5) in Explosion.m_46075_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 5
+      }
+    ]
+  },
+  {
+    "id": "P26_s04_getExploder",
+    "scenario": "s04_explosion",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert Explosion.getExploder() return value to null",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public Entity getExploder() {\n      return this.f_46016_;\n   }",
+        "replaceWith": "   public Entity getExploder() {\n      return null;\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P27_s05_commandEvent_full",
+    "scenario": "s05_commands",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Revert entire CommandEvent hunk (#3) in Commands.m_242674_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P28_s05_commandEvent_parseResults",
+    "scenario": "s05_commands",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Revert execute(event.getParseResults()) to execute(p_242844_) in Commands.m_242674_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            return this.f_82090_.execute(event.getParseResults());",
+        "replaceWith": "            return this.f_82090_.execute(p_242844_);"
+      }
+    ]
+  },
+  {
+    "id": "P29_s05_commandEvent_checkedException",
+    "scenario": "s05_commands",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Revert throwing checked Exception from canceled CommandEvent in Commands.m_242674_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (event.getException() instanceof Exception exception) {\n                  throw exception;\n               } else if (event.getException() != null) {",
+        "replaceWith": "               if (event.getException() != null && !(event.getException() instanceof Exception)) {"
+      }
+    ]
+  },
+  {
+    "id": "P30_s05_commandEvent_uncheckedThrowable",
+    "scenario": "s05_commands",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Revert Throwables.throwIfUnchecked for non-Exception Throwable in Commands.m_242674_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               } else if (event.getException() != null) {\n                  com.google.common.base.Throwables.throwIfUnchecked(event.getException());\n               }",
+        "replaceWith": "               }"
+      }
+    ]
+  },
+  {
+    "id": "P31_s06_onAnvilChange",
+    "scenario": "s06_anvil_menu",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Revert ForgeHooks.onAnvilChange check in AnvilMenu.m_6640_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P32_s06_isBookEnchantable",
+    "scenario": "s06_anvil_menu",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Revert isBookEnchantable hunk (#4) in AnvilMenu.m_6640_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P33_s07_onCustomPayload",
+    "scenario": "s07_custom_payload_network",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+    "description": "Revert NetworkHooks.onCustomPayload hunk (#9) in ServerGamePacketListenerImpl.m_7423_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 9
+      }
+    ]
+  },
+  {
+    "id": "P34_s08_isDamageable_check",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Revert item.isDamageable(stack) back to vanilla canBeDepleted() in FriendlyByteBuf.writeItemStack",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (item.isDamageable(p_130056_) || item.m_41468_()) {",
+        "replaceWith": "         if (item.m_41465_() || item.m_41468_()) {"
+      }
+    ]
+  },
+  {
+    "id": "P35_s08_getShareTag",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Revert limitedTag ? getShareTag() : getTag() back to vanilla getTag() in FriendlyByteBuf.writeItemStack",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            compoundtag = limitedTag ? p_130056_.getShareTag() : p_130056_.m_41783_();",
+        "replaceWith": "            compoundtag = p_130056_.m_41783_();"
+      }
+    ]
+  },
+  {
+    "id": "P36_s08_readShareTag",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Revert readShareTag hunk (#4) in FriendlyByteBuf.m_130267_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P37_s09_save_ForgeData",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Revert saving ForgeData in BlockEntity.m_183515_ (saveAdditional)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (this.customPersistentData != null) p_187471_.m_128365_(\"ForgeData\", this.customPersistentData.m_6426_());\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P38_s09_save_ForgeCaps",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Revert saving ForgeCaps in BlockEntity.m_183515_ (saveAdditional)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (getCapabilities() != null) p_187471_.m_128365_(\"ForgeCaps\", serializeCaps());\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P39_s09_load_ForgeData",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Revert loading ForgeData in BlockEntity.m_142466_ (load)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (p_155245_.m_128441_(\"ForgeData\")) this.customPersistentData = p_155245_.m_128469_(\"ForgeData\");\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P40_s09_load_ForgeCaps",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Revert loading ForgeCaps in BlockEntity.m_142466_ (load)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (getCapabilities() != null && p_155245_.m_128441_(\"ForgeCaps\")) deserializeCaps(p_155245_.m_128469_(\"ForgeCaps\"));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P41_s10_isAreaLoaded_guard",
+    "scenario": "s10_crop_random_tick",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Revert isAreaLoaded early return guard in CropBlock.m_213898_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!p_221051_.isAreaLoaded(p_221052_, 1)) return; // Forge: prevent loading unloaded chunks when checking neighbor's light\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P42_s10_onCropsGrowPre",
+    "scenario": "s10_crop_random_tick",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Revert ForgeHooks.onCropsGrowPre in CropBlock.m_213898_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (net.minecraftforge.common.ForgeHooks.onCropsGrowPre(p_221051_, p_221052_, p_221050_, p_221053_.m_188503_((int)(25.0F / f) + 1) == 0)) {",
+        "replaceWith": "            if (p_221053_.m_188503_((int)(25.0F / f) + 1) == 0) {"
+      }
+    ]
+  },
+  {
+    "id": "P43_s10_onCropsGrowPost",
+    "scenario": "s10_crop_random_tick",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Revert ForgeHooks.onCropsGrowPost in CropBlock.m_213898_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, p_221050_);\n",
+        "replaceWith": ""
+      }
+    ]
+  }
+]
