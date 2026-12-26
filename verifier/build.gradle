@@ -50,14 +50,6 @@ tasks.named('jar') {
     dependsOn tasks.named('bootJar'), tasks.named('agentJar')
 }
 
-tasks.named('verifierSetup') {
-    dependsOn tasks.named('agentJar')
-}
-
-tasks.named('verifierRun') {
-    dependsOn tasks.named('agentJar')
-}
-
 tasks.register('verifierSetup', JavaExec) {
     group = 'verification'
     description = 'Install Forge 47.4.32 into verifier/.cache and build testmods + harness'
