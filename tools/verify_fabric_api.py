@@ -8,12 +8,23 @@ and runs real Fabric 0.20.1 KnotClient & KnotServer audits with identical settin
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    find_jdk17,
+    java17_exe,
+    javac17_exe,
+    jvm_thread_limit_args,
+    run_subprocess,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
@@ -24,18 +35,6 @@ PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0
 AUDIT_BUILD_LAUNCHER = CACHE / "tools-build" / "mixin-audit-launcher"
 AUDIT_BUILD_AGENT = CACHE / "tools-build" / "mixin-audit-agent"
 JAVA_DIR = ROOT / "tools" / "java"
-
-
-def find_jdk17() -> Path:
-    default = Path(r"C:\Program Files\Java\jdk-17")
-    env_home = os.environ.get("JAVA_HOME")
-    for cand in ([Path(env_home)] if env_home else []) + [default]:
-        java_exe = cand / "bin" / "java.exe"
-        if java_exe.exists() and (cand / "bin" / "javac.exe").exists():
-            out = subprocess.check_output([str(java_exe), "-version"], stderr=subprocess.STDOUT, text=True)
-            if '"17.' in out or "version 17" in out:
-                return cand
-    raise FileNotFoundError("JDK 17 not found; set JAVA_HOME to JDK 17")
 
 
 def get_fabric_classpath(side: str) -> tuple[list[str], dict]:
@@ -70,7 +69,6 @@ def get_fabric_classpath(side: str) -> tuple[list[str], dict]:
                 cp_entries.append(p)
         cp_entries.append(meta["client_jar"])
     else:
-        # Server uses fabric-server/server.jar + MC libs (skip lwjgl client-only natives/jars)
         for p in meta["mc_libs"]:
             if Path(p).exists() and p not in seen:
                 if f"{os.sep}org{os.sep}ow2{os.sep}asm{os.sep}" in p:
@@ -82,27 +80,28 @@ def get_fabric_classpath(side: str) -> tuple[list[str], dict]:
     return cp_entries, meta
 
 
-def compile_audit_harness() -> None:
-    jdk = find_jdk17()
-    javac = str(jdk / "bin" / "javac.exe")
+def compile_audit_harness(low_priority: bool | None = None) -> None:
+    if low_priority is None:
+        low_priority = default_low_priority()
+    javac = javac17_exe()
     cp_entries, _ = get_fabric_classpath("client")
     cp = os.pathsep.join(cp_entries)
 
     AUDIT_BUILD_LAUNCHER.mkdir(parents=True, exist_ok=True)
     AUDIT_BUILD_AGENT.mkdir(parents=True, exist_ok=True)
 
-    # Launcher compiled into launcher dir (AppClassLoader)
-    subprocess.run(
+    run_subprocess(
         [javac, "-encoding", "UTF-8", "-cp", cp, "-d", str(AUDIT_BUILD_LAUNCHER),
          str(JAVA_DIR / "MixinAuditLauncher.java")],
         check=True,
+        low_priority=low_priority,
     )
-    # Runner + ErrorHandler compiled into separate agent dir (loaded strictly by KnotClassLoader)
-    subprocess.run(
+    run_subprocess(
         [javac, "-encoding", "UTF-8", "-cp", cp, "-d", str(AUDIT_BUILD_AGENT),
          str(JAVA_DIR / "MixinAuditErrorHandler.java"),
          str(JAVA_DIR / "MixinAuditRunner.java")],
         check=True,
+        low_priority=low_priority,
     )
 
 
@@ -119,8 +118,15 @@ def run_single_audit(
     side: str,
     mod_jars: list[Path],
     with_engine: bool,
-    timeout_s: int = 180,
+    timeout_s: int = 240,
+    max_threads: int | None = None,
+    low_priority: bool | None = None,
 ) -> dict:
+    if max_threads is None:
+        max_threads = default_max_threads()
+    if low_priority is None:
+        low_priority = default_low_priority()
+
     run_dir = CACHE / "audit-runs" / f"{tag}_{side}_{'engine' if with_engine else 'baseline'}"
     mods_dir = run_dir / "mods"
     mods_dir.mkdir(parents=True, exist_ok=True)
@@ -142,11 +148,12 @@ def run_single_audit(
 
     cp_entries, meta = get_fabric_classpath(side)
     full_cp = [str(AUDIT_BUILD_LAUNCHER)] + cp_entries
-    java = str(find_jdk17() / "bin" / "java.exe")
+    java = java17_exe()
 
     cmd = [
         java,
         "-Xmx3G",
+        *jvm_thread_limit_args(max_threads),
         "-Djava.awt.headless=true",
         f"-Djava.library.path={meta['natives_dir']}",
         f"-Dartynis.audit.side={side}",
@@ -158,6 +165,7 @@ def run_single_audit(
     if with_engine:
         cmd.extend([
             f"-Dartynis.cache.dir={CACHE}",
+            f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
             f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
             f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
             "-Dartynis.audit.collectAll=true",
@@ -180,7 +188,14 @@ def run_single_audit(
         cmd.append("--nogui")
 
     with log_file.open("w", encoding="utf-8", errors="replace") as lf:
-        proc = subprocess.run(cmd, cwd=str(run_dir), stdout=lf, stderr=subprocess.STDOUT, timeout=timeout_s)
+        proc = run_subprocess(
+            cmd,
+            cwd=run_dir,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            timeout=timeout_s,
+            low_priority=low_priority,
+        )
 
     result = json.loads(out_json.read_text(encoding="utf-8")) if out_json.exists() else None
     return {
@@ -237,13 +252,25 @@ def diff_baseline_vs_engine(base: dict, eng: dict) -> dict:
 
 
 def main() -> None:
-    compile_audit_harness()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-threads", type=int, default=default_max_threads())
+    parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    args = parser.parse_args()
+
+    find_jdk17()
+    compile_audit_harness(low_priority=args.low_priority)
     summary = {}
     all_pass = True
 
     for side in ("client", "server"):
-        base = run_single_audit("fabric_api_only", side, [FABRIC_API_JAR], with_engine=False)
-        eng = run_single_audit("fabric_api_only", side, [FABRIC_API_JAR], with_engine=True)
+        base = run_single_audit(
+            "fabric_api_only", side, [FABRIC_API_JAR], with_engine=False,
+            max_threads=args.max_threads, low_priority=args.low_priority,
+        )
+        eng = run_single_audit(
+            "fabric_api_only", side, [FABRIC_API_JAR], with_engine=True,
+            max_threads=args.max_threads, low_priority=args.low_priority,
+        )
         diff = diff_baseline_vs_engine(base, eng)
         summary[side] = {"baseline": base, "engine": eng, "diff": diff}
 

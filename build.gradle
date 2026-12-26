@@ -32,7 +32,14 @@ subprojects {
 
 tasks.register('verifyPatchEngine', Exec) {
     group = 'verification'
-    description = 'Re-runs Task 02 patch engine verification Criteria 1 through 5.'
+    description = 'Re-runs Task 02 patch engine verification Criteria 1 through 5 (pass -PallowLocalFull=true when running locally).'
     workingDir rootDir
-    commandLine 'uv', 'run', '--project', 'tools', 'python', 'tools/verify_all.py'
+    def cmd = ['uv', 'run', '--project', 'tools', 'python', 'tools/verify_all.py']
+    if (project.findProperty('allowLocalFull')?.toString()?.toBoolean()) {
+        cmd << '--allow-local-full'
+    }
+    if (project.hasProperty('patchParallel')) {
+        cmd << "--parallel=${project.findProperty('patchParallel')}"
+    }
+    commandLine cmd
 }

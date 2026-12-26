@@ -1,18 +1,18 @@
 """Grouped baseline vs engine Mixin audit across all 100 Modrinth 1.20.1 Fabric mods + Fabric API.
 
-Fetches the 3 tiny external library dependencies required by Top 100 mods (silk, glitchcore, mezz_config)
-into .cache/mods-deps/ so all 100/100 mods load cleanly under Fabric Loader 0.20.1, partitions mods into
-conflict-free groups (6 non-render client groups, 2 render client groups, 1 server-mixin group), runs
-baseline (no Artynis jars) and engine (kernel + patches) audits for every group, and diffs every new failure
-against static_overlap.json and patches/conflicts.json.
+Supports:
+  - Single-machine execution (local default: parallel=1, max-threads=2, low-priority; requires --allow-local-full)
+  - Sharded execution: --shard <index>/<total> [--out <shard-json>]
+  - Strict shard merge: --merge-dir <dir> --expected-shards <total> [--out <merged-json>]
+    (fails if any shard is missing, unreadable, empty, or omits any expected group, or if checks fail)
 """
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import io
 import json
-import os
 import re
 import sys
 import time
@@ -22,6 +22,13 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    parse_shard,
+    require_explicit_local_full,
+    select_shard_items,
+)
 from verify_fabric_api import (
     CACHE,
     FABRIC_API_JAR,
@@ -32,22 +39,21 @@ from verify_fabric_api import (
 )
 
 MODRINTH_MANIFEST = CACHE / "modrinth_top100.json"
+TOP100_LOCK = ROOT / "tools" / "top100_lock.json"
 DEPS_DIR = CACHE / "mods-deps"
 STATIC_OVERLAP_PATH = CACHE / "analysis" / "static_overlap.json"
-CONFLICTS_PATH = ROOT / "patches" / "conflicts.json"
-MANIFEST_PATH = ROOT / "patches" / "manifest.json"
+RUNTIME_CONFLICTS_PATH = ROOT / "patches" / "runtime_conflicts.json"
 OUT_JSON = CACHE / "analysis" / "top100_audit_results.json"
+SHARDS_DEFAULT_DIR = CACHE / "analysis" / "top100-shards"
 
 USER_AGENT = "artynis-rotcennoc-tools/0.1"
 
-# External Modrinth library dependencies needed by 3 of the Top 100 mods (1.20.1 Fabric)
 EXTERNAL_DEP_PROJECTS = {
     "silk-all": ("aTaCgKLW", "silk"),
     "glitchcore": ("s3dmwKy5", "glitchcore"),
     "mezz_config": ("7tEfOcA7", "mezz-config"),
 }
 
-# Known incompatible pairs that must not share a group (even if version range allows)
 FORCED_SEPARATIONS = [
     ("sodium", "embeddium"),
     ("indium", "embeddium"),
@@ -93,21 +99,46 @@ def download_file(url: str, dest: Path, retries: int = 4) -> None:
             time.sleep(1.5 * (attempt + 1))
 
 
+def resolve_mod_jar_path(raw_path: str, fallback_dir: Path) -> Path:
+    p = Path(raw_path)
+    if p.exists():
+        return p
+    base = raw_path.replace("\\", "/").rsplit("/", 1)[-1]
+    cand = fallback_dir / base
+    if cand.exists():
+        return cand
+    return p
+
+
 def ensure_external_deps() -> dict[str, Path]:
     DEPS_DIR.mkdir(parents=True, exist_ok=True)
     index_path = DEPS_DIR / "deps_index.json"
     index: dict[str, str] = json.loads(index_path.read_text(encoding="utf-8")) if index_path.exists() else {}
+    lock_deps: dict[str, dict] = {}
+    if TOP100_LOCK.exists():
+        lock_deps = json.loads(TOP100_LOCK.read_text(encoding="utf-8")).get("external_deps", {})
 
     result: dict[str, Path] = {}
     changed = False
     for dep_id, (proj_id, label) in EXTERNAL_DEP_PROJECTS.items():
-        if dep_id in index and Path(index[dep_id]).exists():
-            result[dep_id] = Path(index[dep_id])
+        if dep_id in index:
+            p = resolve_mod_jar_path(index[dep_id], DEPS_DIR)
+            if p.exists():
+                result[dep_id] = p
+                continue
+        if dep_id in lock_deps:
+            dep_meta = lock_deps[dep_id]
+            dest = DEPS_DIR / dep_meta["local_filename"]
+            download_file(dep_meta["download_url"], dest)
+            index[dep_id] = str(dest)
+            result[dep_id] = dest
+            changed = True
+            print(f"[deps] Downloaded pinned {dep_id} -> {dest.name}", flush=True)
             continue
+
         params = urllib.parse.urlencode({"loaders": json.dumps(["fabric"]), "game_versions": json.dumps(["1.20.1"])})
         versions = fetch_json(f"https://api.modrinth.com/v2/project/{proj_id}/version?{params}")
         if not versions:
-            # Fallback without game_version filter (some libs target 1.20 or 1.20.x)
             params2 = urllib.parse.urlencode({"loaders": json.dumps(["fabric"])})
             versions = fetch_json(f"https://api.modrinth.com/v2/project/{proj_id}/version?{params2}")
             versions = [v for v in versions if any(gv.startswith("1.20") for gv in v.get("game_versions", []))]
@@ -159,9 +190,8 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
     mod_depends: dict[str, set[str]] = {}
     breaks_edges: set[tuple[str, str]] = set()
 
-    # First pass: index top-level mod IDs (prefer primary mod providing an ID over a mod merely bundling it)
     for m in top_mods:
-        p = Path(m["local_path"])
+        p = resolve_mod_jar_path(m["local_path"], CACHE / "mods")
         fmj, all_ids = collect_mod_ids_from_jar(p)
         slug = m["slug"]
         by_slug[slug] = {**m, "fmj": fmj, "path": p}
@@ -174,7 +204,6 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
         for nid in mod_self_ids[slug]:
             id_to_provider_slug.setdefault(nid, slug)
 
-    # Prefer sodium over embeddium for generic "sodium" dependency
     if "sodium" in by_slug:
         id_to_provider_slug["sodium"] = "sodium"
     if "indium" in by_slug:
@@ -199,7 +228,6 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
             breaks_edges.add((a, b))
             breaks_edges.add((b, a))
 
-    # Build transitive dep closure for any slug
     def dep_jars_for(slugs: list[str]) -> tuple[list[Path], list[str], list[str]]:
         jar_map: dict[str, Path] = {"fabric-api": FABRIC_API_JAR}
         extra_slugs: list[str] = []
@@ -227,12 +255,10 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
     non_render_slugs = [m["slug"] for m in top_mods if not m["is_render_mod"]]
     render_slugs = [m["slug"] for m in top_mods if m["is_render_mod"]]
 
-    # Partition 85 non-render mods into 6 clean groups respecting forced separations
     num_nr_groups = 6
     nr_buckets: list[list[str]] = [[] for _ in range(num_nr_groups)]
     for idx, slug in enumerate(non_render_slugs):
         placed = False
-        # Round-robin starting offset to keep sizes balanced
         for off in range(num_nr_groups):
             b_idx = (idx + off) % num_nr_groups
             bucket = nr_buckets[b_idx]
@@ -257,7 +283,6 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
             "jars": jars,
         })
 
-    # Render groups: R1 = sodium stack (all render mods except embeddium), R2 = embeddium
     r1_slugs = [s for s in render_slugs if s != "embeddium"]
     r2_slugs = [s for s in render_slugs if s == "embeddium"]
     for name, slugs in (("R1_sodium_stack", r1_slugs), ("R2_embeddium", r2_slugs)):
@@ -274,7 +299,6 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
             "jars": jars,
         })
 
-    # Dedicated server audit group for mods that declare server-section mixins
     srv_slugs = [s for s in ("no-chat-reports", "owo-lib") if s in by_slug]
     if srv_slugs:
         jars, dep_slugs, ext_names = dep_jars_for(srv_slugs)
@@ -293,12 +317,18 @@ def build_groups(top_mods: list[dict], ext_deps: dict[str, Path]) -> list[dict]:
     return groups
 
 
-def run_group(group: dict) -> dict:
+def run_group(group: dict, max_threads: int, low_priority: bool) -> dict:
     name = group["name"]
     side = group["side"]
     jars = group["jars"]
-    base = run_single_audit(f"top100_{name}", side, jars, with_engine=False, timeout_s=180)
-    eng = run_single_audit(f"top100_{name}", side, jars, with_engine=True, timeout_s=180)
+    base = run_single_audit(
+        f"top100_{name}", side, jars, with_engine=False, timeout_s=240,
+        max_threads=max_threads, low_priority=low_priority,
+    )
+    eng = run_single_audit(
+        f"top100_{name}", side, jars, with_engine=True, timeout_s=240,
+        max_threads=max_threads, low_priority=low_priority,
+    )
     diff = diff_baseline_vs_engine(base, eng)
     return {
         "name": name,
@@ -314,12 +344,6 @@ def run_group(group: dict) -> dict:
 
 
 def extract_target_method_from_msg(target_dot: str, message: str) -> str:
-    # Try common Mixin message patterns:
-    #   "in net/minecraft/class_123::method_456(I)V"
-    #   "on net/minecraft/class_123::method_456(I)V"
-    #   "in injector net/minecraft/class_5944::modifyProgramId"
-    #   "Apply Methods -> ()Ljava/util/List;:remove"
-    #   "@Shadow field field_3835"
     target_int = target_dot.replace(".", "/")
     m = re.search(r"([a-zA-Z0-9_/$]+)::([a-zA-Z0-9_$<>]+)(\([^)]*\)[^\s\]]+)", message)
     if m:
@@ -336,56 +360,30 @@ def extract_target_method_from_msg(target_dot: str, message: str) -> str:
     return f"{target_int} (see message)"
 
 
-def main() -> None:
-    compile_audit_harness()
-    top_manifest = json.loads(MODRINTH_MANIFEST.read_text(encoding="utf-8"))
-    top_mods = top_manifest["top_mods"]
-    ext_deps = ensure_external_deps()
-    groups = build_groups(top_mods, ext_deps)
-
-    print(f"=== RUNNING TOP 100 AUDIT ACROSS {len(groups)} GROUPS (max 2 concurrent) ===", flush=True)
-    for g in groups:
-        print(f"  {g['name']:18s} [{g['side']:6s}] primary={len(g['primary_slugs']):2d}, +deps={len(g['added_dep_slugs'])}, +ext={g['external_deps']}", flush=True)
-
-    # Run at most 2 groups concurrently (2 JVMs total, well within the 6-instance limit)
-    group_results: list[dict] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-        futs = [pool.submit(run_group, g) for g in groups]
-        for fut in futs:
-            res = fut.result()
-            group_results.append(res)
-            d = res["diff"]
-            if d["status"] != "ok":
-                print(f"  [CRASH] {res['name']}: base_exit={d['baseline_exit']} eng_exit={d['engine_exit']}", flush=True)
-            else:
-                print(
-                    f"  [DONE]  {res['name']:18s} targets={d['engine_targets']:4d} | "
-                    f"mixin_fail base={d['baseline_mixin_failures']:2d} eng={d['engine_mixin_failures']:2d} NEW={d['new_mixin_failure_count']:2d} | "
-                    f"load_err base={d['baseline_load_errors']:2d} eng={d['engine_load_errors']:2d} NEW={d['new_load_error_count']:2d}",
-                    flush=True,
-                )
-
-    # Map mod_id -> top_slug & is_render_mod
+def summarize_group_results(group_results: list[dict], top_mods: list[dict]) -> dict:
     mod_id_to_slug: dict[str, str] = {}
     render_slugs = {m["slug"] for m in top_mods if m["is_render_mod"]}
-    _, fapi_ids = collect_mod_ids_from_jar(FABRIC_API_JAR)
-    for fid in fapi_ids:
-        mod_id_to_slug[fid] = "fabric-api"
+    if FABRIC_API_JAR.exists():
+        _, fapi_ids = collect_mod_ids_from_jar(FABRIC_API_JAR)
+        for fid in fapi_ids:
+            mod_id_to_slug[fid] = "fabric-api"
     for m in top_mods:
-        fmj, all_ids = collect_mod_ids_from_jar(Path(m["local_path"]))
-        mod_id_to_slug[fmj["id"]] = m["slug"]
-        for nid in all_ids:
-            mod_id_to_slug.setdefault(nid, m["slug"])
+        p = resolve_mod_jar_path(m["local_path"], CACHE / "mods")
+        if p.exists():
+            fmj, all_ids = collect_mod_ids_from_jar(p)
+            if fmj:
+                mod_id_to_slug[fmj["id"]] = m["slug"]
+            for nid in all_ids:
+                mod_id_to_slug.setdefault(nid, m["slug"])
 
-    # Load static overlap & conflicts for comparison
-    static_overlap = json.loads(STATIC_OVERLAP_PATH.read_text(encoding="utf-8"))
     static_by_mixin_target: dict[tuple[str, str], list[dict]] = {}
-    for row in static_overlap:
-        mc = row["mixin_class"].replace("/", ".")
-        tc = row["method_inter"].split("#", 1)[0].replace("/", ".")
-        static_by_mixin_target.setdefault((mc, tc), []).append(row)
+    if STATIC_OVERLAP_PATH.exists():
+        static_overlap = json.loads(STATIC_OVERLAP_PATH.read_text(encoding="utf-8"))
+        for row in static_overlap:
+            mc = row["mixin_class"].replace("/", ".")
+            tc = row["method_inter"].split("#", 1)[0].replace("/", ".")
+            static_by_mixin_target.setdefault((mc, tc), []).append(row)
 
-    # Deduplicate all NEW failures across groups
     unique_new_failures: dict[tuple, dict] = {}
     for res in group_results:
         d = res["diff"]
@@ -418,7 +416,6 @@ def main() -> None:
 
         for nl in d["new_load_errors"]:
             msg = nl.get("root_message") or nl.get("message", "")
-            # Extract mixin class & mod from message if present
             m_mod = re.search(r"from mod ([a-zA-Z0-9_-]+)", msg)
             mod_id = m_mod.group(1) if m_mod else nl.get("mods", "")
             slug = mod_id_to_slug.get(mod_id, mod_id)
@@ -446,10 +443,10 @@ def main() -> None:
     non_render_new = [v for v in unique_new_failures.values() if not v["is_render_mod"]]
     render_new = [v for v in unique_new_failures.values() if v["is_render_mod"]]
 
-    out = {
+    return {
         "groups": group_results,
         "summary": {
-            "groups_total": len(groups),
+            "groups_total": len(group_results),
             "groups_crashed": sum(1 for r in group_results if r["diff"]["status"] != "ok"),
             "unique_new_failures_total": len(unique_new_failures),
             "unique_new_failures_non_render": len(non_render_new),
@@ -458,21 +455,236 @@ def main() -> None:
         "non_render_new_failures": non_render_new,
         "render_new_failures": render_new,
     }
-    OUT_JSON.parent.mkdir(parents=True, exist_ok=True)
-    OUT_JSON.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path, expected_group_names: list[str] | None = None) -> dict:
+    errors: list[str] = []
+    if expected_shards < 1:
+        errors.append(f"expected_shards must be >= 1, got {expected_shards}")
+
+    merged_groups: list[dict] = []
+    seen_group_names: set[str] = set()
+    declared_all_names: list[str] | None = expected_group_names
+    found_shards = 0
+
+    for idx in range(1, expected_shards + 1):
+        shard_file = merge_dir / f"shard-{idx}-of-{expected_shards}.json"
+        if not shard_file.exists():
+            errors.append(f"Missing shard file: {shard_file.name}")
+            continue
+        raw_text = shard_file.read_text(encoding="utf-8", errors="replace").strip()
+        if not raw_text:
+            errors.append(f"Empty shard file: {shard_file.name}")
+            continue
+        try:
+            payload = json.loads(raw_text)
+        except json.JSONDecodeError as exc:
+            errors.append(f"Corrupt JSON in {shard_file.name}: {exc}")
+            continue
+
+        if payload.get("shard_index") != idx or payload.get("shard_total") != expected_shards:
+            errors.append(
+                f"Shard metadata mismatch in {shard_file.name}: "
+                f"got {payload.get('shard_index')}/{payload.get('shard_total')}, expected {idx}/{expected_shards}"
+            )
+            continue
+
+        found_shards += 1
+        all_names = payload.get("all_group_names")
+        if isinstance(all_names, list):
+            if declared_all_names is None:
+                declared_all_names = list(all_names)
+            elif list(all_names) != declared_all_names:
+                errors.append(f"Shard {idx}/{expected_shards} disagrees on all_group_names")
+
+        expected_in_shard = payload.get("expected_group_names")
+        shard_groups = payload.get("groups")
+        if not isinstance(shard_groups, list):
+            errors.append(f"Shard {idx}/{expected_shards} has invalid 'groups' field")
+            continue
+
+        actual_shard_names = [g.get("name") for g in shard_groups if isinstance(g, dict)]
+        if isinstance(expected_in_shard, list) and sorted(actual_shard_names) != sorted(expected_in_shard):
+            errors.append(
+                f"Shard {idx}/{expected_shards} group mismatch: expected={expected_in_shard}, actual={actual_shard_names}"
+            )
+
+        for g in shard_groups:
+            gname = g.get("name")
+            if gname in seen_group_names:
+                errors.append(f"Duplicate group across shards: {gname}")
+                continue
+            seen_group_names.add(gname)
+            merged_groups.append(g)
+
+    if declared_all_names is None:
+        errors.append("No valid shard reported all_group_names")
+    else:
+        missing = sorted(set(declared_all_names) - seen_group_names)
+        extra = sorted(seen_group_names - set(declared_all_names))
+        if missing:
+            errors.append(f"Missing mod audit groups across shards: {missing}")
+        if extra:
+            errors.append(f"Unexpected mod audit groups across shards: {extra}")
+        order_idx = {name: i for i, name in enumerate(declared_all_names)}
+        merged_groups.sort(key=lambda g: order_idx.get(g["name"], 9999))
+
+    top_mods: list[dict] = []
+    if MODRINTH_MANIFEST.exists():
+        top_mods = json.loads(MODRINTH_MANIFEST.read_text(encoding="utf-8")).get("top_mods", [])
+    elif TOP100_LOCK.exists():
+        lock = json.loads(TOP100_LOCK.read_text(encoding="utf-8"))
+        top_mods = [{**m, "local_path": str(CACHE / "mods" / m["local_filename"])} for m in lock.get("top_mods", [])]
+
+    out = summarize_group_results(merged_groups, top_mods)
+    rt_count = 0
+    if RUNTIME_CONFLICTS_PATH.exists():
+        rt_count = len(json.loads(RUNTIME_CONFLICTS_PATH.read_text(encoding="utf-8")))
+    if out["summary"]["groups_crashed"] != 0:
+        errors.append(f"{out['summary']['groups_crashed']} mod group(s) crashed")
+    if out["summary"]["unique_new_failures_non_render"] != 0:
+        errors.append(f"{out['summary']['unique_new_failures_non_render']} unrecorded non-render failure(s) remain")
+    if rt_count > 20:
+        errors.append(f"D8 threshold exceeded: {rt_count} runtime conflicts (> 20)")
+
+    out["merge"] = {
+        "expected_shards": expected_shards,
+        "found_shards": found_shards,
+        "passed": len(errors) == 0,
+        "errors": errors,
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    print("\n================ TOP 100 AUDIT MERGE SUMMARY ================")
+    print(f"  Shards found:               {found_shards} / {expected_shards}")
+    print(f"  Groups merged:              {out['summary']['groups_total']} (crashed={out['summary']['groups_crashed']})")
+    print(f"  Unique NEW (non-render):    {out['summary']['unique_new_failures_non_render']}")
+    print(f"  Unique NEW (render):        {out['summary']['unique_new_failures_render']}")
+    print(f"  Merge errors:               {len(errors)}")
+    for err in errors:
+        print(f"    [FAIL] {err}")
+    print(f"  Report written to:          {out_path}")
+    return out
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--shard", default="", help="Run a single 1-based shard, e.g. 1/3")
+    parser.add_argument("--merge-dir", default="", help="Merge shard-*.json files from this directory")
+    parser.add_argument("--expected-shards", type=int, default=0, help="Required with --merge-dir")
+    parser.add_argument("--out", default="", help="Output JSON path")
+    parser.add_argument("--groups", default="", help="Comma-separated subset of group names (e.g. NR1,SRV_server_mixins)")
+    parser.add_argument("--parallel", type=int, default=1, help="Max concurrent group audits (default: 1)")
+    parser.add_argument("--max-threads", type=int, default=default_max_threads(), help="Max CPU threads per game JVM")
+    parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    parser.add_argument("--allow-local-full", action="store_true", help="Required locally when auditing all groups without --shard/--groups")
+    args = parser.parse_args()
+
+    if args.merge_dir:
+        if args.expected_shards < 1:
+            print("[FAIL] --merge-dir requires --expected-shards >= 1", file=sys.stderr)
+            sys.exit(2)
+        out_path = Path(args.out) if args.out else OUT_JSON
+        merged = merge_shards(Path(args.merge_dir), args.expected_shards, out_path)
+        sys.exit(0 if merged["merge"]["passed"] else 1)
+
+    shard = parse_shard(args.shard)
+    explicit_groups = [g.strip() for g in args.groups.split(",") if g.strip()] if args.groups else []
+    if shard is None and not explicit_groups:
+        require_explicit_local_full(
+            args.allow_local_full,
+            "tools/run_top100_audit.py (all 9 Top-100 mod groups)",
+            hint="Use --shard 1/3 or --groups NR1 for a small local run.",
+        )
+
+    compile_audit_harness(low_priority=args.low_priority)
+    top_manifest = json.loads(MODRINTH_MANIFEST.read_text(encoding="utf-8"))
+    top_mods = top_manifest["top_mods"]
+    ext_deps = ensure_external_deps()
+    all_groups = build_groups(top_mods, ext_deps)
+    all_group_names = [g["name"] for g in all_groups]
+
+    if explicit_groups:
+        selected = [g for g in all_groups if g["name"] in explicit_groups]
+        missing_names = sorted(set(explicit_groups) - {g["name"] for g in selected})
+        if missing_names:
+            raise ValueError(f"Unknown --groups names: {missing_names} (valid: {all_group_names})")
+    elif shard is not None:
+        selected = select_shard_items(all_groups, shard[0], shard[1])
+    else:
+        selected = all_groups
+
+    workers = max(1, args.parallel)
+    shard_tag = f" [shard {shard[0]}/{shard[1]}]" if shard else ""
+    print(f"=== RUNNING TOP 100 AUDIT{shard_tag} ({len(selected)}/{len(all_groups)} groups, parallel={workers}) ===", flush=True)
+    for g in selected:
+        print(f"  {g['name']:18s} [{g['side']:6s}] primary={len(g['primary_slugs']):2d}, +deps={len(g['added_dep_slugs'])}, +ext={g['external_deps']}", flush=True)
+
+    group_results: list[dict] = []
+    if workers == 1:
+        for g in selected:
+            res = run_group(g, args.max_threads, args.low_priority)
+            group_results.append(res)
+            _log_group_done(res)
+    else:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            futs = [pool.submit(run_group, g, args.max_threads, args.low_priority) for g in selected]
+            for fut in futs:
+                res = fut.result()
+                group_results.append(res)
+                _log_group_done(res)
+
+    out = summarize_group_results(group_results, top_mods)
+    if shard is not None:
+        shard_payload = {
+            "schema_version": 1,
+            "shard_index": shard[0],
+            "shard_total": shard[1],
+            "all_group_names": all_group_names,
+            "expected_group_names": [g["name"] for g in selected],
+            **out,
+        }
+        out_path = Path(args.out) if args.out else (SHARDS_DEFAULT_DIR / f"shard-{shard[0]}-of-{shard[1]}.json")
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(shard_payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        print(f"Shard {shard[0]}/{shard[1]} report written to {out_path}", flush=True)
+        if out["summary"]["groups_crashed"] != 0 or out["summary"]["unique_new_failures_non_render"] != 0:
+            sys.exit(1)
+        return
+
+    out_path = Path(args.out) if args.out else OUT_JSON
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
 
     print("\n================ TOP 100 AUDIT SUMMARY ================")
-    print(f"  Groups run:                 {len(groups)} (crashed={out['summary']['groups_crashed']})")
-    print(f"  Unique NEW failures (all):  {len(unique_new_failures)}")
-    print(f"  Unique NEW (non-render):    {len(non_render_new)}")
-    print(f"  Unique NEW (render):        {len(render_new)}")
+    print(f"  Groups run:                 {len(selected)} (crashed={out['summary']['groups_crashed']})")
+    print(f"  Unique NEW failures (all):  {out['summary']['unique_new_failures_total']}")
+    print(f"  Unique NEW (non-render):    {out['summary']['unique_new_failures_non_render']}")
+    print(f"  Unique NEW (render):        {out['summary']['unique_new_failures_render']}")
     print("\n--- NON-RENDER NEW FAILURES ---")
-    for i, f in enumerate(non_render_new, start=1):
+    for i, f in enumerate(out["non_render_new_failures"], start=1):
         print(f"  {i:2d}. [{f['mod_slug']}] {f['target_class']} | {f['target_hint']} | static={f['static_verdicts']} | {f['exception']}: {f['message'][:160]}")
     print("\n--- RENDER NEW FAILURES ---")
-    for i, f in enumerate(render_new, start=1):
+    for i, f in enumerate(out["render_new_failures"], start=1):
         print(f"  {i:2d}. [{f['mod_slug']}] {f['target_class']} | {f['target_hint']} | static={f['static_verdicts']} | {f['exception']}: {f['message'][:160]}")
-    print(f"\nFull report written to {OUT_JSON}")
+    print(f"\nFull report written to {out_path}")
+
+    if out["summary"]["groups_crashed"] != 0 or out["summary"]["unique_new_failures_non_render"] != 0:
+        sys.exit(1)
+
+
+def _log_group_done(res: dict) -> None:
+    d = res["diff"]
+    if d["status"] != "ok":
+        print(f"  [CRASH] {res['name']}: base_exit={d['baseline_exit']} eng_exit={d['engine_exit']}", flush=True)
+    else:
+        print(
+            f"  [DONE]  {res['name']:18s} targets={d['engine_targets']:4d} | "
+            f"mixin_fail base={d['baseline_mixin_failures']:2d} eng={d['engine_mixin_failures']:2d} NEW={d['new_mixin_failure_count']:2d} | "
+            f"load_err base={d['baseline_load_errors']:2d} eng={d['engine_load_errors']:2d} NEW={d['new_load_error_count']:2d}",
+            flush=True,
+        )
 
 
 if __name__ == "__main__":

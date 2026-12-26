@@ -1,14 +1,15 @@
 """Prepare local .cache/ artifacts for Artynis Rotcennoc (MC 1.20.1, Forge 47.4.32, Fabric 0.20.1).
 
+Cross-platform (Linux & Windows). Requires JAVA_HOME pointing to JDK 17 (D2).
 All Forge/Fabric installer logs are written inside .cache/logs/ so the repository root stays clean.
-Supports seeding from an existing local cache via --local-mirror to avoid redundant downloads,
-or fetching everything fresh from official Maven/Mojang/Modrinth endpoints.
+Prefers the pinned mod list tools/top100_lock.json so Linux and Windows audit identical mod versions.
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import hashlib
 import json
 import os
 import shutil
@@ -20,12 +21,14 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+from env_utils import host_arch_kind, java17_exe, mojang_os_name
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 LOGS_DIR = CACHE / "logs"
 DOWNLOADS = CACHE / "downloads"
+TOP100_LOCK = ROOT / "tools" / "top100_lock.json"
 
-JAVA17_DEFAULT = Path(r"C:\Program Files\Java\jdk-17\bin\java.exe")
 USER_AGENT = "artynis-rotcennoc-tools/0.1"
 
 MC_VERSION = "1.20.1"
@@ -72,15 +75,12 @@ RENDER_MOD_SLUGS = {
 }
 
 
-def java17_exe() -> str:
-    env_home = os.environ.get("JAVA_HOME")
-    if env_home:
-        cand = Path(env_home) / "bin" / ("java.exe" if os.name == "nt" else "java")
-        if cand.exists():
-            return str(cand)
-    if JAVA17_DEFAULT.exists():
-        return str(JAVA17_DEFAULT)
-    return "java"
+def sha1_file(path: Path) -> str:
+    h = hashlib.sha1()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 16), b""):
+            h.update(chunk)
+    return h.hexdigest()
 
 
 def link_or_copy(src: Path, dst: Path) -> None:
@@ -120,11 +120,16 @@ def fetch_bytes(url: str, retries: int = 4) -> bytes:
     raise RuntimeError(f"Failed to fetch {url}")
 
 
-def download_file(url: str, dest: Path) -> int:
+def download_file(url: str, dest: Path, expected_sha1: str | None = None) -> int:
     if dest.exists() and dest.stat().st_size > 0:
-        return dest.stat().st_size
+        if expected_sha1 is None or sha1_file(dest) == expected_sha1:
+            return dest.stat().st_size
     dest.parent.mkdir(parents=True, exist_ok=True)
     data = fetch_bytes(url)
+    if expected_sha1 is not None:
+        actual = hashlib.sha1(data).hexdigest()
+        if actual != expected_sha1:
+            raise RuntimeError(f"SHA1 mismatch for {url}: expected {expected_sha1}, got {actual}")
     tmp = dest.with_suffix(dest.suffix + ".part")
     tmp.write_bytes(data)
     tmp.replace(dest)
@@ -176,9 +181,11 @@ def run_fabric_installer(installer_jar: Path, target_dir: Path, mode: str) -> No
         raise RuntimeError(f"Fabric installer ({mode}) failed with exit code {proc.returncode}; see {log_out}")
 
 
-def rule_allows_windows(rules: list[dict] | None) -> bool:
+def rule_allows_current_os(rules: list[dict] | None) -> bool:
     if not rules:
         return True
+    cur_os = mojang_os_name()
+    cur_arch = host_arch_kind()
     allowed = False
     for r in rules:
         action = r.get("action", "allow")
@@ -186,19 +193,56 @@ def rule_allows_windows(rules: list[dict] | None) -> bool:
         matched = True
         if os_rule:
             name = os_rule.get("name")
-            if name and name != "windows":
+            if name and name != cur_os:
                 matched = False
             arch = os_rule.get("arch")
-            if arch and arch not in ("x64", "x86_64", "amd64"):
-                matched = False
+            if arch:
+                arch_l = arch.lower()
+                if cur_arch == "x64" and arch_l not in ("x64", "x86_64", "amd64"):
+                    matched = False
+                elif cur_arch == "arm64" and arch_l not in ("arm64", "aarch64"):
+                    matched = False
+                elif cur_arch == "x86" and arch_l not in ("x86", "i386", "i686"):
+                    matched = False
         if matched:
             allowed = (action == "allow")
     return allowed
 
 
+def _is_wrong_arch_native(path_str: str) -> bool:
+    cur_arch = host_arch_kind()
+    low = path_str.lower()
+    if cur_arch == "x64":
+        return any(tok in low for tok in ("-arm64", "-aarch_64", "-aarch64", "-windows-x86."))
+    if cur_arch == "arm64":
+        return any(tok in low for tok in ("-x86_64", "-windows-x86.", "-natives-windows.", "-natives-macos."))
+    return False
+
+
+def _is_native_for_current_os(path_str: str) -> bool:
+    cur_os = mojang_os_name()
+    if cur_os == "windows":
+        return "-natives-windows" in path_str
+    if cur_os == "linux":
+        return "-natives-linux" in path_str
+    return "-natives-macos" in path_str or "-natives-osx" in path_str
+
+
+def _is_native_binary(entry_name: str) -> bool:
+    cur_os = mojang_os_name()
+    base = Path(entry_name).name
+    if cur_os == "windows":
+        return base.endswith(".dll")
+    if cur_os == "linux":
+        return base.endswith(".so") or ".so." in base
+    return base.endswith(".dylib") or base.endswith(".jnilib")
+
+
 def ensure_client_libs() -> None:
+    cur_os = mojang_os_name()
+    natives_subdir = "mc-natives-win" if cur_os == "windows" else f"mc-natives-{cur_os}"
     client_libs = CACHE / "mc-client-libs"
-    natives_dir = CACHE / "mc-natives-win"
+    natives_dir = CACHE / natives_subdir
     assets_dir = CACHE / "mc-assets"
     version_json = DOWNLOADS / f"mc-{MC_VERSION}.json"
     client_libs.mkdir(parents=True, exist_ok=True)
@@ -228,17 +272,19 @@ def ensure_client_libs() -> None:
     tasks: list[tuple[str, Path, bool]] = []
     lib_paths: list[str] = []
     for lib in meta["libraries"]:
-        if not rule_allows_windows(lib.get("rules")):
+        if not rule_allows_current_os(lib.get("rules")):
             continue
         dls = lib.get("downloads", {})
         art = dls.get("artifact")
         if art:
+            if _is_wrong_arch_native(art["path"]):
+                continue
             dest = client_libs / art["path"]
-            is_native = "-natives-windows" in art["path"]
+            is_native = _is_native_for_current_os(art["path"])
             tasks.append((art["url"], dest, is_native))
             lib_paths.append(str(dest))
         classifiers = dls.get("classifiers", {})
-        nat_key = lib.get("natives", {}).get("windows")
+        nat_key = lib.get("natives", {}).get(cur_os)
         if nat_key and nat_key in classifiers:
             nat_art = classifiers[nat_key]
             dest = client_libs / nat_art["path"]
@@ -268,12 +314,15 @@ def ensure_client_libs() -> None:
     for nj in native_jars:
         with zipfile.ZipFile(nj, "r") as zf:
             for name in zf.namelist():
-                if name.endswith(".dll"):
+                if _is_native_binary(name):
                     out = natives_dir / Path(name).name
                     if not out.exists():
                         out.write_bytes(zf.read(name))
 
-    forge_ver_json = CACHE / "forge-client" / "versions" / f"{MC_VERSION}-forge-{FORGE_VERSION}" / f"{MC_VERSION}-forge-{FORGE_VERSION}.json"
+    forge_ver_json = (
+        CACHE / "forge-client" / "versions" / f"{MC_VERSION}-forge-{FORGE_VERSION}"
+        / f"{MC_VERSION}-forge-{FORGE_VERSION}.json"
+    )
     forge_extra_libs: list[str] = []
     if forge_ver_json.exists():
         fmeta = json.loads(forge_ver_json.read_text(encoding="utf-8"))
@@ -286,6 +335,7 @@ def ensure_client_libs() -> None:
                 forge_extra_libs.append(str(p))
 
     out_meta = {
+        "os": cur_os,
         "client_jar": str(client_jar),
         "natives_dir": str(natives_dir),
         "assets_dir": str(assets_dir),
@@ -298,12 +348,56 @@ def ensure_client_libs() -> None:
 
 def ensure_modrinth_top100(mirror: Path | None) -> None:
     mods_dir = CACHE / "mods"
+    deps_dir = CACHE / "mods-deps"
     mods_dir.mkdir(parents=True, exist_ok=True)
+    deps_dir.mkdir(parents=True, exist_ok=True)
     manifest_dst = CACHE / "modrinth_top100.json"
+    fapi_dst = DOWNLOADS / f"fabric-api-{FABRIC_API_VERSION}.jar"
+
+    # Prefer deterministic lockfile checked into tools/top100_lock.json
+    if TOP100_LOCK.exists():
+        lock = json.loads(TOP100_LOCK.read_text(encoding="utf-8"))
+        top_mods: list[dict] = []
+
+        def _fetch_mod(entry: dict) -> dict:
+            local_name = entry["local_filename"]
+            dst = mods_dir / local_name
+            if mirror is not None:
+                m_src = mirror / "mods" / local_name
+                if m_src.exists():
+                    link_or_copy(m_src, dst)
+            download_file(entry["download_url"], dst, expected_sha1=entry.get("sha1"))
+            out_entry = dict(entry)
+            out_entry["local_path"] = str(dst)
+            return out_entry
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            top_mods = list(pool.map(_fetch_mod, lock["top_mods"]))
+
+        ext_index: dict[str, str] = {}
+        for dep_id, dep in lock.get("external_deps", {}).items():
+            dst = deps_dir / dep["local_filename"]
+            if mirror is not None:
+                m_src = mirror / "mods-deps" / dep["local_filename"]
+                if m_src.exists():
+                    link_or_copy(m_src, dst)
+            download_file(dep["download_url"], dst, expected_sha1=dep.get("sha1"))
+            ext_index[dep_id] = str(dst)
+        (deps_dir / "deps_index.json").write_text(json.dumps(ext_index, indent=2), encoding="utf-8")
+
+        manifest = {
+            "fabric_api": {
+                "version": FABRIC_API_VERSION,
+                "local_path": str(fapi_dst),
+                "size": fapi_dst.stat().st_size,
+            },
+            "top_mods": top_mods,
+        }
+        manifest_dst.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        return
 
     if mirror is not None and (mirror / "modrinth_top100.json").exists():
         raw = json.loads((mirror / "modrinth_top100.json").read_text(encoding="utf-8"))
-        fapi_dst = DOWNLOADS / f"fabric-api-{FABRIC_API_VERSION}.jar"
         raw["fabric_api"]["local_path"] = str(fapi_dst)
         for mod in raw.get("top_mods", []):
             src_jar = Path(mod["local_path"])
@@ -324,7 +418,7 @@ def ensure_modrinth_top100(mirror: Path | None) -> None:
         if all_ok and len(raw.get("top_mods", [])) == 100:
             return
 
-    # Fresh Modrinth query
+    # Fallback fresh Modrinth query
     facets = json.dumps([["project_type:mod"], ["categories:fabric"], [f"versions:{MC_VERSION}"]])
     candidates: list[dict] = []
     seen: set[str] = set()
@@ -391,7 +485,6 @@ def ensure_modrinth_top100(mirror: Path | None) -> None:
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         list(pool.map(lambda m: download_file(m["download_url"], Path(m["local_path"])), resolved))
 
-    fapi_dst = DOWNLOADS / f"fabric-api-{FABRIC_API_VERSION}.jar"
     manifest = {
         "fabric_api": {
             "version": FABRIC_API_VERSION,
@@ -409,14 +502,20 @@ def main() -> None:
     parser.add_argument("--skip-mods", action="store_true", help="Skip fetching Modrinth top 100 mods")
     args = parser.parse_args()
 
+    # Validate JAVA_HOME == JDK 17 early
+    java17_exe()
+
     mirror = Path(args.local_mirror).resolve() if args.local_mirror else None
     CACHE.mkdir(parents=True, exist_ok=True)
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
 
+    cur_os = mojang_os_name()
+    natives_subdir = "mc-natives-win" if cur_os == "windows" else f"mc-natives-{cur_os}"
+
     # 1. Seed or download core archives
     if mirror is not None:
-        for sub in ("downloads", "forge-client", "forge-server", "fabric-client", "fabric-server", "mc-client-libs", "mc-natives-win", "mc-assets"):
+        for sub in ("downloads", "forge-client", "forge-server", "fabric-client", "fabric-server", "mc-client-libs", natives_subdir, "mc-assets"):
             if (mirror / sub).exists():
                 n = mirror_tree(mirror / sub, CACHE / sub)
                 print(f"[setup_cache] Mirrored {sub}: {n} files", flush=True)
@@ -452,11 +551,11 @@ def main() -> None:
     # 4. Ensure client libraries & launch metadata pointing to .cache/
     ensure_client_libs()
 
-    # 5. Ensure Modrinth top 100 mods
+    # 5. Ensure Modrinth top 100 mods + pinned external deps
     if not args.skip_mods:
         ensure_modrinth_top100(mirror)
 
-    print(f"[setup_cache] Cache ready at {CACHE}", flush=True)
+    print(f"[setup_cache] Cache ready at {CACHE} (os={cur_os}, arch={host_arch_kind()})", flush=True)
 
 
 if __name__ == "__main__":

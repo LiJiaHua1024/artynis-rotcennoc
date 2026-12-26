@@ -6,25 +6,30 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 /**
- * Self-contained setup for the Forge 1.20.1-47.4.32 verifier environment.
- * Downloads Forge installer and userdev into verifier/.cache/ (never referencing pilot/),
- * installs the Forge server into verifier/.cache/forge-server/, and builds testmods + verifier/harness.
+ * Self-contained, cross-platform (Linux & Windows) setup for the Forge 1.20.1-47.4.32 verifier environment.
+ * Resolves JDK 17 from JAVA_HOME (verifying major version 17 per D2), downloads Forge installer and userdev
+ * into verifier/.cache/, installs the Forge server into verifier/.cache/forge-server/, and builds testmods + harness.
  */
 public final class ForgeEnvSetup {
     public static final String MC_VERSION = "1.20.1";
     public static final String FORGE_VERSION = "47.4.32";
     public static final String MCP_VERSION = "20230612.114412";
     public static final String FORGE_FULL = MC_VERSION + "-" + FORGE_VERSION;
-    public static final Path DEFAULT_JAVA17 = Path.of("C:\\Program Files\\Java\\jdk-17");
 
     private static final String FORGE_MAVEN = "https://maven.minecraftforge.net/net/minecraftforge/forge/" + FORGE_FULL + "/";
+    private static final Pattern VERSION_17_PATTERN = Pattern.compile(
+            "(?:version\\s+\"17(?:[.\\-+_\"]|$)|openjdk\\s+17(?:[.\\-+_\\s]|$))", Pattern.CASE_INSENSITIVE);
 
     private final Path repoRoot;
     private final Path cacheDir;
@@ -40,19 +45,86 @@ public final class ForgeEnvSetup {
         this.java17Home = resolveJava17Home();
     }
 
+    public static boolean isWindows() {
+        return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+    }
+
+    public static boolean isCi() {
+        return "true".equalsIgnoreCase(System.getenv("CI"))
+                || "true".equalsIgnoreCase(System.getenv("GITHUB_ACTIONS"));
+    }
+
+    public static String exeName(String base) {
+        return isWindows() ? base + ".exe" : base;
+    }
+
+    /**
+     * Resolves JDK 17 from JAVA_HOME and verifies it is Java 17 (D2).
+     * Falls back to current JVM java.home only if JAVA_HOME is unset AND current JVM is JDK 17.
+     */
     public static Path resolveJava17Home() {
-        String env = System.getenv("JAVA17_HOME");
-        if (env != null && !env.isBlank() && Files.exists(Path.of(env, "bin", "java.exe"))) {
-            return Path.of(env);
+        String envJavaHome = System.getenv("JAVA_HOME");
+        if (envJavaHome != null && !envJavaHome.isBlank()) {
+            Path home = Path.of(envJavaHome.trim()).toAbsolutePath().normalize();
+            verifyJdk17(home, "JAVA_HOME");
+            return home;
         }
-        if (Files.exists(DEFAULT_JAVA17.resolve("bin\\java.exe"))) {
-            return DEFAULT_JAVA17;
+        String currentHome = System.getProperty("java.home");
+        if (currentHome != null && !currentHome.isBlank() && Runtime.version().feature() == 17) {
+            Path home = Path.of(currentHome).toAbsolutePath().normalize();
+            if (Files.exists(home.resolve("bin").resolve(exeName("javac")))) {
+                return home;
+            }
         }
-        String javaHome = System.getProperty("java.home");
-        if (javaHome != null && Runtime.version().feature() == 17) {
-            return Path.of(javaHome);
+        throw new IllegalStateException(
+                "JAVA_HOME is not set (and current JVM is Java " + Runtime.version().feature()
+                        + "). Set JAVA_HOME to a JDK 17 installation (D2).");
+    }
+
+    private static void verifyJdk17(Path home, String sourceName) {
+        Path javaExe = home.resolve("bin").resolve(exeName("java"));
+        Path javacExe = home.resolve("bin").resolve(exeName("javac"));
+        if (!Files.exists(javaExe)) {
+            throw new IllegalStateException(sourceName + " (" + home + ") is missing " + javaExe);
         }
-        throw new IllegalStateException("JDK 17 not found at " + DEFAULT_JAVA17 + " and JAVA17_HOME is unset");
+        if (!Files.exists(javacExe)) {
+            throw new IllegalStateException(sourceName + " (" + home + ") is missing " + javacExe + " (full JDK 17 required)");
+        }
+        // Fast path when JAVA_HOME equals the currently running JVM home
+        String curHome = System.getProperty("java.home");
+        if (curHome != null) {
+            try {
+                if (Files.isSameFile(home, Path.of(curHome))) {
+                    if (Runtime.version().feature() != 17) {
+                        throw new IllegalStateException(sourceName + " (" + home + ") is Java "
+                                + Runtime.version().feature() + ", expected JDK 17 (D2).");
+                    }
+                    return;
+                }
+            } catch (IOException ignored) {
+                // Fall through to process check
+            }
+        }
+        try {
+            ProcessBuilder pb = new ProcessBuilder(javaExe.toString(), "-version");
+            pb.redirectErrorStream(true);
+            Process proc = pb.start();
+            String out = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            boolean ok = proc.waitFor(15, TimeUnit.SECONDS);
+            if (!ok) {
+                proc.destroyForcibly();
+                throw new IllegalStateException("Timed out checking java -version at " + javaExe);
+            }
+            String firstLine = out.isBlank() ? "<empty>" : out.strip().split("\\R", 2)[0];
+            if (!VERSION_17_PATTERN.matcher(out).find()) {
+                throw new IllegalStateException(sourceName + " (" + home + ") is not JDK 17 (got: " + firstLine + ")");
+            }
+        } catch (IOException | InterruptedException e) {
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException("Failed to verify JDK 17 at " + home + ": " + e.getMessage(), e);
+        }
     }
 
     public Path repoRoot() {
@@ -67,27 +139,31 @@ public final class ForgeEnvSetup {
         return forgeServerDir;
     }
 
+    public Path java17Home() {
+        return java17Home;
+    }
+
     public Path java17Exe() {
-        return java17Home.resolve("bin").resolve("java.exe");
+        return java17Home.resolve("bin").resolve(exeName("java"));
     }
 
     public Path javac17Exe() {
-        return java17Home.resolve("bin").resolve("javac.exe");
+        return java17Home.resolve("bin").resolve(exeName("javac"));
     }
 
     public Path forgeServerJar() {
-        return forgeServerDir.resolve("libraries\\net\\minecraftforge\\forge\\" + FORGE_FULL
-                + "\\forge-" + FORGE_FULL + "-server.jar");
+        return forgeServerDir.resolve("libraries/net/minecraftforge/forge/" + FORGE_FULL
+                + "/forge-" + FORGE_FULL + "-server.jar");
     }
 
     public Path forgeUniversalJar() {
-        return forgeServerDir.resolve("libraries\\net\\minecraftforge\\forge\\" + FORGE_FULL
-                + "\\forge-" + FORGE_FULL + "-universal.jar");
+        return forgeServerDir.resolve("libraries/net/minecraftforge/forge/" + FORGE_FULL
+                + "/forge-" + FORGE_FULL + "-universal.jar");
     }
 
     public Path vanillaSrgServerJar() {
-        return forgeServerDir.resolve("libraries\\net\\minecraft\\server\\" + MC_VERSION + "-" + MCP_VERSION
-                + "\\server-" + MC_VERSION + "-" + MCP_VERSION + "-srg.jar");
+        return forgeServerDir.resolve("libraries/net/minecraft/server/" + MC_VERSION + "-" + MCP_VERSION
+                + "/server-" + MC_VERSION + "-" + MCP_VERSION + "-srg.jar");
     }
 
     public Path userdevJar() {
@@ -95,20 +171,25 @@ public final class ForgeEnvSetup {
     }
 
     public Path testModJar() {
-        return repoRoot.resolve("testmods\\build\\libs\\rotcennoc-testmod-0.1.0.jar");
+        return repoRoot.resolve("testmods/build/libs/rotcennoc-testmod-0.1.0.jar");
     }
 
     public Path harnessModJar() {
-        return repoRoot.resolve("verifier\\harness\\build\\libs\\rotcennoc-verifier-harness-0.1.0.jar");
+        return repoRoot.resolve("verifier/harness/build/libs/rotcennoc-verifier-harness-0.1.0.jar");
+    }
+
+    private static Path gradleUserHome() {
+        String gradleHome = System.getenv("GRADLE_USER_HOME");
+        if (gradleHome != null && !gradleHome.isBlank()) {
+            return Path.of(gradleHome.trim()).toAbsolutePath().normalize();
+        }
+        return Path.of(System.getProperty("user.home"), ".gradle").toAbsolutePath().normalize();
     }
 
     public Path patchedSourcesJar() {
-        String gradleHome = System.getenv("GRADLE_USER_HOME");
-        Path base = (gradleHome != null && !gradleHome.isBlank())
-                ? Path.of(gradleHome)
-                : Path.of(System.getProperty("user.home"), ".gradle");
-        Path p = base.resolve("caches\\minecraftforge\\forgegradle\\mavenizer\\caches\\forge\\net\\minecraftforge\\forge\\"
-                + FORGE_FULL + "\\patched.jar");
+        Path p = gradleUserHome().resolve(
+                "caches/minecraftforge/forgegradle/mavenizer/caches/forge/net/minecraftforge/forge/"
+                        + FORGE_FULL + "/patched.jar");
         if (!Files.exists(p)) {
             throw new IllegalStateException("ForgeGradle patched.jar not found at " + p + " (build testmods first)");
         }
@@ -116,12 +197,9 @@ public final class ForgeEnvSetup {
     }
 
     public Path forgeApiSourcesJar() {
-        String gradleHome = System.getenv("GRADLE_USER_HOME");
-        Path base = (gradleHome != null && !gradleHome.isBlank())
-                ? Path.of(gradleHome)
-                : Path.of(System.getProperty("user.home"), ".gradle");
-        Path p = base.resolve("caches\\minecraftforge\\forgegradle\\mavenizer\\caches\\maven\\forge\\net\\minecraftforge\\forge\\"
-                + FORGE_FULL + "\\forge-" + FORGE_FULL + "-sources.jar");
+        Path p = gradleUserHome().resolve(
+                "caches/minecraftforge/forgegradle/mavenizer/caches/maven/forge/net/minecraftforge/forge/"
+                        + FORGE_FULL + "/forge-" + FORGE_FULL + "-sources.jar");
         if (!Files.exists(p)) {
             throw new IllegalStateException("Forge API sources jar not found at " + p + " (build testmods first)");
         }
@@ -135,7 +213,6 @@ public final class ForgeEnvSetup {
             downloadIfMissing(FORGE_MAVEN + "forge-" + FORGE_FULL + "-installer.jar", installer);
             Files.createDirectories(forgeServerDir);
             System.out.println("[Setup] Installing Forge " + FORGE_FULL + " server into " + forgeServerDir);
-            // Run installer with cwd=downloadsDir so installer log stays in verifier/.cache/downloads/
             ProcessBuilder pb = new ProcessBuilder(
                     java17Exe().toString(), "-jar", installer.toString(),
                     "--installServer", forgeServerDir.toString());
@@ -153,16 +230,35 @@ public final class ForgeEnvSetup {
     }
 
     public void ensureModsBuilt() throws IOException, InterruptedException {
-        Path gradlew = repoRoot.resolve("testmods\\gradlew.bat");
+        Path gradlew = repoRoot.resolve("testmods").resolve(isWindows() ? "gradlew.bat" : "gradlew");
         if (!Files.exists(gradlew)) {
             throw new IllegalStateException("Missing testmods Gradle wrapper at " + gradlew);
         }
+        List<String> wrapperCmd;
+        if (isWindows()) {
+            wrapperCmd = List.of(gradlew.toString());
+        } else {
+            if (!Files.isExecutable(gradlew)) {
+                gradlew.toFile().setExecutable(true, false);
+            }
+            wrapperCmd = Files.isExecutable(gradlew)
+                    ? List.of(gradlew.toString())
+                    : List.of("sh", gradlew.toString());
+        }
+
         if (!Files.exists(testModJar())) {
-            runGradle(repoRoot.resolve("testmods"), List.of(gradlew.toString(), "--no-daemon", "build"));
+            List<String> cmd = new java.util.ArrayList<>(wrapperCmd);
+            cmd.addAll(List.of("--no-daemon", "build"));
+            runGradle(repoRoot.resolve("testmods"), cmd);
         }
         if (!Files.exists(harnessModJar())) {
-            runGradle(repoRoot.resolve("verifier\\harness"),
-                    List.of(gradlew.toString(), "-p", repoRoot.resolve("verifier\\harness").toString(), "--no-daemon", "build"));
+            Path verifierJar = repoRoot.resolve("verifier/build/libs/artynis-rotcennoc-verifier-0.1.0.jar");
+            if (!Files.exists(verifierJar)) {
+                throw new IllegalStateException("Missing verifier jar at " + verifierJar + "; run :verifier:jar first");
+            }
+            List<String> cmd = new java.util.ArrayList<>(wrapperCmd);
+            cmd.addAll(List.of("-p", repoRoot.resolve("verifier/harness").toString(), "--no-daemon", "build"));
+            runGradle(repoRoot.resolve("verifier/harness"), cmd);
         }
     }
 

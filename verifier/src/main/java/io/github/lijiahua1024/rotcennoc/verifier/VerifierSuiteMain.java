@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier;
 
+import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -29,20 +30,30 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Unified CLI for the Artynis Rotcennoc verifier suite (tasks/03-verifier.md).
+ * Unified cross-platform CLI for the Artynis Rotcennoc verifier suite.
  *
  * Commands:
  *   setup
- *   baseline
- *   determinism [runs=20] [parallel=3]
- *   patch-reverts [catalog=verifier/mutations.json] [parallel=3]
- *   adversarial [catalog=verifier/adversarial-mutations.json] [parallel=3]
- *   random-trace-check [count=100] [seed=20261226]
- *   verify-all [runs=20] [parallel=3]
+ *   baseline [--out <dir>]
+ *   determinism [runs=20] [parallel=1] [--shard k/n] [--baseline-dir <dir>] [--out <json>] [--allow-local-full]
+ *   patch-reverts [catalog=verifier/mutations.json] [parallel=1] [--shard k/n] [--baseline-dir <dir>] [--out <json>] [--limit N] [--allow-local-full]
+ *   adversarial [catalog=verifier/adversarial-mutations.json] [parallel=1] [--shard k/n] [--baseline-dir <dir>] [--out <json>] [--limit N] [--allow-local-full]
+ *   random-trace-check [count=100] [seed=20261226] [--baseline-dir <dir>] [--out <json>]
+ *   verify-all [runs=20] [parallel=1] [--allow-local-full]
+ *   merge-determinism --shards-dir <dir> --expected-shards <N> --expected-runs <R> [--out <json>]
+ *   merge-mutations <label> --catalog <file> --shards-dir <dir> --expected-shards <N> [--out <json>]
+ *
+ * Resource limit options:
+ *   --parallel <N>        (default: 1)
+ *   --max-threads <N>     (local default: 2, CI default: 0 = uncapped)
+ *   --low-priority / --no-low-priority (local default: true, CI default: false)
+ *   --no-pin-affinity     (disable Windows CPU affinity pinning)
+ *   --allow-local-full    (required to run full suites locally outside CI)
  */
 public final class VerifierSuiteMain {
     private static final long DEFAULT_SEED = 20261226L;
     private static final String SAVE_RELOAD = "s09_block_entity_save_reload";
+    private static final Gson PRETTY_GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     private static final Set<Verdict.Cause> REAL_DIFF_CAUSES = EnumSet.of(
             Verdict.Cause.VALUE,
             Verdict.Cause.MISSING_ENTRY,
@@ -55,96 +66,347 @@ public final class VerifierSuiteMain {
     private final Path verifierDir;
     private final Path scenariosFile;
     private final Path rulesFile;
-    private final ForgeEnvSetup env;
-    private final ForgeServerRunner runner;
+    private ForgeEnvSetup env;
+    private ForgeServerRunner runner;
+    private final ForgeServerRunner.RunOptions runOptions;
+    private Path baselineDirOverride;
 
     public VerifierSuiteMain(Path repoRoot) {
+        this(repoRoot, ForgeServerRunner.RunOptions.defaults());
+    }
+
+    public VerifierSuiteMain(Path repoRoot, ForgeServerRunner.RunOptions runOptions) {
         this.repoRoot = repoRoot.toAbsolutePath().normalize();
         this.verifierDir = this.repoRoot.resolve("verifier");
         this.scenariosFile = this.verifierDir.resolve("scenarios.txt");
         this.rulesFile = this.verifierDir.resolve("rules.json");
-        this.env = new ForgeEnvSetup(this.repoRoot);
-        this.runner = new ForgeServerRunner(this.env);
+        this.runOptions = runOptions != null ? runOptions : ForgeServerRunner.RunOptions.defaults();
+    }
+
+    private ForgeEnvSetup env() {
+        if (this.env == null) {
+            this.env = new ForgeEnvSetup(this.repoRoot);
+        }
+        return this.env;
+    }
+
+    private ForgeServerRunner runner() {
+        if (this.runner == null) {
+            this.runner = new ForgeServerRunner(env(), runOptions);
+        }
+        return this.runner;
+    }
+
+    public void setBaselineDirOverride(Path baselineDirOverride) {
+        this.baselineDirOverride = baselineDirOverride != null ? baselineDirOverride.toAbsolutePath().normalize() : null;
+    }
+
+    private static final class CliArgs {
+        final String command;
+        final List<String> positional = new ArrayList<>();
+        final Map<String, String> options = new LinkedHashMap<>();
+        final Set<String> flags = new java.util.HashSet<>();
+
+        CliArgs(String[] rawArgs) {
+            String cmd = null;
+            for (int i = 0; i < rawArgs.length; i++) {
+                String a = rawArgs[i];
+                if (a.startsWith("--")) {
+                    int eq = a.indexOf('=');
+                    if (eq > 0) {
+                        options.put(a.substring(2, eq), a.substring(eq + 1));
+                    } else {
+                        String key = a.substring(2);
+                        if (isValueOption(key) && i + 1 < rawArgs.length) {
+                            options.put(key, rawArgs[++i]);
+                        } else {
+                            flags.add(key);
+                        }
+                    }
+                } else if (cmd == null) {
+                    cmd = a;
+                } else {
+                    positional.add(a);
+                }
+            }
+            this.command = cmd;
+        }
+
+        private static boolean isValueOption(String key) {
+            return switch (key) {
+                case "parallel", "max-threads", "shard", "out", "baseline-dir",
+                        "shards-dir", "expected-shards", "expected-runs", "catalog",
+                        "limit", "runs", "count", "seed" -> true;
+                default -> false;
+            };
+        }
+
+        boolean hasFlag(String name) {
+            return flags.contains(name) || "true".equalsIgnoreCase(options.get(name));
+        }
+
+        String opt(String name, String def) {
+            return options.getOrDefault(name, def);
+        }
+
+        int optInt(String name, int def) {
+            String v = options.get(name);
+            return v != null ? Integer.parseInt(v) : def;
+        }
+
+        String pos(int idx, String def) {
+            return idx < positional.size() ? positional.get(idx) : def;
+        }
     }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 1) {
-            System.err.println("Usage: VerifierSuiteMain <setup|baseline|determinism|patch-reverts|adversarial|random-trace-check|verify-all> [args...]");
+            printUsage();
             System.exit(2);
         }
+        CliArgs cli = new CliArgs(args);
+        if (cli.command == null) {
+            printUsage();
+            System.exit(2);
+        }
+
         Path root = Path.of(System.getProperty("rotcennoc.root", ".")).toAbsolutePath().normalize();
         if (!Files.exists(root.resolve("verifier").resolve("scenarios.txt"))) {
-            // If invoked with cwd=verifier/, step up one directory.
             if (Files.exists(root.resolve("scenarios.txt"))) {
                 root = root.getParent();
             }
         }
-        VerifierSuiteMain suite = new VerifierSuiteMain(root);
-        String cmd = args[0];
-        boolean ok = switch (cmd) {
+
+        ForgeServerRunner.RunOptions defaults = ForgeServerRunner.RunOptions.defaults();
+        int maxThreads = cli.optInt("max-threads", defaults.maxThreads());
+        boolean lowPriority = defaults.lowPriority();
+        if (cli.hasFlag("low-priority")) {
+            lowPriority = true;
+        }
+        if (cli.hasFlag("no-low-priority")) {
+            lowPriority = false;
+        }
+        boolean pinAffinity = defaults.pinAffinity() && !cli.hasFlag("no-pin-affinity");
+        boolean allowLocalFull = cli.hasFlag("allow-local-full");
+
+        VerifierSuiteMain suite = new VerifierSuiteMain(root,
+                new ForgeServerRunner.RunOptions(maxThreads, lowPriority, pinAffinity));
+        String baselineOpt = cli.opt("baseline-dir", null);
+        if (baselineOpt != null && !baselineOpt.isBlank()) {
+            suite.setBaselineDirOverride(Path.of(baselineOpt));
+        }
+
+        String shardRaw = cli.opt("shard", null);
+        ShardMerger.ShardSpec shard = (shardRaw != null && !shardRaw.isBlank()) ? ShardMerger.ShardSpec.parse(shardRaw) : null;
+        Path outPath = cli.opt("out", null) != null ? Path.of(cli.opt("out", null)) : null;
+
+        boolean ok = switch (cli.command) {
             case "setup" -> {
                 suite.runSetup();
                 yield true;
             }
             case "baseline" -> {
+                if (outPath != null) {
+                    suite.setBaselineDirOverride(outPath);
+                }
                 suite.runBaseline(true);
                 yield true;
             }
             case "determinism" -> {
-                int runs = args.length > 1 ? Integer.parseInt(args[1]) : 20;
-                int parallel = args.length > 2 ? Integer.parseInt(args[2]) : 3;
-                yield suite.runDeterminism(runs, parallel).passed;
+                int runs = cli.options.containsKey("runs")
+                        ? cli.optInt("runs", 20)
+                        : Integer.parseInt(cli.pos(0, "20"));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                if (shard == null && runs > 1) {
+                    requireExplicitLocalFull(allowLocalFull, "determinism (" + runs + " runs)",
+                            "Pass --runs 1 or --shard 1/4 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runDeterminismShard(runs, parallel, shard, outPath);
+                }
+                DeterminismReport rep = suite.runDeterminism(runs, parallel);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
             }
             case "patch-reverts" -> {
-                Path catalog = args.length > 1 ? Path.of(args[1]) : suite.verifierDir.resolve("mutations.json");
-                int parallel = args.length > 2 ? Integer.parseInt(args[2]) : 3;
-                yield suite.runMutationCatalog("patch-reverts", catalog, parallel).passed;
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "patch-reverts (full catalog)",
+                            "Pass --shard 1/4 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runMutationShard("patch-reverts", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runMutationCatalog("patch-reverts", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
             }
             case "adversarial" -> {
-                Path catalog = args.length > 1 ? Path.of(args[1]) : suite.verifierDir.resolve("adversarial-mutations.json");
-                int parallel = args.length > 2 ? Integer.parseInt(args[2]) : 3;
-                yield suite.runMutationCatalog("adversarial", catalog, parallel).passed;
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("adversarial-mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "adversarial (full catalog)",
+                            "Pass --shard 1/3 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runMutationShard("adversarial", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runMutationCatalog("adversarial", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
             }
             case "random-trace-check" -> {
-                int count = args.length > 1 ? Integer.parseInt(args[1]) : 100;
-                long seed = args.length > 2 ? Long.parseLong(args[2]) : DEFAULT_SEED;
-                yield suite.runRandomTraceCheck(count, seed).passed;
+                int count = cli.options.containsKey("count")
+                        ? cli.optInt("count", 100)
+                        : Integer.parseInt(cli.pos(0, "100"));
+                long seed = cli.options.containsKey("seed")
+                        ? Long.parseLong(cli.opt("seed", Long.toString(DEFAULT_SEED)))
+                        : Long.parseLong(cli.pos(1, Long.toString(DEFAULT_SEED)));
+                RandomCheckReport rep = suite.runRandomTraceCheck(count, seed);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
             }
             case "verify-all" -> {
-                int runs = args.length > 1 ? Integer.parseInt(args[1]) : 20;
-                int parallel = args.length > 2 ? Integer.parseInt(args[2]) : 3;
+                int runs = cli.options.containsKey("runs")
+                        ? cli.optInt("runs", 20)
+                        : Integer.parseInt(cli.pos(0, "20"));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                requireExplicitLocalFull(allowLocalFull, "verify-all (full Task 03 suite)",
+                        "Run on GitHub Actions, or pass --allow-local-full (Gradle: -PallowLocalFull=true).");
                 yield suite.runVerifyAll(runs, parallel);
             }
+            case "merge-determinism" -> {
+                Path shardsDir = Path.of(requireOpt(cli, "shards-dir"));
+                int expectedShards = Integer.parseInt(requireOpt(cli, "expected-shards"));
+                int expectedRuns = Integer.parseInt(requireOpt(cli, "expected-runs"));
+                ShardMerger.MergedDeterminismReport merged = ShardMerger.mergeDeterminism(shardsDir, expectedShards, expectedRuns);
+                if (outPath != null) {
+                    writeJson(outPath, merged);
+                }
+                printDeterminismMerge(merged);
+                yield merged.passed();
+            }
+            case "merge-mutations" -> {
+                String label = cli.pos(0, null);
+                if (label == null || label.isBlank()) {
+                    throw new IllegalArgumentException("merge-mutations requires <label> (e.g. patch-reverts or adversarial)");
+                }
+                Path catalog = Path.of(requireOpt(cli, "catalog"));
+                Path shardsDir = Path.of(requireOpt(cli, "shards-dir"));
+                int expectedShards = Integer.parseInt(requireOpt(cli, "expected-shards"));
+                List<ForgeMutator.MutationSpec> specs = ForgeMutator.loadCatalog(catalog);
+                ShardMerger.MergedMutationReport merged = ShardMerger.mergeMutations(label, specs, shardsDir, expectedShards);
+                if (outPath != null) {
+                    writeJson(outPath, merged);
+                }
+                printMutationMerge(merged);
+                yield merged.passed();
+            }
             default -> {
-                System.err.println("Unknown command: " + cmd);
+                System.err.println("Unknown command: " + cli.command);
+                printUsage();
                 yield false;
             }
         };
         System.exit(ok ? 0 : 1);
     }
 
+    private static String requireOpt(CliArgs cli, String key) {
+        String v = cli.opt(key, null);
+        if (v == null || v.isBlank()) {
+            throw new IllegalArgumentException("Missing required option --" + key);
+        }
+        return v;
+    }
+
+    private static void requireExplicitLocalFull(boolean allowLocalFull, String taskName, String hint) {
+        if (ForgeEnvSetup.isCi() || allowLocalFull) {
+            return;
+        }
+        System.err.println("[BLOCKED] Refusing to start full local run (" + taskName + ") without --allow-local-full (D18).");
+        System.err.println("Full checks belong on GitHub Actions. " + hint);
+        System.exit(2);
+    }
+
+    private static void printUsage() {
+        System.err.println("Usage: VerifierSuiteMain <setup|baseline|determinism|patch-reverts|adversarial|"
+                + "random-trace-check|verify-all|merge-determinism|merge-mutations> [options...]");
+    }
+
+    private static void writeJson(Path outPath, Object obj) throws IOException {
+        Path abs = outPath.toAbsolutePath().normalize();
+        if (abs.getParent() != null) {
+            Files.createDirectories(abs.getParent());
+        }
+        Files.writeString(abs, PRETTY_GSON.toJson(obj), StandardCharsets.UTF_8);
+    }
+
+    private static void printDeterminismMerge(ShardMerger.MergedDeterminismReport r) {
+        System.out.printf(Locale.ROOT,
+                "[MergeDeterminism] shards=%d/%d runs=%d/%d zeroDiff=%d/%d meanBoot1=%.0fms meanBoot2=%.0fms passed=%s%n",
+                r.foundShards(), r.expectedShards(), r.completedRuns(), r.expectedRuns(),
+                r.zeroDiffRuns(), r.expectedRuns(), r.meanBoot1Ms(), r.meanBoot2Ms(), r.passed());
+        for (String err : r.errors()) {
+            System.out.println("  [FAIL] " + err);
+        }
+    }
+
+    private static void printMutationMerge(ShardMerger.MergedMutationReport r) {
+        System.out.printf(Locale.ROOT,
+                "[MergeMutations:%s] shards=%d/%d total=%d caught=%d/%d unobs=%d mislabeled=%d errors=%d passed=%s%n",
+                r.label(), r.foundShards(), r.expectedShards(), r.total(),
+                r.caughtCount(), r.expectedCatchableCount(), r.unobservableCount(),
+                r.mislabeledCount(), r.errorCount(), r.passed());
+        for (String err : r.errors()) {
+            System.out.println("  [FAIL] " + err);
+        }
+    }
+
     public void runSetup() throws IOException, InterruptedException {
-        env.ensureForgeServerInstalled();
-        env.ensureModsBuilt();
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
         System.out.println("[Setup] Forge 47.4.32 server & verifier mods ready.");
     }
 
     public Path baselineDir() {
-        return env.cacheDir().resolve("baseline-traces");
+        return baselineDirOverride != null ? baselineDirOverride : env().cacheDir().resolve("baseline-traces");
     }
 
     public ForgeServerRunner.RunResult runBaseline(boolean force) throws IOException, InterruptedException {
-        env.ensureForgeServerInstalled();
-        env.ensureModsBuilt();
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
         List<String> scenarios = readScenarioList();
         Path baseTraces = baselineDir();
         if (!force && allTracesExist(baseTraces, scenarios)) {
             System.out.println("[Baseline] Reusing existing baseline at " + baseTraces);
             return null;
         }
-        Path workDir = env.cacheDir().resolve("runs").resolve("baseline");
+        Path workDir = env().cacheDir().resolve("runs").resolve("baseline");
         System.out.println("[Baseline] Running clean Forge 47.4.32 baseline (" + scenarios.size() + " scenarios)...");
-        ForgeServerRunner.RunResult res = runner.run(workDir, baseTraces, DEFAULT_SEED, "forge-server",
+        ForgeServerRunner.RunResult res = runner().run(workDir, baseTraces, DEFAULT_SEED, "forge-server",
                 scenarios, null, null);
         if (res.boot1Exit() != 0 || res.boot2Exit() != 0) {
             throw new IllegalStateException("Baseline Forge run failed: boot1=" + res.boot1Exit()
@@ -178,23 +440,46 @@ public final class VerifierSuiteMain {
     ) {
     }
 
-    public DeterminismReport runDeterminism(int runs, int parallel) throws Exception {
-        int threads = Math.max(1, Math.min(parallel, 3));
-        runBaseline(true);
+    public boolean runDeterminismShard(int totalRuns, int parallel, ShardMerger.ShardSpec shard, Path outPath)
+            throws Exception {
+        int threads = clampParallel(parallel);
+        runBaseline(false);
         List<String> scenarios = readScenarioList();
         Path baseTraces = baselineDir();
 
-        System.out.printf(Locale.ROOT, "[Determinism] Running %d consecutive Forge runs (parallel=%d)...%n", runs, threads);
-        ExecutorService pool = Executors.newFixedThreadPool(threads);
-        List<Future<ForgeServerRunner.RunResult>> futures = new ArrayList<>();
-        for (int i = 1; i <= runs; i++) {
-            final int runIdx = i;
-            futures.add(pool.submit(() -> {
-                Path work = env.cacheDir().resolve("runs").resolve("det-" + runIdx);
-                Path traces = env.cacheDir().resolve("traces-det").resolve("run-" + runIdx);
-                return runner.run(work, traces, DEFAULT_SEED, "forge-server", scenarios, null, null);
-            }));
+        List<Integer> allRuns = new ArrayList<>();
+        for (int i = 1; i <= totalRuns; i++) {
+            allRuns.add(i);
         }
+        List<Integer> assigned = shard.select(allRuns);
+        System.out.printf(Locale.ROOT, "[Determinism shard %d/%d] Running %d/%d runs (parallel=%d, maxThreads=%d, lowPriority=%s): %s%n",
+                shard.index(), shard.total(), assigned.size(), totalRuns, threads,
+                runOptions.maxThreads(), runOptions.lowPriority(), assigned);
+
+        List<ShardMerger.DeterminismRunOutcome> outcomes = executeDeterminismRuns(assigned, threads, scenarios, baseTraces);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve("determinism").resolve(shard.fileName());
+        ShardMerger.writeDeterminismShard(target,
+                new ShardMerger.DeterminismShardFile(1, shard.index(), shard.total(), totalRuns, assigned, outcomes));
+        System.out.println("[Determinism shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return outcomes.stream().allMatch(r -> r.passed() && r.exitCode() == 0);
+    }
+
+    public DeterminismReport runDeterminism(int runs, int parallel) throws Exception {
+        int threads = clampParallel(parallel);
+        runBaseline(baselineDirOverride == null);
+        List<String> scenarios = readScenarioList();
+        Path baseTraces = baselineDir();
+
+        List<Integer> runIndices = new ArrayList<>();
+        for (int i = 1; i <= runs; i++) {
+            runIndices.add(i);
+        }
+        System.out.printf(Locale.ROOT, "[Determinism] Running %d consecutive Forge runs (parallel=%d, maxThreads=%d, lowPriority=%s)...%n",
+                runs, threads, runOptions.maxThreads(), runOptions.lowPriority());
+
+        List<ShardMerger.DeterminismRunOutcome> outcomes = executeDeterminismRuns(runIndices, threads, scenarios, baseTraces);
 
         int zeroDiff = 0;
         List<String> failures = new ArrayList<>();
@@ -204,36 +489,15 @@ public final class VerifierSuiteMain {
         for (String s : scenarios) {
             scenarioTimings.put(s, new ArrayList<>());
         }
-
-        try {
-            for (int i = 0; i < futures.size(); i++) {
-                int runIdx = i + 1;
-                ForgeServerRunner.RunResult res = futures.get(i).get();
-                boot1List.add(res.boot1WallMs());
-                boot2List.add(res.boot2WallMs());
-                res.scenarioMs().forEach((k, v) -> scenarioTimings.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
-
-                List<Verdict> verdicts = CompareMain.run(scenariosFile, baseTraces, res.traceDir(), rulesFile);
-                int code = CompareMain.exitCode(verdicts);
-                if (code == 0) {
-                    zeroDiff++;
-                    System.out.printf(Locale.ROOT, "[Determinism] Run %02d/%02d: PASS (0 diffs, boot1=%dms, boot2=%dms)%n",
-                            runIdx, runs, res.boot1WallMs(), res.boot2WallMs());
-                } else {
-                    StringBuilder sb = new StringBuilder("Run " + runIdx + " exit=" + code + ":");
-                    for (Verdict v : verdicts) {
-                        if (v.outcome() != Verdict.Outcome.PASS) {
-                            sb.append(" ").append(v.scenario()).append("[").append(v.cause()).append("]=")
-                                    .append(v.detail().replace('\n', ' '));
-                        }
-                    }
-                    String msg = sb.toString();
-                    failures.add(msg);
-                    System.out.println("[Determinism] Run " + runIdx + ": FAIL - " + msg);
-                }
+        for (ShardMerger.DeterminismRunOutcome r : outcomes) {
+            boot1List.add(r.boot1WallMs());
+            boot2List.add(r.boot2WallMs());
+            r.scenarioMs().forEach((k, v) -> scenarioTimings.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
+            if (r.passed() && r.exitCode() == 0) {
+                zeroDiff++;
+            } else {
+                failures.add(r.failure());
             }
-        } finally {
-            pool.shutdownNow();
         }
 
         Map<String, Double> meanScen = new LinkedHashMap<>();
@@ -263,6 +527,48 @@ public final class VerifierSuiteMain {
         return new DeterminismReport(passed, runs, zeroDiff, meanB1, meanB2, meanScen, maxScen, failures);
     }
 
+    private List<ShardMerger.DeterminismRunOutcome> executeDeterminismRuns(
+            List<Integer> runIndices, int threads, List<String> scenarios, Path baseTraces) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<ShardMerger.DeterminismRunOutcome>> futures = new ArrayList<>();
+        for (int runIdx : runIndices) {
+            futures.add(pool.submit(() -> {
+                Path work = env().cacheDir().resolve("runs").resolve("det-" + runIdx);
+                Path traces = env().cacheDir().resolve("traces-det").resolve("run-" + runIdx);
+                ForgeServerRunner.RunResult res = runner().run(work, traces, DEFAULT_SEED, "forge-server", scenarios, null, null);
+                List<Verdict> verdicts = CompareMain.run(scenariosFile, baseTraces, res.traceDir(), rulesFile);
+                int code = CompareMain.exitCode(verdicts);
+                if (code == 0) {
+                    System.out.printf(Locale.ROOT, "[Determinism] Run %02d: PASS (0 diffs, boot1=%dms, boot2=%dms)%n",
+                            runIdx, res.boot1WallMs(), res.boot2WallMs());
+                    return new ShardMerger.DeterminismRunOutcome(
+                            runIdx, true, code, res.boot1WallMs(), res.boot2WallMs(), res.scenarioMs(), "");
+                } else {
+                    StringBuilder sb = new StringBuilder("Run " + runIdx + " exit=" + code + ":");
+                    for (Verdict v : verdicts) {
+                        if (v.outcome() != Verdict.Outcome.PASS) {
+                            sb.append(" ").append(v.scenario()).append("[").append(v.cause()).append("]=")
+                                    .append(v.detail().replace('\n', ' '));
+                        }
+                    }
+                    String msg = sb.toString();
+                    System.out.println("[Determinism] Run " + runIdx + ": FAIL - " + msg);
+                    return new ShardMerger.DeterminismRunOutcome(
+                            runIdx, false, code, res.boot1WallMs(), res.boot2WallMs(), res.scenarioMs(), msg);
+                }
+            }));
+        }
+        List<ShardMerger.DeterminismRunOutcome> outcomes = new ArrayList<>();
+        try {
+            for (Future<ShardMerger.DeterminismRunOutcome> f : futures) {
+                outcomes.add(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return outcomes;
+    }
+
     public record MutationOutcome(
             String id,
             String scenario,
@@ -282,20 +588,52 @@ public final class VerifierSuiteMain {
             int expectedCatchableCount,
             int caughtCount,
             int unobservableCount,
+            int mislabeledCount,
+            long wallMs,
             List<MutationOutcome> outcomes
     ) {
     }
 
-    public CatalogReport runMutationCatalog(String label, Path catalogFile, int parallel) throws Exception {
-        int threads = Math.max(1, Math.min(parallel, 3));
+    public boolean runMutationShard(String label, Path catalogFile, int parallel,
+                                    ShardMerger.ShardSpec shard, Path outPath) throws Exception {
+        int threads = clampParallel(parallel);
+        runBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> assignedSpecs = shard.select(allSpecs);
+        List<String> assignedIds = assignedSpecs.stream().map(ForgeMutator.MutationSpec::id).toList();
+
+        System.out.printf(Locale.ROOT, "[%s shard %d/%d] Running %d/%d mutations from %s (parallel=%d, maxThreads=%d, lowPriority=%s)...%n",
+                label, shard.index(), shard.total(), assignedSpecs.size(), allSpecs.size(),
+                catalogFile.getFileName(), threads, runOptions.maxThreads(), runOptions.lowPriority());
+
+        CatalogReport rep = executeMutationList(label, assignedSpecs, threads);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve(label).resolve(shard.fileName());
+        ShardMerger.writeMutationShard(target,
+                new ShardMerger.MutationShardFile(1, label, shard.index(), shard.total(), allSpecs.size(), assignedIds, rep.outcomes()));
+        System.out.println("[" + label + " shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return rep.passed();
+    }
+
+    public CatalogReport runMutationCatalog(String label, Path catalogFile, int parallel, int limit) throws Exception {
+        int threads = clampParallel(parallel);
         runBaseline(false);
         List<ForgeMutator.MutationSpec> specs = ForgeMutator.loadCatalog(catalogFile);
-        ForgeMutator mutator = new ForgeMutator(env);
+        if (limit > 0 && limit < specs.size()) {
+            specs = specs.subList(0, limit);
+        }
+        System.out.printf(Locale.ROOT, "[%s] Running %d mutations from %s (parallel=%d, maxThreads=%d, lowPriority=%s)...%n",
+                label, specs.size(), catalogFile.getFileName(), threads, runOptions.maxThreads(), runOptions.lowPriority());
+        return executeMutationList(label, specs, threads);
+    }
+
+    private CatalogReport executeMutationList(String label, List<ForgeMutator.MutationSpec> specs, int threads)
+            throws Exception {
+        long t0 = System.nanoTime();
+        ForgeMutator mutator = new ForgeMutator(env());
         List<String> allScenarios = readScenarioList();
         List<String> singleBootScenarios = allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
-
-        System.out.printf(Locale.ROOT, "[%s] Running %d mutations from %s (parallel=%d)...%n",
-                label, specs.size(), catalogFile.getFileName(), threads);
 
         ExecutorService pool = Executors.newFixedThreadPool(threads);
         List<Future<MutationOutcome>> futures = new ArrayList<>();
@@ -315,12 +653,17 @@ public final class VerifierSuiteMain {
         } finally {
             pool.shutdownNow();
         }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
 
         int catchable = 0;
         int caught = 0;
         int unobs = 0;
+        int mislabeled = 0;
         boolean allOk = true;
         for (MutationOutcome mo : outcomes) {
+            if ("ERROR".equals(mo.outcome())) {
+                allOk = false;
+            }
             if (mo.expectedCatchable()) {
                 catchable++;
                 if (mo.ok()) {
@@ -330,17 +673,23 @@ public final class VerifierSuiteMain {
                 }
             } else {
                 unobs++;
+                if (!mo.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
             }
         }
-        System.out.printf(Locale.ROOT, "[%s] Summary: %d/%d catchable mutations caught (%d unobservable documented).%n",
-                label, caught, catchable, unobs);
-        return new CatalogReport(allOk, label, specs.size(), catchable, caught, unobs, outcomes);
+        double perMin = wallMs > 0 ? (outcomes.size() * 60_000.0 / wallMs) : 0.0;
+        System.out.printf(Locale.ROOT,
+                "[%s] Summary: %d/%d catchable caught, %d unobservable (%d mislabeled), wall=%.1fs (%.2f mutations/min), passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, wallMs / 1000.0, perMin, allOk);
+        return new CatalogReport(allOk, label, specs.size(), catchable, caught, unobs, mislabeled, wallMs, outcomes);
     }
 
     private MutationOutcome executeSingleMutation(String label, ForgeMutator mutator, ForgeMutator.MutationSpec spec,
                                                   List<String> allScenarios, List<String> singleBootScenarios) {
         try {
-            Path mutBase = env.cacheDir().resolve("mutations").resolve(label).resolve(spec.id());
+            Path mutBase = env().cacheDir().resolve("mutations").resolve(label).resolve(spec.id());
             ForgeServerRunner.deleteTree(mutBase);
             ForgeMutator.MutatedBuild built = mutator.build(spec, mutBase.resolve("build"));
 
@@ -349,10 +698,9 @@ public final class VerifierSuiteMain {
 
             Path workDir = mutBase.resolve("run");
             Path actualTraces = mutBase.resolve("traces");
-            runner.run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
+            runner().run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
                     targetScenarios, built.mutatedServerJar(), built.mutatedUniversalJar());
 
-            // Prepare matching baseline subset directory and scenario list for CompareMain
             Path cmpDir = mutBase.resolve("cmp");
             Path forgeSub = cmpDir.resolve("forge");
             Files.createDirectories(forgeSub);
@@ -366,7 +714,6 @@ public final class VerifierSuiteMain {
             List<Verdict> verdicts = CompareMain.run(scenListFile, forgeSub, actualTraces, rulesFile);
             int code = CompareMain.exitCode(verdicts);
 
-            // Pick target scenario's verdict if it failed, else first failing verdict
             Verdict chosen = null;
             for (Verdict v : verdicts) {
                 if (v.scenario().equals(spec.scenario()) && v.outcome() == Verdict.Outcome.FAIL) {
@@ -399,15 +746,18 @@ public final class VerifierSuiteMain {
         }
     }
 
+    private static int clampParallel(int requested) {
+        int maxAllowed = ForgeEnvSetup.isCi() ? 4 : 3;
+        return Math.max(1, Math.min(requested, maxAllowed));
+    }
+
     public record RandomCheckReport(boolean passed, int total, int caught, int valueMut, int deleteLine, int swapLines) {
     }
 
-    /**
-     * Criterion 4b: Randomly pick 100 locations across real recorded Forge traces,
-     * either mutate one value, delete one line, or swap two lines, and verify 100/100 are caught.
-     */
     public RandomCheckReport runRandomTraceCheck(int count, long seed) throws Exception {
-        runBaseline(false);
+        if (baselineDirOverride == null || !allTracesExist(baselineDir(), readScenarioList())) {
+            runBaseline(false);
+        }
         List<String> scenarios = readScenarioList();
         List<Rule> rules = Rule.load(rulesFile);
         List<Trace> realTraces = new ArrayList<>();
@@ -428,12 +778,11 @@ public final class VerifierSuiteMain {
             int tIdx = rng.nextInt(realTraces.size());
             Trace forge = realTraces.get(tIdx);
             Path rawFile = tracePaths.get(tIdx);
-            int op = trial % 3; // balanced coverage of value-mutate, delete-line, swap-lines
+            int op = trial % 3;
             boolean trialCaught;
 
             if (op == 0) {
                 valCount++;
-                // Mutate one non-ignored leaf value in a random entry of a real trace
                 Trace mutated = mutateOneRealValue(forge, rules, rng);
                 Verdict v = new TraceComparator(rules).compare(forge, mutated);
                 trialCaught = (v.outcome() == Verdict.Outcome.FAIL);
@@ -442,8 +791,6 @@ public final class VerifierSuiteMain {
                 }
             } else if (op == 1) {
                 delCount++;
-                // Delete one random entry line: alternate between raw JSONL deletion (TraceReader)
-                // and re-indexed missing entry (TraceComparator)
                 if ((trial / 3) % 2 == 0) {
                     List<String> lines = new ArrayList<>(Files.readAllLines(rawFile, StandardCharsets.UTF_8));
                     int rm = 1 + rng.nextInt(lines.size() - 2);
@@ -467,7 +814,6 @@ public final class VerifierSuiteMain {
                 }
             } else {
                 swapCount++;
-                // Swap two distinct entries within the same channel
                 List<Trace.Entry> entries = new ArrayList<>(forge.entries());
                 List<int[]> swappable = new ArrayList<>();
                 for (int i = 0; i < entries.size(); i++) {
@@ -511,7 +857,6 @@ public final class VerifierSuiteMain {
     }
 
     private static Trace mutateOneRealValue(Trace forge, List<Rule> rules, Random rng) {
-        // Collect all non-IGNORE leaf paths across all entries
         List<LeafTarget> targets = new ArrayList<>();
         for (int ei = 0; ei < forge.entries().size(); ei++) {
             Trace.Entry e = forge.entries().get(ei);
@@ -538,10 +883,8 @@ public final class VerifierSuiteMain {
             for (Rule r : rules) {
                 if (r.matches(entry, path)) {
                     if (r.mode() == Rule.Mode.IGNORE) {
-                        return; // Ignored values are intentionally allowed to differ within the same type
+                        return;
                     }
-                    // For ALIAS, changing the JSON type or changing a repeated alias breaks comparison;
-                    // skip unique single-occurrence ALIAS strings here unless we mutate type (which is always caught).
                     out.add(new LeafTarget(entryIndex, List.copyOf(path), true));
                     return;
                 }
@@ -577,7 +920,6 @@ public final class VerifierSuiteMain {
                 : cur.getAsJsonObject().get(last);
         JsonElement newVal;
         if (isAlias) {
-            // Mutate JSON type (e.g. string -> integer or array -> string), which ALIAS must still reject!
             newVal = oldVal.isJsonPrimitive() && oldVal.getAsJsonPrimitive().isString()
                     ? new JsonPrimitive(999999)
                     : new JsonPrimitive("mutated_alias_type");
@@ -614,8 +956,8 @@ public final class VerifierSuiteMain {
     public boolean runVerifyAll(int determinismRuns, int parallel) throws Exception {
         runSetup();
         DeterminismReport det = runDeterminism(determinismRuns, parallel);
-        CatalogReport patchRep = runMutationCatalog("patch-reverts", verifierDir.resolve("mutations.json"), parallel);
-        CatalogReport advRep = runMutationCatalog("adversarial", verifierDir.resolve("adversarial-mutations.json"), parallel);
+        CatalogReport patchRep = runMutationCatalog("patch-reverts", verifierDir.resolve("mutations.json"), parallel, 0);
+        CatalogReport advRep = runMutationCatalog("adversarial", verifierDir.resolve("adversarial-mutations.json"), parallel, 0);
         RandomCheckReport randRep = runRandomTraceCheck(100, DEFAULT_SEED);
 
         JsonObject summary = new JsonObject();
@@ -624,21 +966,23 @@ public final class VerifierSuiteMain {
         summary.addProperty("determinismZeroDiff", det.zeroDiffRuns);
         summary.addProperty("meanBoot1Ms", det.meanBoot1Ms);
         summary.addProperty("meanBoot2Ms", det.meanBoot2Ms);
-        summary.add("meanScenarioMs", new GsonBuilder().create().toJsonTree(det.meanScenarioMs));
-        summary.add("maxScenarioMs", new GsonBuilder().create().toJsonTree(det.maxScenarioMs));
+        summary.add("meanScenarioMs", new Gson().toJsonTree(det.meanScenarioMs));
+        summary.add("maxScenarioMs", new Gson().toJsonTree(det.maxScenarioMs));
         summary.addProperty("patchRevertsPassed", patchRep.passed);
         summary.addProperty("patchRevertsCaught", patchRep.caughtCount);
         summary.addProperty("patchRevertsExpected", patchRep.expectedCatchableCount);
         summary.addProperty("patchRevertsUnobservable", patchRep.unobservableCount);
+        summary.addProperty("patchRevertsMislabeled", patchRep.mislabeledCount);
         summary.addProperty("adversarialPassed", advRep.passed);
         summary.addProperty("adversarialCaught", advRep.caughtCount);
         summary.addProperty("adversarialExpected", advRep.expectedCatchableCount);
+        summary.addProperty("adversarialMislabeled", advRep.mislabeledCount);
         summary.addProperty("randomCheckPassed", randRep.passed);
         summary.addProperty("randomCheckCaught", randRep.caught);
         summary.addProperty("randomCheckTotal", randRep.total);
 
-        Path outFile = env.cacheDir().resolve("verify-all-summary.json");
-        Files.writeString(outFile, new GsonBuilder().setPrettyPrinting().create().toJson(summary), StandardCharsets.UTF_8);
+        Path outFile = env().cacheDir().resolve("verify-all-summary.json");
+        Files.writeString(outFile, PRETTY_GSON.toJson(summary), StandardCharsets.UTF_8);
         System.out.println("[VerifyAll] Summary written to " + outFile);
         return det.passed && patchRep.passed && advRep.passed && randRep.passed;
     }

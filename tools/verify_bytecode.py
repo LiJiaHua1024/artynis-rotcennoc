@@ -4,16 +4,27 @@ Launches Fabric 0.20.1 client with artynis-rotcennoc-kernel + artynis-rotcennoc-
 executes PatchEngine in PreLaunch before Mixin applies any mixins, and verifies:
   1. Every "replace" method matches the remapped Forge method instruction-for-instruction (except Forge lambda renames).
   2. Every transformed class and Forge-added MC class passes ASM CheckClassAdapter + SimpleVerifier + field-ref checks.
+
+Supports Linux Xvfb + Mesa software rendering (disables java.awt.headless when DISPLAY is active or --display-mode=xvfb).
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    java17_exe,
+    jvm_thread_limit_args,
+    run_subprocess,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
@@ -24,18 +35,6 @@ PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0
 RUN_DIR = CACHE / "verify-bytecode-run"
 OUT_JSON = CACHE / "analysis" / "bytecode_verify.json"
 LOG_FILE = CACHE / "logs" / "bytecode_verify.log"
-
-
-def java17_exe() -> str:
-    default = Path(r"C:\Program Files\Java\jdk-17")
-    env_home = os.environ.get("JAVA_HOME")
-    for cand in ([Path(env_home)] if env_home else []) + [default]:
-        java_exe = cand / "bin" / ("java.exe" if os.name == "nt" else "java")
-        if java_exe.exists():
-            out = subprocess.check_output([str(java_exe), "-version"], stderr=subprocess.STDOUT, text=True)
-            if '"17.' in out or "version 17" in out:
-                return str(java_exe)
-    raise FileNotFoundError("JDK 17 not found; set JAVA_HOME to JDK 17")
 
 
 def build_fabric_client_classpath() -> tuple[list[str], str, dict]:
@@ -72,8 +71,21 @@ def build_fabric_client_classpath() -> tuple[list[str], str, dict]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--display-mode",
+        choices=("auto", "xvfb", "headless"),
+        default="auto",
+        help="auto: non-headless when DISPLAY is set; xvfb: force non-headless under DISPLAY; headless: set java.awt.headless=true",
+    )
+    parser.add_argument("--max-threads", type=int, default=default_max_threads())
+    parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    args = parser.parse_args()
+
     if not KERNEL_JAR.exists() or not PATCHES_JAR.exists():
-        raise FileNotFoundError(f"Missing built jars: {KERNEL_JAR} / {PATCHES_JAR}; run gradlew :kernel:build :patches:build first")
+        raise FileNotFoundError(
+            f"Missing built jars: {KERNEL_JAR} / {PATCHES_JAR}; run gradlew :kernel:build :patches:build first"
+        )
 
     mods_dir = RUN_DIR / "mods"
     mods_dir.mkdir(parents=True, exist_ok=True)
@@ -88,11 +100,22 @@ def main() -> None:
     if OUT_JSON.exists():
         OUT_JSON.unlink()
 
+    display = os.environ.get("DISPLAY", "")
+    if args.display_mode == "xvfb":
+        if not display:
+            raise RuntimeError("--display-mode=xvfb requires DISPLAY to be set (run under xvfb-run)")
+        use_headless = False
+    elif args.display_mode == "headless":
+        use_headless = True
+    else:
+        use_headless = not bool(display)
+
     cp_entries, main_class, meta = build_fabric_client_classpath()
     cmd = [
         java17_exe(),
         "-Xmx3G",
-        "-Djava.awt.headless=true",
+        *jvm_thread_limit_args(args.max_threads),
+        f"-Djava.awt.headless={'true' if use_headless else 'false'}",
         f"-Djava.library.path={meta['natives_dir']}",
         "-DFabricMcEmu= net.minecraft.client.main.Main ",
         f"-Dartynis.cache.dir={CACHE}",
@@ -114,7 +137,14 @@ def main() -> None:
     ]
 
     with LOG_FILE.open("w", encoding="utf-8", errors="replace") as lf:
-        proc = subprocess.run(cmd, cwd=str(RUN_DIR), stdout=lf, stderr=subprocess.STDOUT, timeout=120)
+        proc = run_subprocess(
+            cmd,
+            cwd=RUN_DIR,
+            stdout=lf,
+            stderr=subprocess.STDOUT,
+            timeout=180,
+            low_priority=args.low_priority,
+        )
 
     if not OUT_JSON.exists():
         print(f"[FAIL] Bytecode verify exited {proc.returncode} without writing {OUT_JSON}")
@@ -123,6 +153,7 @@ def main() -> None:
 
     res = json.loads(OUT_JSON.read_text(encoding="utf-8"))
     print("=== BYTECODE VERIFICATION (CRITERION 2) ===")
+    print(f"  Display mode:            {'headless' if use_headless else f'display({display})'} (LIBGL_ALWAYS_SOFTWARE={os.environ.get('LIBGL_ALWAYS_SOFTWARE', '')})")
     print(f"  Exit code:               {proc.returncode}")
     print(f"  Classes checked:         {res['classes_checked']} (added MC classes: {res['added_classes_checked']})")
     print(f"  Replace methods matched: {res['replace_methods_matched']} / {res['replace_methods_checked']}")

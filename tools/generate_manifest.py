@@ -2,27 +2,23 @@
 
 from __future__ import annotations
 
+import argparse
 import os
-import subprocess
-import sys
 from pathlib import Path
+
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    java17_exe,
+    javac17_exe,
+    jvm_thread_limit_args,
+    run_subprocess,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 JAVA_SRC = ROOT / "tools" / "java" / "ManifestGenerator.java"
 BUILD_DIR = CACHE / "tools-build" / "manifest-gen"
-
-
-def find_jdk17() -> Path:
-    default = Path(r"C:\Program Files\Java\jdk-17")
-    env_home = os.environ.get("JAVA_HOME")
-    for cand in ([Path(env_home)] if env_home else []) + [default]:
-        java_exe = cand / "bin" / "java.exe"
-        if java_exe.exists() and (cand / "bin" / "javac.exe").exists():
-            out = subprocess.check_output([str(java_exe), "-version"], stderr=subprocess.STDOUT, text=True)
-            if '"17.' in out or "version 17" in out:
-                return cand
-    raise FileNotFoundError("JDK 17 not found; set JAVA_HOME to JDK 17")
 
 
 def find_jar(root: Path, pattern: str) -> str:
@@ -33,9 +29,13 @@ def find_jar(root: Path, pattern: str) -> str:
 
 
 def main() -> None:
-    jdk = find_jdk17()
-    javac = str(jdk / "bin" / "javac.exe")
-    java = str(jdk / "bin" / "java.exe")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--max-threads", type=int, default=default_max_threads())
+    parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    args = parser.parse_args()
+
+    javac = javac17_exe()
+    java = java17_exe()
 
     forge_libs = CACHE / "forge-server" / "libraries"
     cp_jars = [
@@ -49,19 +49,22 @@ def main() -> None:
     cp = os.pathsep.join(cp_jars)
 
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    run_subprocess(
         [javac, "-encoding", "UTF-8", "-cp", cp, "-d", str(BUILD_DIR), str(JAVA_SRC)],
         check=True,
+        low_priority=args.low_priority,
     )
-    subprocess.run(
-        [
-            java, "-Xmx2G", "-Dfile.encoding=UTF-8",
-            f"-Dartynis.root={ROOT}",
-            "-cp", f"{BUILD_DIR}{os.pathsep}{cp}",
-            "ManifestGenerator",
-        ],
-        check=True,
-    )
+    cmd = [
+        java,
+        "-Xmx2G",
+        *jvm_thread_limit_args(args.max_threads),
+        "-Dfile.encoding=UTF-8",
+        f"-Dartynis.root={ROOT}",
+        "-cp",
+        f"{BUILD_DIR}{os.pathsep}{cp}",
+        "ManifestGenerator",
+    ]
+    run_subprocess(cmd, check=True, low_priority=args.low_priority)
 
 
 if __name__ == "__main__":

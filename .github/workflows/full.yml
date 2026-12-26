@@ -1,0 +1,585 @@
+name: Full Verification
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Which check suite to run'
+        type: choice
+        default: all
+        options:
+          - all
+          - task02
+          - verifier
+          - client-bytecode
+          - mod-audit
+          - determinism
+          - patch-reverts
+          - adversarial
+          - benchmark
+      verifier_parallel:
+        description: 'Concurrent Forge instances per runner (1-3)'
+        type: string
+        default: '1'
+  # Pre-merge trigger: GitHub only allows manual workflow_dispatch for workflows on main.
+  push:
+    branches:
+      - 'task/04'
+
+concurrency:
+  group: full-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify JAVA_HOME is JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          "$JAVA_HOME/bin/java" -version
+          "$JAVA_HOME/bin/javac" -version
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Cache Minecraft, Forge, Fabric, and pinned Top-100 mods
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Build and run unit tests
+        run: |
+          ./gradlew --no-daemon build test
+          uv run --project tools python -m unittest discover -s tools -v
+
+      - name: Populate caches and run manifest generation + verification
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          uv run --project tools python tools/generate_manifest.py
+          uv run --project tools python tools/verify_manifest.py
+          uv run --project tools python tools/export_return_changes.py
+          mkdir -p prepare-reports/logs
+          git diff --stat patches/ > prepare-reports/patches-diff-stat.txt || true
+          cp .cache/analysis/return_count_changes.json prepare-reports/
+          cp .cache/analysis/static_overlap.json prepare-reports/
+          cp reports/02-patch-engine/return-count-changes.csv prepare-reports/
+          cp .cache/logs/*.log prepare-reports/logs/ 2>/dev/null || true
+
+      - name: Setup verifier mods, run clean Forge baseline and 100x random check
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="random-trace-check 100 20261226 --baseline-dir verifier/.cache/baseline-traces --out prepare-reports/random-check.json"
+          cp verifier/.cache/runs/baseline/boot*.log prepare-reports/logs/ 2>/dev/null || true
+
+      - name: Upload clean Linux Forge baseline traces (records only)
+        uses: actions/upload-artifact@v4
+        with:
+          name: baseline-traces
+          path: |
+            verifier/.cache/baseline-traces/*.jsonl
+            verifier/.cache/baseline-traces/timings-*.json
+          retention-days: 7
+
+      - name: Upload prepare reports and logs (no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepare-reports
+          path: prepare-reports
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Stage 2 parallel total <= 14 runners (strictly <= 15 limit):
+  #   client-bytecode (1) + mod-audit (2) + determinism (4) + patch-reverts (4) + adversarial (3) = 14
+  client-bytecode:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'task02' || (inputs.suite || 'all') == 'client-bytecode'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build kernel and patches and refresh launch metadata
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+
+      - name: Run client bytecode check under Xvfb + Mesa software rendering and Fabric API audit
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          set -o pipefail
+          mkdir -p .cache/logs client-bytecode-reports/logs
+          xvfb-run -a -s "-screen 0 1280x720x24" glxinfo -B | tee .cache/logs/glxinfo.log
+          xvfb-run -a -s "-screen 0 1280x720x24" uv run --project tools python tools/verify_bytecode.py --display-mode xvfb
+          uv run --project tools python tools/verify_fabric_api.py
+
+      - name: Collect client bytecode reports and logs
+        if: always()
+        run: |
+          mkdir -p client-bytecode-reports/logs
+          cp .cache/analysis/bytecode_verify.json client-bytecode-reports/ 2>/dev/null || true
+          cp .cache/analysis/fabric_api_audit_summary.json client-bytecode-reports/ 2>/dev/null || true
+          cp .cache/logs/glxinfo.log .cache/logs/bytecode_verify.log client-bytecode-reports/logs/ 2>/dev/null || true
+          cp .cache/logs/audits/*.log client-bytecode-reports/logs/ 2>/dev/null || true
+
+      - name: Upload client bytecode and Fabric API audit reports/logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-bytecode-reports
+          path: client-bytecode-reports
+          if-no-files-found: warn
+          retention-days: 7
+
+  mod-audit:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'task02' || (inputs.suite || 'all') == 'mod-audit'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download static_overlap.json from prepare
+        uses: actions/download-artifact@v4
+        with:
+          name: prepare-reports
+          path: downloaded-prepare
+
+      - name: Build kernel & patches and run Top-100 audit shard ${{ matrix.shard }}/2
+        run: |
+          mkdir -p .cache/analysis
+          cp downloaded-prepare/static_overlap.json .cache/analysis/static_overlap.json
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/run_top100_audit.py \
+            --shard ${{ matrix.shard }}/2 \
+            --parallel 2 \
+            --out .cache/analysis/top100-shards/shard-${{ matrix.shard }}-of-2.json
+
+      - name: Upload mod-audit shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mod-audit-shard-${{ matrix.shard }}
+          path: .cache/analysis/top100-shards/shard-${{ matrix.shard }}-of-2.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  determinism:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'determinism'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore Forge server and ForgeGradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download clean baseline traces
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-traces
+          path: verifier/.cache/baseline-traces
+
+      - name: Run determinism shard ${{ matrix.shard }}/4
+        env:
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="determinism 20 ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/4 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/determinism/shard-${{ matrix.shard }}-of-4.json"
+
+      - name: Upload determinism shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: determinism-shard-${{ matrix.shard }}
+          path: verifier/.cache/shards/determinism/shard-${{ matrix.shard }}-of-4.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  patch-reverts:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'patch-reverts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore Forge server and ForgeGradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download clean baseline traces
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-traces
+          path: verifier/.cache/baseline-traces
+
+      - name: Run patch-reverts shard ${{ matrix.shard }}/4
+        env:
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="patch-reverts verifier/mutations.json ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/4 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/patch-reverts/shard-${{ matrix.shard }}-of-4.json"
+
+      - name: Upload patch-reverts shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: patch-reverts-shard-${{ matrix.shard }}
+          path: verifier/.cache/shards/patch-reverts/shard-${{ matrix.shard }}-of-4.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  adversarial:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'all' || (inputs.suite || 'all') == 'verifier' || (inputs.suite || 'all') == 'adversarial'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore Forge server and ForgeGradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download clean baseline traces
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-traces
+          path: verifier/.cache/baseline-traces
+
+      - name: Run adversarial shard ${{ matrix.shard }}/3
+        env:
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="adversarial verifier/adversarial-mutations.json ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/3 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/adversarial/shard-${{ matrix.shard }}-of-3.json"
+
+      - name: Upload adversarial shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adversarial-shard-${{ matrix.shard }}
+          path: verifier/.cache/shards/adversarial/shard-${{ matrix.shard }}-of-3.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  benchmark:
+    needs: prepare
+    if: (inputs.suite || 'all') == 'benchmark'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        parallel: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Restore Forge server and ForgeGradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download clean baseline traces
+        uses: actions/download-artifact@v4
+        with:
+          name: baseline-traces
+          path: verifier/.cache/baseline-traces
+
+      - name: Measure mutation throughput at parallel=${{ matrix.parallel }} (6 single-boot adversarial mutations)
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="adversarial verifier/adversarial-mutations.json ${{ matrix.parallel }} --limit 6 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/bench-p${{ matrix.parallel }}.json"
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-p${{ matrix.parallel }}
+          path: verifier/.cache/bench-p${{ matrix.parallel }}.json
+          retention-days: 7
+
+  summarize:
+    needs: [prepare, client-bytecode, mod-audit, determinism, patch-reverts, adversarial]
+    if: always() && (inputs.suite || 'all') != 'benchmark'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+
+      - name: Verify prepare succeeded
+        if: needs.prepare.result != 'success'
+        run: |
+          echo "prepare job failed (${{ needs.prepare.result }})" >&2
+          exit 1
+
+      - name: Restore mod jars cache for mod slug resolution
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/mods
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+
+      - name: Download prepare reports
+        uses: actions/download-artifact@v4
+        with:
+          name: prepare-reports
+          path: collected/prepare-reports
+        continue-on-error: true
+
+      - name: Download client-bytecode reports
+        uses: actions/download-artifact@v4
+        with:
+          name: client-bytecode-reports
+          path: collected/client-bytecode-reports
+        continue-on-error: true
+
+      - name: Download mod-audit shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: mod-audit-shard-*
+          merge-multiple: true
+          path: collected/mod-audit-shards
+        continue-on-error: true
+
+      - name: Download determinism shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: determinism-shard-*
+          merge-multiple: true
+          path: collected/determinism-shards
+        continue-on-error: true
+
+      - name: Download patch-reverts shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: patch-reverts-shard-*
+          merge-multiple: true
+          path: collected/patch-reverts-shards
+        continue-on-error: true
+
+      - name: Download adversarial shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: adversarial-shard-*
+          merge-multiple: true
+          path: collected/adversarial-shards
+        continue-on-error: true
+
+      - name: Strictly merge and verify all shards
+        env:
+          SUITE: ${{ inputs.suite || 'all' }}
+        run: |
+          mkdir -p .cache/analysis
+          cp collected/prepare-reports/static_overlap.json .cache/analysis/static_overlap.json 2>/dev/null || true
+          uv run --project tools python tools/summarize_full.py \
+            --suite "${SUITE}" \
+            --collected-dir collected \
+            --out-dir full-reports
+
+      - name: Upload merged reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-summary-reports
+          path: full-reports
+          retention-days: 14

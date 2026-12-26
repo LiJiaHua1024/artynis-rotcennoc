@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.verifier.mutator;
 import com.google.gson.Gson;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -230,7 +231,7 @@ public final class ForgeMutator {
         cmd.add("17");
         cmd.add("-proc:none");
         cmd.add("-cp");
-        cmd.add(String.join(";", compileClasspath));
+        cmd.add(String.join(File.pathSeparator, compileClasspath));
         cmd.add("-d");
         cmd.add(outDir.toString());
         cmd.add(javaFile.toString());

@@ -20,14 +20,34 @@ import java.util.stream.Stream;
 
 /**
  * Launches isolated Forge 1.20.1-47.4.32 headless server instances (single-boot + optional reload boot)
- * with optional mutated Forge server/universal jar overrides, collecting traces and timings.
+ * across Linux and Windows, with optional mutated Forge server/universal jar overrides and
+ * configurable CPU thread limit / low process priority.
  */
 public final class ForgeServerRunner {
     private static final String SAVE_RELOAD_SCENARIO = "s09_block_entity_save_reload";
     private final ForgeEnvSetup env;
+    private final RunOptions options;
+
+    public record RunOptions(int maxThreads, boolean lowPriority, boolean pinAffinity) {
+        public static RunOptions defaults() {
+            if (ForgeEnvSetup.isCi()) {
+                return new RunOptions(0, false, false);
+            }
+            return new RunOptions(2, true, true);
+        }
+    }
 
     public ForgeServerRunner(ForgeEnvSetup env) {
+        this(env, RunOptions.defaults());
+    }
+
+    public ForgeServerRunner(ForgeEnvSetup env, RunOptions options) {
         this.env = env;
+        this.options = options != null ? options : RunOptions.defaults();
+    }
+
+    public RunOptions options() {
+        return options;
     }
 
     public record RunResult(
@@ -74,8 +94,6 @@ public final class ForgeServerRunner {
             mergeTimings(traceDir.resolve("timings-reload.json"), timings);
         }
 
-        // Remove timing sidecars from traceDir if kept separately? Keep timings*.json outside .jsonl;
-        // CompareMain only lists *.jsonl files, so timings-*.json do not interfere.
         return new RunResult(exit1, exit2, boot1Ms, boot2Ms, timings, traceDir, boot1Log, boot2Log);
     }
 
@@ -104,7 +122,7 @@ public final class ForgeServerRunner {
         Path srcLibs = env.forgeServerDir().resolve("libraries");
         Path dstLibs = workDir.resolve("libraries");
         if (mutatedServerJar == null && mutatedUniversalJar == null) {
-            createJunction(dstLibs, srcLibs);
+            createDirLink(dstLibs, srcLibs);
         } else {
             createOverlayLibraries(srcLibs, dstLibs, mutatedServerJar, mutatedUniversalJar);
         }
@@ -113,19 +131,18 @@ public final class ForgeServerRunner {
     private void createOverlayLibraries(Path srcLibs, Path dstLibs, Path mutatedServerJar, Path mutatedUniversalJar)
             throws IOException, InterruptedException {
         Files.createDirectories(dstLibs);
-        // Level 1: libraries/* except net
-        junctionSiblingsExcept(srcLibs, dstLibs, "net");
-        // Level 2: libraries/net/* except minecraftforge
+        linkSiblingsExcept(srcLibs, dstLibs, "net");
+
         Path srcNet = srcLibs.resolve("net");
         Path dstNet = dstLibs.resolve("net");
         Files.createDirectories(dstNet);
-        junctionSiblingsExcept(srcNet, dstNet, "minecraftforge");
-        // Level 3: libraries/net/minecraftforge/* except forge
+        linkSiblingsExcept(srcNet, dstNet, "minecraftforge");
+
         Path srcMf = srcNet.resolve("minecraftforge");
         Path dstMf = dstNet.resolve("minecraftforge");
         Files.createDirectories(dstMf);
-        junctionSiblingsExcept(srcMf, dstMf, "forge");
-        // Level 4: libraries/net/minecraftforge/forge/1.20.1-47.4.32
+        linkSiblingsExcept(srcMf, dstMf, "forge");
+
         Path srcForge = srcMf.resolve("forge").resolve(ForgeEnvSetup.FORGE_FULL);
         Path dstForge = dstMf.resolve("forge").resolve(ForgeEnvSetup.FORGE_FULL);
         Files.createDirectories(dstForge);
@@ -144,7 +161,7 @@ public final class ForgeServerRunner {
         }
     }
 
-    private static void junctionSiblingsExcept(Path srcDir, Path dstDir, String excludeName)
+    private static void linkSiblingsExcept(Path srcDir, Path dstDir, String excludeName)
             throws IOException, InterruptedException {
         try (Stream<Path> children = Files.list(srcDir)) {
             for (Path child : children.toList()) {
@@ -153,7 +170,7 @@ public final class ForgeServerRunner {
                     continue;
                 }
                 if (Files.isDirectory(child)) {
-                    createJunction(dstDir.resolve(name), child);
+                    createDirLink(dstDir.resolve(name), child);
                 } else {
                     Files.copy(child, dstDir.resolve(name), StandardCopyOption.REPLACE_EXISTING);
                 }
@@ -161,29 +178,47 @@ public final class ForgeServerRunner {
         }
     }
 
-    private static void createJunction(Path link, Path target) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), target.toString());
-        pb.redirectErrorStream(true);
-        Process p = pb.start();
-        String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int rc = p.waitFor();
-        if (rc != 0) {
-            throw new IOException("mklink /J failed (" + rc + "): " + out);
+    private static void createDirLink(Path link, Path target) throws IOException, InterruptedException {
+        Path absTarget = target.toAbsolutePath().normalize();
+        if (ForgeEnvSetup.isWindows()) {
+            ProcessBuilder pb = new ProcessBuilder("cmd", "/c", "mklink", "/J", link.toString(), absTarget.toString());
+            pb.redirectErrorStream(true);
+            Process p = pb.start();
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            int rc = p.waitFor();
+            if (rc != 0) {
+                throw new IOException("mklink /J failed (" + rc + "): " + out);
+            }
+        } else {
+            Files.createSymbolicLink(link, absTarget);
         }
     }
 
     private int launchForge(Path workDir, Path traceDir, long seed, String side,
                             String phase, String scenariosCsv, Path logFile) throws IOException, InterruptedException {
         List<String> cmd = new ArrayList<>();
+        if (!ForgeEnvSetup.isWindows() && options.lowPriority()) {
+            cmd.add("nice");
+            cmd.add("-n");
+            cmd.add("10");
+        }
         cmd.add(env.java17Exe().toString());
         cmd.add("-Xmx1536M");
+        if (options.maxThreads() > 0) {
+            int mt = options.maxThreads();
+            cmd.add("-XX:ActiveProcessorCount=" + mt);
+            cmd.add("-XX:CICompilerCount=" + Math.max(2, mt));
+            cmd.add("-XX:ParallelGCThreads=" + mt);
+            cmd.add("-XX:ConcGCThreads=" + Math.max(1, mt / 2));
+        }
         cmd.add("-Dfile.encoding=UTF-8");
         cmd.add("-Drotcennoc.verifier.out=" + traceDir.toAbsolutePath());
         cmd.add("-Drotcennoc.verifier.side=" + side);
         cmd.add("-Drotcennoc.verifier.seed=" + seed);
         cmd.add("-Drotcennoc.verifier.phase=" + phase);
         cmd.add("-Drotcennoc.verifier.scenarios=" + scenariosCsv);
-        cmd.add("@libraries/net/minecraftforge/forge/" + ForgeEnvSetup.FORGE_FULL + "/win_args.txt");
+        String argsFile = ForgeEnvSetup.isWindows() ? "win_args.txt" : "unix_args.txt";
+        cmd.add("@libraries/net/minecraftforge/forge/" + ForgeEnvSetup.FORGE_FULL + "/" + argsFile);
         cmd.add("--nogui");
 
         ProcessBuilder pb = new ProcessBuilder(cmd);
@@ -191,13 +226,41 @@ public final class ForgeServerRunner {
         pb.redirectErrorStream(true);
         pb.redirectOutput(logFile.toFile());
         Process proc = pb.start();
-        boolean finished = proc.waitFor(120, TimeUnit.SECONDS);
+
+        if (ForgeEnvSetup.isWindows() && (options.lowPriority() || (options.pinAffinity() && options.maxThreads() > 0))) {
+            applyWindowsProcessLimits(proc.pid(), options.lowPriority(),
+                    options.pinAffinity() ? options.maxThreads() : 0);
+        }
+
+        boolean finished = proc.waitFor(180, TimeUnit.SECONDS);
         if (!finished) {
             proc.destroyForcibly();
             proc.waitFor(10, TimeUnit.SECONDS);
             return -1;
         }
         return proc.exitValue();
+    }
+
+    private static void applyWindowsProcessLimits(long pid, boolean lowPriority, int pinThreads) {
+        StringBuilder script = new StringBuilder();
+        script.append("$p = Get-Process -Id ").append(pid).append(" -ErrorAction SilentlyContinue; ");
+        script.append("if ($p) { ");
+        if (lowPriority) {
+            script.append("$p.PriorityClass = 'BelowNormal'; ");
+        }
+        if (pinThreads > 0 && pinThreads < 63) {
+            long mask = (1L << pinThreads) - 1L;
+            script.append("$p.ProcessorAffinity = [IntPtr]").append(mask).append("; ");
+        }
+        script.append("}");
+        try {
+            Process helper = new ProcessBuilder("powershell", "-NoProfile", "-NonInteractive", "-Command", script.toString())
+                    .redirectErrorStream(true)
+                    .start();
+            helper.waitFor(5, TimeUnit.SECONDS);
+        } catch (Exception ignored) {
+            // Best-effort OS-level cap; JVM -XX:ActiveProcessorCount still enforces internal thread cap.
+        }
     }
 
     private static void mergeTimings(Path timingFile, Map<String, Double> out) throws IOException {
@@ -212,7 +275,7 @@ public final class ForgeServerRunner {
         }
     }
 
-    /** Safely deletes a directory tree without following Windows NTFS directory junctions. */
+    /** Safely deletes a directory tree without following symlinks or Windows NTFS directory junctions. */
     public static void deleteTree(Path root) throws IOException {
         if (!Files.exists(root) && !Files.isSymbolicLink(root)) {
             return;
@@ -221,9 +284,7 @@ public final class ForgeServerRunner {
     }
 
     private static void deleteTreeRecursive(Path path) throws IOException {
-        // On Windows, NTFS directory junctions report isDirectory=true and isSymbolicLink=true (or reparse point).
-        // Calling Files.delete(junction) removes only the junction itself, never the target!
-        if (Files.isSymbolicLink(path) || isWindowsJunction(path)) {
+        if (Files.isSymbolicLink(path) || (ForgeEnvSetup.isWindows() && isWindowsJunction(path))) {
             Files.deleteIfExists(path);
             return;
         }
@@ -241,15 +302,12 @@ public final class ForgeServerRunner {
 
     private static boolean isWindowsJunction(Path path) {
         try {
-            Object reparse = Files.getAttribute(path, "dos:attributes");
-            // Symbolic link check already handles standard symlinks; for NTFS junctions,
-            // toRealPath() differs from toAbsolutePath().normalize() when parent is normalized.
             if (Files.isDirectory(path)) {
                 Path abs = path.toAbsolutePath().normalize();
                 Path real = path.toRealPath();
                 return !abs.equals(real);
             }
-            return reparse == null;
+            return false;
         } catch (IOException e) {
             return false;
         }
