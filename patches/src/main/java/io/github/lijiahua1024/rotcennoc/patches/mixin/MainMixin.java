@@ -32,7 +32,8 @@ public abstract class MainMixin {
     @ModifyVariable(
             method = "main",
             at = @At("STORE"),
-            ordinal = 0
+            ordinal = 0,
+            remap = false
     )
     private static LevelStorageSource.LevelStorageAccess artynis$readAdditionalLevelSaveData(
             LevelStorageSource.LevelStorageAccess access
