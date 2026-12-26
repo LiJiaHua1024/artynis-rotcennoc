@@ -90,6 +90,7 @@ def main() -> None:
     cmd = [
         java17_exe(),
         "-Xmx3G",
+        "-Djava.awt.headless=true",
         f"-Djava.library.path={meta['natives_dir']}",
         "-DFabricMcEmu= net.minecraft.client.main.Main ",
         f"-Dartynis.cache.dir={CACHE}",

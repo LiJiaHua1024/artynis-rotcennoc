@@ -31,6 +31,8 @@ public final class SrgToIntermediaryMapper {
     private final Map<String, Map<String, String>> obfMethodToInter = new HashMap<>();
     private final Map<String, Map<String, String>> mojSrgFieldToInter = new HashMap<>();
     private final Map<String, Map<String, String>> mojSrgMethodToInter = new HashMap<>();
+    private final Map<String, Map<String, String>> mojSrgFieldToObf = new HashMap<>();
+    private final Map<String, Map<String, String>> mojSrgMethodToObf = new HashMap<>();
     private final Map<String, List<String>> mojParents = new HashMap<>();
 
     public void load(Path mojangMap, Path mcpZip, Path intermediaryJar, Path... hierarchyJars) throws IOException {
@@ -116,6 +118,14 @@ public final class SrgToIntermediaryMapper {
         Remapper obfToMojRemapper = new Remapper() {
             @Override public String map(String internalName) { return obfToMoj.getOrDefault(internalName, internalName); }
         };
+        for (Map.Entry<String, Map<String, String>> ce : obfFieldToSrg.entrySet()) {
+            String obf = ce.getKey();
+            String moj = obfToMoj.getOrDefault(obf, obf);
+            Map<String, String> dst = mojSrgFieldToObf.computeIfAbsent(moj, k -> new HashMap<>());
+            for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
+                dst.put(fe.getValue(), fe.getKey());
+            }
+        }
         for (Map.Entry<String, Map<String, String>> ce : obfFieldToInter.entrySet()) {
             String obf = ce.getKey();
             String moj = obfToMoj.getOrDefault(obf, obf);
@@ -123,6 +133,19 @@ public final class SrgToIntermediaryMapper {
             Map<String, String> dst = mojSrgFieldToInter.computeIfAbsent(moj, k -> new HashMap<>());
             for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
                 dst.put(srgF.getOrDefault(fe.getKey(), fe.getKey()), fe.getValue());
+            }
+        }
+        for (Map.Entry<String, Map<String, String>> ce : obfMethodToSrg.entrySet()) {
+            String obf = ce.getKey();
+            String moj = obfToMoj.getOrDefault(obf, obf);
+            Map<String, String> dst = mojSrgMethodToObf.computeIfAbsent(moj, k -> new HashMap<>());
+            for (Map.Entry<String, String> me : ce.getValue().entrySet()) {
+                String obfKey = me.getKey();
+                int paren = obfKey.indexOf('(');
+                String obfName = obfKey.substring(0, paren);
+                String obfDesc = obfKey.substring(paren);
+                String mojDesc = obfToMojRemapper.mapMethodDesc(obfDesc);
+                dst.put(me.getValue() + mojDesc, obfName);
             }
         }
         for (Map.Entry<String, Map<String, String>> ce : obfMethodToInter.entrySet()) {
@@ -190,6 +213,18 @@ public final class SrgToIntermediaryMapper {
             List<String> ps = mojParents.get(cur);
             if (ps != null) q.addAll(ps);
         }
+        // Fallback for un-obfuscated methods omitted from mappings.tiny (e.g. create/test/accept)
+        q.clear();
+        seen.clear();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgMethodToObf.get(cur);
+            if (m != null && m.containsKey(key)) return m.get(key);
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
         return srgName;
     }
 
@@ -201,6 +236,17 @@ public final class SrgToIntermediaryMapper {
             String cur = q.poll();
             if (!seen.add(cur)) continue;
             Map<String, String> m = mojSrgFieldToInter.get(cur);
+            if (m != null && m.containsKey(srgName)) return m.get(srgName);
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        q.clear();
+        seen.clear();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgFieldToObf.get(cur);
             if (m != null && m.containsKey(srgName)) return m.get(srgName);
             List<String> ps = mojParents.get(cur);
             if (ps != null) q.addAll(ps);

@@ -161,6 +161,20 @@ public final class BytecodeVerifier {
     private static void verifyClassMethods(
             ClassNode cn, BytecodeHierarchyResolver hierarchy, List<String> asmErrors, List<String> fieldErrors
     ) {
+        // Check duplicate fields or methods (would cause JVM ClassFormatError)
+        Set<String> seenFields = new HashSet<>();
+        for (FieldNode fn : cn.fields) {
+            if (!seenFields.add(fn.name + ":" + fn.desc)) {
+                asmErrors.add(cn.name + ": duplicate field " + fn.name + ":" + fn.desc);
+            }
+        }
+        Set<String> seenMethods = new HashSet<>();
+        for (MethodNode mn : cn.methods) {
+            if (!seenMethods.add(mn.name + mn.desc)) {
+                asmErrors.add(cn.name + ": duplicate method " + mn.name + mn.desc);
+            }
+        }
+
         // Build full set of field name:desc available on cn and its superclass chain
         Set<String> knownFields = hierarchy.collectVisibleFields(cn.name);
 

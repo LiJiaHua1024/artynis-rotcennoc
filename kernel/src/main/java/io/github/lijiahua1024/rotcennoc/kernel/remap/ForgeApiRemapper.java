@@ -23,7 +23,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v2-srg-intermediary-47.4.32-sam";
+    private static final String STAMP_VERSION = "v4-srg-intermediary-47.4.32-sam-fallback";
 
     // Forge runtime dependency jars (excluding ASM, Sponge Mixin, and bootstraplauncher which Fabric provides)
     private static final List<String> FORGE_RUNTIME_LIB_REL_PATHS = List.of(

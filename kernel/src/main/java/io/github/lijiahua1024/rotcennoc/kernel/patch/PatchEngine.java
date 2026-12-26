@@ -149,24 +149,17 @@ public final class PatchEngine {
                 if (forgeField == null) {
                     throw new IllegalStateException("Missing changed field in Forge class " + interName + ": " + fe.inter() + ":" + fe.forgeDescInter());
                 }
-                boolean replaced = false;
-                for (int i = 0; i < target.fields.size(); i++) {
-                    FieldNode existing = target.fields.get(i);
-                    if (existing.name.equals(fe.inter())) {
-                        target.fields.set(i, cloneField(forgeField));
-                        replaced = true;
-                        break;
-                    }
-                }
-                if (!replaced) {
-                    target.fields.add(cloneField(forgeField));
-                }
+                // Remove all existing fields with the same name first to guarantee zero duplicate fields
+                target.fields.removeIf(existing -> existing.name.equals(fe.inter()));
+                target.fields.add(cloneField(forgeField));
                 anyFieldDescReplaced = true;
                 changed = true;
             }
 
-            // 7. Remove superseded vanilla methods that referenced an old replaced field descriptor
-            if (anyFieldDescReplaced && !cp.supersededVanillaMethods().isEmpty()) {
+            // 7. Remove superseded vanilla methods ONLY when all changed_fields in this class were replaced
+            boolean allChangedFieldsReplaced = !cp.changedFields().isEmpty()
+                    && cp.changedFields().stream().allMatch(f -> "replace".equals(f.action()));
+            if (allChangedFieldsReplaced && !cp.supersededVanillaMethods().isEmpty()) {
                 Set<String> toRemove = new HashSet<>(cp.supersededVanillaMethods());
                 if (target.methods.removeIf(mn -> toRemove.contains(mn.name + mn.desc))) {
                     changed = true;

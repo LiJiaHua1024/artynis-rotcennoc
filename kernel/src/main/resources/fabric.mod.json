@@ -7,6 +7,9 @@
   "authors": ["LiJiaHua1024"],
   "license": "LGPL-2.1-only",
   "environment": "*",
+  "mixins": [
+    "artynis_rotcennoc.mixins.json"
+  ],
   "entrypoints": {
     "preLaunch": [
       "io.github.lijiahua1024.rotcennoc.kernel.ArtynisPreLaunch"

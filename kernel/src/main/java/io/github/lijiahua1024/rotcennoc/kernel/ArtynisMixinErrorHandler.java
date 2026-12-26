@@ -79,14 +79,12 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
 
     private static String resolveModId(IMixinConfig config) {
         if (config == null) return "<unknown-mod>";
-        try {
-            Object dec = config.getDecoration("fabric-mod-id");
-            if (dec != null) return String.valueOf(dec);
-        } catch (Throwable ignored) {}
-        try {
-            Object dec = config.getDecoration("modId");
-            if (dec != null) return String.valueOf(dec);
-        } catch (Throwable ignored) {}
+        for (String key : new String[]{"fabric-modId", "fabric-mod-id", "modId"}) {
+            try {
+                Object dec = config.getDecoration(key);
+                if (dec != null) return String.valueOf(dec);
+            } catch (Throwable ignored) {}
+        }
         return config.getName();
     }
 
