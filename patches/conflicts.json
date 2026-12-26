@@ -1,0 +1,3152 @@
+{
+  "summary": {
+    "total_entries": 101,
+    "active_conflicts": 88,
+    "render_only_conflicts": 13
+  },
+  "conflicts": [
+    {
+      "method_inter": "net/minecraft/class_1041#<init>(Lnet/minecraft/class_3678;Lnet/minecraft/class_323;Lnet/minecraft/class_543;Ljava/lang/String;Ljava/lang/String;)V",
+      "moj_class": "com/mojang/blaze3d/platform/Window",
+      "inter_class": "net/minecraft/class_1041",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lcom/mojang/blaze3d/platform/WindowEventHandler;Lcom/mojang/blaze3d/platform/ScreenManager;Lcom/mojang/blaze3d/platform/DisplayData;Ljava/lang/String;Ljava/lang/String;)V",
+      "desc_inter": "(Lnet/minecraft/class_3678;Lnet/minecraft/class_323;Lnet/minecraft/class_543;Ljava/lang/String;Ljava/lang/String;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium",
+        "iris"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
+        },
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_4583#method_1344()V",
+      "moj_class": "com/mojang/blaze3d/vertex/SheetedDecalTextureGenerator",
+      "inter_class": "net/minecraft/class_4583",
+      "srg_method": "m_5752_",
+      "inter_method": "method_1344",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2350;method_10147(FFF)Lnet/minecraft/class_2350;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_2350;method_10147(FFF)Lnet/minecraft/class_2350;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2350;method_10147(FFF)Lnet/minecraft/class_2350;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/client/ClientBrandRetriever#getClientModName()Ljava/lang/String;",
+      "moj_class": "net/minecraft/client/ClientBrandRetriever",
+      "inter_class": "net/minecraft/client/ClientBrandRetriever",
+      "srg_method": "getClientModName",
+      "inter_method": "getClientModName",
+      "desc_moj": "()Ljava/lang/String;",
+      "desc_inter": "()Ljava/lang/String;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-loader:BrandingPatch"
+      ],
+      "reason_summary": "D16: Fabric Loader BrandingPatch rewrites ClientBrandRetriever.getClientModName",
+      "details": [
+        {
+          "mod": "fabric-loader:BrandingPatch",
+          "render_mod": false,
+          "source": "d16_loader",
+          "annotation": "GameTransformer",
+          "injection_point": "loader_patch",
+          "reason": "D16: Fabric Loader BrandingPatch rewrites ClientBrandRetriever.getClientModName"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_309#method_1466(JIIII)V",
+      "moj_class": "net/minecraft/client/KeyboardHandler",
+      "inter_class": "net/minecraft/class_309",
+      "srg_method": "m_90893_",
+      "inter_method": "method_1466",
+      "desc_moj": "(JIIII)V",
+      "desc_inter": "(JIIII)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "betterf3"
+      ],
+      "reason_summary": "unknown: Target not matched in vanilla: FIELD net/minecraft/client/option/GameOptions.debugEnabled : Z",
+      "details": [
+        {
+          "mod": "betterf3",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "FIELD net/minecraft/client/option/GameOptions.debugEnabled : Z",
+          "reason": "unknown: Target not matched in vanilla: FIELD net/minecraft/client/option/GameOptions.debugEnabled : Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_310#<init>(Lnet/minecraft/class_542;)V",
+      "moj_class": "net/minecraft/client/Minecraft",
+      "inter_class": "net/minecraft/class_310",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/client/main/GameConfig;)V",
+      "desc_inter": "(Lnet/minecraft/class_542;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "owo-lib",
+        "fabric-loader:EntrypointPatch"
+      ],
+      "reason_summary": "unknown: Target not matched in vanilla: INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V | unknown: Target not matched in vanilla: INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V | D16: Fabric Loader EntrypointPatch injects Hooks.startClient into Minecraft.<init>",
+      "details": [
+        {
+          "mod": "owo-lib",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V"
+        },
+        {
+          "mod": "owo-lib",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startClient(Ljava/io/File;Ljava/lang/Object;)V"
+        },
+        {
+          "mod": "fabric-loader:EntrypointPatch",
+          "render_mod": false,
+          "source": "d16_loader",
+          "annotation": "GameTransformer",
+          "injection_point": "loader_patch",
+          "reason": "D16: Fabric Loader EntrypointPatch injects Hooks.startClient into Minecraft.<init>"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_310#method_31382(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/class_542;)Lcom/mojang/authlib/minecraft/UserApiService;",
+      "moj_class": "net/minecraft/client/Minecraft",
+      "inter_class": "net/minecraft/class_310",
+      "srg_method": "m_193585_",
+      "inter_method": "method_31382",
+      "desc_moj": "(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/client/main/GameConfig;)Lcom/mojang/authlib/minecraft/UserApiService;",
+      "desc_inter": "(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/class_542;)Lcom/mojang/authlib/minecraft/UserApiService;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "modernfix"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "modernfix",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_310#method_1507(Lnet/minecraft/class_437;)V",
+      "moj_class": "net/minecraft/client/Minecraft",
+      "inter_class": "net/minecraft/class_310",
+      "srg_method": "m_91152_",
+      "inter_method": "method_1507",
+      "desc_moj": "(Lnet/minecraft/client/gui/screens/Screen;)V",
+      "desc_inter": "(Lnet/minecraft/class_437;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "balm"
+      ],
+      "reason_summary": "broken: Match count changed: 4->3 for FIELD Lnet/minecraft/class_310;field_1755:Lnet/minecraft/class_437;",
+      "details": [
+        {
+          "mod": "balm",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "FIELD Lnet/minecraft/class_310;field_1755:Lnet/minecraft/class_437;",
+          "reason": "broken: Match count changed: 4->3 for FIELD Lnet/minecraft/class_310;field_1755:Lnet/minecraft/class_437;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_310#method_1583()V",
+      "moj_class": "net/minecraft/client/Minecraft",
+      "inter_class": "net/minecraft/class_310",
+      "srg_method": "m_91277_",
+      "inter_method": "method_1583",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api",
+        "architectury-api"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;, Lnet/minecraft/class_3966;, Lnet/minecraft/class_1297;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;, Lnet/minecraft/class_1799;, Lnet/minecraft/class_3966;] | broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;]",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_636;method_2917(Lnet/minecraft/class_1657;Lnet/minecraft/class_1297;Lnet/minecraft/class_3966;Lnet/minecraft/class_1268;)Lnet/minecraft/class_1269; | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;, Lnet/minecraft/class_3966;, Lnet/minecraft/class_1297;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;, Lnet/minecraft/class_1799;, Lnet/minecraft/class_3966;]"
+        },
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1799;method_7960()Z [ordinal=1] | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_332#method_51433(Lnet/minecraft/class_327;Ljava/lang/String;IIIZ)I",
+      "moj_class": "net/minecraft/client/gui/GuiGraphics",
+      "inter_class": "net/minecraft/class_332",
+      "srg_method": "m_280056_",
+      "inter_method": "method_51433",
+      "desc_moj": "(Lnet/minecraft/client/gui/Font;Ljava/lang/String;IIIZ)I",
+      "desc_inter": "(Lnet/minecraft/class_327;Ljava/lang/String;IIIZ)I",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "immediatelyfast"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_327;method_27522(Ljava/lang/String;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;IIZ)I",
+      "details": [
+        {
+          "mod": "immediatelyfast",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_327;method_27522(Ljava/lang/String;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;IIZ)I",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_327;method_27522(Ljava/lang/String;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;IIZ)I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_332#method_51435(Lnet/minecraft/class_327;Ljava/util/List;IILnet/minecraft/class_8000;)V",
+      "moj_class": "net/minecraft/client/gui/GuiGraphics",
+      "inter_class": "net/minecraft/class_332",
+      "srg_method": "m_280497_",
+      "inter_method": "method_51435",
+      "desc_moj": "(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;)V",
+      "desc_inter": "(Lnet/minecraft/class_327;Ljava/util/List;IILnet/minecraft/class_8000;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "iceberg"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I] | broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I, Lorg/joml/Vector2ic;]",
+      "details": [
+        {
+          "mod": "iceberg",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/joml/Vector2ic;x()I | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I]"
+        },
+        {
+          "mod": "iceberg",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/joml/Vector2ic;x()I | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I, Lorg/joml/Vector2ic;]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_332#method_51430(Lnet/minecraft/class_327;Lnet/minecraft/class_5481;IIIZ)I",
+      "moj_class": "net/minecraft/client/gui/GuiGraphics",
+      "inter_class": "net/minecraft/class_332",
+      "srg_method": "m_280649_",
+      "inter_method": "method_51430",
+      "desc_moj": "(Lnet/minecraft/client/gui/Font;Lnet/minecraft/util/FormattedCharSequence;IIIZ)I",
+      "desc_inter": "(Lnet/minecraft/class_327;Lnet/minecraft/class_5481;IIIZ)I",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "immediatelyfast"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_327;method_22942(Lnet/minecraft/class_5481;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;II)I",
+      "details": [
+        {
+          "mod": "immediatelyfast",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_327;method_22942(Lnet/minecraft/class_5481;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;II)I",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_327;method_22942(Lnet/minecraft/class_5481;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;II)I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_442#method_25394(Lnet/minecraft/class_332;IIF)V",
+      "moj_class": "net/minecraft/client/gui/screens/TitleScreen",
+      "inter_class": "net/minecraft/class_442",
+      "srg_method": "m_88315_",
+      "inter_method": "method_25394",
+      "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
+      "desc_inter": "(Lnet/minecraft/class_332;IIF)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "modmenu",
+        "fancymenu"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I",
+      "details": [
+        {
+          "mod": "modmenu",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I"
+        },
+        {
+          "mod": "fancymenu",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapWithCondition",
+          "injection_point": "INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_6599#method_38532(Lnet/minecraft/class_4185;)V",
+      "moj_class": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+      "inter_class": "net/minecraft/class_6599",
+      "srg_method": "m_268771_",
+      "inter_method": "method_38532",
+      "desc_moj": "(Lnet/minecraft/client/gui/components/Button;)V",
+      "desc_inter": "(Lnet/minecraft/class_4185;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "jei"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V",
+      "details": [
+        {
+          "mod": "jei",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_465#method_2380(Lnet/minecraft/class_332;II)V",
+      "moj_class": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+      "inter_class": "net/minecraft/class_465",
+      "srg_method": "m_280072_",
+      "inter_method": "method_2380",
+      "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;II)V",
+      "desc_inter": "(Lnet/minecraft/class_332;II)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "shulkerboxtooltip",
+        "malilib"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V",
+      "details": [
+        {
+          "mod": "shulkerboxtooltip",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V"
+        },
+        {
+          "mod": "malilib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_465#method_25402(DDI)Z",
+      "moj_class": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+      "inter_class": "net/minecraft/class_465",
+      "srg_method": "m_6375_",
+      "inter_method": "method_25402",
+      "desc_moj": "(DDI)Z",
+      "desc_inter": "(DDI)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "owo-lib",
+        "debugify"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I] | broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I]",
+      "details": [
+        {
+          "mod": "owo-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_156;method_658()J | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I]"
+        },
+        {
+          "mod": "debugify",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_156;method_658()J | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_485#method_2477(Lnet/minecraft/class_332;II)V",
+      "moj_class": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+      "inter_class": "net/minecraft/class_485",
+      "srg_method": "m_280113_",
+      "inter_method": "method_2477",
+      "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;II)V",
+      "desc_inter": "(Lnet/minecraft/class_332;II)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "jei",
+        "emi"
+      ],
+      "reason_summary": "broken: Match count changed: 14->17 for STORE null | broken: @ModifyVariable ordinal=2 OOB",
+      "details": [
+        {
+          "mod": "jei",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 14->17 for STORE null"
+        },
+        {
+          "mod": "emi",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE [ordinal=0]",
+          "reason": "broken: @ModifyVariable ordinal=2 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_8002#method_47946(Lnet/minecraft/class_332;IIIII)V",
+      "moj_class": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+      "inter_class": "net/minecraft/class_8002",
+      "srg_method": "m_280205_",
+      "inter_method": "method_47946",
+      "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;IIIII)V",
+      "desc_inter": "(Lnet/minecraft/class_332;IIIII)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api",
+        "iceberg"
+      ],
+      "reason_summary": "broken: Constant count changed: 5->2 | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_8002;method_47951(Lnet/minecraft/class_332;IIIII)V",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyConstant",
+          "injection_point": "CONSTANT",
+          "reason": "broken: Constant count changed: 5->2"
+        },
+        {
+          "mod": "iceberg",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_8002;method_47951(Lnet/minecraft/class_332;IIIII)V [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_8002;method_47951(Lnet/minecraft/class_332;IIIII)V"
+        },
+        {
+          "mod": "iceberg",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_8002;method_47951(Lnet/minecraft/class_332;IIIII)V [ordinal=1]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_8002;method_47951(Lnet/minecraft/class_332;IIIII)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_7196#method_41899(Lnet/minecraft/class_437;Ljava/lang/String;ZZ)V",
+      "moj_class": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+      "inter_class": "net/minecraft/class_7196",
+      "srg_method": "m_233145_",
+      "inter_method": "method_41899",
+      "desc_moj": "(Lnet/minecraft/client/gui/screens/Screen;Ljava/lang/String;ZZ)V",
+      "desc_inter": "(Lnet/minecraft/class_437;Ljava/lang/String;ZZ)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "collective"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: STORE null",
+      "details": [
+        {
+          "mod": "collective",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Target disappeared in Forge: STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_634#method_38542(Lnet/minecraft/class_2622;Lnet/minecraft/class_2586;)V",
+      "moj_class": "net/minecraft/client/multiplayer/ClientPacketListener",
+      "inter_class": "net/minecraft/class_634",
+      "srg_method": "m_205555_",
+      "inter_method": "method_38542",
+      "desc_moj": "(Lnet/minecraft/network/protocol/game/ClientboundBlockEntityDataPacket;Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
+      "desc_inter": "(Lnet/minecraft/class_2622;Lnet/minecraft/class_2586;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "moonlight"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V",
+      "details": [
+        {
+          "mod": "moonlight",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V"
+        },
+        {
+          "mod": "moonlight",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_702#method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
+      "moj_class": "net/minecraft/client/particle/ParticleEngine",
+      "inter_class": "net/minecraft/class_702",
+      "srg_method": "m_107336_",
+      "inter_method": "method_3049",
+      "desc_moj": "(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource$BufferSource;Lnet/minecraft/client/renderer/LightTexture;Lnet/minecraft/client/Camera;F)V",
+      "desc_inter": "(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "iris"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lcom/mojang/blaze3d/systems/RenderSystem;setShader(Ljava/util/function/Supplier;)V | broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_702;field_17820:Ljava/util/List;",
+      "details": [
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lcom/mojang/blaze3d/systems/RenderSystem;setShader(Ljava/util/function/Supplier;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lcom/mojang/blaze3d/systems/RenderSystem;setShader(Ljava/util/function/Supplier;)V"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_702;field_17820:Ljava/util/List;",
+          "reason": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_702;field_17820:Ljava/util/List;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_727#<init>(Lnet/minecraft/class_638;DDDDDDLnet/minecraft/class_2680;Lnet/minecraft/class_2338;)V",
+      "moj_class": "net/minecraft/client/particle/TerrainParticle",
+      "inter_class": "net/minecraft/class_727",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/client/multiplayer/ClientLevel;DDDDDDLnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)V",
+      "desc_inter": "(Lnet/minecraft/class_638;DDDDDDLnet/minecraft/class_2680;Lnet/minecraft/class_2338;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Slice boundary disappeared in Forge",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "LOAD",
+          "reason": "broken: Slice boundary disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_746#method_6007()V",
+      "moj_class": "net/minecraft/client/player/LocalPlayer",
+      "inter_class": "net/minecraft/class_746",
+      "srg_method": "m_8107_",
+      "inter_method": "method_6007",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "supplementaries"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_746;method_6115()Z",
+      "details": [
+        {
+          "mod": "supplementaries",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyExpressionValue",
+          "injection_point": "INVOKE Lnet/minecraft/class_746;method_6115()Z",
+          "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_746;method_6115()Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_280#<init>(Lnet/minecraft/class_3300;Ljava/lang/String;)V",
+      "moj_class": "net/minecraft/client/renderer/EffectInstance",
+      "inter_class": "net/minecraft/class_280",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Ljava/lang/String;)V",
+      "desc_inter": "(Lnet/minecraft/class_3300;Ljava/lang/String;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "NEW (Ljava/lang/String;)Lnet/minecraft/class_2960; [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_280#method_16036(Lnet/minecraft/class_3300;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_5937;",
+      "moj_class": "net/minecraft/client/renderer/EffectInstance",
+      "inter_class": "net/minecraft/class_280",
+      "srg_method": "m_172566_",
+      "inter_method": "method_16036",
+      "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/EffectProgram;",
+      "desc_inter": "(Lnet/minecraft/class_3300;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_5937;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "NEW (Ljava/lang/String;)Lnet/minecraft/class_2960; [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_757#method_3192(FJZ)V",
+      "moj_class": "net/minecraft/client/renderer/GameRenderer",
+      "inter_class": "net/minecraft/class_757",
+      "srg_method": "m_109093_",
+      "inter_method": "method_3192",
+      "desc_moj": "(FJZ)V",
+      "desc_inter": "(FJZ)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api",
+        "architectury-api",
+        "fancymenu",
+        "konkrete",
+        "inventory-profiles-next"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V | locals=CAPTURE_FAILEXCEPTION",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V | locals=CAPTURE_FAILEXCEPTION",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V [ordinal=0] | locals=CAPTURE_FAILEXCEPTION",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V [ordinal=0] | locals=CAPTURE_FAILEXCEPTION",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "fancymenu",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "konkrete",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "inventory-profiles-next",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        },
+        {
+          "mod": "inventory-profiles-next",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_761#method_23793(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
+      "moj_class": "net/minecraft/client/renderer/LevelRenderer",
+      "inter_class": "net/minecraft/class_761",
+      "srg_method": "m_109537_",
+      "inter_method": "method_23793",
+      "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I",
+      "desc_inter": "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "supplementaries"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26213()I",
+      "details": [
+        {
+          "mod": "supplementaries",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyExpressionValue",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_26213()I",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26213()I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_761#method_22710(Lnet/minecraft/class_4587;FJZLnet/minecraft/class_4184;Lnet/minecraft/class_757;Lnet/minecraft/class_765;Lorg/joml/Matrix4f;)V",
+      "moj_class": "net/minecraft/client/renderer/LevelRenderer",
+      "inter_class": "net/minecraft/class_761",
+      "srg_method": "m_109599_",
+      "inter_method": "method_22710",
+      "desc_moj": "(Lcom/mojang/blaze3d/vertex/PoseStack;FJZLnet/minecraft/client/Camera;Lnet/minecraft/client/renderer/GameRenderer;Lnet/minecraft/client/renderer/LightTexture;Lorg/joml/Matrix4f;)V",
+      "desc_inter": "(Lnet/minecraft/class_4587;FJZLnet/minecraft/class_4184;Lnet/minecraft/class_757;Lnet/minecraft/class_765;Lorg/joml/Matrix4f;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": true,
+      "mods": [
+        "fabric-api",
+        "iris",
+        "malilib",
+        "carry-on"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V | unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588; | broken: LocalCapture LVT changed (CAPTURE_FAILHARD) | unknown: Slice not matched in vanilla",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_unknown",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588;",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588;"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "CONSTANT | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD)"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "CONSTANT | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD)"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V"
+        },
+        {
+          "mod": "malilib",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_279;method_1258(F)V",
+          "reason": "unknown: Slice not matched in vanilla"
+        },
+        {
+          "mod": "carry-on",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_761#method_3251(Lnet/minecraft/class_1921;Lnet/minecraft/class_4587;DDDLorg/joml/Matrix4f;)V",
+      "moj_class": "net/minecraft/client/renderer/LevelRenderer",
+      "inter_class": "net/minecraft/class_761",
+      "srg_method": "m_172993_",
+      "inter_method": "method_3251",
+      "desc_moj": "(Lnet/minecraft/client/renderer/RenderType;Lcom/mojang/blaze3d/vertex/PoseStack;DDDLorg/joml/Matrix4f;)V",
+      "desc_inter": "(Lnet/minecraft/class_1921;Lnet/minecraft/class_4587;DDDLorg/joml/Matrix4f;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_761#method_3259(Lnet/minecraft/class_4587;Lorg/joml/Matrix4f;FDDD)V",
+      "moj_class": "net/minecraft/client/renderer/LevelRenderer",
+      "inter_class": "net/minecraft/class_761",
+      "srg_method": "m_253054_",
+      "inter_method": "method_3259",
+      "desc_moj": "(Lcom/mojang/blaze3d/vertex/PoseStack;Lorg/joml/Matrix4f;FDDD)V",
+      "desc_inter": "(Lnet/minecraft/class_4587;Lorg/joml/Matrix4f;FDDD)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_5944#<init>(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
+      "moj_class": "net/minecraft/client/renderer/ShaderInstance",
+      "inter_class": "net/minecraft/class_5944",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V",
+      "desc_inter": "(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "iris"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_284;method_34419(IILjava/lang/CharSequence;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;",
+      "details": [
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_284;method_34419(IILjava/lang/CharSequence;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_284;method_34419(IILjava/lang/CharSequence;)V"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_5944#method_34579(Lnet/minecraft/class_5912;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_281;",
+      "moj_class": "net/minecraft/client/renderer/ShaderInstance",
+      "inter_class": "net/minecraft/class_5944",
+      "srg_method": "m_173340_",
+      "inter_method": "method_34579",
+      "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceProvider;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/Program;",
+      "desc_inter": "(Lnet/minecraft/class_5912;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_281;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 9->11 for STORE null",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 9->11 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_775#method_3347(Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;Lnet/minecraft/class_4588;Lnet/minecraft/class_2680;Lnet/minecraft/class_3610;)V",
+      "moj_class": "net/minecraft/client/renderer/block/LiquidBlockRenderer",
+      "inter_class": "net/minecraft/class_775",
+      "srg_method": "m_234369_",
+      "inter_method": "method_3347",
+      "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;Lcom/mojang/blaze3d/vertex/VertexConsumer;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/material/FluidState;)V",
+      "desc_inter": "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;Lnet/minecraft/class_4588;Lnet/minecraft/class_2680;Lnet/minecraft/class_3610;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 2->1 for FIELD Lnet/minecraft/class_775;field_4164:Lnet/minecraft/class_1058; | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_775;field_4164:Lnet/minecraft/class_1058;",
+          "reason": "broken: Match count changed: 2->1 for FIELD Lnet/minecraft/class_775;field_4164:Lnet/minecraft/class_1058;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_793#method_3446(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;",
+      "moj_class": "net/minecraft/client/renderer/block/model/BlockModel",
+      "inter_class": "net/minecraft/class_793",
+      "srg_method": "m_111449_",
+      "inter_method": "method_3446",
+      "desc_moj": "(Lnet/minecraft/client/resources/model/ModelBaker;Lnet/minecraft/client/renderer/block/model/BlockModel;Ljava/util/function/Function;Lnet/minecraft/client/resources/model/ModelState;Lnet/minecraft/resources/ResourceLocation;Z)Lnet/minecraft/client/resources/model/BakedModel;",
+      "desc_inter": "(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "moreculling"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;",
+      "details": [
+        {
+          "mod": "moreculling",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_846#<init>(Lnet/minecraft/class_638;Lnet/minecraft/class_761;Ljava/util/concurrent/Executor;ZLnet/minecraft/class_750;)V",
+      "moj_class": "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher",
+      "inter_class": "net/minecraft/class_846",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/client/renderer/LevelRenderer;Ljava/util/concurrent/Executor;ZLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)V",
+      "desc_inter": "(Lnet/minecraft/class_638;Lnet/minecraft/class_761;Ljava/util/concurrent/Executor;ZLnet/minecraft/class_750;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lcom/google/common/collect/Lists;newArrayListWithExpectedSize(I)Ljava/util/ArrayList;",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE Lcom/google/common/collect/Lists;newArrayListWithExpectedSize(I)Ljava/util/ArrayList;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lcom/google/common/collect/Lists;newArrayListWithExpectedSize(I)Ljava/util/ArrayList;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_846$class_851$class_4578#method_22785(FFFLnet/minecraft/class_750;)Lnet/minecraft/class_846$class_851$class_4578$class_7435;",
+      "moj_class": "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask",
+      "inter_class": "net/minecraft/class_846$class_851$class_4578",
+      "srg_method": "m_234467_",
+      "inter_method": "method_22785",
+      "desc_moj": "(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
+      "desc_inter": "(FFFLnet/minecraft/class_750;)Lnet/minecraft/class_846$class_851$class_4578$class_7435;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": true,
+      "mods": [
+        "fabric-api",
+        "iris"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V"
+        },
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_901#method_3965(Lnet/minecraft/class_1540;FFLnet/minecraft/class_4587;Lnet/minecraft/class_4597;I)V",
+      "moj_class": "net/minecraft/client/renderer/entity/FallingBlockRenderer",
+      "inter_class": "net/minecraft/class_901",
+      "srg_method": "m_7392_",
+      "inter_method": "method_3965",
+      "desc_moj": "(Lnet/minecraft/world/entity/item/FallingBlockEntity;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+      "desc_inter": "(Lnet/minecraft/class_1540;FFLnet/minecraft/class_4587;Lnet/minecraft/class_4597;I)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "continuity"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_778;method_3374(Lnet/minecraft/class_1920;Lnet/minecraft/class_1087;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;JI)V",
+      "details": [
+        {
+          "mod": "continuity",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_778;method_3374(Lnet/minecraft/class_1920;Lnet/minecraft/class_1087;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;JI)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_778;method_3374(Lnet/minecraft/class_1920;Lnet/minecraft/class_1087;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;JI)V"
+        },
+        {
+          "mod": "continuity",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_778;method_3374(Lnet/minecraft/class_1920;Lnet/minecraft/class_1087;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;JI)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_778;method_3374(Lnet/minecraft/class_1920;Lnet/minecraft/class_1087;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;JI)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_906#method_3974(Lnet/minecraft/class_1536;FFLnet/minecraft/class_4587;Lnet/minecraft/class_4597;I)V",
+      "moj_class": "net/minecraft/client/renderer/entity/FishingHookRenderer",
+      "inter_class": "net/minecraft/class_906",
+      "srg_method": "m_7392_",
+      "inter_method": "method_3974",
+      "desc_moj": "(Lnet/minecraft/world/entity/projectile/FishingHook;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+      "desc_inter": "(Lnet/minecraft/class_1536;FFLnet/minecraft/class_4587;Lnet/minecraft/class_4597;I)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "debugify"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=2 OOB",
+      "details": [
+        {
+          "mod": "debugify",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=2 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_918#method_23179(Lnet/minecraft/class_1799;Lnet/minecraft/class_811;ZLnet/minecraft/class_4587;Lnet/minecraft/class_4597;IILnet/minecraft/class_1087;)V",
+      "moj_class": "net/minecraft/client/renderer/entity/ItemRenderer",
+      "inter_class": "net/minecraft/class_918",
+      "srg_method": "m_115143_",
+      "inter_method": "method_23179",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_811;ZLnet/minecraft/class_4587;Lnet/minecraft/class_4597;IILnet/minecraft/class_1087;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": true,
+      "mods": [
+        "modernfix",
+        "moreculling"
+      ],
+      "reason_summary": "broken: @Local count for Lnet/minecraft/class_1087; changed: 1->2 | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4696;method_23678(Lnet/minecraft/class_1799;Z)Lnet/minecraft/class_1921; | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_809;method_3503(Lnet/minecraft/class_811;)Lnet/minecraft/class_804;",
+      "details": [
+        {
+          "mod": "modernfix",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_918;method_23182(Lnet/minecraft/class_1087;Lnet/minecraft/class_1799;IILnet/minecraft/class_4587;Lnet/minecraft/class_4588;)V",
+          "reason": "broken: @Local count for Lnet/minecraft/class_1087; changed: 1->2"
+        },
+        {
+          "mod": "moreculling",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_4696;method_23678(Lnet/minecraft/class_1799;Z)Lnet/minecraft/class_1921;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4696;method_23678(Lnet/minecraft/class_1799;Z)Lnet/minecraft/class_1921;"
+        },
+        {
+          "mod": "moreculling",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_809;method_3503(Lnet/minecraft/class_811;)Lnet/minecraft/class_804;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_809;method_3503(Lnet/minecraft/class_811;)Lnet/minecraft/class_804;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_970#method_4169(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;Lnet/minecraft/class_1309;Lnet/minecraft/class_1304;ILnet/minecraft/class_572;)V",
+      "moj_class": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+      "inter_class": "net/minecraft/class_970",
+      "srg_method": "m_117118_",
+      "inter_method": "method_4169",
+      "desc_moj": "(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V",
+      "desc_inter": "(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;Lnet/minecraft/class_1309;Lnet/minecraft/class_1304;ILnet/minecraft/class_572;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": true,
+      "mods": [
+        "iris",
+        "geckolib"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1799;, Lnet/minecraft/class_1738;] -> [Lnet/minecraft/class_1799;, Lnet/minecraft/class_1792;] | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_970;method_23192(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_1738;Lnet/minecraft/class_572;ZFFFLjava/lang/String;)V",
+      "details": [
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_572;method_2818(Lnet/minecraft/class_572;)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1799;, Lnet/minecraft/class_1738;] -> [Lnet/minecraft/class_1799;, Lnet/minecraft/class_1792;]"
+        },
+        {
+          "mod": "geckolib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_970;method_23192(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_1738;Lnet/minecraft/class_572;ZFFFLjava/lang/String;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_970;method_23192(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_1738;Lnet/minecraft/class_572;ZFFFLjava/lang/String;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_970#method_48482(Lnet/minecraft/class_1741;Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_8053;Lnet/minecraft/class_572;Z)V",
+      "moj_class": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+      "inter_class": "net/minecraft/class_970",
+      "srg_method": "m_289604_",
+      "inter_method": "method_48482",
+      "desc_moj": "(Lnet/minecraft/world/item/ArmorMaterial;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;ILnet/minecraft/world/item/armortrim/ArmorTrim;Lnet/minecraft/client/model/HumanoidModel;Z)V",
+      "desc_inter": "(Lnet/minecraft/class_1741;Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_8053;Lnet/minecraft/class_572;Z)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "iris"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD)",
+      "details": [
+        {
+          "mod": "iris",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "HEAD | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD)"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_7764#<init>(Lnet/minecraft/class_2960;Lnet/minecraft/class_7771;Lnet/minecraft/class_1011;Lnet/minecraft/class_1079;)V",
+      "moj_class": "net/minecraft/client/renderer/texture/SpriteContents",
+      "inter_class": "net/minecraft/class_7764",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/metadata/animation/FrameSize;Lcom/mojang/blaze3d/platform/NativeImage;Lnet/minecraft/client/resources/metadata/animation/AnimationMetadataSection;)V",
+      "desc_inter": "(Lnet/minecraft/class_2960;Lnet/minecraft/class_7771;Lnet/minecraft/class_1011;Lnet/minecraft/class_1079;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_7764;field_40539:Lnet/minecraft/class_1011;",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_7764;field_40539:Lnet/minecraft/class_1011;",
+          "reason": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_7764;field_40539:Lnet/minecraft/class_1011;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_7764$class_4728#method_24128(IILnet/minecraft/class_7764$class_7765;)V",
+      "moj_class": "net/minecraft/client/renderer/texture/SpriteContents$InterpolationData",
+      "inter_class": "net/minecraft/class_7764$class_4728",
+      "srg_method": "m_245152_",
+      "inter_method": "method_24128",
+      "desc_moj": "(IILnet/minecraft/client/renderer/texture/SpriteContents$Ticker;)V",
+      "desc_inter": "(IILnet/minecraft/class_7764$class_7765;)V",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1088$class_7778#method_45873(Lnet/minecraft/class_2960;Lnet/minecraft/class_3665;)Lnet/minecraft/class_1087;",
+      "moj_class": "net/minecraft/client/resources/model/ModelBakery$ModelBakerImpl",
+      "inter_class": "net/minecraft/class_1088$class_7778",
+      "srg_method": "m_245240_",
+      "inter_method": "method_45873",
+      "desc_moj": "(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/client/resources/model/ModelState;)Lnet/minecraft/client/resources/model/BakedModel;",
+      "desc_inter": "(Lnet/minecraft/class_2960;Lnet/minecraft/class_3665;)Lnet/minecraft/class_1087;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api",
+        "modernfix"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE_ASSIGN Lnet/minecraft/class_1088$class_7778;method_45872(Lnet/minecraft/class_2960;)Lnet/minecraft/class_1100; | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1100;method_4753(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087; | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_793;method_3446(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE_ASSIGN Lnet/minecraft/class_1088$class_7778;method_45872(Lnet/minecraft/class_2960;)Lnet/minecraft/class_1100;",
+          "reason": "broken: Target disappeared in Forge: INVOKE_ASSIGN Lnet/minecraft/class_1088$class_7778;method_45872(Lnet/minecraft/class_2960;)Lnet/minecraft/class_1100;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1100;method_4753(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1100;method_4753(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_793;method_3446(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_793;method_3446(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;"
+        },
+        {
+          "mod": "modernfix",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_1100;method_4753(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1100;method_4753(Lnet/minecraft/class_7775;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;)Lnet/minecraft/class_1087;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1140#method_4854(Lnet/minecraft/class_1113;)V",
+      "moj_class": "net/minecraft/client/sounds/SoundEngine",
+      "inter_class": "net/minecraft/class_1140",
+      "srg_method": "m_120312_",
+      "inter_method": "method_4854",
+      "desc_moj": "(Lnet/minecraft/client/resources/sounds/SoundInstance;)V",
+      "desc_inter": "(Lnet/minecraft/class_1113;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4237;method_19744(Lnet/minecraft/class_2960;Z)Ljava/util/concurrent/CompletableFuture;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_4237;method_19744(Lnet/minecraft/class_2960;Z)Ljava/util/concurrent/CompletableFuture;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4237;method_19744(Lnet/minecraft/class_2960;Z)Ljava/util/concurrent/CompletableFuture;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_6895#method_45947(Lnet/minecraft/class_5321;Lcom/mojang/serialization/Lifecycle;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/Codec;",
+      "moj_class": "net/minecraft/core/RegistryCodecs",
+      "inter_class": "net/minecraft/class_6895",
+      "srg_method": "m_246213_",
+      "inter_method": "method_45947",
+      "desc_moj": "(Lnet/minecraft/resources/ResourceKey;Lcom/mojang/serialization/Lifecycle;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/Codec;",
+      "desc_inter": "(Lnet/minecraft/class_5321;Lcom/mojang/serialization/Lifecycle;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/Codec;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE_ASSIGN Lcom/mojang/serialization/Codec;unboundedMap(Lcom/mojang/serialization/Codec;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/codecs/UnboundedMapCodec;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE_ASSIGN Lcom/mojang/serialization/Codec;unboundedMap(Lcom/mojang/serialization/Codec;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/codecs/UnboundedMapCodec;",
+          "reason": "broken: Target disappeared in Forge: INVOKE_ASSIGN Lcom/mojang/serialization/Codec;unboundedMap(Lcom/mojang/serialization/Codec;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/codecs/UnboundedMapCodec;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/server/Main#main([Ljava/lang/String;)V",
+      "moj_class": "net/minecraft/server/Main",
+      "inter_class": "net/minecraft/server/Main",
+      "srg_method": "main",
+      "inter_method": "main",
+      "desc_moj": "([Ljava/lang/String;)V",
+      "desc_inter": "([Ljava/lang/String;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "owo-lib",
+        "fabric-loader:EntrypointPatch"
+      ],
+      "reason_summary": "unknown: Target not matched in vanilla: INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V | unknown: Target not matched in vanilla: INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V | D16: Fabric Loader EntrypointPatch injects Hooks.startServer into server Main.main",
+      "details": [
+        {
+          "mod": "owo-lib",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/fabricmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V"
+        },
+        {
+          "mod": "owo-lib",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lorg/quiltmc/loader/impl/game/minecraft/Hooks;startServer(Ljava/io/File;Ljava/lang/Object;)V"
+        },
+        {
+          "mod": "fabric-loader:EntrypointPatch",
+          "render_mod": false,
+          "source": "d16_loader",
+          "annotation": "GameTransformer",
+          "injection_point": "loader_patch",
+          "reason": "D16: Fabric Loader EntrypointPatch injects Hooks.startServer into server Main.main"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/server/MinecraftServer#getServerModName()Ljava/lang/String;",
+      "moj_class": "net/minecraft/server/MinecraftServer",
+      "inter_class": "net/minecraft/server/MinecraftServer",
+      "srg_method": "getServerModName",
+      "inter_method": "getServerModName",
+      "desc_moj": "()Ljava/lang/String;",
+      "desc_inter": "()Ljava/lang/String;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-loader:BrandingPatch"
+      ],
+      "reason_summary": "D16: Fabric Loader BrandingPatch rewrites MinecraftServer.getServerModName",
+      "details": [
+        {
+          "mod": "fabric-loader:BrandingPatch",
+          "render_mod": false,
+          "source": "d16_loader",
+          "annotation": "GameTransformer",
+          "injection_point": "loader_patch",
+          "reason": "D16: Fabric Loader BrandingPatch rewrites MinecraftServer.getServerModName"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3898#method_17228(Lnet/minecraft/class_2791;)Z",
+      "moj_class": "net/minecraft/server/level/ChunkMap",
+      "inter_class": "net/minecraft/class_3898",
+      "srg_method": "m_140258_",
+      "inter_method": "method_17228",
+      "desc_moj": "(Lnet/minecraft/world/level/chunk/ChunkAccess;)Z",
+      "desc_inter": "(Lnet/minecraft/class_2791;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "c2me-fabric"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "c2me-fabric",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3204#method_14042(JLnet/minecraft/class_3228;)V",
+      "moj_class": "net/minecraft/server/level/DistanceManager",
+      "inter_class": "net/minecraft/class_3204",
+      "srg_method": "m_140784_",
+      "inter_method": "method_14042",
+      "desc_moj": "(JLnet/minecraft/server/level/Ticket;)V",
+      "desc_inter": "(JLnet/minecraft/class_3228;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_4706;method_23862(Ljava/lang/Object;)Ljava/lang/Object;",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_4706;method_23862(Ljava/lang/Object;)Ljava/lang/Object; | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_4706;method_23862(Ljava/lang/Object;)Ljava/lang/Object;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3222#method_7269(Lnet/minecraft/class_2338;)Lcom/mojang/datafixers/util/Either;",
+      "moj_class": "net/minecraft/server/level/ServerPlayer",
+      "inter_class": "net/minecraft/class_3222",
+      "srg_method": "m_7720_",
+      "inter_method": "method_7269",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;)Lcom/mojang/datafixers/util/Either;",
+      "desc_inter": "(Lnet/minecraft/class_2338;)Lcom/mojang/datafixers/util/Either;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [] -> [Ljava/util/Optional;] | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_11654(Lnet/minecraft/class_2769;)Ljava/lang/Comparable; | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [] -> [Ljava/util/Optional;]"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1937;method_8530()Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z",
+      "moj_class": "net/minecraft/server/level/ServerPlayerGameMode",
+      "inter_class": "net/minecraft/class_3225",
+      "srg_method": "m_9280_",
+      "inter_method": "method_14266",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;)Z",
+      "desc_inter": "(Lnet/minecraft/class_2338;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2248;method_9576(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_1657;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2248;method_9585(Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;)V",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2248;method_9576(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_1657;)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2248;method_9576(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_1657;)V"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2248;method_9585(Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2248;method_9585(Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3324#method_14570(Lnet/minecraft/class_2535;Lnet/minecraft/class_3222;)V",
+      "moj_class": "net/minecraft/server/players/PlayerList",
+      "inter_class": "net/minecraft/class_3324",
+      "srg_method": "m_11261_",
+      "inter_method": "method_14570",
+      "desc_moj": "(Lnet/minecraft/network/Connection;Lnet/minecraft/server/level/ServerPlayer;)V",
+      "desc_inter": "(Lnet/minecraft/class_2535;Lnet/minecraft/class_3222;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fzzy-config"
+      ],
+      "reason_summary": "unknown: Target not matched in vanilla: INVOKE net/minecraft/server/network/ServerPlayNetworkHandler.sendPacket (Lnet/minecraft/network/packet/Packet;)V",
+      "details": [
+        {
+          "mod": "fzzy-config",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE net/minecraft/server/network/ServerPlayNetworkHandler.sendPacket (Lnet/minecraft/network/packet/Packet;)V [ordinal=0]",
+          "reason": "unknown: Target not matched in vanilla: INVOKE net/minecraft/server/network/ServerPlayNetworkHandler.sendPacket (Lnet/minecraft/network/packet/Packet;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_7046#method_41022(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
+      "moj_class": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
+      "inter_class": "net/minecraft/class_7046",
+      "srg_method": "m_207723_",
+      "inter_method": "method_41022",
+      "desc_moj": "(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
+      "desc_inter": "(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Ljava/lang/IllegalStateException;<init>(Ljava/lang/String;)V",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Ljava/lang/IllegalStateException;<init>(Ljava/lang/String;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Ljava/lang/IllegalStateException;<init>(Ljava/lang/String;)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1297#method_5692(Lnet/minecraft/class_6862;D)Z",
+      "moj_class": "net/minecraft/world/entity/Entity",
+      "inter_class": "net/minecraft/class_1297",
+      "srg_method": "m_204031_",
+      "inter_method": "method_5692",
+      "desc_moj": "(Lnet/minecraft/tags/TagKey;D)Z",
+      "desc_inter": "(Lnet/minecraft/class_6862;D)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1297;method_5675()Z | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_243;method_1033()D",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1297;method_5675()Z | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1297;method_5675()Z"
+        },
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_243;method_1033()D [ordinal=0] | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_243;method_1033()D"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1297#method_5731(Lnet/minecraft/class_3218;)Lnet/minecraft/class_1297;",
+      "moj_class": "net/minecraft/world/entity/Entity",
+      "inter_class": "net/minecraft/class_1297",
+      "srg_method": "m_5489_",
+      "inter_method": "method_5731",
+      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/entity/Entity;",
+      "desc_inter": "(Lnet/minecraft/class_3218;)Lnet/minecraft/class_1297;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_1937;field_25181:Lnet/minecraft/class_5321;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_1937;field_25181:Lnet/minecraft/class_5321;",
+          "reason": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_1937;field_25181:Lnet/minecraft/class_5321;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_5747(FFLnet/minecraft/class_1282;)Z",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_142535_",
+      "inter_method": "method_5747",
+      "desc_moj": "(FFLnet/minecraft/world/damagesource/DamageSource;)Z",
+      "desc_inter": "(FFLnet/minecraft/class_1282;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "balm"
+      ],
+      "reason_summary": "broken: Match count changed: 2->5 for STORE null",
+      "details": [
+        {
+          "mod": "balm",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 2->5 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_37222(Lnet/minecraft/class_1293;Lnet/minecraft/class_1297;)Z",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_147207_",
+      "inter_method": "method_37222",
+      "desc_moj": "(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1293;Lnet/minecraft/class_1297;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=1 OOB",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=1 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_18401()Lnet/minecraft/class_2350;",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_21259_",
+      "inter_method": "method_18401",
+      "desc_moj": "()Lnet/minecraft/core/Direction;",
+      "desc_inter": "()Lnet/minecraft/class_2350;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2244;method_18476(Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)Lnet/minecraft/class_2350;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "INVOKE Lnet/minecraft/class_2244;method_18476(Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)Lnet/minecraft/class_2350;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2244;method_18476(Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)Lnet/minecraft/class_2350;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_18403(Lnet/minecraft/class_2338;)V",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_5802_",
+      "inter_method": "method_18403",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;)V",
+      "desc_inter": "(Lnet/minecraft/class_2338;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8652(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;I)Z",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1937;method_8652(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;I)Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8652(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;I)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_5670()V",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_6075_",
+      "inter_method": "method_5670",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "debugify"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8406(Lnet/minecraft/class_2394;DDDDDD)V",
+      "details": [
+        {
+          "mod": "debugify",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_1937;method_8406(Lnet/minecraft/class_2394;DDDDDD)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8406(Lnet/minecraft/class_2394;DDDDDD)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_16080(Lnet/minecraft/class_1282;)V",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_6668_",
+      "inter_method": "method_16080",
+      "desc_moj": "(Lnet/minecraft/world/damagesource/DamageSource;)V",
+      "desc_inter": "(Lnet/minecraft/class_1282;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB | broken: Match count changed: 1->2 for FIELD Lnet/minecraft/class_1309;field_6238:I",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        },
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "FIELD Lnet/minecraft/class_1309;field_6238:I",
+          "reason": "broken: Match count changed: 1->2 for FIELD Lnet/minecraft/class_1309;field_6238:I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1309#method_6040()V",
+      "moj_class": "net/minecraft/world/entity/LivingEntity",
+      "inter_class": "net/minecraft/class_1309",
+      "srg_method": "m_8095_",
+      "inter_method": "method_6040",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "collective",
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable local count for Lnet/minecraft/class_1799; changed: 0->1 | broken: Match count changed: 2->3 for STORE null",
+      "details": [
+        {
+          "mod": "collective",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE_ASSIGN Lnet/minecraft/class_1799;method_7910(Lnet/minecraft/class_1937;Lnet/minecraft/class_1309;)Lnet/minecraft/class_1799;",
+          "reason": "broken: @ModifyVariable local count for Lnet/minecraft/class_1799; changed: 0->1"
+        },
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 2->3 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_4824#method_47123(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/class_7906;Lnet/minecraft/class_7906;Lnet/minecraft/class_3218;Lnet/minecraft/class_1308;J)Z",
+      "moj_class": "net/minecraft/world/entity/ai/behavior/StartAttacking",
+      "inter_class": "net/minecraft/class_4824",
+      "srg_method": "m_257271_",
+      "inter_method": "method_47123",
+      "desc_moj": "(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;J)Z",
+      "desc_inter": "(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/class_7906;Lnet/minecraft/class_7906;Lnet/minecraft/class_3218;Lnet/minecraft/class_1308;J)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "LOAD [ordinal=1]",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#<init>(Lnet/minecraft/class_1588;DIF)V",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/world/entity/monster/Monster;DIF)V",
+      "desc_inter": "(Lnet/minecraft/class_1588;DIF)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6306()Z",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_25803_",
+      "inter_method": "method_6306",
+      "desc_moj": "()Z",
+      "desc_inter": "()Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6264()Z",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_8036_",
+      "inter_method": "method_6264",
+      "desc_moj": "()Z",
+      "desc_inter": "()Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6268()V",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_8037_",
+      "inter_method": "method_6268",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "debugify",
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1588;method_5951(Lnet/minecraft/class_1297;FF)V | Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "debugify",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1588;method_5951(Lnet/minecraft/class_1297;FF)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1588;method_5951(Lnet/minecraft/class_1297;FF)V"
+        },
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6270()V",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_8041_",
+      "inter_method": "method_6270",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6266()Z",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_8045_",
+      "inter_method": "method_6266",
+      "desc_moj": "()Z",
+      "desc_inter": "()Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1380#method_6269()V",
+      "moj_class": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+      "inter_class": "net/minecraft/class_1380",
+      "srg_method": "m_8056_",
+      "inter_method": "method_6269",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
+          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1429#method_24650(Lnet/minecraft/class_3218;Lnet/minecraft/class_1429;)V",
+      "moj_class": "net/minecraft/world/entity/animal/Animal",
+      "inter_class": "net/minecraft/class_1429",
+      "srg_method": "m_27563_",
+      "inter_method": "method_24650",
+      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/animal/Animal;)V",
+      "desc_inter": "(Lnet/minecraft/class_3218;Lnet/minecraft/class_1429;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "collective",
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB | broken: Match count changed: 1->4 for STORE null",
+      "details": [
+        {
+          "mod": "collective",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE_ASSIGN Lnet/minecraft/class_1429;method_5613(Lnet/minecraft/class_3218;Lnet/minecraft/class_1296;)Lnet/minecraft/class_1296; [ordinal=0]",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        },
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 1->4 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1542#method_5694(Lnet/minecraft/class_1657;)V",
+      "moj_class": "net/minecraft/world/entity/item/ItemEntity",
+      "inter_class": "net/minecraft/class_1542",
+      "srg_method": "m_6123_",
+      "inter_method": "method_5694",
+      "desc_moj": "(Lnet/minecraft/world/entity/player/Player;)V",
+      "desc_inter": "(Lnet/minecraft/class_1657;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Match count changed: 1->3 for INVOKE Lnet/minecraft/class_1799;method_7947()I",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1799;method_7947()I",
+          "reason": "broken: Match count changed: 1->3 for INVOKE Lnet/minecraft/class_1799;method_7947()I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1657#method_7351(Lnet/minecraft/class_2680;)F",
+      "moj_class": "net/minecraft/world/entity/player/Player",
+      "inter_class": "net/minecraft/class_1657",
+      "srg_method": "m_36281_",
+      "inter_method": "method_7351",
+      "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;)F",
+      "desc_inter": "(Lnet/minecraft/class_2680;)F",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "collective",
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [F] -> [] | broken: Slice boundary disappeared in Forge",
+      "details": [
+        {
+          "mod": "collective",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "RETURN | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [F] -> []"
+        },
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "LOAD [ordinal=1]",
+          "reason": "broken: Slice boundary disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1657#method_5773()V",
+      "moj_class": "net/minecraft/world/entity/player/Player",
+      "inter_class": "net/minecraft/class_1657",
+      "srg_method": "m_8119_",
+      "inter_method": "method_5773",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1937;method_8530()Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1668#method_5773()V",
+      "moj_class": "net/minecraft/world/entity/projectile/AbstractHurtingProjectile",
+      "inter_class": "net/minecraft/class_1668",
+      "srg_method": "m_8119_",
+      "inter_method": "method_5773",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "LOAD [ordinal=0]",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1682#method_5773()V",
+      "moj_class": "net/minecraft/world/entity/projectile/ThrowableProjectile",
+      "inter_class": "net/minecraft/class_1682",
+      "srg_method": "m_8119_",
+      "inter_method": "method_5773",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "cobblemon"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "cobblemon",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1753#method_7840(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_1309;I)V",
+      "moj_class": "net/minecraft/world/item/BowItem",
+      "inter_class": "net/minecraft/class_1753",
+      "srg_method": "m_5551_",
+      "inter_method": "method_7840",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/LivingEntity;I)V",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_1309;I)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: Match count changed: 11->13 for STORE null",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 11->13 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1755#method_7727(Lnet/minecraft/class_1657;Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;)V",
+      "moj_class": "net/minecraft/world/item/BucketItem",
+      "inter_class": "net/minecraft/class_1755",
+      "srg_method": "m_7718_",
+      "inter_method": "method_7727",
+      "desc_moj": "(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/core/BlockPos;)V",
+      "desc_inter": "(Lnet/minecraft/class_1657;Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for STORE null",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 1->2 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1799#method_7926(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;",
+      "moj_class": "net/minecraft/world/item/ItemStack",
+      "inter_class": "net/minecraft/class_1799",
+      "srg_method": "m_41638_",
+      "inter_method": "method_7926",
+      "desc_moj": "(Lnet/minecraft/world/entity/EquipmentSlot;)Lcom/google/common/collect/Multimap;",
+      "desc_inter": "(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7844(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7844(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7844(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1799#method_7951(Lnet/minecraft/class_2680;)Z",
+      "moj_class": "net/minecraft/world/item/ItemStack",
+      "inter_class": "net/minecraft/class_1799",
+      "srg_method": "m_41735_",
+      "inter_method": "method_7951",
+      "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;)Z",
+      "desc_inter": "(Lnet/minecraft/class_2680;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1860#method_8111(Lnet/minecraft/class_1263;)Lnet/minecraft/class_2371;",
+      "moj_class": "net/minecraft/world/item/crafting/Recipe",
+      "inter_class": "net/minecraft/class_1860",
+      "srg_method": "m_7457_",
+      "inter_method": "method_8111",
+      "desc_moj": "(Lnet/minecraft/world/Container;)Lnet/minecraft/core/NonNullList;",
+      "desc_inter": "(Lnet/minecraft/class_1263;)Lnet/minecraft/class_2371;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7857()Z | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7858()Lnet/minecraft/class_1792;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7857()Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7857()Z"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7858()Lnet/minecraft/class_1792;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7858()Lnet/minecraft/class_1792;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1917#method_31588(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
+      "moj_class": "net/minecraft/world/level/BaseSpawner",
+      "inter_class": "net/minecraft/class_1917",
+      "srg_method": "m_151311_",
+      "inter_method": "method_31588",
+      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
+      "desc_inter": "(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api",
+        "collective"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5957(Lnet/minecraft/class_4538;)Z",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z"
+        },
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1308;method_5957(Lnet/minecraft/class_4538;)Z [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5957(Lnet/minecraft/class_4538;)Z"
+        },
+        {
+          "mod": "collective",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1308;method_5957(Lnet/minecraft/class_4538;)Z | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5957(Lnet/minecraft/class_4538;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1927#method_8348()V",
+      "moj_class": "net/minecraft/world/level/Explosion",
+      "inter_class": "net/minecraft/class_1927",
+      "srg_method": "m_46061_",
+      "inter_method": "method_8348",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1937#method_46668(Lnet/minecraft/class_1297;Lnet/minecraft/class_1282;Lnet/minecraft/class_5362;DDDFZLnet/minecraft/class_1937$class_7867;Z)Lnet/minecraft/class_1927;",
+      "moj_class": "net/minecraft/world/level/Level",
+      "inter_class": "net/minecraft/class_1937",
+      "srg_method": "m_255278_",
+      "inter_method": "method_46668",
+      "desc_moj": "(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;Lnet/minecraft/world/level/ExplosionDamageCalculator;DDDFZLnet/minecraft/world/level/Level$ExplosionInteraction;Z)Lnet/minecraft/world/level/Explosion;",
+      "desc_inter": "(Lnet/minecraft/class_1297;Lnet/minecraft/class_1282;Lnet/minecraft/class_5362;DDDFZLnet/minecraft/class_1937$class_7867;Z)Lnet/minecraft/class_1927;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api",
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1927$class_4179;, Lnet/minecraft/class_1927;] -> [Lnet/minecraft/class_1927$class_4179;, Lnet/minecraft/class_1927$class_4179;] | broken: Match count changed: 2->6 for STORE null",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1927;method_8348()V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1927$class_4179;, Lnet/minecraft/class_1927;] -> [Lnet/minecraft/class_1927$class_4179;, Lnet/minecraft/class_1927$class_4179;]"
+        },
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 2->6 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1937#method_8392(II)Lnet/minecraft/class_2791;",
+      "moj_class": "net/minecraft/world/level/Level",
+      "inter_class": "net/minecraft/class_1937",
+      "srg_method": "m_6325_",
+      "inter_method": "method_8392",
+      "desc_moj": "(II)Lnet/minecraft/world/level/chunk/ChunkAccess;",
+      "desc_inter": "(II)Lnet/minecraft/class_2791;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1937#method_30092(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;II)Z",
+      "moj_class": "net/minecraft/world/level/Level",
+      "inter_class": "net/minecraft/class_1937",
+      "srg_method": "m_6933_",
+      "inter_method": "method_30092",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;II)Z",
+      "desc_inter": "(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;II)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium",
+        "c2me-fabric"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_19282(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2680;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3194;method_14014(Lnet/minecraft/class_3194;)Z",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1937;method_19282(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2680;)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_19282(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2680;)V"
+        },
+        {
+          "mod": "c2me-fabric",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_3194;method_14014(Lnet/minecraft/class_3194;)Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3194;method_14014(Lnet/minecraft/class_3194;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1948#method_8661(Lnet/minecraft/class_5425;Lnet/minecraft/class_6880;Lnet/minecraft/class_1923;Lnet/minecraft/class_5819;)V",
+      "moj_class": "net/minecraft/world/level/NaturalSpawner",
+      "inter_class": "net/minecraft/class_1948",
+      "srg_method": "m_220450_",
+      "inter_method": "method_8661",
+      "desc_moj": "(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/util/RandomSource;)V",
+      "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_6880;Lnet/minecraft/class_1923;Lnet/minecraft/class_5819;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z [ordinal=0]",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1308;method_5979(Lnet/minecraft/class_1936;Lnet/minecraft/class_3730;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2246#<clinit>()V",
+      "moj_class": "net/minecraft/world/level/block/Blocks",
+      "inter_class": "net/minecraft/class_2246",
+      "srg_method": "<clinit>",
+      "inter_method": "<clinit>",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "modernfix"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26200()V",
+      "details": [
+        {
+          "mod": "modernfix",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_26200()V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26200()V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2302#method_9830(Lnet/minecraft/class_2248;Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)F",
+      "moj_class": "net/minecraft/world/level/block/CropBlock",
+      "inter_class": "net/minecraft/class_2302",
+      "srg_method": "m_52272_",
+      "inter_method": "method_9830",
+      "desc_moj": "(Lnet/minecraft/world/level/block/Block;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)F",
+      "desc_inter": "(Lnet/minecraft/class_2248;Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)F",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "balm"
+      ],
+      "reason_summary": "broken: @ModifyVariable local count for Lnet/minecraft/class_2680; changed: 1->0 | broken: Match count changed: 9->8 for INVOKE Lnet/minecraft/class_2680;method_27852(Lnet/minecraft/class_2248;)Z",
+      "details": [
+        {
+          "mod": "balm",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_27852(Lnet/minecraft/class_2248;)Z [ordinal=0]",
+          "reason": "broken: @ModifyVariable local count for Lnet/minecraft/class_2680; changed: 1->0"
+        },
+        {
+          "mod": "balm",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "INVOKE Lnet/minecraft/class_2680;method_27852(Lnet/minecraft/class_2248;)Z",
+          "reason": "broken: Match count changed: 9->8 for INVOKE Lnet/minecraft/class_2680;method_27852(Lnet/minecraft/class_2248;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2325#method_10012(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
+      "moj_class": "net/minecraft/world/level/block/DropperBlock",
+      "inter_class": "net/minecraft/class_2325",
+      "srg_method": "m_5824_",
+      "inter_method": "method_10012",
+      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
+      "desc_inter": "(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_unknown",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2609#method_31651(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2609;)V",
+      "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+      "inter_class": "net/minecraft/class_2609",
+      "srg_method": "m_155013_",
+      "inter_method": "method_31651",
+      "desc_moj": "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V",
+      "desc_inter": "(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2609;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyArg",
+          "injection_point": "INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;",
+          "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2609#method_11195(Lnet/minecraft/class_1799;)Z",
+      "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+      "inter_class": "net/minecraft/class_2609",
+      "srg_method": "m_58399_",
+      "inter_method": "method_11195",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1799;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2609#method_11200(Lnet/minecraft/class_1799;)I",
+      "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+      "inter_class": "net/minecraft/class_2609",
+      "srg_method": "m_7743_",
+      "inter_method": "method_11200",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;)I",
+      "desc_inter": "(Lnet/minecraft/class_1799;)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2589#method_11029(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2371;)V",
+      "moj_class": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity",
+      "inter_class": "net/minecraft/class_2589",
+      "srg_method": "m_155290_",
+      "inter_method": "method_11029",
+      "desc_moj": "(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/NonNullList;)V",
+      "desc_inter": "(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2371;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_1799;method_7934(I)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7857()Z | broken: Match count changed: 4->3 for STORE null",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1799;method_7934(I)V | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_1799;method_7934(I)V"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7857()Z",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7857()Z"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 4->3 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2614#method_11241(Lnet/minecraft/class_1937;Lnet/minecraft/class_2615;)Z",
+      "moj_class": "net/minecraft/world/level/block/entity/HopperBlockEntity",
+      "inter_class": "net/minecraft/class_2614",
+      "srg_method": "m_155552_",
+      "inter_method": "method_11241",
+      "desc_moj": "(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/level/block/entity/Hopper;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1937;Lnet/minecraft/class_2615;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api",
+        "lithium"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [] -> [Ljava/lang/Boolean;] | broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1263;] -> [Ljava/lang/Boolean;]",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE_ASSIGN Lnet/minecraft/class_2614;method_11248(Lnet/minecraft/class_1937;Lnet/minecraft/class_2615;)Lnet/minecraft/class_1263; | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [] -> [Ljava/lang/Boolean;]"
+        },
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "FIELD Lnet/minecraft/class_2350;field_11033:Lnet/minecraft/class_2350; | locals=CAPTURE_FAILHARD",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1263;] -> [Ljava/lang/Boolean;]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2818#method_12201(Lnet/minecraft/class_2338;Lnet/minecraft/class_2818$class_2819;)Lnet/minecraft/class_2586;",
+      "moj_class": "net/minecraft/world/level/chunk/LevelChunk",
+      "inter_class": "net/minecraft/class_2818",
+      "srg_method": "m_5685_",
+      "inter_method": "method_12201",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/LevelChunk$EntityCreationType;)Lnet/minecraft/world/level/block/entity/BlockEntity;",
+      "desc_inter": "(Lnet/minecraft/class_2338;Lnet/minecraft/class_2818$class_2819;)Lnet/minecraft/class_2586;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;",
+          "reason": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_5579#method_31820(Lnet/minecraft/class_5568;Z)Z",
+      "moj_class": "net/minecraft/world/level/entity/PersistentEntitySectionManager",
+      "inter_class": "net/minecraft/class_5579",
+      "srg_method": "m_157538_",
+      "inter_method": "method_31820",
+      "desc_moj": "(Lnet/minecraft/world/level/entity/EntityAccess;Z)Z",
+      "desc_inter": "(Lnet/minecraft/class_5568;Z)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium",
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_5568;method_31744(Lnet/minecraft/class_5569;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4076;method_33706(Lnet/minecraft/class_2338;)J",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_5568;method_31744(Lnet/minecraft/class_5569;)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_5568;method_31744(Lnet/minecraft/class_5569;)V"
+        },
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_4076;method_33706(Lnet/minecraft/class_2338;)J",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4076;method_33706(Lnet/minecraft/class_2338;)J"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2910#method_6445(Lnet/minecraft/class_3218;ZZ)I",
+      "moj_class": "net/minecraft/world/level/levelgen/PhantomSpawner",
+      "inter_class": "net/minecraft/class_2910",
+      "srg_method": "m_7995_",
+      "inter_method": "method_6445",
+      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;ZZ)I",
+      "desc_inter": "(Lnet/minecraft/class_3218;ZZ)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I, Lnet/minecraft/class_1593;] -> [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraftforge/event/entity/player/PlayerSpawnPhantomsEvent;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I]",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1593;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315; [ordinal=0] | locals=CAPTURE_FAILSOFT",
+          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I, Lnet/minecraft/class_1593;] -> [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraftforge/event/entity/player/PlayerSpawnPhantomsEvent;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3499#method_15172(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2338;Lnet/minecraft/class_3492;Lnet/minecraft/class_5819;I)Z",
+      "moj_class": "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate",
+      "inter_class": "net/minecraft/class_3499",
+      "srg_method": "m_230328_",
+      "inter_method": "method_15172",
+      "desc_moj": "(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings;Lnet/minecraft/util/RandomSource;I)Z",
+      "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2338;Lnet/minecraft/class_3492;Lnet/minecraft/class_5819;I)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "yungs-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V",
+      "details": [
+        {
+          "mod": "yungs-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V"
+        },
+        {
+          "mod": "yungs-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_125#method_522(Lnet/minecraft/class_1799;Lnet/minecraft/class_47;)Lnet/minecraft/class_1799;",
+      "moj_class": "net/minecraft/world/level/storage/loot/functions/LootingEnchantFunction",
+      "inter_class": "net/minecraft/class_125",
+      "srg_method": "m_7372_",
+      "inter_method": "method_522",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/storage/loot/LootContext;)Lnet/minecraft/world/item/ItemStack;",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_47;)Lnet/minecraft/class_1799;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_225#method_950(Lnet/minecraft/class_47;)Z",
+      "moj_class": "net/minecraft/world/level/storage/loot/predicates/LootItemRandomChanceWithLootingCondition",
+      "inter_class": "net/minecraft/class_225",
+      "srg_method": "test",
+      "inter_method": "method_950",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootContext;)Z",
+      "desc_inter": "(Lnet/minecraft/class_47;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "broken: Match count changed: 3->1 for STORE null",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: Match count changed: 3->1 for STORE null"
+        }
+      ]
+    }
+  ]
+}
