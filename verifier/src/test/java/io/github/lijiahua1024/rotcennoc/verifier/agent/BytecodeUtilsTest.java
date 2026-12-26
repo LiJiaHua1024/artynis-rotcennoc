@@ -2,11 +2,15 @@ package io.github.lijiahua1024.rotcennoc.verifier.agent;
 
 import io.github.lijiahua1024.rotcennoc.verifier.agent.boot.CoverageRuntime;
 import org.junit.jupiter.api.Test;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.util.CheckClassAdapter;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -92,6 +96,101 @@ class BytecodeUtilsTest {
         assertTrue(hits.contains("pkg/CovTarget#<init>()V"), () -> "Missing <init> in " + hits);
         assertTrue(hits.contains("pkg/CovTarget#compute(I)I"), () -> "Missing compute in " + hits);
         assertFalse(hits.contains("pkg/CovTarget#unused()I"), () -> "Unexpected unused in " + hits);
+    }
+
+    @Test
+    void coverageInstrumentationPassesAsmVerifyWithLoopAndTryCatchAtBciZero() throws Exception {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, "pkg/ComplexFlow", null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        // Loop whose header is at bci 0 (F_SAME frame at bci 0)
+        MethodVisitor loop0 = cw.visitMethod(Opcodes.ACC_PUBLIC, "countdownAtZero", "(I)I", null, null);
+        loop0.visitCode();
+        Label head0 = new Label();
+        Label done0 = new Label();
+        loop0.visitLabel(head0);
+        loop0.visitVarInsn(Opcodes.ILOAD, 1);
+        loop0.visitJumpInsn(Opcodes.IFLE, done0);
+        loop0.visitIincInsn(1, -1);
+        loop0.visitJumpInsn(Opcodes.GOTO, head0);
+        loop0.visitLabel(done0);
+        loop0.visitVarInsn(Opcodes.ILOAD, 1);
+        loop0.visitInsn(Opcodes.IRETURN);
+        loop0.visitMaxs(0, 0);
+        loop0.visitEnd();
+
+        // Loop with local state and branch merge
+        MethodVisitor loop = cw.visitMethod(Opcodes.ACC_PUBLIC, "sumLoop", "(I)I", null, null);
+        loop.visitCode();
+        Label head = new Label();
+        Label done = new Label();
+        loop.visitInsn(Opcodes.ICONST_0);
+        loop.visitVarInsn(Opcodes.ISTORE, 2);
+        loop.visitLabel(head);
+        loop.visitVarInsn(Opcodes.ILOAD, 1);
+        loop.visitJumpInsn(Opcodes.IFLE, done);
+        loop.visitVarInsn(Opcodes.ILOAD, 2);
+        loop.visitVarInsn(Opcodes.ILOAD, 1);
+        loop.visitInsn(Opcodes.IADD);
+        loop.visitVarInsn(Opcodes.ISTORE, 2);
+        loop.visitIincInsn(1, -1);
+        loop.visitJumpInsn(Opcodes.GOTO, head);
+        loop.visitLabel(done);
+        loop.visitVarInsn(Opcodes.ILOAD, 2);
+        loop.visitInsn(Opcodes.IRETURN);
+        loop.visitMaxs(0, 0);
+        loop.visitEnd();
+
+        // Try-catch starting at bci 0
+        MethodVisitor tc = cw.visitMethod(Opcodes.ACC_PUBLIC, "safeDiv", "(II)I", null, null);
+        tc.visitCode();
+        Label tryStart = new Label();
+        Label tryEnd = new Label();
+        Label catchHandler = new Label();
+        tc.visitTryCatchBlock(tryStart, tryEnd, catchHandler, "java/lang/ArithmeticException");
+        tc.visitLabel(tryStart);
+        tc.visitVarInsn(Opcodes.ILOAD, 1);
+        tc.visitVarInsn(Opcodes.ILOAD, 2);
+        tc.visitInsn(Opcodes.IDIV);
+        tc.visitLabel(tryEnd);
+        tc.visitInsn(Opcodes.IRETURN);
+        tc.visitLabel(catchHandler);
+        tc.visitInsn(Opcodes.POP);
+        tc.visitInsn(Opcodes.ICONST_M1);
+        tc.visitInsn(Opcodes.IRETURN);
+        tc.visitMaxs(0, 0);
+        tc.visitEnd();
+
+        cw.visitEnd();
+        byte[] raw = cw.toByteArray();
+        byte[] instrumented = BytecodeUtils.instrumentForCoverage("pkg/ComplexFlow", raw, getClass().getClassLoader());
+
+        StringWriter sw = new StringWriter();
+        CheckClassAdapter.verify(new ClassReader(instrumented), getClass().getClassLoader(), false, new PrintWriter(sw));
+        assertTrue(sw.toString().isBlank(), () -> "CheckClassAdapter failed:\n" + sw);
+
+        Class<?> cls = defineBytes("pkg.ComplexFlow", instrumented);
+        CoverageRuntime.beginRecording();
+        Object inst = cls.getDeclaredConstructor().newInstance();
+        int c0 = (int) cls.getMethod("countdownAtZero", int.class).invoke(inst, 4);
+        int s = (int) cls.getMethod("sumLoop", int.class).invoke(inst, 5);
+        int d = (int) cls.getMethod("safeDiv", int.class, int.class).invoke(inst, 10, 0);
+        List<String> hits = CoverageRuntime.endRecordingAndSnapshot();
+
+        assertEquals(0, c0);
+        assertEquals(15, s);
+        assertEquals(-1, d);
+        assertTrue(hits.contains("pkg/ComplexFlow#countdownAtZero(I)I"));
+        assertTrue(hits.contains("pkg/ComplexFlow#sumLoop(I)I"));
+        assertTrue(hits.contains("pkg/ComplexFlow#safeDiv(II)I"));
     }
 
     private static byte[] stripDebugInfo(byte[] bytes) {

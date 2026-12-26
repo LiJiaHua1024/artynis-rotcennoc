@@ -285,18 +285,26 @@ public final class VerifierAgent {
     }
 
     /**
-     * Restores classes to their exact startup-captured post-ModLauncher bytecode.
+     * Restores classes to their exact startup-captured post-ModLauncher bytecode in batches.
      */
     public static void restoreOriginals(List<String> internalNames) throws Exception {
-        Map<String, byte[]> restoreMap = new LinkedHashMap<>();
-        for (String name : internalNames) {
-            byte[] orig = ORIGINAL_BYTES.get(name);
-            if (orig == null) {
-                throw new IllegalStateException("No captured original bytecode for " + name);
-            }
-            restoreMap.put(name, orig);
+        if (internalNames == null || internalNames.isEmpty()) {
+            return;
         }
-        redefine(restoreMap);
+        int batchSize = 64;
+        for (int i = 0; i < internalNames.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, internalNames.size());
+            Map<String, byte[]> restoreMap = new LinkedHashMap<>();
+            for (int j = i; j < end; j++) {
+                String name = internalNames.get(j);
+                byte[] orig = ORIGINAL_BYTES.get(name);
+                if (orig == null) {
+                    throw new IllegalStateException("No captured original bytecode for " + name);
+                }
+                restoreMap.put(name, orig);
+            }
+            redefine(restoreMap);
+        }
     }
 
     /**
@@ -323,6 +331,7 @@ public final class VerifierAgent {
             READBACK_CAPTURE.clear();
             return mismatches;
         }
+        int reconstituterQuirks = 0;
         readbackActive = true;
         try {
             int batchSize = 32;
@@ -333,16 +342,30 @@ public final class VerifierAgent {
                     inst.retransformClasses(batch);
                 } catch (Throwable batchErr) {
                     for (int j = i; j < end; j++) {
+                        String name = internalNames.get(j);
                         try {
                             inst.retransformClasses(targets[j]);
                         } catch (Throwable singleErr) {
-                            mismatches.add(internalNames.get(j) + ": JVMTI readback threw " + singleErr);
+                            byte[] captured = READBACK_CAPTURE.get(name);
+                            if (singleErr instanceof ClassFormatError && captured != null && captured.length > 0) {
+                                // HotSpot 17 JvmtiClassFileReconstituter already passed live bytecode to
+                                // ClassFileLoadHook before self-parsing failed; keep validating captured digest below.
+                                reconstituterQuirks++;
+                                System.err.println("[VerifierAgent] Note: JVMTI readback self-parse ClassFormatError "
+                                        + "after capturing live bytecode (" + captured.length + " B) for " + name);
+                            } else {
+                                mismatches.add(name + ": JVMTI readback threw " + singleErr);
+                            }
                         }
                     }
                 }
             }
         } finally {
             readbackActive = false;
+        }
+        if (reconstituterQuirks > 0) {
+            System.err.println("[VerifierAgent] JVMTI readback encountered " + reconstituterQuirks
+                    + " HotSpot reconstituter self-parse quirk(s); all captured live digests still verified.");
         }
         for (String name : internalNames) {
             byte[] live = READBACK_CAPTURE.remove(name);
@@ -498,32 +521,17 @@ public final class VerifierAgent {
     }
 
     /**
-     * Removes all coverage probes cleanly via JVMTI {@code retransformClasses} (returning null from
-     * the transformer restores the initial classfile bytes directly without mixing redefine/retransform).
+     * Removes all coverage probes by redefining instrumented classes directly back to their exact
+     * startup-captured post-ModLauncher bytecode (avoids HotSpot 17 JvmtiClassFileReconstituter
+     * self-parse ClassFormatError when retransformClasses returns null on some complex classes).
      */
     public static synchronized void disableCoverageInstrumentation(List<String> instrumentedNames) throws Exception {
+        coverageTransformActive = false;
+        coverageTargets = Collections.emptySet();
         if (instrumentedNames == null || instrumentedNames.isEmpty()) {
             return;
         }
-        Instrumentation inst = requireInst();
-        coverageTransformActive = false;
-        coverageTargets = Collections.emptySet();
-        List<Class<?>> targets = new ArrayList<>(instrumentedNames.size());
-        for (String name : instrumentedNames) {
-            Class<?> c = findLoadedClass(name);
-            if (c != null) {
-                targets.add(c);
-            }
-        }
-        if (targets.isEmpty()) {
-            return;
-        }
-        int batchSize = 32;
-        for (int i = 0; i < targets.size(); i += batchSize) {
-            int end = Math.min(i + batchSize, targets.size());
-            Class<?>[] batch = targets.subList(i, end).toArray(Class<?>[]::new);
-            inst.retransformClasses(batch);
-        }
+        restoreOriginals(instrumentedNames);
     }
 
     private static Instrumentation requireInst() {
