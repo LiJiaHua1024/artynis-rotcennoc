@@ -13,14 +13,14 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Public runtime model of patches/manifest.json and patches/conflicts.json (D15).
+ * Public runtime model of patches/manifest.json and patches/conflicts.json (D15, D17).
  */
 public final class PatchManifest {
     public record AddedClassEntry(String moj, String inter, String action) {}
     public record SuperChange(String vanillaSuperInter, String forgeSuperMoj, String forgeSuperInter, String action) {}
     public record InterfaceEntry(String moj, String inter, String action) {}
     public record FieldEntry(String srg, String inter, String vanillaDescInter, String forgeDescInter, String action) {}
-    public record MethodEntry(String srg, String inter, String descMoj, String descInter, String kind, String action) {}
+    public record MethodEntry(String srg, String inter, String descMoj, String descInter, String kind, String action, String source) {}
 
     public record ClassPatch(
             String moj,
@@ -47,16 +47,33 @@ public final class PatchManifest {
             String action
     ) {}
 
+    public record CoreModTarget(String mojClass, String interClass, List<String> methods) {}
+    public record CoreModEntry(String id, String script, String action, List<CoreModTarget> targets) {}
+    public record EnumExtenderEntry(String moj, String inter, List<String> createMethods, String action) {}
+    public record ObjectHolderEntry(String moj, String inter, String scope, int fieldCount, String action) {}
+    public record CapabilityTokenEntry(String moj, String inter, String action) {}
+
+    public record LaunchTransforms(
+            List<CoreModEntry> coremods,
+            List<EnumExtenderEntry> runtimeEnumExtender,
+            List<ObjectHolderEntry> objectHolderDefinalize,
+            List<CapabilityTokenEntry> capabilityTokenSubclass
+    ) {
+        public static final LaunchTransforms EMPTY = new LaunchTransforms(List.of(), List.of(), List.of(), List.of());
+    }
+
     private final List<AddedClassEntry> addedClasses;
     private final Map<String, ClassPatch> classesByInter;
     private final List<AccessTransformerEntry> accessTransformers;
     private final Map<String, List<AccessTransformerEntry>> atsByInterClass;
+    private final LaunchTransforms launchTransforms;
     private final Set<String> activeConflictMethods;
 
     private PatchManifest(
             List<AddedClassEntry> addedClasses,
             Map<String, ClassPatch> classesByInter,
             List<AccessTransformerEntry> accessTransformers,
+            LaunchTransforms launchTransforms,
             Set<String> activeConflictMethods
     ) {
         this.addedClasses = Collections.unmodifiableList(addedClasses);
@@ -67,6 +84,7 @@ public final class PatchManifest {
             byCls.computeIfAbsent(at.interClass(), k -> new ArrayList<>()).add(at);
         }
         this.atsByInterClass = Collections.unmodifiableMap(byCls);
+        this.launchTransforms = launchTransforms != null ? launchTransforms : LaunchTransforms.EMPTY;
         this.activeConflictMethods = Collections.unmodifiableSet(activeConflictMethods);
     }
 
@@ -74,11 +92,21 @@ public final class PatchManifest {
     public Map<String, ClassPatch> classesByInter() { return classesByInter; }
     public List<AccessTransformerEntry> accessTransformers() { return accessTransformers; }
     public Map<String, List<AccessTransformerEntry>> atsByInterClass() { return atsByInterClass; }
+    public LaunchTransforms launchTransforms() { return launchTransforms; }
     public Set<String> activeConflictMethods() { return activeConflictMethods; }
 
     public Set<String> allTargetInterClasses() {
         Set<String> set = new LinkedHashSet<>(classesByInter.keySet());
         set.addAll(atsByInterClass.keySet());
+        for (CoreModEntry cm : launchTransforms.coremods()) {
+            for (CoreModTarget t : cm.targets()) set.add(t.interClass());
+        }
+        for (EnumExtenderEntry ee : launchTransforms.runtimeEnumExtender()) {
+            set.add(ee.inter());
+        }
+        for (ObjectHolderEntry oh : launchTransforms.objectHolderDefinalize()) {
+            if ("vanilla".equals(oh.scope())) set.add(oh.inter());
+        }
         return set;
     }
 
@@ -171,13 +199,15 @@ public final class PatchManifest {
             if (o.has("methods")) {
                 for (JsonElement me : o.getAsJsonArray("methods")) {
                     JsonObject mo = me.getAsJsonObject();
+                    String src = mo.has("source") ? mo.get("source").getAsString() : "patch";
                     methods.add(new MethodEntry(
                             mo.get("srg").getAsString(),
                             mo.get("inter").getAsString(),
                             mo.get("desc_moj").getAsString(),
                             mo.get("desc_inter").getAsString(),
                             mo.get("kind").getAsString(),
-                            mo.get("action").getAsString()
+                            mo.get("action").getAsString(),
+                            src
                     ));
                 }
             }
@@ -203,7 +233,97 @@ public final class PatchManifest {
             }
         }
 
-        return new PatchManifest(addedClasses, classesByInter, ats, activeConflicts);
+        LaunchTransforms lt = parseLaunchTransforms(mRoot);
+        return new PatchManifest(addedClasses, classesByInter, ats, lt, activeConflicts);
+    }
+
+    private static LaunchTransforms parseLaunchTransforms(JsonObject mRoot) {
+        if (!mRoot.has("launch_transforms") || !mRoot.get("launch_transforms").isJsonObject()) {
+            return LaunchTransforms.EMPTY;
+        }
+        JsonObject ltObj = mRoot.getAsJsonObject("launch_transforms");
+
+        List<CoreModEntry> coremods = new ArrayList<>();
+        if (ltObj.has("coremods") && ltObj.get("coremods").isJsonArray()) {
+            for (JsonElement el : ltObj.getAsJsonArray("coremods")) {
+                JsonObject o = el.getAsJsonObject();
+                List<CoreModTarget> targets = new ArrayList<>();
+                if (o.has("targets") && o.get("targets").isJsonArray()) {
+                    for (JsonElement tel : o.getAsJsonArray("targets")) {
+                        JsonObject to = tel.getAsJsonObject();
+                        List<String> ms = new ArrayList<>();
+                        if (to.has("methods") && to.get("methods").isJsonArray()) {
+                            for (JsonElement mel : to.getAsJsonArray("methods")) {
+                                ms.add(mel.getAsString());
+                            }
+                        }
+                        targets.add(new CoreModTarget(
+                                to.get("moj").getAsString(),
+                                to.get("inter").getAsString(),
+                                Collections.unmodifiableList(ms)
+                        ));
+                    }
+                }
+                coremods.add(new CoreModEntry(
+                        o.get("id").getAsString(),
+                        o.get("script").getAsString(),
+                        o.get("action").getAsString(),
+                        Collections.unmodifiableList(targets)
+                ));
+            }
+        }
+
+        List<EnumExtenderEntry> enums = new ArrayList<>();
+        if (ltObj.has("runtime_enum_extender") && ltObj.get("runtime_enum_extender").isJsonArray()) {
+            for (JsonElement el : ltObj.getAsJsonArray("runtime_enum_extender")) {
+                JsonObject o = el.getAsJsonObject();
+                List<String> creates = new ArrayList<>();
+                if (o.has("create_methods") && o.get("create_methods").isJsonArray()) {
+                    for (JsonElement cel : o.getAsJsonArray("create_methods")) {
+                        creates.add(cel.getAsString());
+                    }
+                }
+                enums.add(new EnumExtenderEntry(
+                        o.get("moj").getAsString(),
+                        o.get("inter").getAsString(),
+                        Collections.unmodifiableList(creates),
+                        o.get("action").getAsString()
+                ));
+            }
+        }
+
+        List<ObjectHolderEntry> objHolders = new ArrayList<>();
+        if (ltObj.has("object_holder_definalize") && ltObj.get("object_holder_definalize").isJsonArray()) {
+            for (JsonElement el : ltObj.getAsJsonArray("object_holder_definalize")) {
+                JsonObject o = el.getAsJsonObject();
+                objHolders.add(new ObjectHolderEntry(
+                        o.get("moj").getAsString(),
+                        o.get("inter").getAsString(),
+                        o.get("scope").getAsString(),
+                        o.get("field_count").getAsInt(),
+                        o.get("action").getAsString()
+                ));
+            }
+        }
+
+        List<CapabilityTokenEntry> capTokens = new ArrayList<>();
+        if (ltObj.has("capability_token_subclass") && ltObj.get("capability_token_subclass").isJsonArray()) {
+            for (JsonElement el : ltObj.getAsJsonArray("capability_token_subclass")) {
+                JsonObject o = el.getAsJsonObject();
+                capTokens.add(new CapabilityTokenEntry(
+                        o.get("moj").getAsString(),
+                        o.get("inter").getAsString(),
+                        o.get("action").getAsString()
+                ));
+            }
+        }
+
+        return new LaunchTransforms(
+                Collections.unmodifiableList(coremods),
+                Collections.unmodifiableList(enums),
+                Collections.unmodifiableList(objHolders),
+                Collections.unmodifiableList(capTokens)
+        );
     }
 
     private static String readTextOrResource(String overridePath, String classpathResource, String repoRelativeFallback) throws IOException {

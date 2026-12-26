@@ -9,8 +9,9 @@ on:
       mode:
         description: 'Run mode'
         type: choice
-        default: probe
+        default: step1
         options:
+          - step1
           - probe
           - full
 
@@ -19,8 +20,87 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  step1-d17:
+    if: (inputs.mode || 'step1') == 'step1' || inputs.mode == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore full MC/Forge/Fabric/Top-100 cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Ensure cache populated
+        run: uv run --project tools python tools/setup_cache.py
+
+      - name: Regenerate manifest & conflicts with D17 launch transforms
+        run: |
+          uv run --project tools python tools/generate_manifest.py
+          uv run --project tools python tools/verify_manifest.py --require-launch-transforms
+
+      - name: Build kernel and patches with regenerated manifest
+        run: ./gradlew --no-daemon :kernel:build :patches:build
+
+      - name: Run BytecodeVerifier (Task 02 Criterion 2 + D17)
+        run: uv run --project tools python tools/verify_bytecode.py --display-mode=headless
+
+      - name: Run Criterion 1 real Forge vs pre-Mixin full class diff (client + server)
+        run: uv run --project tools python tools/verify_forge_class_diff.py
+
+      - name: Record patches diff summary
+        if: always()
+        run: |
+          mkdir -p .cache/probe
+          git diff --stat patches/ > .cache/probe/patches_diff_stat.txt || true
+          git diff patches/conflicts.json > .cache/probe/conflicts_diff.txt || true
+
+      - name: Upload Step 1 reports & regenerated manifest/conflicts (text/JSON only, no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task05-step1
+          path: |
+            patches/manifest.json
+            patches/conflicts.json
+            .cache/probe/*.txt
+            .cache/analysis/bytecode_verify.json
+            .cache/analysis/forge_class_diff_*.json
+            .cache/logs/*.log
+          retention-days: 3
+
   probe:
-    if: (inputs.mode || 'probe') == 'probe'
+    if: inputs.mode == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

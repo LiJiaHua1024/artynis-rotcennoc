@@ -2,8 +2,10 @@ package io.github.lijiahua1024.rotcennoc.kernel.patch;
 
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.*;
 import org.slf4j.Logger;
@@ -11,52 +13,212 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /**
- * Core bytecode patch engine applying Forge 47.4.32 changes onto Fabric vanilla Intermediary classes
- * strictly according to patches/manifest.json and patches/conflicts.json (D7, D8, D16).
+ * Core bytecode patch engine applying Forge 47.4.32 source patches, Access Transformers,
+ * JS coremods, RuntimeEnumExtender, and ObjectHolderDefinalize onto Fabric vanilla
+ * Intermediary classes strictly according to D7, D8, D16, and D17.
  */
 public final class PatchEngine {
     public static final Logger LOGGER = LoggerFactory.getLogger("artynis-patch-engine");
     public static final String LAMBDA_PREFIX = "artynis$forge$";
 
+    public record TransformResult(boolean changed, boolean needsComputeFrames) {}
+
     private final PatchManifest manifest;
     private final SrgToIntermediaryMapper mapper;
     private final Remapper remapper;
+    private final FmlBytecodeTransforms fmlTransforms;
     private final Map<String, ClassNode> remappedForgeClasses = new HashMap<>();
+    private final Map<String, Map<String, MethodNode>> remappedCoreModVanillaMethods = new HashMap<>();
+    private final Set<String> targetInterClasses = new LinkedHashSet<>();
 
     public PatchEngine(PatchManifest manifest, SrgToIntermediaryMapper mapper, Remapper remapper) throws IOException {
         this.manifest = manifest;
         this.mapper = mapper;
         this.remapper = remapper;
-        loadRemappedForgeClasses();
+        this.fmlTransforms = new FmlBytecodeTransforms();
+        loadRemappedClassesAndCoreMods();
     }
 
-    private void loadRemappedForgeClasses() throws IOException {
+    private void loadRemappedClassesAndCoreMods() throws IOException {
         long t0 = System.currentTimeMillis();
-        Set<String> neededMoj = new LinkedHashSet<>();
-        for (PatchManifest.ClassPatch cp : manifest.classesByInter().values()) {
-            neededMoj.add(cp.moj());
-        }
-        try (ZipFile zf = new ZipFile(KernelConfig.forgeClientJar().toFile())) {
-            for (String moj : neededMoj) {
-                ZipEntry ze = zf.getEntry(moj + ".class");
-                if (ze == null) {
-                    throw new IllegalStateException("Missing Forge patched class in jar: " + moj);
-                }
-                byte[] raw;
-                try (InputStream is = zf.getInputStream(ze)) {
-                    raw = is.readAllBytes();
-                }
-                ClassNode remapped = mapper.remapClassToNode(raw, remapper);
-                remappedForgeClasses.put(remapped.name, remapped);
+        targetInterClasses.addAll(manifest.allTargetInterClasses());
+
+        // Dynamically discover all vanilla ObjectHolderDefinalize target classes via Forge's own plugin (D17)
+        int dynamicObjHolders = 0;
+        for (String moj : mapper.allKnownMojClasses()) {
+            if (fmlTransforms.handlesObjectHolder(moj)) {
+                targetInterClasses.add(mapper.mapClass(moj));
+                dynamicObjHolders++;
             }
         }
-        LOGGER.info("Loaded and remapped {} Forge patched classes in {}ms",
-                remappedForgeClasses.size(), System.currentTimeMillis() - t0);
+
+        // Load and initialize Forge JS coremods directly from forge-universal.jar::META-INF/coremods.json
+        try (ForgeCoreModRunner coreModRunner = new ForgeCoreModRunner(KernelConfig.forgeUniversalJar())) {
+            Set<String> coreModMojClasses = coreModRunner.targetMojClasses();
+            for (String moj : coreModMojClasses) {
+                targetInterClasses.add(mapper.mapClass(moj));
+            }
+
+            Set<String> neededForgeMoj = new LinkedHashSet<>();
+            for (PatchManifest.ClassPatch cp : manifest.classesByInter().values()) {
+                neededForgeMoj.add(cp.moj());
+            }
+            neededForgeMoj.addAll(coreModMojClasses);
+
+            Map<String, ClassNode> srgForgeNodes = new HashMap<>();
+            try (ZipFile zf = new ZipFile(KernelConfig.forgeClientJar().toFile())) {
+                for (String moj : neededForgeMoj) {
+                    ZipEntry ze = zf.getEntry(moj + ".class");
+                    if (ze == null) continue;
+                    byte[] raw;
+                    try (InputStream is = zf.getInputStream(ze)) {
+                        raw = is.readAllBytes();
+                    }
+                    ClassNode srgCn = new ClassNode();
+                    new ClassReader(raw).accept(srgCn, 0);
+                    srgForgeNodes.put(moj, srgCn);
+                }
+            }
+
+            // Prepare zero-decompilation-noise coremodded vanilla methods for every coremod target class
+            int coreModVanillaMethodCount = 0;
+            Map<String, byte[]> vanillaSrgBytes = loadSelectedSrgBytes(coreModMojClasses);
+            for (String moj : coreModMojClasses) {
+                byte[] vb = vanillaSrgBytes.get(moj);
+                if (vb == null) continue;
+                ClassNode vOrig = new ClassNode();
+                new ClassReader(vb).accept(vOrig, 0);
+                ClassNode vWork = new ClassNode();
+                new ClassReader(vb).accept(vWork, 0);
+
+                // Temporarily inject Forge-added getter headers and sync field access so ASMAPI.redirectFieldToMethod
+                // resolves Forge getters (e.g. getFluid, getModifiedClimateSettings) cleanly on un-decompiled vanilla bytecode
+                ClassNode fOrig = srgForgeNodes.get(moj);
+                Set<String> addedStubSigs = new HashSet<>();
+                if (fOrig != null) {
+                    Map<String, FieldNode> fFields = new HashMap<>();
+                    for (FieldNode fn : fOrig.fields) fFields.put(fn.name, fn);
+                    for (FieldNode vfn : vWork.fields) {
+                        FieldNode ffn = fFields.get(vfn.name);
+                        if (ffn != null) vfn.access = ffn.access;
+                    }
+                    Set<String> vMethodSigs = new HashSet<>();
+                    for (MethodNode mn : vWork.methods) vMethodSigs.add(mn.name + mn.desc);
+                    for (MethodNode fmn : fOrig.methods) {
+                        String sig = fmn.name + fmn.desc;
+                        if (!vMethodSigs.contains(sig)) {
+                            vWork.methods.add(new MethodNode(Opcodes.ASM9, fmn.access, fmn.name, fmn.desc, fmn.signature, null));
+                            addedStubSigs.add(sig);
+                        }
+                    }
+                }
+
+                coreModRunner.transformSrgClass(vWork);
+                if (!addedStubSigs.isEmpty()) {
+                    vWork.methods.removeIf(mn -> addedStubSigs.contains(mn.name + mn.desc));
+                }
+
+                Map<String, MethodNode> origBySig = new HashMap<>();
+                for (MethodNode mn : vOrig.methods) origBySig.put(mn.name + mn.desc, mn);
+                Set<String> changedSrgSigs = new LinkedHashSet<>();
+                for (MethodNode mn : vWork.methods) {
+                    String sig = mn.name + mn.desc;
+                    MethodNode orig = origBySig.get(sig);
+                    if (orig == null || !methodInsnsIdentical(orig, mn)) {
+                        changedSrgSigs.add(sig);
+                    }
+                }
+
+                if (!changedSrgSigs.isEmpty()) {
+                    ClassNode remappedVanilla = remapClassNode(vWork);
+                    Map<String, MethodNode> changedInter = new LinkedHashMap<>();
+                    for (String sig : changedSrgSigs) {
+                        int p = sig.indexOf('(');
+                        String srgName = sig.substring(0, p);
+                        String srgDesc = sig.substring(p);
+                        String interName = remapper.mapMethodName(moj, srgName, srgDesc);
+                        String interDesc = remapper.mapMethodDesc(srgDesc);
+                        MethodNode rm = findMethod(remappedVanilla, interName, interDesc);
+                        if (rm != null) {
+                            changedInter.put(interName + interDesc, rm);
+                            coreModVanillaMethodCount++;
+                        }
+                    }
+                    if (!changedInter.isEmpty()) {
+                        remappedCoreModVanillaMethods.put(remappedVanilla.name, changedInter);
+                    }
+                }
+            }
+
+            // Apply coremods to Forge SRG ClassNodes before remapping to Intermediary
+            for (Map.Entry<String, ClassNode> e : srgForgeNodes.entrySet()) {
+                ClassNode srgCn = e.getValue();
+                if (coreModMojClasses.contains(e.getKey())) {
+                    coreModRunner.transformSrgClass(srgCn);
+                }
+                ClassNode remapped = remapClassNode(srgCn);
+                remappedForgeClasses.put(remapped.name, remapped);
+            }
+
+            LOGGER.info("Loaded {} remapped Forge classes, {} coremod-patched vanilla methods ({} target classes), {} dynamic ObjectHolder classes in {}ms",
+                    remappedForgeClasses.size(), coreModVanillaMethodCount, coreModMojClasses.size(),
+                    dynamicObjHolders, System.currentTimeMillis() - t0);
+        }
+    }
+
+    private Map<String, byte[]> loadSelectedSrgBytes(Set<String> mojClasses) throws IOException {
+        Map<String, byte[]> out = new HashMap<>();
+        Path[] jars = new Path[]{KernelConfig.vanillaSrgClientJar(), KernelConfig.vanillaSrgServerJar()};
+        for (Path jar : jars) {
+            if (jar == null || !Files.exists(jar)) continue;
+            try (ZipFile zf = new ZipFile(jar.toFile())) {
+                for (String moj : mojClasses) {
+                    if (out.containsKey(moj)) continue;
+                    ZipEntry ze = zf.getEntry(moj + ".class");
+                    if (ze == null) continue;
+                    try (InputStream is = zf.getInputStream(ze)) {
+                        out.put(moj, is.readAllBytes());
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private ClassNode remapClassNode(ClassNode srgNode) {
+        ClassNode out = new ClassNode();
+        srgNode.accept(new ClassRemapper(out, remapper) {
+            @Override
+            protected org.objectweb.asm.MethodVisitor createMethodRemapper(org.objectweb.asm.MethodVisitor mv) {
+                return new org.objectweb.asm.commons.MethodRemapper(mv, remapper) {
+                    @Override
+                    public void visitInvokeDynamicInsn(String name, String descriptor, Handle bsm, Object... bsmArgs) {
+                        if ("java/lang/invoke/LambdaMetafactory".equals(bsm.getOwner())
+                                && bsmArgs != null && bsmArgs.length >= 1 && bsmArgs[0] instanceof org.objectweb.asm.Type samType) {
+                            org.objectweb.asm.Type retType = org.objectweb.asm.Type.getReturnType(descriptor);
+                            if (retType.getSort() == org.objectweb.asm.Type.OBJECT) {
+                                String samOwner = retType.getInternalName();
+                                String mappedName = remapper.mapMethodName(samOwner, name, samType.getDescriptor());
+                                if (mappedName.equals(name) && bsmArgs.length >= 3 && bsmArgs[2] instanceof org.objectweb.asm.Type instType) {
+                                    mappedName = remapper.mapMethodName(samOwner, name, instType.getDescriptor());
+                                }
+                                super.visitInvokeDynamicInsn(mappedName, descriptor, bsm, bsmArgs);
+                                return;
+                            }
+                        }
+                        super.visitInvokeDynamicInsn(name, descriptor, bsm, bsmArgs);
+                    }
+                };
+            }
+        });
+        return out;
     }
 
     public PatchManifest manifest() { return manifest; }
@@ -64,24 +226,41 @@ public final class PatchEngine {
     public Remapper remapper() { return remapper; }
     public ClassNode getRemappedForgeClass(String interInternalName) { return remappedForgeClasses.get(interInternalName); }
 
+    public MethodNode getExpectedMethodNode(String interClassName, String interMethodName, String interDesc, String source) {
+        if ("coremod".equals(source)) {
+            Map<String, MethodNode> cmMap = remappedCoreModVanillaMethods.get(interClassName);
+            if (cmMap != null) {
+                MethodNode mn = cmMap.get(interMethodName + interDesc);
+                if (mn != null) return mn;
+            }
+        }
+        ClassNode forge = remappedForgeClasses.get(interClassName);
+        if (forge != null) {
+            MethodNode mn = findMethod(forge, interMethodName, interDesc);
+            if (mn != null) return mn;
+        }
+        Map<String, MethodNode> cmMap = remappedCoreModVanillaMethods.get(interClassName);
+        return cmMap != null ? cmMap.get(interMethodName + interDesc) : null;
+    }
+
     public Set<String> targetInternalClasses() {
-        return manifest.allTargetInterClasses();
+        return Collections.unmodifiableSet(targetInterClasses);
     }
 
     /**
-     * Transforms the given vanilla Intermediary ClassNode in-place according to manifest.json.
-     * Returns true if any modification was made.
+     * Transforms the given vanilla Intermediary ClassNode in-place according to manifest.json
+     * plus D17 coremods, RuntimeEnumExtender, and ObjectHolderDefinalize.
      */
-    public boolean transformClassNode(ClassNode target) {
+    public TransformResult transformClassNode(ClassNode target) {
         boolean changed = false;
+        boolean needsComputeFrames = false;
         String interName = target.name;
         PatchManifest.ClassPatch cp = manifest.classesByInter().get(interName);
+        Map<String, MethodNode> cmVanillaMethods = remappedCoreModVanillaMethods.get(interName);
+        Set<String> handledMethodSigs = new HashSet<>();
 
         if (cp != null) {
             ClassNode forge = remappedForgeClasses.get(interName);
-            if (forge == null) {
-                throw new IllegalStateException("Missing remapped Forge ClassNode for " + interName);
-            }
 
             // 1. Class-level access widening (never narrow)
             if (cp.forgeAccess() != null) {
@@ -94,12 +273,13 @@ public final class PatchEngine {
 
             // 2. Superclass change (5 CapabilityProvider / PartEntity classes)
             if (cp.superChange() != null && "replace".equals(cp.superChange().action())) {
+                if (forge == null) throw new IllegalStateException("Missing remapped Forge ClassNode for " + interName);
                 target.superName = forge.superName;
                 if (forge.signature != null) {
                     target.signature = forge.signature;
                 }
                 changed = true;
-            } else if (cp.copySignature() && forge.signature != null && !hasConflictingChangedField(cp)) {
+            } else if (cp.copySignature() && forge != null && forge.signature != null && !hasConflictingChangedField(cp)) {
                 target.signature = forge.signature;
                 changed = true;
             }
@@ -116,7 +296,7 @@ public final class PatchEngine {
             }
 
             // 4. Merge InnerClasses metadata from Forge so newly referenced inner classes stay valid
-            if (forge.innerClasses != null && !forge.innerClasses.isEmpty()) {
+            if (forge != null && forge.innerClasses != null && !forge.innerClasses.isEmpty()) {
                 if (target.innerClasses == null) target.innerClasses = new ArrayList<>();
                 Set<String> existingInners = new HashSet<>();
                 for (InnerClassNode icn : target.innerClasses) existingInners.add(icn.name);
@@ -131,6 +311,7 @@ public final class PatchEngine {
             // 5. Added fields
             for (PatchManifest.FieldEntry fe : cp.addedFields()) {
                 if (!"add".equals(fe.action())) continue;
+                if (forge == null) throw new IllegalStateException("Missing remapped Forge ClassNode for " + interName);
                 FieldNode forgeField = findField(forge, fe.inter(), fe.forgeDescInter());
                 if (forgeField == null) {
                     throw new IllegalStateException("Missing added field in Forge class " + interName + ": " + fe.inter() + ":" + fe.forgeDescInter());
@@ -142,17 +323,15 @@ public final class PatchEngine {
             }
 
             // 6. Changed-descriptor fields (only when action == "replace")
-            boolean anyFieldDescReplaced = false;
             for (PatchManifest.FieldEntry fe : cp.changedFields()) {
                 if (!"replace".equals(fe.action())) continue;
+                if (forge == null) throw new IllegalStateException("Missing remapped Forge ClassNode for " + interName);
                 FieldNode forgeField = findField(forge, fe.inter(), fe.forgeDescInter());
                 if (forgeField == null) {
                     throw new IllegalStateException("Missing changed field in Forge class " + interName + ": " + fe.inter() + ":" + fe.forgeDescInter());
                 }
-                // Remove all existing fields with the same name first to guarantee zero duplicate fields
                 target.fields.removeIf(existing -> existing.name.equals(fe.inter()));
                 target.fields.add(cloneField(forgeField));
-                anyFieldDescReplaced = true;
                 changed = true;
             }
 
@@ -168,15 +347,40 @@ public final class PatchEngine {
 
             // 8. Methods: apply "replace" and "add"; keep "conflict" strictly vanilla
             for (PatchManifest.MethodEntry me : cp.methods()) {
+                String sig = me.inter() + me.descInter();
+                handledMethodSigs.add(sig);
                 String action = me.action();
                 if ("conflict".equals(action)) {
                     continue;
                 }
                 if ("replace".equals(action) || "add".equals(action)) {
-                    replaceOrAddMethod(target, forge, me.inter(), me.descInter(), "replace".equals(action));
+                    if ("coremod".equals(me.source()) && "replace".equals(action)
+                            && cmVanillaMethods != null && cmVanillaMethods.containsKey(sig)) {
+                        replaceDirectMethod(target, cmVanillaMethods.get(sig));
+                    } else {
+                        if (forge == null) {
+                            throw new IllegalStateException("Missing remapped Forge ClassNode for " + interName + " method " + sig);
+                        }
+                        replaceOrAddMethod(target, forge, me.inter(), me.descInter(), "replace".equals(action));
+                    }
                     changed = true;
                 } else {
-                    throw new IllegalStateException("Unknown manifest action '" + action + "' on " + interName + "#" + me.inter() + me.descInter());
+                    throw new IllegalStateException("Unknown manifest action '" + action + "' on " + interName + "#" + sig);
+                }
+            }
+        }
+
+        // 8b. Apply any remaining D17 coremod-modified vanilla methods (e.g. classes without .java.patch
+        // or vanilla lambdas inside patched classes), skipping active conflicts
+        if (cmVanillaMethods != null && !cmVanillaMethods.isEmpty()) {
+            for (Map.Entry<String, MethodNode> entry : cmVanillaMethods.entrySet()) {
+                String sig = entry.getKey();
+                if (handledMethodSigs.contains(sig)) continue;
+                String interKey = interName + "#" + sig;
+                if (manifest.activeConflictMethods().contains(interKey)) continue;
+                if (findMethod(target, entry.getValue().name, entry.getValue().desc) != null) {
+                    replaceDirectMethod(target, entry.getValue());
+                    changed = true;
                 }
             }
         }
@@ -189,7 +393,19 @@ public final class PatchEngine {
             }
         }
 
-        return changed;
+        // 10. Apply Forge RuntimeEnumExtender (D17) — requires COMPUTE_FRAMES when modified
+        if (fmlTransforms.applyRuntimeEnumExtender(target)) {
+            changed = true;
+            needsComputeFrames = true;
+        }
+
+        // 11. Apply Forge ObjectHolderDefinalize (D17)
+        String mojName = mapper.interToMoj(interName);
+        if (fmlTransforms.applyObjectHolderDefinalize(target, mojName)) {
+            changed = true;
+        }
+
+        return new TransformResult(changed, needsComputeFrames);
     }
 
     private static boolean hasConflictingChangedField(PatchManifest.ClassPatch cp) {
@@ -201,13 +417,11 @@ public final class PatchEngine {
 
     private static int mergeClassAccess(int vanillaAccess, int forgeAccess) {
         int out = vanillaAccess;
-        // Widen visibility if Forge widened it
         if ((forgeAccess & Opcodes.ACC_PUBLIC) != 0) {
             out = (out & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PUBLIC;
         } else if ((forgeAccess & Opcodes.ACC_PROTECTED) != 0 && (out & Opcodes.ACC_PUBLIC) == 0) {
             out = (out & ~Opcodes.ACC_PRIVATE) | Opcodes.ACC_PROTECTED;
         }
-        // Remove final if Forge removed final
         if ((forgeAccess & Opcodes.ACC_FINAL) == 0 && (out & Opcodes.ACC_FINAL) != 0) {
             out &= ~Opcodes.ACC_FINAL;
         }
@@ -223,21 +437,11 @@ public final class PatchEngine {
 
     private static FieldNode cloneField(FieldNode src) {
         FieldNode copy = new FieldNode(Opcodes.ASM9, src.access, src.name, src.desc, src.signature, src.value);
-        if (src.visibleAnnotations != null) {
-            copy.visibleAnnotations = new ArrayList<>(src.visibleAnnotations);
-        }
-        if (src.invisibleAnnotations != null) {
-            copy.invisibleAnnotations = new ArrayList<>(src.invisibleAnnotations);
-        }
-        if (src.visibleTypeAnnotations != null) {
-            copy.visibleTypeAnnotations = new ArrayList<>(src.visibleTypeAnnotations);
-        }
-        if (src.invisibleTypeAnnotations != null) {
-            copy.invisibleTypeAnnotations = new ArrayList<>(src.invisibleTypeAnnotations);
-        }
-        if (src.attrs != null) {
-            copy.attrs = new ArrayList<>(src.attrs);
-        }
+        if (src.visibleAnnotations != null) copy.visibleAnnotations = new ArrayList<>(src.visibleAnnotations);
+        if (src.invisibleAnnotations != null) copy.invisibleAnnotations = new ArrayList<>(src.invisibleAnnotations);
+        if (src.visibleTypeAnnotations != null) copy.visibleTypeAnnotations = new ArrayList<>(src.visibleTypeAnnotations);
+        if (src.invisibleTypeAnnotations != null) copy.invisibleTypeAnnotations = new ArrayList<>(src.invisibleTypeAnnotations);
+        if (src.attrs != null) copy.attrs = new ArrayList<>(src.attrs);
         return copy;
     }
 
@@ -255,10 +459,18 @@ public final class PatchEngine {
         return copy;
     }
 
-    /**
-     * Replaces (or adds) a method from Forge onto target, recursively copying and safely renaming
-     * any class-local Forge lambdas or missing synthetic helpers referenced by its bytecode.
-     */
+    private static void replaceDirectMethod(ClassNode target, MethodNode src) {
+        MethodNode copy = cloneMethod(src, src.name);
+        for (int i = 0; i < target.methods.size(); i++) {
+            MethodNode existing = target.methods.get(i);
+            if (existing.name.equals(src.name) && existing.desc.equals(src.desc)) {
+                target.methods.set(i, copy);
+                return;
+            }
+        }
+        target.methods.add(copy);
+    }
+
     private static void replaceOrAddMethod(ClassNode target, ClassNode forge, String name, String desc, boolean mustReplaceExisting) {
         MethodNode src = findMethod(forge, name, desc);
         if (src == null) {
@@ -266,7 +478,6 @@ public final class PatchEngine {
         }
         MethodNode copy = cloneMethod(src, src.name);
 
-        // Recursively carry over Forge-local lambdas and missing synthetic helpers
         Deque<MethodNode> worklist = new ArrayDeque<>();
         worklist.add(copy);
         Set<String> processedHelpers = new HashSet<>();
@@ -320,7 +531,7 @@ public final class PatchEngine {
         }
         MethodNode helperSrc = findMethod(forge, refName, refDesc);
         if (helperSrc == null) {
-            return refName; // Inherited method from superclass/interface
+            return refName;
         }
 
         String safeName = (isLambda || (isSyntheticAccess && !missingInTarget)) ? (LAMBDA_PREFIX + refName) : refName;
@@ -331,5 +542,34 @@ public final class PatchEngine {
             worklist.add(helperCopy);
         }
         return safeName;
+    }
+
+    private static boolean methodInsnsIdentical(MethodNode a, MethodNode b) {
+        List<AbstractInsnNode> al = realInsns(a.instructions);
+        List<AbstractInsnNode> bl = realInsns(b.instructions);
+        if (al.size() != bl.size()) return false;
+        for (int i = 0; i < al.size(); i++) {
+            AbstractInsnNode ia = al.get(i), ib = bl.get(i);
+            if (ia.getOpcode() != ib.getOpcode() || ia.getType() != ib.getType()) return false;
+            if (ia instanceof MethodInsnNode ma && ib instanceof MethodInsnNode mb) {
+                if (!ma.owner.equals(mb.owner) || !ma.name.equals(mb.name) || !ma.desc.equals(mb.desc) || ma.itf != mb.itf) return false;
+            } else if (ia instanceof FieldInsnNode fa && ib instanceof FieldInsnNode fb) {
+                if (!fa.owner.equals(fb.owner) || !fa.name.equals(fb.name) || !fa.desc.equals(fb.desc)) return false;
+            } else if (ia instanceof TypeInsnNode ta && ib instanceof TypeInsnNode tb) {
+                if (!ta.desc.equals(tb.desc)) return false;
+            } else if (ia instanceof LdcInsnNode la && ib instanceof LdcInsnNode lb) {
+                if (!Objects.equals(la.cst, lb.cst)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static List<AbstractInsnNode> realInsns(InsnList list) {
+        List<AbstractInsnNode> out = new ArrayList<>();
+        if (list == null) return out;
+        for (AbstractInsnNode n = list.getFirst(); n != null; n = n.getNext()) {
+            if (n.getOpcode() >= 0) out.add(n);
+        }
+        return out;
     }
 }

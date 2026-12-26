@@ -117,16 +117,22 @@ public final class ForgeClassDumpAgent {
         int forcedLoaded = 0;
         List<String> loadErrors = new ArrayList<>();
         if (loader != null) {
-            for (String internal : candidates) {
-                if (CAPTURED.containsKey(internal)) continue;
-                try {
-                    Class.forName(internal.replace('/', '.'), false, loader);
-                    if (CAPTURED.containsKey(internal)) {
-                        forcedLoaded++;
+            ClassLoader prevTccl = Thread.currentThread().getContextClassLoader();
+            Thread.currentThread().setContextClassLoader(loader);
+            try {
+                for (String internal : candidates) {
+                    if (CAPTURED.containsKey(internal)) continue;
+                    try {
+                        Class.forName(internal.replace('/', '.'), false, loader);
+                        if (CAPTURED.containsKey(internal)) {
+                            forcedLoaded++;
+                        }
+                    } catch (Throwable t) {
+                        loadErrors.add(internal + " -> " + t.getClass().getName() + ": " + t.getMessage());
                     }
-                } catch (Throwable t) {
-                    loadErrors.add(internal + " -> " + t.getClass().getName() + ": " + t.getMessage());
                 }
+            } finally {
+                Thread.currentThread().setContextClassLoader(prevTccl);
             }
         } else {
             loadErrors.add("FATAL: No game ClassLoader captured (trigger never loaded)");
