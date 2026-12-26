@@ -150,19 +150,34 @@ public final class ArtynisPatchInstaller {
             LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted) in {}ms",
                     trigger, transformed, recomputedFrames, skippedMissingOnSide, evicted, System.currentTimeMillis() - t0);
 
-            runOptionalPreMixinDump(launcher, mapper, manifest, merged);
+            runOptionalPreMixinDump(launcher, mapper, manifest, merged, prepared.remappedAddedMcClasses());
         } catch (Throwable t) {
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
         }
     }
 
     private static void runOptionalPreMixinDump(
-            FabricLauncher launcher, SrgToIntermediaryMapper mapper, PatchManifest manifest, Map<String, byte[]> merged
+            FabricLauncher launcher, SrgToIntermediaryMapper mapper, PatchManifest manifest,
+            Map<String, byte[]> merged, Path addedMcJar
     ) throws IOException {
         String outPath = KernelConfig.preMixinDumpOutput();
         if (outPath == null || outPath.isBlank()) return;
 
         long t0 = System.currentTimeMillis();
+        Map<String, byte[]> addedMcBytes = new HashMap<>();
+        if (addedMcJar != null && Files.exists(addedMcJar)) {
+            try (ZipFile zf = new ZipFile(addedMcJar.toFile())) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    ZipEntry ze = en.nextElement();
+                    if (!ze.getName().endsWith(".class")) continue;
+                    String internal = ze.getName().substring(0, ze.getName().length() - 6);
+                    try (var is = zf.getInputStream(ze)) {
+                        addedMcBytes.put(internal, is.readAllBytes());
+                    }
+                }
+            }
+        }
         TreeSet<String> candidateInter = new TreeSet<>();
         for (String dot : merged.keySet()) {
             String internal = dot.replace('.', '/');
@@ -196,6 +211,9 @@ public final class ArtynisPatchInstaller {
             for (String inter : candidateInter) {
                 String dot = inter.replace('/', '.');
                 byte[] bytes = merged.get(dot);
+                if (bytes == null) {
+                    bytes = addedMcBytes.get(inter);
+                }
                 if (bytes == null) {
                     bytes = launcher.getClassByteArray(dot, false);
                 }

@@ -368,6 +368,12 @@ def main() -> None:
                 added_methods_by_key[mkey] = m
             else:
                 modified_methods_by_key[mkey] = m
+        for wm in c.get("widened_methods", []):
+            if wm.get("action") not in ALLOWED_ACTIONS:
+                errors.append(f"Invalid action on widened_method {inter}#{wm['inter']}{wm['desc_inter']}: {wm.get('action')}")
+        for wf in c.get("widened_fields", []):
+            if wf.get("action") not in ALLOWED_ACTIONS:
+                errors.append(f"Invalid action on widened_field {inter}.{wf['inter']}: {wf.get('action')}")
 
     source_only_count = 0
     for h in manifest_hunks:

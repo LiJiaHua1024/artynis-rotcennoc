@@ -21,6 +21,7 @@ public final class PatchManifest {
     public record InterfaceEntry(String moj, String inter, String action) {}
     public record FieldEntry(String srg, String inter, String vanillaDescInter, String forgeDescInter, String action) {}
     public record MethodEntry(String srg, String inter, String descMoj, String descInter, String kind, String action, String source) {}
+    public record WidenedMemberEntry(String srg, String inter, String descInter, int forgeAccess, String action) {}
 
     public record ClassPatch(
             String moj,
@@ -32,7 +33,9 @@ public final class PatchManifest {
             List<FieldEntry> addedFields,
             List<FieldEntry> changedFields,
             List<String> supersededVanillaMethods,
-            List<MethodEntry> methods
+            List<MethodEntry> methods,
+            List<WidenedMemberEntry> widenedMethods,
+            List<WidenedMemberEntry> widenedFields
     ) {}
 
     public record AccessTransformerEntry(
@@ -212,7 +215,35 @@ public final class PatchManifest {
                 }
             }
 
-            classesByInter.put(inter, new ClassPatch(moj, inter, forgeAccess, copySig, sc, ifaces, addedFields, changedFields, superseded, methods));
+            List<WidenedMemberEntry> widenedMethods = new ArrayList<>();
+            if (o.has("widened_methods")) {
+                for (JsonElement we : o.getAsJsonArray("widened_methods")) {
+                    JsonObject wo = we.getAsJsonObject();
+                    widenedMethods.add(new WidenedMemberEntry(
+                            wo.get("srg").getAsString(),
+                            wo.get("inter").getAsString(),
+                            wo.get("desc_inter").getAsString(),
+                            wo.get("forge_access").getAsInt(),
+                            wo.get("action").getAsString()
+                    ));
+                }
+            }
+
+            List<WidenedMemberEntry> widenedFields = new ArrayList<>();
+            if (o.has("widened_fields")) {
+                for (JsonElement we : o.getAsJsonArray("widened_fields")) {
+                    JsonObject wo = we.getAsJsonObject();
+                    widenedFields.add(new WidenedMemberEntry(
+                            wo.get("srg").getAsString(),
+                            wo.get("inter").getAsString(),
+                            wo.get("desc_inter").getAsString(),
+                            wo.get("forge_access").getAsInt(),
+                            wo.get("action").getAsString()
+                    ));
+                }
+            }
+
+            classesByInter.put(inter, new ClassPatch(moj, inter, forgeAccess, copySig, sc, ifaces, addedFields, changedFields, superseded, methods, widenedMethods, widenedFields));
         }
 
         List<AccessTransformerEntry> ats = new ArrayList<>();

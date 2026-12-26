@@ -76,6 +76,12 @@ public final class PreMixinForgeComparator {
             }
         }
 
+        Set<String> manifestAddedMoj = new HashSet<>();
+        if (manifestRoot.has("added_classes")) {
+            for (JsonElement el : manifestRoot.getAsJsonArray("added_classes")) {
+                manifestAddedMoj.add(el.getAsJsonObject().get("moj").getAsString());
+            }
+        }
         Map<String, String> manifestMethodAction = new HashMap<>();
         Map<String, String> manifestMethodSource = new HashMap<>();
         Set<String> conflictingChangedFields = new HashSet<>();
@@ -125,8 +131,16 @@ public final class PreMixinForgeComparator {
         List<String> unexpectedDiffs = new ArrayList<>();
         List<String> infoNotes = new ArrayList<>();
 
+        int skippedNonGameClasses = 0;
         for (Map.Entry<String, byte[]> entry : realForgeSrg.entrySet()) {
             String mojName = entry.getKey();
+            // Compare strictly Minecraft game classes (vanilla-srg + Forge-added MC classes on this side),
+            // excluding external Maven libraries (authlib/brigadier/datafixerupper/logging) and client-only
+            // anonymous classes leaked into forge-server.jar that do not exist in vanilla server-srg.jar.
+            if (!vanillaSrg.containsKey(mojName) && !(manifestAddedMoj.contains(mojName) && staticForgeSrg.containsKey(mojName))) {
+                skippedNonGameClasses++;
+                continue;
+            }
             totalRealClasses++;
 
             // Skip renumbered anonymous classes (e.g. RealmsNotificationsScreen$1/$3 where vanilla & Forge swapped anon indices)
@@ -171,7 +185,14 @@ public final class PreMixinForgeComparator {
 
             // 2. Fields: presence, descriptor, access (AT, RuntimeEnumExtender $VALUES, ObjectHolderDefinalize)
             Map<String, FieldNode> ourFieldsByName = new HashMap<>();
-            for (FieldNode fn : ourCn.fields) ourFieldsByName.put(fn.name, fn);
+            Map<String, Integer> ourSynthFieldDescCounts = new HashMap<>();
+            for (FieldNode fn : ourCn.fields) {
+                ourFieldsByName.put(fn.name, fn);
+                if ((fn.access & Opcodes.ACC_SYNTHETIC) != 0) {
+                    ourSynthFieldDescCounts.merge(fn.desc, 1, Integer::sum);
+                }
+            }
+            Map<String, Integer> rfValFieldDescCounts = new HashMap<>();
             for (FieldNode rfn : rfCn.fields) {
                 if ((rfn.access & Opcodes.ACC_SYNTHETIC) != 0 && rfn.name.startsWith("val$") && classesWithActiveConflict.contains(interName)) {
                     continue;
@@ -184,6 +205,15 @@ public final class PreMixinForgeComparator {
                     // Check if $VALUES had an Intermediary field name in ourCn (same private static synthetic [LEnum; desc)
                     if ("$VALUES".equals(rfn.name) && (rfCn.access & Opcodes.ACC_ENUM) != 0) {
                         ofn = findEnumValuesField(ourCn);
+                    }
+                    // On FernFlower-recompiled anonymous classes, captured locals are named val$<param> in Forge
+                    // vs field_xxxxx in untouched vanilla Intermediary; verify synthetic field descriptor count matches.
+                    if (ofn == null && isAnonymousClassName(mojName) && isRecompiledByForge
+                            && (rfn.access & Opcodes.ACC_SYNTHETIC) != 0 && rfn.name.startsWith("val$")) {
+                        int needed = rfValFieldDescCounts.merge(rfn.desc, 1, Integer::sum);
+                        if (ourSynthFieldDescCounts.getOrDefault(rfn.desc, 0) >= needed) {
+                            continue;
+                        }
                     }
                 }
                 if (ofn == null) {
@@ -337,6 +367,7 @@ public final class PreMixinForgeComparator {
         json.addProperty("passed", passed);
         json.addProperty("elapsed_ms", elapsed);
         json.addProperty("real_forge_classes", totalRealClasses);
+        json.addProperty("skipped_non_game_classes", skippedNonGameClasses);
         json.addProperty("compared_classes", comparedClasses);
         json.addProperty("skipped_renumbered_anon", skippedRenumberedAnon);
         json.addProperty("exact_method_matches", exactMethodMatches);
@@ -638,6 +669,7 @@ public final class PreMixinForgeComparator {
         private final Map<String, String> obfToMoj = new HashMap<>();
         private final Map<String, String> obfToInter = new HashMap<>();
         private final Map<String, String> mojToInter = new HashMap<>();
+        private final Map<String, String> interToMoj = new HashMap<>();
         private final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
         private final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
         private final Map<String, Map<String, String>> obfMethodToSrg = new HashMap<>();
@@ -688,7 +720,10 @@ public final class PreMixinForgeComparator {
             }
             for (Map.Entry<String, String> e : obfToMoj.entrySet()) {
                 String inter = obfToInter.get(e.getKey());
-                if (inter != null) mojToInter.put(e.getValue(), inter);
+                if (inter != null) {
+                    mojToInter.put(e.getValue(), inter);
+                    interToMoj.put(inter, e.getValue());
+                }
             }
             for (Map.Entry<String, Map<String, String>> ce : obfFieldToSrg.entrySet()) {
                 String moj = obfToMoj.getOrDefault(ce.getKey(), ce.getKey());
@@ -747,7 +782,12 @@ public final class PreMixinForgeComparator {
             int idx = moj.lastIndexOf('$');
             while (idx > 0) {
                 String m = mojToInter.get(moj.substring(0, idx));
-                if (m != null) return m + moj.substring(idx);
+                if (m != null) {
+                    String suffix = moj.substring(idx);
+                    String cand = m + suffix;
+                    if (interToMoj.containsKey(cand)) return m + "$artynisForge" + suffix;
+                    return cand;
+                }
                 idx = moj.lastIndexOf('$', idx - 1);
             }
             return moj;

@@ -31,7 +31,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v5-d17-coremods-fml-eventbus-47.4.32";
+    private static final String STAMP_VERSION = "v6-d17-collision-safe-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
 
     // Forge runtime dependency jars (excluding ASM, Sponge Mixin, bootstraplauncher, and raw eventbus)

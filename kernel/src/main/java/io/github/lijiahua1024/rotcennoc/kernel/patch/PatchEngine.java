@@ -368,6 +368,29 @@ public final class PatchEngine {
                     throw new IllegalStateException("Unknown manifest action '" + action + "' on " + interName + "#" + sig);
                 }
             }
+            // 8a. Apply Forge patch-level method and field access widenings (never narrow)
+            for (PatchManifest.WidenedMemberEntry wm : cp.widenedMethods()) {
+                if (!"replace".equals(wm.action())) continue;
+                MethodNode targetMn = findMethod(target, wm.inter(), wm.descInter());
+                if (targetMn != null) {
+                    int merged = mergeClassAccess(targetMn.access, wm.forgeAccess());
+                    if (merged != targetMn.access) {
+                        targetMn.access = merged;
+                        changed = true;
+                    }
+                }
+            }
+            for (PatchManifest.WidenedMemberEntry wf : cp.widenedFields()) {
+                if (!"replace".equals(wf.action())) continue;
+                FieldNode targetFn = findField(target, wf.inter(), wf.descInter());
+                if (targetFn != null) {
+                    int merged = mergeClassAccess(targetFn.access, wf.forgeAccess());
+                    if (merged != targetFn.access) {
+                        targetFn.access = merged;
+                        changed = true;
+                    }
+                }
+            }
         }
 
         // 8b. Apply any remaining D17 coremod-modified vanilla methods (e.g. classes without .java.patch

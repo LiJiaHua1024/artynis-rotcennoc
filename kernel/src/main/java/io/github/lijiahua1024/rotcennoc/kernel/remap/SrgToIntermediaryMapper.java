@@ -206,7 +206,14 @@ public final class SrgToIntermediaryMapper {
         while (dollar > 0) {
             String outer = moj.substring(0, dollar);
             String mappedOuter = mojToInter.get(outer);
-            if (mappedOuter != null) return mappedOuter + moj.substring(dollar);
+            if (mappedOuter != null) {
+                String suffix = moj.substring(dollar);
+                String candidate = mappedOuter + suffix;
+                if (interToMoj.containsKey(candidate)) {
+                    return mappedOuter + "$artynisForge" + suffix;
+                }
+                return candidate;
+            }
             dollar = moj.lastIndexOf('$', dollar - 1);
         }
         return moj;

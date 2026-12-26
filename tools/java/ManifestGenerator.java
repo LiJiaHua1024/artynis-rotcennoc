@@ -267,13 +267,18 @@ public final class ManifestGenerator {
             if (moj == null) return null;
             String direct = mojToInter.get(moj);
             if (direct != null) return direct;
-            // Handle Forge-added inner classes whose outer class is mapped (e.g. Util$3 -> class_156$3)
+            // Handle Forge-added inner classes whose outer class is mapped (avoid collision with existing vanilla Intermediary inner classes like Util$3/Util$4 -> class_156$3/class_156$4)
             int dollar = moj.lastIndexOf('$');
             while (dollar > 0) {
                 String outer = moj.substring(0, dollar);
                 String mappedOuter = mojToInter.get(outer);
                 if (mappedOuter != null) {
-                    return mappedOuter + moj.substring(dollar);
+                    String suffix = moj.substring(dollar);
+                    String candidate = mappedOuter + suffix;
+                    if (interToMoj.containsKey(candidate)) {
+                        return mappedOuter + "$artynisForge" + suffix;
+                    }
+                    return candidate;
                 }
                 dollar = moj.lastIndexOf('$', dollar - 1);
             }
@@ -459,10 +464,24 @@ public final class ManifestGenerator {
         final Map<String, FieldRecord> changedFields = new LinkedHashMap<>(); // srgName -> rec
         final Map<String, MethodRecord> methods = new LinkedHashMap<>(); // srgName+mojDesc -> rec
         final LinkedHashSet<String> removedVanillaMethodsForChangedFields = new LinkedHashSet<>();
+        final Map<String, WidenedMemberRecord> widenedMethods = new LinkedHashMap<>();
+        final Map<String, WidenedMemberRecord> widenedFields = new LinkedHashMap<>();
 
         ClassRecord(String moj, String inter) {
             this.moj = moj;
             this.inter = inter;
+        }
+    }
+
+    static final class WidenedMemberRecord {
+        final String srg;
+        final String inter;
+        final String descMoj;
+        final String descInter;
+        final int forgeAccess;
+
+        WidenedMemberRecord(String srg, String inter, String descMoj, String descInter, int forgeAccess) {
+            this.srg = srg; this.inter = inter; this.descMoj = descMoj; this.descInter = descInter; this.forgeAccess = forgeAccess;
         }
     }
 
@@ -974,18 +993,19 @@ public final class ManifestGenerator {
                             chosen.sort(Comparator.comparingInt(MethodSpan::spanSize));
                             int bestSpan = chosen.get(0).spanSize();
                             for (MethodSpan sp : chosen) {
-                                if (sp.spanSize() <= bestSpan || "<init>".equals(sp.mn.name) || "<clinit>".equals(sp.mn.name)) {
-                                    if (sp.lines.contains(ln) || sp.spanSize() == bestSpan) {
-                                        if (!vanillaNodes.containsKey(sp.mojClass)) {
-                                            // Inside Forge-added class
-                                            AddedClassRecord acr = data.addedClasses.get(sp.mojClass);
-                                            if (acr != null) {
-                                                acr.hunkIds.add(hr.id);
-                                                hr.owners.add(new HunkOwner("added_class", acr.inter, sp.mojClass));
-                                            }
-                                        } else {
-                                            matchedMethodKeys.add(sp.mojClass + "#" + sp.mn.name + sp.mn.desc);
+                                // Include ALL exact line-table matches so a 1-line lambda never shadows its enclosing method
+                                boolean keep = !exact.isEmpty() || sp.spanSize() <= bestSpan
+                                        || "<init>".equals(sp.mn.name) || "<clinit>".equals(sp.mn.name);
+                                if (keep) {
+                                    if (!vanillaNodes.containsKey(sp.mojClass)) {
+                                        // Inside Forge-added class
+                                        AddedClassRecord acr = data.addedClasses.get(sp.mojClass);
+                                        if (acr != null) {
+                                            acr.hunkIds.add(hr.id);
+                                            hr.owners.add(new HunkOwner("added_class", acr.inter, sp.mojClass));
                                         }
+                                    } else {
+                                        matchedMethodKeys.add(sp.mojClass + "#" + sp.mn.name + sp.mn.desc);
                                     }
                                 }
                             }
@@ -1319,10 +1339,91 @@ public final class ManifestGenerator {
                                     new FieldRecord(cls, crFinal.inter, ffn.name, fInterName, null, ffn.desc, fInterDesc, ffn.access, true));
                         }
                     }
+
+                    // G5: Safety net — any vanilla method whose Forge bytecode introduces a net/minecraftforge/
+                    // reference not present in vanilla MUST be included as a modified vanilla method.
+                    if (!(isAnonymousClassName(cls) && !Objects.equals(vcn.superName, fcn.superName))) {
+                        for (MethodNode fmn : fcn.methods) {
+                            if (fmn.name.startsWith("lambda$") || fmn.name.startsWith("access$")) continue;
+                            MethodNode vmn = findMethod(vcn, fmn.name, fmn.desc);
+                            if (vmn == null) continue;
+                            if (!methodIntroducesForgeRefs(vmn, fmn)) continue;
+                            String sig = fmn.name + fmn.desc;
+                            ClassRecord cr5 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                            MethodRecord mr = cr5.methods.computeIfAbsent(sig, s -> {
+                                String iName = srgToInter.mapMethodName(cls, fmn.name, fmn.desc);
+                                String iDesc = srgToInter.mapMethodDesc(fmn.desc);
+                                MethodRecord r = new MethodRecord(cls, cr5.inter, fmn.name, iName, fmn.desc, iDesc, methodKind(fmn), false);
+                                r.vanillaReturnCount = countReturnInsns(vmn);
+                                r.forgeReturnCount = countReturnInsns(fmn);
+                                return r;
+                            });
+                            data.modifiedVanillaMethodsByInter.putIfAbsent(mr.interKey(), mr);
+                        }
+
+                        // G6: Record all patch-level method and field access widenings (e.g. record canonical ctors,
+                        // protected->public methods widened directly in .java.patch rather than accesstransformer.cfg).
+                        for (MethodNode fmn : fcn.methods) {
+                            MethodNode vmn = findMethod(vcn, fmn.name, fmn.desc);
+                            if (vmn == null) continue;
+                            if (isAccessWidened(vmn.access, fmn.access)) {
+                                ClassRecord cr6 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                String iName = srgToInter.mapMethodName(cls, fmn.name, fmn.desc);
+                                String iDesc = srgToInter.mapMethodDesc(fmn.desc);
+                                cr6.widenedMethods.putIfAbsent(fmn.name + fmn.desc,
+                                        new WidenedMemberRecord(fmn.name, iName, fmn.desc, iDesc, fmn.access));
+                            }
+                        }
+                        Map<String, FieldNode> vfByNameDesc = new HashMap<>();
+                        for (FieldNode vfn : vcn.fields) vfByNameDesc.put(vfn.name + ":" + vfn.desc, vfn);
+                        for (FieldNode ffn : fcn.fields) {
+                            FieldNode vfn = vfByNameDesc.get(ffn.name + ":" + ffn.desc);
+                            if (vfn == null) continue;
+                            if (isAccessWidened(vfn.access, ffn.access)) {
+                                ClassRecord cr6 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                String iName = srgToInter.mapFieldName(cls, ffn.name, ffn.desc);
+                                String iDesc = srgToInter.mapDesc(ffn.desc);
+                                cr6.widenedFields.putIfAbsent(ffn.name + ":" + ffn.desc,
+                                        new WidenedMemberRecord(ffn.name, iName, ffn.desc, iDesc, ffn.access));
+                            }
+                        }
+                    }
                 }
             }
         }
         return data;
+    }
+
+    static boolean isAccessWidened(int vanillaAccess, int forgeAccess) {
+        if ((forgeAccess & Opcodes.ACC_PUBLIC) != 0 && (vanillaAccess & Opcodes.ACC_PUBLIC) == 0) return true;
+        if ((forgeAccess & Opcodes.ACC_PROTECTED) != 0 && (vanillaAccess & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) return true;
+        if ((forgeAccess & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE)) == 0
+                && (vanillaAccess & Opcodes.ACC_PRIVATE) != 0) return true;
+        if ((forgeAccess & Opcodes.ACC_FINAL) == 0 && (vanillaAccess & Opcodes.ACC_FINAL) != 0) return true;
+        return false;
+    }
+
+    static boolean methodIntroducesForgeRefs(MethodNode vmn, MethodNode fmn) {
+        if (fmn.instructions == null) return false;
+        Set<String> fRefs = collectForgeInsnRefs(fmn);
+        if (fRefs.isEmpty()) return false;
+        fRefs.removeAll(collectForgeInsnRefs(vmn));
+        return !fRefs.isEmpty();
+    }
+
+    static Set<String> collectForgeInsnRefs(MethodNode mn) {
+        Set<String> out = new HashSet<>();
+        if (mn == null || mn.instructions == null) return out;
+        for (AbstractInsnNode n = mn.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (n instanceof MethodInsnNode m && m.owner.startsWith("net/minecraftforge/")) {
+                out.add("M:" + m.owner + "#" + m.name + m.desc);
+            } else if (n instanceof FieldInsnNode f && f.owner.startsWith("net/minecraftforge/")) {
+                out.add("F:" + f.owner + "." + f.name + ":" + f.desc);
+            } else if (n instanceof TypeInsnNode t && t.desc.startsWith("net/minecraftforge/")) {
+                out.add("T:" + t.desc);
+            }
+        }
+        return out;
     }
 
     static boolean isParamRenameOnlyHunk(List<String> deleted, List<String> added) {
@@ -3288,6 +3389,40 @@ public final class ManifestGenerator {
                     ma.add(mo);
                 }
                 co.add("methods", ma);
+            }
+
+            if (!cr.widenedMethods.isEmpty()) {
+                JsonArray wma = new JsonArray();
+                List<WidenedMemberRecord> wlist = new ArrayList<>(cr.widenedMethods.values());
+                wlist.sort(Comparator.comparing((WidenedMemberRecord w) -> w.srg).thenComparing(w -> w.descMoj));
+                for (WidenedMemberRecord wm : wlist) {
+                    JsonObject wo = new JsonObject();
+                    wo.addProperty("srg", wm.srg);
+                    wo.addProperty("inter", wm.inter);
+                    wo.addProperty("desc_moj", wm.descMoj);
+                    wo.addProperty("desc_inter", wm.descInter);
+                    wo.addProperty("forge_access", wm.forgeAccess);
+                    wo.addProperty("action", "replace");
+                    wma.add(wo);
+                }
+                co.add("widened_methods", wma);
+            }
+
+            if (!cr.widenedFields.isEmpty()) {
+                JsonArray wfa = new JsonArray();
+                List<WidenedMemberRecord> wlist = new ArrayList<>(cr.widenedFields.values());
+                wlist.sort(Comparator.comparing((WidenedMemberRecord w) -> w.srg).thenComparing(w -> w.descMoj));
+                for (WidenedMemberRecord wf : wlist) {
+                    JsonObject wo = new JsonObject();
+                    wo.addProperty("srg", wf.srg);
+                    wo.addProperty("inter", wf.inter);
+                    wo.addProperty("desc_moj", wf.descMoj);
+                    wo.addProperty("desc_inter", wf.descInter);
+                    wo.addProperty("forge_access", wf.forgeAccess);
+                    wo.addProperty("action", "replace");
+                    wfa.add(wo);
+                }
+                co.add("widened_fields", wfa);
             }
             classesArr.add(co);
         }
