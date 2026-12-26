@@ -357,4 +357,183 @@ class BytecodeUtilsTest {
         cw.visitEnd();
         return cw.toByteArray();
     }
+
+    public enum SampleRarity {
+        COMMON, RARE
+    }
+
+    @Test
+    void spliceRemapsSyntheticLambdaByExactBodyMatch() throws Exception {
+        byte[] loadedOrig = generateLambdaOwner("pkg/LamSample", "m_242677_", 1);
+        byte[] cleanCompiled = generateLambdaOwner("pkg/LamSample", "lambda$run$0", 1);
+        byte[] mutCompiled = generateLambdaOwner("pkg/LamSample", "lambda$run$0", 10);
+
+        BytecodeUtils.SpliceResult res = BytecodeUtils.analyzeAndSplice(
+                loadedOrig, cleanCompiled, mutCompiled, getClass().getClassLoader());
+        assertTrue(res.eligible(), () -> "Expected eligible, got: " + res.reason());
+        assertEquals(List.of("run(I)I"), res.changedMethods());
+
+        Class<?> cls = defineBytes("pkg.LamSample", res.splicedBytes());
+        Object inst = cls.getDeclaredConstructor().newInstance();
+        // lambda adds 100, run adds 10 -> 5 + 100 + 10 = 115
+        int r = (int) cls.getMethod("run", int.class).invoke(inst, 5);
+        assertEquals(115, r);
+    }
+
+    @Test
+    void spliceRemapsSyntheticSwitchMapFieldAndRejectsOrderMismatch() throws Exception {
+        String enumInternal = SampleRarity.class.getName().replace('.', '/');
+        byte[] origInner = generateSwitchInner("pkg/SwSample$1", "f_39024_", enumInternal, 1, 2);
+        byte[] cleanInner = generateSwitchInner("pkg/SwSample$1", "$SwitchMap$Rarity", enumInternal, 1, 2);
+        byte[] wrongOrderOrigInner = generateSwitchInner("pkg/SwSample$1", "f_39024_", enumInternal, 2, 1);
+
+        byte[] loadedOrig = generateSwitchOuter("pkg/SwSample", "pkg/SwSample$1", "f_39024_", enumInternal, 10, 20);
+        byte[] cleanOuter = generateSwitchOuter("pkg/SwSample", "pkg/SwSample$1", "$SwitchMap$Rarity", enumInternal, 10, 20);
+        byte[] mutOuter = generateSwitchOuter("pkg/SwSample", "pkg/SwSample$1", "$SwitchMap$Rarity", enumInternal, 100, 200);
+
+        // Matching enum-to-case mapping succeeds and rewrites $SwitchMap$Rarity -> f_39024_
+        BytecodeUtils.SpliceResult okRes = BytecodeUtils.analyzeAndSplice(
+                loadedOrig, cleanOuter, mutOuter, getClass().getClassLoader(),
+                java.util.Map.of("pkg/SwSample$1", cleanInner),
+                java.util.Map.of("pkg/SwSample$1", origInner));
+        assertTrue(okRes.eligible(), () -> "Expected eligible, got: " + okRes.reason());
+
+        ClassLoader loader = new ClassLoader(BytecodeUtilsTest.class.getClassLoader()) {
+            final Class<?> innerCls = defineClass("pkg.SwSample$1", origInner, 0, origInner.length);
+            final Class<?> outerCls = defineClass("pkg.SwSample", okRes.splicedBytes(), 0, okRes.splicedBytes().length);
+
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                if ("pkg.SwSample$1".equals(name)) return innerCls;
+                if ("pkg.SwSample".equals(name)) return outerCls;
+                return super.findClass(name);
+            }
+        };
+        Class<?> outerCls = loader.loadClass("pkg.SwSample");
+        Object inst = outerCls.getDeclaredConstructor().newInstance();
+        assertEquals(100, (int) outerCls.getMethod("score", SampleRarity.class).invoke(inst, SampleRarity.COMMON));
+        assertEquals(200, (int) outerCls.getMethod("score", SampleRarity.class).invoke(inst, SampleRarity.RARE));
+
+        // Swapped case order in origInner MUST be rejected to prevent wrong switch branch
+        BytecodeUtils.SpliceResult badRes = BytecodeUtils.analyzeAndSplice(
+                loadedOrig, cleanOuter, mutOuter, getClass().getClassLoader(),
+                java.util.Map.of("pkg/SwSample$1", cleanInner),
+                java.util.Map.of("pkg/SwSample$1", wrongOrderOrigInner));
+        assertFalse(badRes.eligible(), "Mismatched switch map case order must be rejected");
+    }
+
+    private static byte[] generateLambdaOwner(String internalName, String lambdaName, int extraAdd) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        MethodVisitor run = cw.visitMethod(Opcodes.ACC_PUBLIC, "run", "(I)I", null, null);
+        run.visitCode();
+        org.objectweb.asm.Handle metafactory = new org.objectweb.asm.Handle(
+                Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
+                        + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)"
+                        + "Ljava/lang/invoke/CallSite;", false);
+        org.objectweb.asm.Handle impl = new org.objectweb.asm.Handle(
+                Opcodes.H_INVOKESTATIC, internalName, lambdaName, "(I)I", false);
+        run.visitInvokeDynamicInsn("applyAsInt", "()Ljava/util/function/IntUnaryOperator;", metafactory,
+                org.objectweb.asm.Type.getMethodType("(I)I"), impl, org.objectweb.asm.Type.getMethodType("(I)I"));
+        run.visitVarInsn(Opcodes.ILOAD, 1);
+        run.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/util/function/IntUnaryOperator", "applyAsInt", "(I)I", true);
+        run.visitIntInsn(Opcodes.BIPUSH, extraAdd);
+        run.visitInsn(Opcodes.IADD);
+        run.visitInsn(Opcodes.IRETURN);
+        run.visitMaxs(0, 0);
+        run.visitEnd();
+
+        MethodVisitor lam = cw.visitMethod(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_SYNTHETIC, lambdaName, "(I)I", null, null);
+        lam.visitCode();
+        lam.visitVarInsn(Opcodes.ILOAD, 0);
+        lam.visitIntInsn(Opcodes.BIPUSH, 100);
+        lam.visitInsn(Opcodes.IADD);
+        lam.visitInsn(Opcodes.IRETURN);
+        lam.visitMaxs(0, 0);
+        lam.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] generateSwitchInner(String innerName, String fieldName, String enumInternal,
+                                              int commonCase, int rareCase) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_SYNTHETIC | Opcodes.ACC_SUPER, innerName, null, "java/lang/Object", null);
+        cw.visitField(Opcodes.ACC_STATIC | Opcodes.ACC_FINAL | Opcodes.ACC_SYNTHETIC, fieldName, "[I", null, null).visitEnd();
+
+        MethodVisitor clinit = cw.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+        clinit.visitCode();
+        clinit.visitMethodInsn(Opcodes.INVOKESTATIC, enumInternal, "values", "()[L" + enumInternal + ";", false);
+        clinit.visitInsn(Opcodes.ARRAYLENGTH);
+        clinit.visitIntInsn(Opcodes.NEWARRAY, Opcodes.T_INT);
+        clinit.visitFieldInsn(Opcodes.PUTSTATIC, innerName, fieldName, "[I");
+
+        clinit.visitFieldInsn(Opcodes.GETSTATIC, innerName, fieldName, "[I");
+        clinit.visitFieldInsn(Opcodes.GETSTATIC, enumInternal, "COMMON", "L" + enumInternal + ";");
+        clinit.visitMethodInsn(Opcodes.INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+        clinit.visitIntInsn(Opcodes.BIPUSH, commonCase);
+        clinit.visitInsn(Opcodes.IASTORE);
+
+        clinit.visitFieldInsn(Opcodes.GETSTATIC, innerName, fieldName, "[I");
+        clinit.visitFieldInsn(Opcodes.GETSTATIC, enumInternal, "RARE", "L" + enumInternal + ";");
+        clinit.visitMethodInsn(Opcodes.INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+        clinit.visitIntInsn(Opcodes.BIPUSH, rareCase);
+        clinit.visitInsn(Opcodes.IASTORE);
+
+        clinit.visitInsn(Opcodes.RETURN);
+        clinit.visitMaxs(0, 0);
+        clinit.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] generateSwitchOuter(String outerName, String innerName, String fieldName,
+                                              String enumInternal, int commonRet, int rareRet) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, outerName, null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        MethodVisitor score = cw.visitMethod(Opcodes.ACC_PUBLIC, "score", "(L" + enumInternal + ";)I", null, null);
+        score.visitCode();
+        Label l1 = new Label();
+        Label l2 = new Label();
+        Label lDef = new Label();
+        score.visitFieldInsn(Opcodes.GETSTATIC, innerName, fieldName, "[I");
+        score.visitVarInsn(Opcodes.ALOAD, 1);
+        score.visitMethodInsn(Opcodes.INVOKEVIRTUAL, enumInternal, "ordinal", "()I", false);
+        score.visitInsn(Opcodes.IALOAD);
+        score.visitTableSwitchInsn(1, 2, lDef, l1, l2);
+        score.visitLabel(l1);
+        score.visitIntInsn(Opcodes.SIPUSH, commonRet);
+        score.visitInsn(Opcodes.IRETURN);
+        score.visitLabel(l2);
+        score.visitIntInsn(Opcodes.SIPUSH, rareRet);
+        score.visitInsn(Opcodes.IRETURN);
+        score.visitLabel(lDef);
+        score.visitInsn(Opcodes.ICONST_0);
+        score.visitInsn(Opcodes.IRETURN);
+        score.visitMaxs(0, 0);
+        score.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
 }

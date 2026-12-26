@@ -140,7 +140,7 @@ public final class VerifierSuiteMain {
                         "limit", "runs", "count", "seed", "ids",
                         "id", "spec", "class", "class-file", "target-jar", "mode",
                         "idle-timeout", "shuffle-seed", "restart", "fast",
-                        "reverts-restart", "adv-restart", "rounds", "swaps" -> true;
+                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads" -> true;
                 default -> false;
             };
         }
@@ -338,6 +338,7 @@ public final class VerifierSuiteMain {
             }
             case "probe-fast" -> suite.runFastProbe(outPath);
             case "analyze-hunks" -> suite.runAnalyzeHunks(outPath);
+            case "analyze-hunks-bytecode" -> suite.runAnalyzeHunksBytecode(cli.optInt("threads", 0), outPath);
             case "daemon" -> {
                 String action = cli.pos(0, "status");
                 int idleSec = cli.optInt("idle-timeout", 600);
@@ -1159,6 +1160,19 @@ public final class VerifierSuiteMain {
         HunkAnalyzer.Summary summary = HunkAnalyzer.analyzeAll(env());
         String json = PRETTY_GSON.toJson(summary);
         System.out.println("=== FORGE 47.4.32 HUNK CLASSIFICATION (1,938 HUNKS) ===");
+        System.out.println(json);
+        if (outPath != null) {
+            writeJson(outPath, summary);
+        }
+        return summary.totalHunks() == 1938;
+    }
+
+    public boolean runAnalyzeHunksBytecode(int threads, Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        HunkAnalyzer.BytecodeSummary summary = HunkAnalyzer.analyzeBytecodeAll(env(), threads);
+        String json = PRETTY_GSON.toJson(summary);
+        System.out.println("=== FORGE 47.4.32 BYTECODE-VERIFIED HUNK CLASSIFICATION (1,938 HUNKS) ===");
         System.out.println(json);
         if (outPath != null) {
             writeJson(outPath, summary);

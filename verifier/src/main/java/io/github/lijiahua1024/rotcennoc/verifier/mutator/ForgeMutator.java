@@ -297,6 +297,12 @@ public final class ForgeMutator {
         return bytes;
     }
 
+    /** Compiles an in-memory Java source string using the configured JDK 17 Forge classpath. */
+    public Map<String, byte[]> compileSourceInMemory(String className, String sourceCode)
+            throws IOException, InterruptedException {
+        return compileSource(className, sourceCode, null);
+    }
+
     private Map<String, byte[]> compileSource(String className, String sourceCode, Path optionalDiskOutDir)
             throws IOException, InterruptedException {
         if (inProcessCompiler != null) {

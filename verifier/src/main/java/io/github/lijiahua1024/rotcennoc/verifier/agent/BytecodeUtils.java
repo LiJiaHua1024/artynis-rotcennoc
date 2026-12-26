@@ -34,6 +34,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.Set;
 
 /**
@@ -211,21 +212,71 @@ public final class BytecodeUtils {
     ) {
     }
 
+    public static SpliceResult analyzeAndSplice(
+            byte[] loadedOriginalBytes,
+            byte[] cleanCompiledBytes,
+            byte[] mutatedCompiledBytes,
+            ClassLoader referenceLoader
+    ) {
+        return analyzeAndSplice(
+                loadedOriginalBytes, cleanCompiledBytes, mutatedCompiledBytes,
+                referenceLoader, Collections.emptyMap(), Collections.emptyMap());
+    }
+
+    /** Returns all inner-class internal names ({@code Outer$...}) referenced by instructions in {@code classBytes}. */
+    public static Set<String> referencedInnerClasses(byte[] classBytes) {
+        ClassNode cn = parseCodeOnly(classBytes);
+        String prefix = cn.name + "$";
+        Set<String> out = new LinkedHashSet<>();
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) {
+                continue;
+            }
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof FieldInsnNode fi && fi.owner.startsWith(prefix)) {
+                    out.add(fi.owner);
+                } else if (insn instanceof MethodInsnNode mi && mi.owner.startsWith(prefix)) {
+                    out.add(mi.owner);
+                } else if (insn instanceof org.objectweb.asm.tree.TypeInsnNode ti && ti.desc.startsWith(prefix)) {
+                    out.add(ti.desc);
+                }
+            }
+        }
+        return out;
+    }
+
+    private record SwitchMapSpec(
+            String innerClass,
+            String fieldName,
+            String enumOwner,
+            Map<String, Integer> constToCase
+    ) {
+    }
+
     /**
      * Determines whether a mutation can be safely hot-swapped into {@code loadedOriginalBytes} via
      * {@code Instrumentation.redefineClasses}, by diffing {@code cleanCompiledBytes} against
      * {@code mutatedCompiledBytes} (both already processed by Forge's live ClassTransformer) and
      * splicing ONLY the mutated method bodies into {@code loadedOriginalBytes}.
      *
-     * Any structural change (superclass, interfaces, class access, fields, field constants,
-     * added/removed methods, method signature/access changes, {@code <clinit>} changes, or
-     * unresolved self-references) is conservatively rejected so the caller falls back to restart.
+     * Handles two sound compiler-synthetic remappings between Mojang/SRG-compiled {@code loadedOriginalBytes}
+     * and recompiled SRG source:
+     *   1. Private synthetic lambda/helper renames (e.g. {@code lambda$m_242674_$1} -> {@code m_242677_})
+     *      when descriptor, static/private modifiers, and normalized bytecode body match uniquely.
+     *   2. Synthetic enum {@code $SwitchMap$} fields in companion {@code Outer$N} classes
+     *      (e.g. {@code AnvilMenu$1.$SwitchMap$...} -> {@code AnvilMenu$1.f_39024_}) when the
+     *      enum owner and exact {@code EnumConstant -> switchCaseIndex} table in {@code <clinit>} match uniquely.
+     *
+     * Any structural change, {@code <clinit>} change, or ambiguous/unresolved reference is rejected
+     * so the caller falls back cleanly to restart mode.
      */
     public static SpliceResult analyzeAndSplice(
             byte[] loadedOriginalBytes,
             byte[] cleanCompiledBytes,
             byte[] mutatedCompiledBytes,
-            ClassLoader referenceLoader
+            ClassLoader referenceLoader,
+            Map<String, byte[]> cleanInnerClasses,
+            Map<String, byte[]> origInnerClasses
     ) {
         ClassNode orig = parse(loadedOriginalBytes);
         ClassNode clean = parse(cleanCompiledBytes);
@@ -288,7 +339,7 @@ public final class BytecodeUtils {
                     List.of(), null);
         }
 
-        List<String> changedSigs = new ArrayList<>();
+        List<String> changedCleanSigs = new ArrayList<>();
         for (String sig : cleanMethods.keySet()) {
             MethodNode cm = cleanMethods.get(sig);
             MethodNode mm = mutMethods.get(sig);
@@ -299,16 +350,14 @@ public final class BytecodeUtils {
                 if ("<clinit>".equals(cm.name)) {
                     return new SpliceResult(false, "static initializer <clinit> changed", List.of(sig), null);
                 }
-                changedSigs.add(sig);
+                changedCleanSigs.add(sig);
             }
         }
 
-        if (changedSigs.isEmpty()) {
+        if (changedCleanSigs.isEmpty()) {
             return new SpliceResult(false, "no executable method body difference detected", List.of(), null);
         }
 
-        // Verify every changed method exists in orig with matching signature & compatible access,
-        // and every self-reference inside mutated method body exists in orig.
         Map<String, FieldNode> origFields = new HashMap<>();
         for (FieldNode f : orig.fields) {
             origFields.put(f.name + ":" + f.desc, f);
@@ -318,24 +367,53 @@ public final class BytecodeUtils {
             origMethods.put(methodSig(m), m);
         }
 
+        // Pre-compute normalized bodies for orig methods only if needed for synthetic lambda matching
+        Map<String, String> origBodyCache = new HashMap<>();
+        Map<String, String> syntheticMethodRenames = new LinkedHashMap<>(); // cleanSig -> origMethodName
+        Map<String, SwitchMapSpec> cleanSwitchMaps = extractSwitchMaps(cleanInnerClasses);
+        Map<String, SwitchMapSpec> origSwitchMaps = extractSwitchMaps(origInnerClasses);
+        Map<String, SwitchMapSpec> switchFieldRenames = new LinkedHashMap<>(); // "cleanInner.cleanField" -> origSpec
+
+        // Map each changed clean method to its exact target method in loadedOrig
+        Map<String, String> origSigToCleanSig = new LinkedHashMap<>();
+        List<String> resolvedOrigChangedSigs = new ArrayList<>(changedCleanSigs.size());
+        for (String cleanSig : changedCleanSigs) {
+            MethodNode cm = cleanMethods.get(cleanSig);
+            MethodNode mm = mutMethods.get(cleanSig);
+            MethodNode om = origMethods.get(cleanSig);
+            String resolvedOrigSig = cleanSig;
+            if (om == null && (cm.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) {
+                MethodNode matched = findUniqueMatchingOrigMethod(cm, orig.methods, origBodyCache);
+                if (matched != null) {
+                    om = matched;
+                    resolvedOrigSig = methodSig(matched);
+                    syntheticMethodRenames.put(cleanSig, matched.name);
+                }
+            }
+            if (om == null) {
+                return new SpliceResult(false, "changed method missing in loaded class: " + cleanSig, changedCleanSigs, null);
+            }
+            if ((om.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE))
+                    != (mm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE))) {
+                return new SpliceResult(false, "loaded method static/private mismatch: " + cleanSig, changedCleanSigs, null);
+            }
+            origSigToCleanSig.put(resolvedOrigSig, cleanSig);
+            resolvedOrigChangedSigs.add(resolvedOrigSig);
+        }
+
         Set<String> cleanFieldKeys = new HashSet<>();
         for (FieldNode f : clean.fields) {
             cleanFieldKeys.add(f.name + ":" + f.desc);
         }
-        Set<String> changedSet = new HashSet<>(changedSigs);
-        for (String sig : changedSigs) {
-            MethodNode om = origMethods.get(sig);
-            MethodNode mm = mutMethods.get(sig);
-            if (om == null) {
-                return new SpliceResult(false, "changed method missing in loaded class: " + sig, changedSigs, null);
-            }
-            if ((om.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE))
-                    != (mm.access & (Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE))) {
-                return new SpliceResult(false, "loaded method static/private mismatch: " + sig, changedSigs, null);
-            }
-            String refErr = verifySelfReferences(orig.name, mm, cleanFieldKeys, origFields, origMethods, cleanMethods, changedSet);
+        Set<String> changedCleanSet = new HashSet<>(changedCleanSigs);
+        for (String cleanSig : changedCleanSigs) {
+            MethodNode mm = mutMethods.get(cleanSig);
+            String refErr = verifyAndResolveReferences(
+                    orig.name, mm, cleanFieldKeys, origFields, origMethods, cleanMethods,
+                    orig.methods, origBodyCache, changedCleanSet,
+                    syntheticMethodRenames, cleanSwitchMaps, origSwitchMaps, switchFieldRenames);
             if (refErr != null) {
-                return new SpliceResult(false, refErr, changedSigs, null);
+                return new SpliceResult(false, refErr, resolvedOrigChangedSigs, null);
             }
         }
 
@@ -343,10 +421,11 @@ public final class BytecodeUtils {
         ClassNode target = parse(loadedOriginalBytes);
         for (int i = 0; i < target.methods.size(); i++) {
             MethodNode existing = target.methods.get(i);
-            String sig = methodSig(existing);
-            if (changedSet.contains(sig)) {
-                MethodNode replacement = mutMethods.get(sig);
-                // Preserve loaded class's exact access flags (e.g. AT-widened visibility) on the method header
+            String origSig = methodSig(existing);
+            String cleanSig = origSigToCleanSig.get(origSig);
+            if (cleanSig != null) {
+                MethodNode replacement = mutMethods.get(cleanSig);
+                // Preserve loaded class's exact header & access flags (e.g. AT-widened visibility, SRG lambda name)
                 MethodNode copy = new MethodNode(
                         Opcodes.ASM9,
                         existing.access,
@@ -357,46 +436,75 @@ public final class BytecodeUtils {
                 );
                 replacement.accept(copy);
                 copy.access = existing.access;
+                copy.name = existing.name;
+                applySyntheticRemaps(orig.name, copy, syntheticMethodRenames, switchFieldRenames);
                 target.methods.set(i, copy);
             }
         }
 
         ClassWriter cw = new ClassLoaderAwareClassWriter(ClassWriter.COMPUTE_MAXS, referenceLoader);
         target.accept(cw);
-        return new SpliceResult(true, "method-body splice (" + changedSigs.size() + " method(s))",
-                changedSigs, cw.toByteArray());
+        return new SpliceResult(true, "method-body splice (" + resolvedOrigChangedSigs.size() + " method(s))",
+                resolvedOrigChangedSigs, cw.toByteArray());
     }
 
-    private static String verifySelfReferences(
+    private static String verifyAndResolveReferences(
             String ownerName,
             MethodNode mutatedMethod,
             Set<String> cleanFieldKeys,
             Map<String, FieldNode> origFields,
             Map<String, MethodNode> origMethods,
             Map<String, MethodNode> cleanMethods,
-            Set<String> changedSigs
+            List<MethodNode> allOrigMethods,
+            Map<String, String> origBodyCache,
+            Set<String> changedCleanSigs,
+            Map<String, String> syntheticMethodRenames,
+            Map<String, SwitchMapSpec> cleanSwitchMaps,
+            Map<String, SwitchMapSpec> origSwitchMaps,
+            Map<String, SwitchMapSpec> switchFieldRenames
     ) {
         if (mutatedMethod.instructions == null) {
             return null;
         }
+        String innerPrefix = ownerName + "$";
         for (AbstractInsnNode insn = mutatedMethod.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof FieldInsnNode fi && ownerName.equals(fi.owner)) {
-                String fk = fi.name + ":" + fi.desc;
-                // Only validate fields declared on this class; inherited superclass/interface fields
-                // are resolved by javac against the verified identical superclass/interface hierarchy.
-                if (cleanFieldKeys.contains(fk) && !origFields.containsKey(fk)) {
-                    return "mutated method references field missing in loaded class: " + fk;
+            if (insn instanceof FieldInsnNode fi) {
+                if (ownerName.equals(fi.owner)) {
+                    String fk = fi.name + ":" + fi.desc;
+                    if (cleanFieldKeys.contains(fk) && !origFields.containsKey(fk)) {
+                        return "mutated method references field missing in loaded class: " + fk;
+                    }
+                } else if (fi.owner.startsWith(innerPrefix) && "[I".equals(fi.desc)
+                        && fi.getOpcode() == Opcodes.GETSTATIC) {
+                    String key = fi.owner + "." + fi.name;
+                    SwitchMapSpec cleanSpec = cleanSwitchMaps.get(key);
+                    if (cleanSpec == null) {
+                        if (fi.name.startsWith("$SwitchMap$")) {
+                            return "unresolved synthetic switch map field: " + key;
+                        }
+                    } else {
+                        SwitchMapSpec matched = findUniqueMatchingSwitchMap(cleanSpec, origSwitchMaps);
+                        if (matched == null) {
+                            return "unmatched synthetic switch map for enum " + cleanSpec.enumOwner() + " (" + key + ")";
+                        }
+                        if (!matched.innerClass().equals(fi.owner) || !matched.fieldName().equals(fi.name)) {
+                            switchFieldRenames.put(key, matched);
+                        }
+                    }
                 }
             } else if (insn instanceof MethodInsnNode mi && ownerName.equals(mi.owner)) {
                 String targetSig = mi.name + mi.desc;
-                String err = verifySelfMethodTarget(targetSig, origMethods, cleanMethods, changedSigs);
+                String err = verifyAndResolveSelfMethodTarget(
+                        targetSig, origMethods, cleanMethods, allOrigMethods, origBodyCache,
+                        changedCleanSigs, syntheticMethodRenames);
                 if (err != null) {
                     return err;
                 }
             } else if (insn instanceof InvokeDynamicInsnNode indy) {
                 if (indy.bsm != null && ownerName.equals(indy.bsm.getOwner())) {
-                    String err = verifySelfMethodTarget(indy.bsm.getName() + indy.bsm.getDesc(),
-                            origMethods, cleanMethods, changedSigs);
+                    String err = verifyAndResolveSelfMethodTarget(
+                            indy.bsm.getName() + indy.bsm.getDesc(), origMethods, cleanMethods,
+                            allOrigMethods, origBodyCache, changedCleanSigs, syntheticMethodRenames);
                     if (err != null) {
                         return err;
                     }
@@ -404,8 +512,9 @@ public final class BytecodeUtils {
                 if (indy.bsmArgs != null) {
                     for (Object arg : indy.bsmArgs) {
                         if (arg instanceof Handle h && ownerName.equals(h.getOwner())) {
-                            String err = verifySelfMethodTarget(h.getName() + h.getDesc(),
-                                    origMethods, cleanMethods, changedSigs);
+                            String err = verifyAndResolveSelfMethodTarget(
+                                    h.getName() + h.getDesc(), origMethods, cleanMethods,
+                                    allOrigMethods, origBodyCache, changedCleanSigs, syntheticMethodRenames);
                             if (err != null) {
                                 return err;
                             }
@@ -417,28 +526,231 @@ public final class BytecodeUtils {
         return null;
     }
 
-    private static String verifySelfMethodTarget(
+    private static String verifyAndResolveSelfMethodTarget(
             String targetSig,
             Map<String, MethodNode> origMethods,
             Map<String, MethodNode> cleanMethods,
-            Set<String> changedSigs
+            List<MethodNode> allOrigMethods,
+            Map<String, String> origBodyCache,
+            Set<String> changedCleanSigs,
+            Map<String, String> syntheticMethodRenames
     ) {
-        // javac emits owner=SubClass for inherited superclass/interface calls (e.g. LivingEntity -> Entity,
-        // BlockEntity -> CapabilityProvider). If the target is not declared in cleanMethods, it is inherited
-        // through the verified identical superclass/interface hierarchy and needs no local declaration in orig.
         MethodNode cleanTarget = cleanMethods.get(targetSig);
         if (cleanTarget == null) {
             return null;
         }
+        if (syntheticMethodRenames.containsKey(targetSig)) {
+            return null;
+        }
         MethodNode origTarget = origMethods.get(targetSig);
         if (origTarget == null) {
+            if ((cleanTarget.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC))
+                    == (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) {
+                MethodNode matched = findUniqueMatchingOrigMethod(cleanTarget, allOrigMethods, origBodyCache);
+                if (matched != null) {
+                    syntheticMethodRenames.put(targetSig, matched.name);
+                    return null;
+                }
+            }
             return "mutated method references method missing in loaded class: " + targetSig;
         }
-        // Synthetic lambdas/accessors may have shifted numbering between Mojang binary and ForgeFlower recompile.
-        if ((origTarget.access & Opcodes.ACC_SYNTHETIC) != 0 && !changedSigs.contains(targetSig)) {
+        if ((origTarget.access & Opcodes.ACC_SYNTHETIC) != 0 && !changedCleanSigs.contains(targetSig)) {
             if (!methodBodySignature(origTarget).equals(methodBodySignature(cleanTarget))) {
+                MethodNode matched = findUniqueMatchingOrigMethod(cleanTarget, allOrigMethods, origBodyCache);
+                if (matched != null) {
+                    syntheticMethodRenames.put(targetSig, matched.name);
+                    return null;
+                }
                 return "synthetic helper mismatch between loaded class and recompiled source: " + targetSig;
             }
+        }
+        return null;
+    }
+
+    private static MethodNode findUniqueMatchingOrigMethod(
+            MethodNode cleanTarget,
+            List<MethodNode> allOrigMethods,
+            Map<String, String> origBodyCache
+    ) {
+        String cleanBody = methodBodySignature(cleanTarget);
+        int reqMask = Opcodes.ACC_STATIC | Opcodes.ACC_PRIVATE;
+        int cleanFlags = cleanTarget.access & reqMask;
+        MethodNode found = null;
+        int matches = 0;
+        for (MethodNode cand : allOrigMethods) {
+            if (!cand.desc.equals(cleanTarget.desc)) {
+                continue;
+            }
+            if ((cand.access & reqMask) != cleanFlags) {
+                continue;
+            }
+            String candSig = methodSig(cand);
+            String candBody = origBodyCache.computeIfAbsent(candSig, k -> methodBodySignature(cand));
+            if (cleanBody.equals(candBody)) {
+                found = cand;
+                matches++;
+                if (matches > 1) {
+                    return null;
+                }
+            }
+        }
+        return matches == 1 ? found : null;
+    }
+
+    private static void applySyntheticRemaps(
+            String ownerName,
+            MethodNode mn,
+            Map<String, String> syntheticMethodRenames,
+            Map<String, SwitchMapSpec> switchFieldRenames
+    ) {
+        if (mn.instructions == null || (syntheticMethodRenames.isEmpty() && switchFieldRenames.isEmpty())) {
+            return;
+        }
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode mi && ownerName.equals(mi.owner)) {
+                String renamed = syntheticMethodRenames.get(mi.name + mi.desc);
+                if (renamed != null) {
+                    mi.name = renamed;
+                }
+            } else if (insn instanceof InvokeDynamicInsnNode indy) {
+                if (indy.bsm != null && ownerName.equals(indy.bsm.getOwner())) {
+                    String renamed = syntheticMethodRenames.get(indy.bsm.getName() + indy.bsm.getDesc());
+                    if (renamed != null) {
+                        indy.bsm = new Handle(indy.bsm.getTag(), indy.bsm.getOwner(), renamed,
+                                indy.bsm.getDesc(), indy.bsm.isInterface());
+                    }
+                }
+                if (indy.bsmArgs != null) {
+                    for (int k = 0; k < indy.bsmArgs.length; k++) {
+                        if (indy.bsmArgs[k] instanceof Handle h && ownerName.equals(h.getOwner())) {
+                            String renamed = syntheticMethodRenames.get(h.getName() + h.getDesc());
+                            if (renamed != null) {
+                                indy.bsmArgs[k] = new Handle(h.getTag(), h.getOwner(), renamed,
+                                        h.getDesc(), h.isInterface());
+                            }
+                        }
+                    }
+                }
+            } else if (insn instanceof FieldInsnNode fi && fi.getOpcode() == Opcodes.GETSTATIC
+                    && "[I".equals(fi.desc)) {
+                SwitchMapSpec target = switchFieldRenames.get(fi.owner + "." + fi.name);
+                if (target != null) {
+                    fi.owner = target.innerClass();
+                    fi.name = target.fieldName();
+                }
+            }
+        }
+    }
+
+    private static Map<String, SwitchMapSpec> extractSwitchMaps(Map<String, byte[]> innerClasses) {
+        if (innerClasses == null || innerClasses.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, SwitchMapSpec> out = new LinkedHashMap<>();
+        for (Map.Entry<String, byte[]> e : innerClasses.entrySet()) {
+            byte[] bytes = e.getValue();
+            if (bytes == null || bytes.length == 0) {
+                continue;
+            }
+            ClassNode cn = parseCodeOnly(bytes);
+            MethodNode clinit = null;
+            for (MethodNode mn : cn.methods) {
+                if ("<clinit>".equals(mn.name) && "()V".equals(mn.desc)) {
+                    clinit = mn;
+                    break;
+                }
+            }
+            if (clinit == null || clinit.instructions == null) {
+                continue;
+            }
+            List<AbstractInsnNode> ops = new ArrayList<>();
+            for (AbstractInsnNode insn = clinit.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn.getOpcode() >= 0) {
+                    ops.add(insn);
+                }
+            }
+            Map<String, String> fieldToEnum = new LinkedHashMap<>();
+            Map<String, Map<String, Integer>> fieldToCases = new LinkedHashMap<>();
+            for (int i = 0; i < ops.size(); i++) {
+                AbstractInsnNode a = ops.get(i);
+                // Pattern A: INVOKESTATIC <Enum>.values()[L<Enum>; ARRAYLENGTH, NEWARRAY T_INT, PUTSTATIC <cn>.<f>:[I
+                if (i + 3 < ops.size()
+                        && a instanceof MethodInsnNode mi
+                        && mi.getOpcode() == Opcodes.INVOKESTATIC
+                        && "values".equals(mi.name)
+                        && mi.desc.equals("()[L" + mi.owner + ";")
+                        && ops.get(i + 1).getOpcode() == Opcodes.ARRAYLENGTH
+                        && ops.get(i + 2) instanceof IntInsnNode ni
+                        && ni.getOpcode() == Opcodes.NEWARRAY
+                        && ni.operand == Opcodes.T_INT
+                        && ops.get(i + 3) instanceof FieldInsnNode pfi
+                        && pfi.getOpcode() == Opcodes.PUTSTATIC
+                        && cn.name.equals(pfi.owner)
+                        && "[I".equals(pfi.desc)) {
+                    fieldToEnum.put(pfi.name, mi.owner);
+                }
+                // Pattern B: GETSTATIC <cn>.<f>:[I, GETSTATIC <Enum>.<C>:L<Enum>;, INVOKEVIRTUAL <Enum>.ordinal()I, <int K>, IASTORE
+                if (i + 4 < ops.size()
+                        && a instanceof FieldInsnNode arrGet
+                        && arrGet.getOpcode() == Opcodes.GETSTATIC
+                        && cn.name.equals(arrGet.owner)
+                        && "[I".equals(arrGet.desc)
+                        && ops.get(i + 1) instanceof FieldInsnNode enumGet
+                        && enumGet.getOpcode() == Opcodes.GETSTATIC
+                        && enumGet.desc.equals("L" + enumGet.owner + ";")
+                        && ops.get(i + 2) instanceof MethodInsnNode ordCall
+                        && ordCall.getOpcode() == Opcodes.INVOKEVIRTUAL
+                        && "ordinal".equals(ordCall.name)
+                        && "()I".equals(ordCall.desc)
+                        && ops.get(i + 4).getOpcode() == Opcodes.IASTORE) {
+                    Integer caseIdx = extractIntConstant(ops.get(i + 3));
+                    if (caseIdx != null) {
+                        fieldToEnum.putIfAbsent(arrGet.name, enumGet.owner);
+                        fieldToCases.computeIfAbsent(arrGet.name, k -> new TreeMap<>()).put(enumGet.name, caseIdx);
+                    }
+                }
+            }
+            for (Map.Entry<String, String> fe : fieldToEnum.entrySet()) {
+                String fname = fe.getKey();
+                Map<String, Integer> cases = fieldToCases.getOrDefault(fname, Collections.emptyMap());
+                out.put(cn.name + "." + fname, new SwitchMapSpec(cn.name, fname, fe.getValue(), cases));
+            }
+        }
+        return out;
+    }
+
+    private static SwitchMapSpec findUniqueMatchingSwitchMap(
+            SwitchMapSpec cleanSpec,
+            Map<String, SwitchMapSpec> origSwitchMaps
+    ) {
+        if (cleanSpec.constToCase().isEmpty()) {
+            return null;
+        }
+        SwitchMapSpec found = null;
+        int matches = 0;
+        for (SwitchMapSpec cand : origSwitchMaps.values()) {
+            if (cleanSpec.enumOwner().equals(cand.enumOwner())
+                    && cleanSpec.constToCase().equals(cand.constToCase())) {
+                found = cand;
+                matches++;
+                if (matches > 1) {
+                    return null;
+                }
+            }
+        }
+        return matches == 1 ? found : null;
+    }
+
+    private static Integer extractIntConstant(AbstractInsnNode insn) {
+        int op = insn.getOpcode();
+        if (op >= Opcodes.ICONST_M1 && op <= Opcodes.ICONST_5) {
+            return op - Opcodes.ICONST_0;
+        }
+        if (insn instanceof IntInsnNode ii && (op == Opcodes.BIPUSH || op == Opcodes.SIPUSH)) {
+            return ii.operand;
+        }
+        if (insn instanceof LdcInsnNode ldc && ldc.cst instanceof Integer iv) {
+            return iv;
         }
         return null;
     }

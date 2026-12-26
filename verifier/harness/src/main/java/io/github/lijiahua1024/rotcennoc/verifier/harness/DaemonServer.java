@@ -96,6 +96,7 @@ public final class DaemonServer {
     private final Method mMemoryStats;
     private final Method mClassBehaviorDigest;
     private final Method mAnalyzeAndSplice;
+    private final Method mReferencedInnerClasses;
     private final Method mMethodDigests;
     private final Method mBeginRecording;
     private final Method mEndRecording;
@@ -128,7 +129,8 @@ public final class DaemonServer {
         this.mMemoryStats = agentCls.getMethod("memoryStats", boolean.class);
         this.mClassBehaviorDigest = bcCls.getMethod("classBehaviorDigest", byte[].class);
         this.mAnalyzeAndSplice = bcCls.getMethod("analyzeAndSplice",
-                byte[].class, byte[].class, byte[].class, ClassLoader.class);
+                byte[].class, byte[].class, byte[].class, ClassLoader.class, Map.class, Map.class);
+        this.mReferencedInnerClasses = bcCls.getMethod("referencedInnerClasses", byte[].class);
         this.mMethodDigests = bcCls.getMethod("methodDigests", byte[].class);
         this.mBeginRecording = covCls.getMethod("beginRecording");
         this.mEndRecording = covCls.getMethod("endRecordingAndSnapshot");
@@ -417,19 +419,26 @@ public final class DaemonServer {
         }
 
         // Transform every compiled class through Forge's live ModLauncher ClassTransformer
-        Map<String, byte[]> splicedToRedefine = new LinkedHashMap<>();
-        List<String> allChangedMethodKeys = new ArrayList<>();
-        Set<String> allChangedClasses = new LinkedHashSet<>();
-
+        Map<String, byte[]> cleanTransByInternal = new LinkedHashMap<>();
+        Map<String, byte[]> mutTransByInternal = new LinkedHashMap<>();
         for (String relPath : cleanMap.keySet()) {
             if (!relPath.endsWith(".class")) {
                 continue;
             }
             String internalName = relPath.substring(0, relPath.length() - 6);
-            byte[] cleanRaw = cleanMap.get(relPath);
-            byte[] mutRaw = mutatedMap.get(relPath);
-            byte[] cleanTrans = (byte[]) mTransformWithForge.invoke(null, internalName, cleanRaw);
-            byte[] mutTrans = (byte[]) mTransformWithForge.invoke(null, internalName, mutRaw);
+            byte[] cleanTrans = (byte[]) mTransformWithForge.invoke(null, internalName, cleanMap.get(relPath));
+            byte[] mutTrans = (byte[]) mTransformWithForge.invoke(null, internalName, mutatedMap.get(relPath));
+            cleanTransByInternal.put(internalName, cleanTrans);
+            mutTransByInternal.put(internalName, mutTrans);
+        }
+
+        Map<String, byte[]> splicedToRedefine = new LinkedHashMap<>();
+        List<String> allChangedMethodKeys = new ArrayList<>();
+        Set<String> allChangedClasses = new LinkedHashSet<>();
+
+        for (String internalName : cleanTransByInternal.keySet()) {
+            byte[] cleanTrans = cleanTransByInternal.get(internalName);
+            byte[] mutTrans = mutTransByInternal.get(internalName);
 
             String cleanDigest = (String) mClassBehaviorDigest.invoke(null, (Object) cleanTrans);
             String mutDigest = (String) mClassBehaviorDigest.invoke(null, (Object) mutTrans);
@@ -465,7 +474,20 @@ public final class DaemonServer {
                 return needsRestartResp("target class not loaded in daemon: " + internalName, localChangedKeys, List.of());
             }
 
-            Object spliceRes = mAnalyzeAndSplice.invoke(null, origBytes, cleanTrans, mutTrans, loaded.getClassLoader());
+            // Collect companion inner classes (for synthetic enum $SwitchMap$ field remapping)
+            String innerPrefix = internalName + "$";
+            Map<String, byte[]> cleanInners = new LinkedHashMap<>();
+            for (Map.Entry<String, byte[]> e : cleanTransByInternal.entrySet()) {
+                if (e.getKey().startsWith(innerPrefix)) {
+                    cleanInners.put(e.getKey(), e.getValue());
+                }
+            }
+            Set<String> neededOrigInners = new LinkedHashSet<>(cleanInners.keySet());
+            neededOrigInners.addAll((Set<String>) mReferencedInnerClasses.invoke(null, (Object) origBytes));
+            Map<String, byte[]> origInners = loadOrigAuxiliaryClasses(neededOrigInners);
+
+            Object spliceRes = mAnalyzeAndSplice.invoke(
+                    null, origBytes, cleanTrans, mutTrans, loaded.getClassLoader(), cleanInners, origInners);
             boolean eligible = (boolean) spliceRes.getClass().getMethod("eligible").invoke(spliceRes);
             String reason = (String) spliceRes.getClass().getMethod("reason").invoke(spliceRes);
             List<String> changedSigs = (List<String>) spliceRes.getClass().getMethod("changedMethods").invoke(spliceRes);
@@ -732,6 +754,44 @@ public final class DaemonServer {
         } finally {
             Files.deleteIfExists(stageFile);
         }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, byte[]> loadOrigAuxiliaryClasses(Set<String> internalNames) throws Exception {
+        if (internalNames.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        List<String> missing = new ArrayList<>();
+        for (String name : internalNames) {
+            byte[] b = (byte[]) mGetOriginalBytes.invoke(null, name);
+            if (b != null) {
+                out.put(name, b);
+            } else {
+                missing.add(name);
+            }
+        }
+        if (!missing.isEmpty()) {
+            for (String jarPath : List.of(forgeServerJarPath, forgeUniversalJarPath)) {
+                if (jarPath == null || jarPath.isBlank() || !Files.exists(Path.of(jarPath))) {
+                    continue;
+                }
+                try (ZipFile zf = new ZipFile(jarPath)) {
+                    for (String name : missing) {
+                        if (out.containsKey(name)) {
+                            continue;
+                        }
+                        ZipEntry ze = zf.getEntry(name + ".class");
+                        if (ze != null) {
+                            byte[] raw = zf.getInputStream(ze).readAllBytes();
+                            byte[] trans = (byte[]) mTransformWithForge.invoke(null, name, raw);
+                            out.put(name, trans != null ? trans : raw);
+                        }
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")

@@ -68,7 +68,7 @@ jobs:
       - name: Generate clean Forge baseline
         run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
 
-      - name: Smoke-test check CLI (auto-start daemon, reuse daemon, s09 reload, P41 unload, P20 fallback, P21 pass)
+      - name: Smoke-test check CLI (auto-start, reuse, lambda P27, switchMap P31, s09 P39, s10 P41, P21 pass, P20 fallback)
         run: |
           set +e
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
@@ -76,6 +76,10 @@ jobs:
           RC_P01A=$?
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P03_s02_onBlockBreakEvent --out task06-smoke/check-P03.json"
           RC_P03=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P27_s05_commandEvent_full --out task06-smoke/check-P27.json"
+          RC_P27=$?
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P31_s06_onAnvilChange --out task06-smoke/check-P31.json"
+          RC_P31=$?
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P39_s09_load_ForgeData --out task06-smoke/check-P39.json"
           RC_P39=$?
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="check --id P41_s10_isAreaLoaded_guard --out task06-smoke/check-P41.json"
@@ -86,13 +90,17 @@ jobs:
           RC_P20=$?
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="daemon stop"
           set -e
-          echo "CLI exit codes: P01a=$RC_P01A P03=$RC_P03 P39=$RC_P39 P41=$RC_P41 P21=$RC_P21 P20=$RC_P20"
+          echo "CLI exit codes: P01a=$RC_P01A P03=$RC_P03 P27=$RC_P27 P31=$RC_P31 P39=$RC_P39 P41=$RC_P41 P21=$RC_P21 P20=$RC_P20"
           test "$RC_P01A" -eq 1
           test "$RC_P03" -eq 1
+          test "$RC_P27" -eq 1
+          test "$RC_P31" -eq 1
           test "$RC_P39" -eq 1
           test "$RC_P41" -eq 1
           test "$RC_P21" -eq 0
           test "$RC_P20" -eq 1
+          grep -q '"executionMode": "FAST_REDEFINE"' task06-smoke/check-P27.json
+          grep -q '"executionMode": "FAST_REDEFINE"' task06-smoke/check-P31.json
 
       - name: Run Criterion 4 revert fault injection and NO_COVERAGE check
         run: |
@@ -170,7 +178,45 @@ jobs:
           path: task06-full/prepare/*.json
           retention-days: 7
 
-  # Stage 2 parallel total: 3 + 2 + 1 + 1 + 1 = 8 concurrent jobs (<= 9 limit)
+  # Stage 2 parallel total: 3 + 2 + 1 + 1 + 1 + 1 = 9 concurrent jobs (<= 9 limit)
+  hunk-bytecode-analysis:
+    needs: full-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task06-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+            full-mc-cache-v2-${{ runner.os }}-
+      - name: Classify all 1,938 Forge hunks via real javac + BytecodeUtils.analyzeAndSplice
+        run: |
+          mkdir -p task06-hunk-out
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-hunks-bytecode --threads 4 --out task06-hunk-out/hunk-bytecode-analysis.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task06-hunk-bytecode-report
+          path: task06-hunk-out/hunk-bytecode-analysis.json
+          retention-days: 14
+
   restart-reverts:
     needs: full-prepare
     runs-on: ubuntu-latest
@@ -405,7 +451,7 @@ jobs:
           retention-days: 7
 
   parity-and-shuffle:
-    needs: [full-prepare, restart-reverts, restart-adv, fast-catalogs, swap-stress-200, fault-and-cli]
+    needs: [full-prepare, hunk-bytecode-analysis, restart-reverts, restart-adv, fast-catalogs, swap-stress-200, fault-and-cli]
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
