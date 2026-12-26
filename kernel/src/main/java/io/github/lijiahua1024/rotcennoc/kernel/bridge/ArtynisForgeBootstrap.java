@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
 import net.minecraft.Util;
 import net.minecraft.core.DefaultedRegistry;
 import net.minecraft.core.Registry;
-import net.minecraft.core.RegistrySynchronization;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.ResourceKey;
@@ -145,8 +144,8 @@ public final class ArtynisForgeBootstrap {
             Class<?> hooksClass = Class.forName("net.minecraftforge.registries.DataPackRegistriesHooks", true, cl);
             Field netField = hooksClass.getDeclaredField("NETWORKABLE_REGISTRIES");
             netField.setAccessible(true);
-            Map<ResourceKey<? extends Registry<?>>, RegistrySynchronization.NetworkedRegistryData<?>> forgeNetMap =
-                    (Map<ResourceKey<? extends Registry<?>>, RegistrySynchronization.NetworkedRegistryData<?>>) netField.get(null);
+            Map<ResourceKey<? extends Registry<?>>, Object> forgeNetMap =
+                    (Map<ResourceKey<? extends Registry<?>>, Object>) netField.get(null);
 
             Set<ResourceKey<? extends Registry<?>>> existingFabricKeys = new HashSet<>();
             for (RegistryDataLoader.RegistryData<?> entry : DynamicRegistries.getDynamicRegistries()) {
@@ -171,11 +170,24 @@ public final class ArtynisForgeBootstrap {
     private static <T> void registerDynamicRegistryEntry(
             RegistryDataLoader.RegistryData<T> entry,
             boolean isSynced,
-            Map<ResourceKey<? extends Registry<?>>, RegistrySynchronization.NetworkedRegistryData<?>> forgeNetMap
-    ) {
+            Map<ResourceKey<? extends Registry<?>>, Object> forgeNetMap
+    ) throws ReflectiveOperationException {
         if (isSynced) {
-            RegistrySynchronization.NetworkedRegistryData<?> netData = forgeNetMap.get(entry.key());
-            Codec<T> netCodec = netData != null ? (Codec<T>) netData.networkCodec() : entry.elementCodec();
+            Object netData = forgeNetMap.get(entry.key());
+            Codec<T> netCodec = entry.elementCodec();
+            if (netData != null) {
+                for (var rc : netData.getClass().getRecordComponents()) {
+                    if (Codec.class.isAssignableFrom(rc.getType())) {
+                        Method acc = rc.getAccessor();
+                        acc.setAccessible(true);
+                        Object val = acc.invoke(netData);
+                        if (val instanceof Codec<?>) {
+                            netCodec = (Codec<T>) val;
+                            break;
+                        }
+                    }
+                }
+            }
             DynamicRegistries.registerSynced(entry.key(), entry.elementCodec(), netCodec);
         } else {
             DynamicRegistries.register(entry.key(), entry.elementCodec());
