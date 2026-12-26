@@ -21,10 +21,6 @@ on:
         description: 'Concurrent Forge instances per runner (1-3)'
         type: string
         default: '1'
-  # Pre-merge trigger: GitHub only allows manual workflow_dispatch for workflows on main.
-  push:
-    branches:
-      - 'task/04'
 
 concurrency:
   group: full-${{ github.ref }}
