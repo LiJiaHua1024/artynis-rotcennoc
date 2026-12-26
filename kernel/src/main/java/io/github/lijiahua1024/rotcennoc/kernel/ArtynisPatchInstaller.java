@@ -6,6 +6,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeApiRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
+import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.patch.GameTransformer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
@@ -151,6 +152,7 @@ public final class ArtynisPatchInstaller {
                     trigger, transformed, recomputedFrames, skippedMissingOnSide, evicted, System.currentTimeMillis() - t0);
 
             runOptionalPreMixinDump(launcher, mapper, manifest, merged, prepared.remappedAddedMcClasses());
+            runOptionalCrossRefVerification(engine, merged, launcher, prepared.remappedForgeUniversal(), prepared.remappedAddedMcClasses());
         } catch (Throwable t) {
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
         }
@@ -226,6 +228,22 @@ public final class ArtynisPatchInstaller {
         }
         LOGGER.info("Dumped {} pre-Mixin vanilla/added MC classes in {}ms -> {}", dumped, System.currentTimeMillis() - t0, zipOut);
         if (KernelConfig.exitAfterPreMixinDump()) {
+            System.exit(0);
+        }
+    }
+
+    private static void runOptionalCrossRefVerification(
+            PatchEngine engine, Map<String, byte[]> merged, FabricLauncher launcher,
+            Path remappedForgeUniversal, Path remappedAddedMc
+    ) throws IOException {
+        String outPath = KernelConfig.crossRefVerifyOutput();
+        if (outPath == null || outPath.isBlank()) return;
+        Path jsonOut = Path.of(outPath).toAbsolutePath();
+        String fname = jsonOut.getFileName().toString();
+        String txtName = fname.endsWith(".json") ? fname.substring(0, fname.length() - 5) + ".txt" : fname + ".txt";
+        Path txtOut = jsonOut.resolveSibling(txtName);
+        CrossClassReferenceVerifier.verify(engine, merged, launcher, remappedForgeUniversal, remappedAddedMc, jsonOut, txtOut);
+        if (KernelConfig.exitAfterCrossRefVerify()) {
             System.exit(0);
         }
     }
