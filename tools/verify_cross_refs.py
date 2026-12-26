@@ -91,8 +91,8 @@ CATEGORY_DESCRIPTIONS = {
         "recipe book UI hook, never called on dedicated server."
     ),
     "server_vanilla_dedicated_lan_pinger": (
-        "DedicatedServer (class_3176) -> LanServerPinger (class_1133); Forge's own DedicatedServer patch guarded by "
-        "ForgeConfig.SERVER.advertiseDedicatedServerToLan (defaults to false; identical on real Forge server)."
+        "DedicatedServer (class_3176) -> LanServerPinger (class_1133); resolved on dedicated server by "
+        "ForgeApiRemapper's server-extra MC jar mirroring Forge's merged server jar."
     ),
 }
 

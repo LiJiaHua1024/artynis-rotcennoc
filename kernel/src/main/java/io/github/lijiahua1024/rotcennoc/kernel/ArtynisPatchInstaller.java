@@ -8,6 +8,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeApiRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
+import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.patch.GameTransformer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
@@ -93,6 +94,9 @@ public final class ArtynisPatchInstaller {
                     mapper, remapper, manifest, launcher.getTargetClassLoader());
             launcher.addToClassPath(prepared.remappedForgeUniversal());
             launcher.addToClassPath(prepared.remappedAddedMcClasses());
+            if (launcher.getEnvironmentType() == EnvType.SERVER && prepared.remappedServerExtraMcClasses() != null) {
+                launcher.addToClassPath(prepared.remappedServerExtraMcClasses());
+            }
             LOGGER.info("[{}] Added transformed EventBus, {} Forge runtime libs, remapped Forge API, and added MC classes to classpath",
                     trigger, baseLibs.size());
 

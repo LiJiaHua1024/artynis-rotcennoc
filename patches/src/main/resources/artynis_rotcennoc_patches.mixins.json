@@ -5,12 +5,12 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "BootstrapMixin",
+    "BuiltInRegistriesMixin",
     "LootDataTypeMixin",
     "LootTableMixin"
   ],
   "client": [
     "BuiltInRegistriesAccessor",
-    "BuiltInRegistriesMixin",
     "MinecraftMixin"
   ],
   "server": [

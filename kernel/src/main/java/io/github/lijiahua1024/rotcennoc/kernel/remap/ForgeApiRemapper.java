@@ -39,8 +39,13 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v9-fml-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v10-fml-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
+    // Vanilla client-packaged classes that Forge merges into forge-server.jar and invokes on dedicated servers
+    // (DedicatedServer.initServer -> new LanServerPinger when advertiseDedicatedServerToLan=true, default true).
+    private static final List<String> SERVER_EXTRA_MC_MOJ_CLASSES = List.of(
+            "net/minecraft/client/server/LanServerPinger"
+    );
 
     /**
      * Exact set of 9 ModLauncher-coupled FML/EventBus classes replaced in kernel/ (0 classes replaced in forge-universal.jar).
@@ -97,7 +102,11 @@ public final class ForgeApiRemapper {
             "org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar"
     );
 
-    public record PreparedClasspath(Path remappedForgeUniversal, Path remappedAddedMcClasses) {}
+    public record PreparedClasspath(
+            Path remappedForgeUniversal,
+            Path remappedAddedMcClasses,
+            Path remappedServerExtraMcClasses
+    ) {}
 
     /**
      * Produces cached eventbus-6.2.33-artynis.jar with EventSubclassTransformer applied to
@@ -254,13 +263,14 @@ public final class ForgeApiRemapper {
 
         Path universalOut = outDir.resolve("forge-1.20.1-47.4.32-universal-intermediary.jar");
         Path addedMcOut = outDir.resolve("forge-1.20.1-47.4.32-added-mc-intermediary.jar");
+        Path serverExtraMcOut = outDir.resolve("forge-1.20.1-47.4.32-server-extra-mc-intermediary.jar");
         Path stampFile = outDir.resolve("remap.stamp");
 
         Path universalSrc = KernelConfig.forgeUniversalJar();
         Path forgeClientSrc = KernelConfig.forgeClientJar();
         String expectedStamp = STAMP_VERSION + "|" + Files.size(universalSrc) + "|" + Files.size(forgeClientSrc) + "|" + manifest.addedClasses().size();
 
-        boolean upToDate = Files.exists(universalOut) && Files.exists(addedMcOut) && Files.exists(stampFile)
+        boolean upToDate = Files.exists(universalOut) && Files.exists(addedMcOut) && Files.exists(serverExtraMcOut) && Files.exists(stampFile)
                 && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim());
 
         if (!upToDate) {
@@ -268,12 +278,13 @@ public final class ForgeApiRemapper {
             FmlBytecodeTransforms fml = new FmlBytecodeTransforms();
             int uClasses = remapAndTransformUniversalJar(universalSrc, universalOut, mapper, remapper, fml, hierarchyLoader);
             int aClasses = remapSelectedClasses(forgeClientSrc, addedMcOut, manifest.addedClasses(), mapper, remapper);
+            int sClasses = remapNamedMojClasses(forgeClientSrc, serverExtraMcOut, SERVER_EXTRA_MC_MOJ_CLASSES, mapper, remapper);
             Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
-            LOGGER.info("Remapped & D17-transformed Forge universal ({} classes) and Forge-added MC classes ({} classes) in {}ms",
-                    uClasses, aClasses, System.currentTimeMillis() - t0);
+            LOGGER.info("Remapped & D17-transformed Forge universal ({} classes), Forge-added MC ({} classes), and server-extra MC ({} classes) in {}ms",
+                    uClasses, aClasses, sClasses, System.currentTimeMillis() - t0);
         }
 
-        return new PreparedClasspath(universalOut, addedMcOut);
+        return new PreparedClasspath(universalOut, addedMcOut, serverExtraMcOut);
     }
 
     private static int remapAndTransformUniversalJar(
@@ -415,6 +426,35 @@ public final class ForgeApiRemapper {
                 }
                 byte[] remapped = mapper.remapClassToBytes(raw, remapper);
                 jos.putNextEntry(new JarEntry(ac.inter() + ".class"));
+                jos.write(remapped);
+                jos.closeEntry();
+                count++;
+            }
+        }
+        Files.move(tmp, dstJar, StandardCopyOption.REPLACE_EXISTING);
+        return count;
+    }
+
+    private static int remapNamedMojClasses(
+            Path forgeClientJar, Path dstJar, List<String> mojClasses,
+            SrgToIntermediaryMapper mapper, Remapper remapper
+    ) throws IOException {
+        Path tmp = dstJar.resolveSibling(dstJar.getFileName() + ".tmp");
+        int count = 0;
+        try (ZipFile zf = new ZipFile(forgeClientJar.toFile());
+             JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
+            for (String moj : mojClasses) {
+                ZipEntry ze = zf.getEntry(moj + ".class");
+                if (ze == null) {
+                    throw new IllegalStateException("Missing server-extra MC class in forge-client jar: " + moj);
+                }
+                byte[] raw;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    raw = is.readAllBytes();
+                }
+                byte[] remapped = mapper.remapClassToBytes(raw, remapper);
+                String inter = mapper.mapClass(moj);
+                jos.putNextEntry(new JarEntry(inter + ".class"));
                 jos.write(remapped);
                 jos.closeEntry();
                 count++;

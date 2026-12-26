@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.kernel.bridge;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.ReloadableResourceManager;
 import net.minecraft.world.item.CreativeModeTabs;
@@ -95,7 +96,9 @@ public final class ArtynisClientForgeBootstrap {
                 "completeModLoading"
         );
         LOGGER.info("Completed Forge ClientModLoader.completeModLoading() (hasErrors={})", hasErrors);
+        ArtynisForgeBootstrap.syncDataPackRegistriesWithFabric();
         freezeBuiltInRegistries.run();
+        ArtynisForgeBootstrap.validateBuiltInRegistries(BuiltInRegistries.REGISTRY);
         CreativeModeTabs.validate();
         LOGGER.info("Finalized deferred BuiltInRegistries.freeze() after Forge client mod loading");
         if (Boolean.getBoolean("artynis.test.bootExit")) {
