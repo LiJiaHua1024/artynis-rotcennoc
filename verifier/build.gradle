@@ -1,3 +1,9 @@
+apply plugin: 'application'
+
+application {
+    mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.CompareMain'
+}
+
 dependencies {
     implementation 'com.google.code.gson:gson:2.10.1'
     testImplementation platform('org.junit:junit-bom:5.10.2')
