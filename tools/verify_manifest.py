@@ -257,7 +257,7 @@ def verify_launch_transforms(
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--require-launch-transforms", action="store_true", default=False)
+    parser.add_argument("--require-launch-transforms", action=argparse.BooleanOptionalAction, default=True)
     args = parser.parse_args()
 
     errors: list[str] = []

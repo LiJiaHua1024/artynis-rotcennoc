@@ -1,8 +1,8 @@
 {
   "summary": {
-    "total_entries": 132,
-    "active_conflicts": 120,
-    "render_only_conflicts": 12
+    "total_entries": 137,
+    "active_conflicts": 123,
+    "render_only_conflicts": 14
   },
   "conflicts": [
     {
@@ -521,6 +521,32 @@
           "annotation": "@ModifyArg",
           "injection_point": "INVOKE Lnet/minecraft/class_327;method_22942(Lnet/minecraft/class_5481;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;II)I",
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_327;method_22942(Lnet/minecraft/class_5481;FFIZLorg/joml/Matrix4f;Lnet/minecraft/class_4597;Lnet/minecraft/class_327$class_6415;II)I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_340#method_1839()Ljava/util/List;",
+      "moj_class": "net/minecraft/client/gui/components/DebugScreenOverlay",
+      "inter_class": "net/minecraft/class_340",
+      "srg_method": "m_94078_",
+      "inter_method": "method_1839",
+      "desc_moj": "()Ljava/util/List;",
+      "desc_inter": "()Ljava/util/List;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "modernfix"
+      ],
+      "reason_summary": "broken: @ModifyVariable ordinal=0 OOB",
+      "details": [
+        {
+          "mod": "modernfix",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE",
+          "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ]
     },
@@ -2148,6 +2174,32 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_3503#method_33174(Lnet/minecraft/class_3300;)Ljava/util/Map;",
+      "moj_class": "net/minecraft/tags/TagLoader",
+      "inter_class": "net/minecraft/class_3503",
+      "srg_method": "m_144495_",
+      "inter_method": "method_33174",
+      "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;)Ljava/util/Map;",
+      "desc_inter": "(Lnet/minecraft/class_3300;)Ljava/util/Map;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "broken: Match count changed: 1->2 for INVOKE Ljava/util/List;forEach(Ljava/util/function/Consumer;)V",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Ljava/util/List;forEach(Ljava/util/function/Consumer;)V",
+          "reason": "broken: Match count changed: 1->2 for INVOKE Ljava/util/List;forEach(Ljava/util/function/Consumer;)V"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_7046#method_41022(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
       "moj_class": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
       "inter_class": "net/minecraft/class_7046",
@@ -2733,6 +2785,32 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_1799;method_7947()I",
           "reason": "broken: Match count changed: 1->3 for INVOKE Lnet/minecraft/class_1799;method_7947()I"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_4274#method_20262(Lnet/minecraft/class_2338;Lnet/minecraft/class_3218;)I",
+      "moj_class": "net/minecraft/world/entity/npc/CatSpawner",
+      "inter_class": "net/minecraft/class_4274",
+      "srg_method": "m_35333_",
+      "inter_method": "method_20262",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/server/level/ServerLevel;)I",
+      "desc_inter": "(Lnet/minecraft/class_2338;Lnet/minecraft/class_3218;)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "architectury-api"
+      ],
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1451;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315;",
+      "details": [
+        {
+          "mod": "architectury-api",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_1451;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315; [ordinal=0] | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1451;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315;"
         }
       ]
     },
@@ -3353,6 +3431,58 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_1959#method_8711(DD)I",
+      "moj_class": "net/minecraft/world/level/biome/Biome",
+      "inter_class": "net/minecraft/class_1959",
+      "srg_method": "m_47464_",
+      "inter_method": "method_8711",
+      "desc_moj": "(DD)I",
+      "desc_inter": "(DD)I",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1959#method_8698()I",
+      "moj_class": "net/minecraft/world/level/biome/Biome",
+      "inter_class": "net/minecraft/class_1959",
+      "srg_method": "m_47542_",
+      "inter_method": "method_8698",
+      "desc_moj": "()I",
+      "desc_inter": "()I",
+      "active": false,
+      "render_only": true,
+      "has_render_conflict": true,
+      "mods": [
+        "sodium"
+      ],
+      "reason_summary": "overwrite: Method overwritten by mixin",
+      "details": [
+        {
+          "mod": "sodium",
+          "render_mod": true,
+          "source": "static_analysis",
+          "annotation": "@Overwrite",
+          "injection_point": "Overwrite",
+          "reason": "overwrite: Method overwritten by mixin"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_2246#<clinit>()V",
       "moj_class": "net/minecraft/world/level/block/Blocks",
       "inter_class": "net/minecraft/class_2246",
@@ -3676,7 +3806,7 @@
       "mods": [
         "architectury-api"
       ],
-      "reason_summary": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I, Lnet/minecraft/class_1593;] -> [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraftforge/event/entity/player/PlayerSpawnPhantomsEvent;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I]",
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1593;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315;",
       "details": [
         {
           "mod": "architectury-api",
@@ -3684,7 +3814,7 @@
           "source": "static_analysis",
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_1593;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315; [ordinal=0] | locals=CAPTURE_FAILSOFT",
-          "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I, Lnet/minecraft/class_1593;] -> [Lnet/minecraft/class_5819;, I, Ljava/util/Iterator;, Lnet/minecraft/class_3222;, Lnet/minecraft/class_2338;, Lnet/minecraft/class_1266;, Lnet/minecraftforge/event/entity/player/PlayerSpawnPhantomsEvent;, Lnet/minecraft/class_3442;, I, I, Lnet/minecraft/class_2338;, Lnet/minecraft/class_2680;, Lnet/minecraft/class_3610;, Lnet/minecraft/class_1315;, I, I]"
+          "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1593;method_5943(Lnet/minecraft/class_5425;Lnet/minecraft/class_1266;Lnet/minecraft/class_3730;Lnet/minecraft/class_1315;Lnet/minecraft/class_2487;)Lnet/minecraft/class_1315;"
         }
       ]
     },

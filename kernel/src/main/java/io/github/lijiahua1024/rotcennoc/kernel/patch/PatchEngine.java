@@ -444,6 +444,9 @@ public final class PatchEngine {
             out = (out & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PUBLIC;
         } else if ((forgeAccess & Opcodes.ACC_PROTECTED) != 0 && (out & Opcodes.ACC_PUBLIC) == 0) {
             out = (out & ~Opcodes.ACC_PRIVATE) | Opcodes.ACC_PROTECTED;
+        } else if ((forgeAccess & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE)) == 0
+                && (out & Opcodes.ACC_PRIVATE) != 0) {
+            out &= ~Opcodes.ACC_PRIVATE;
         }
         if ((forgeAccess & Opcodes.ACC_FINAL) == 0 && (out & Opcodes.ACC_FINAL) != 0) {
             out &= ~Opcodes.ACC_FINAL;
