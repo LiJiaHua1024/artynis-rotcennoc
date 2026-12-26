@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchEngine;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
@@ -39,6 +40,7 @@ public final class ArtynisPatchInstaller {
 
     private static volatile boolean installed = false;
     private static PatchEngine installedEngine;
+    private static SrgToIntermediaryMapper installedMapper;
     private static Map<String, byte[]> installedPatchedClasses;
     private static Path installedRemappedForgeUniversal;
     private static Path installedRemappedAddedMc;
@@ -147,6 +149,7 @@ public final class ArtynisPatchInstaller {
 
             int evicted = evictStaleClassInfo(transformedInternal);
             installedEngine = engine;
+            installedMapper = mapper;
             installedPatchedClasses = merged;
             installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
@@ -285,6 +288,14 @@ public final class ArtynisPatchInstaller {
             LOGGER.warn("Could not inspect ClassInfo.cache for stale entries: {}", t.toString());
             return 0;
         }
+    }
+
+    public static void initializeFml() {
+        if (!KernelConfig.isEnabled()) return;
+        if (installedMapper == null || installedRemappedForgeUniversal == null) {
+            throw new IllegalStateException("PatchEngine not installed before FML bootstrap");
+        }
+        ArtynisFmlBootstrap.initialize(installedMapper, installedRemappedForgeUniversal);
     }
 
     public static void runOptionalBytecodeVerification() {

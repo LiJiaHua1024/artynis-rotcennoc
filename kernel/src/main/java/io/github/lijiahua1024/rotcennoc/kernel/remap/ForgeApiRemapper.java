@@ -13,13 +13,17 @@ import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
+import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -27,12 +31,38 @@ import java.util.zip.ZipFile;
  * Remaps the real Forge 47.4.32 universal jar and Forge-added Minecraft inner classes
  * from SRG to Fabric Intermediary, applies D17 launch-time transforms (CapabilityTokenSubclass,
  * ObjectHolderDefinalize, EventAccessTransformer, EventSubclassTransformer) to Forge & EventBus jars,
+ * strips the minimal set of 8 ModLauncher-coupled FML/EventBus classes replaced by kernel/,
  * caches outputs under .cache/remapped/, and collects Forge's runtime dependency jars.
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v6-d17-collision-safe-47.4.32";
+    private static final String STAMP_VERSION = "v7-fml-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
+
+    /**
+     * Exact set of 8 ModLauncher-coupled FML/EventBus classes replaced in kernel/ (0 classes replaced in forge-universal.jar).
+     * Both the primary class and any nested $*.class entries are stripped from the cached runtime jar.
+     */
+    public static final Map<String, Set<String>> REPLACED_CLASSES_BY_JAR = Map.of(
+            "eventbus-6.2.33.jar", Set.of(
+                    "net/minecraftforge/eventbus/ModLauncherFactory"
+            ),
+            "fmlcore-1.20.1-47.4.32.jar", Set.of(
+                    "net/minecraftforge/fml/Bindings",
+                    "net/minecraftforge/fml/ModStateManager"
+            ),
+            "fmlloader-1.20.1-47.4.32.jar", Set.of(
+                    "net/minecraftforge/fml/loading/FMLLoader",
+                    "net/minecraftforge/fml/loading/ImmediateWindowHandler",
+                    "net/minecraftforge/fml/loading/LanguageLoadingProvider"
+            ),
+            "javafmllanguage-1.20.1-47.4.32.jar", Set.of(
+                    "net/minecraftforge/fml/javafmlmod/FMLModContainer"
+            ),
+            "mclanguage-1.20.1-47.4.32.jar", Set.of(
+                    "net/minecraftforge/fml/mclanguageprovider/MinecraftModLanguageProvider"
+            )
+    );
 
     // Forge runtime dependency jars (excluding ASM, Sponge Mixin, bootstraplauncher, and raw eventbus)
     private static final List<String> FORGE_BASE_RUNTIME_LIB_REL_PATHS = List.of(
@@ -85,6 +115,7 @@ public final class ForgeApiRemapper {
             return outJar;
         }
 
+        Set<String> replaced = REPLACED_CLASSES_BY_JAR.get("eventbus-6.2.33.jar");
         long t0 = System.currentTimeMillis();
         Map<String, SafeClassWriter.Meta> metas = new HashMap<>();
         Map<String, byte[]> entries = new LinkedHashMap<>();
@@ -95,9 +126,13 @@ public final class ForgeApiRemapper {
                 if (ze.isDirectory()) continue;
                 String name = ze.getName();
                 if (isSignatureFile(name)) continue;
+                if (isReplacedClassEntry(name, replaced)) continue;
                 byte[] raw;
                 try (InputStream is = zf.getInputStream(ze)) {
                     raw = is.readAllBytes();
+                }
+                if ("META-INF/MANIFEST.MF".equals(name)) {
+                    raw = sanitizeManifest(raw);
                 }
                 entries.put(name, raw);
                 if (name.endsWith(".class")) {
@@ -134,19 +169,72 @@ public final class ForgeApiRemapper {
 
     /**
      * Collects all Forge runtime dependency jars (excluding eventbus, which is added via prepareEventBusJar).
+     * For jars containing classes replaced in kernel/ (see REPLACED_CLASSES_BY_JAR), produces a cached
+     * stripped jar under .cache/remapped/ with those classes removed and MANIFEST.MF sanitized.
      */
-    public static List<Path> collectBaseRuntimeLibs() {
+    public static List<Path> collectBaseRuntimeLibs() throws IOException {
         List<Path> libs = new ArrayList<>();
         Path libsRoot = KernelConfig.forgeLibrariesDir();
         for (String rel : FORGE_BASE_RUNTIME_LIB_REL_PATHS) {
             Path p = libsRoot.resolve(rel);
-            if (Files.exists(p)) {
-                libs.add(p);
-            } else {
+            if (!Files.exists(p)) {
                 LOGGER.warn("Optional Forge runtime library not found at {}", p);
+                continue;
+            }
+            Set<String> replaced = REPLACED_CLASSES_BY_JAR.get(p.getFileName().toString());
+            if (replaced != null && !replaced.isEmpty()) {
+                libs.add(prepareStrippedRuntimeJar(p, replaced));
+            } else {
+                libs.add(p);
             }
         }
         return libs;
+    }
+
+    private static Path prepareStrippedRuntimeJar(Path srcJar, Set<String> replacedClasses) throws IOException {
+        Path outDir = KernelConfig.remappedCacheDir();
+        Files.createDirectories(outDir);
+        String fileName = srcJar.getFileName().toString();
+        String baseName = fileName.endsWith(".jar") ? fileName.substring(0, fileName.length() - 4) : fileName;
+        Path outJar = outDir.resolve(baseName + "-artynis.jar");
+        Path stampFile = outDir.resolve(baseName + ".stamp");
+        String expectedStamp = STAMP_VERSION + "|" + Files.size(srcJar);
+
+        if (Files.exists(outJar) && Files.exists(stampFile)
+                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
+            return outJar;
+        }
+
+        int stripped = 0;
+        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
+        try (ZipFile zf = new ZipFile(srcJar.toFile());
+             JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String name = ze.getName();
+                if (isSignatureFile(name)) continue;
+                if (isReplacedClassEntry(name, replacedClasses)) {
+                    stripped++;
+                    continue;
+                }
+                byte[] raw;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    raw = is.readAllBytes();
+                }
+                if ("META-INF/MANIFEST.MF".equals(name)) {
+                    raw = sanitizeManifest(raw);
+                }
+                jos.putNextEntry(new JarEntry(name));
+                jos.write(raw);
+                jos.closeEntry();
+            }
+        }
+        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
+        Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+        LOGGER.info("Prepared stripped runtime jar {} (removed {} class entries)", outJar.getFileName(), stripped);
+        return outJar;
     }
 
     /**
@@ -217,6 +305,9 @@ public final class ForgeApiRemapper {
                     }
                     metas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
                 } else {
+                    if ("META-INF/MANIFEST.MF".equals(name)) {
+                        raw = sanitizeManifest(raw);
+                    }
                     resourceEntries.putIfAbsent(name, raw);
                 }
             }
@@ -294,8 +385,59 @@ public final class ForgeApiRemapper {
         return count;
     }
 
+    private static boolean isReplacedClassEntry(String entryName, Set<String> replacedInternalNames) {
+        if (replacedInternalNames == null || replacedInternalNames.isEmpty() || !entryName.endsWith(".class")) {
+            return false;
+        }
+        String internal = entryName.substring(0, entryName.length() - 6);
+        if (replacedInternalNames.contains(internal)) {
+            return true;
+        }
+        for (String replaced : replacedInternalNames) {
+            if (internal.startsWith(replaced + "$")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean isSignatureFile(String name) {
-        return name.startsWith("META-INF/")
-                && (name.endsWith(".SF") || name.endsWith(".DSA") || name.endsWith(".RSA") || name.equals("META-INF/MANIFEST.MF"));
+        if (!name.startsWith("META-INF/")) return false;
+        String upper = name.toUpperCase(Locale.ROOT);
+        return upper.endsWith(".SF") || upper.endsWith(".DSA") || upper.endsWith(".RSA") || upper.endsWith(".EC");
+    }
+
+    /**
+     * Preserves Manifest Main Attributes and package version metadata (Specification-/Implementation-*),
+     * stripping JAR signature digests and Sealed flags so modified/stripped jars load cleanly on KnotClassLoader.
+     */
+    private static byte[] sanitizeManifest(byte[] raw) throws IOException {
+        Manifest src = new Manifest(new ByteArrayInputStream(raw));
+        Manifest dst = new Manifest();
+        copyManifestAttributes(src.getMainAttributes(), dst.getMainAttributes());
+        if (dst.getMainAttributes().getValue(Attributes.Name.MANIFEST_VERSION) == null) {
+            dst.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        }
+        for (Map.Entry<String, Attributes> e : src.getEntries().entrySet()) {
+            Attributes clean = new Attributes();
+            copyManifestAttributes(e.getValue(), clean);
+            if (!clean.isEmpty()) {
+                dst.getEntries().put(e.getKey(), clean);
+            }
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        dst.write(baos);
+        return baos.toByteArray();
+    }
+
+    private static void copyManifestAttributes(Attributes src, Attributes dst) {
+        for (Map.Entry<Object, Object> e : src.entrySet()) {
+            String key = e.getKey().toString();
+            String upper = key.toUpperCase(Locale.ROOT);
+            if (upper.endsWith("-DIGEST") || upper.contains("-DIGEST-") || upper.equals("MAGIC") || upper.equals("SEALED")) {
+                continue;
+            }
+            dst.put(e.getKey(), e.getValue());
+        }
     }
 }

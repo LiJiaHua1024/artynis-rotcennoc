@@ -4,7 +4,15 @@
   "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
+    "BootstrapMixin",
     "LootTableMixin"
+  ],
+  "client": [
+    "BuiltInRegistriesMixin",
+    "MinecraftMixin"
+  ],
+  "server": [
+    "MainMixin"
   ],
   "injectors": {
     "defaultRequire": 1
