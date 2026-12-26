@@ -23,7 +23,7 @@
 ## 进度
 
 - 任务 05：未开始
-- 任务 06：未开始
+- 任务 06：完成，待审阅（报告见 `reports/06-fast-verifier.md`，`06-fast-verifier.yml` full06 Run `51953978699` 11/11 通过）
 
 ## 等待决定
 
