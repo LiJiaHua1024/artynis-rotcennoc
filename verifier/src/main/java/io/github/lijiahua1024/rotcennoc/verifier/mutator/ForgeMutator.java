@@ -183,8 +183,8 @@ public final class ForgeMutator {
     }
 
     /**
-     * Compiles (or returns cached) unmodified Forge-patched bytecode for {@code className},
-     * used as the diff baseline for ASM method-body splicing.
+     * Compiles (or returns cached, in-memory + disk-persisted) unmodified Forge-patched bytecode
+     * for {@code className}, used as the diff baseline for ASM method-body splicing.
      */
     public Map<String, byte[]> getOrCompileCleanClasses(String className, String targetJar)
             throws IOException, InterruptedException {
@@ -194,10 +194,64 @@ public final class ForgeMutator {
         if (cached != null) {
             return cached;
         }
+        Path diskCache = cleanClassDiskCacheFile(className, isUniversal);
+        if (Files.exists(diskCache)) {
+            Map<String, byte[]> loaded = readClassZipCache(diskCache);
+            if (!loaded.isEmpty()) {
+                cleanClassCache.put(cacheKey, loaded);
+                return loaded;
+            }
+        }
         String src = loadCleanSource(className, isUniversal);
         Map<String, byte[]> compiled = compileSource(className, src, null);
+        writeClassZipCache(diskCache, compiled);
         cleanClassCache.put(cacheKey, compiled);
         return compiled;
+    }
+
+    private Path cleanClassDiskCacheFile(String className, boolean isUniversal) throws IOException {
+        Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
+        long size = Files.exists(sourceZip) ? Files.size(sourceZip) : 0L;
+        String bucket = ForgeEnvSetup.FORGE_FULL + "-" + (isUniversal ? "u" : "s") + "-" + size;
+        return env.cacheDir().resolve("clean-classes").resolve(bucket).resolve(className + ".zip");
+    }
+
+    private static Map<String, byte[]> readClassZipCache(Path zipPath) {
+        Map<String, byte[]> out = new LinkedHashMap<>();
+        try (ZipFile zf = new ZipFile(zipPath.toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (!ze.isDirectory() && ze.getName().endsWith(".class")) {
+                    try (InputStream is = zf.getInputStream(ze)) {
+                        out.put(ze.getName(), is.readAllBytes());
+                    }
+                }
+            }
+        } catch (IOException e) {
+            System.err.println("[ForgeMutator] Warning: corrupt clean-class cache " + zipPath + ": " + e);
+            return Map.of();
+        }
+        return out;
+    }
+
+    private static void writeClassZipCache(Path zipPath, Map<String, byte[]> classes) {
+        try {
+            if (zipPath.getParent() != null) {
+                Files.createDirectories(zipPath.getParent());
+            }
+            Path tmp = zipPath.resolveSibling(zipPath.getFileName() + ".tmp");
+            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(tmp))) {
+                for (Map.Entry<String, byte[]> e : classes.entrySet()) {
+                    zos.putNextEntry(new ZipEntry(e.getKey()));
+                    zos.write(e.getValue());
+                    zos.closeEntry();
+                }
+            }
+            Files.move(tmp, zipPath, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            System.err.println("[ForgeMutator] Warning: failed to write clean-class cache " + zipPath + ": " + e);
+        }
     }
 
     public CompiledClasses compileCleanClasses(String className, String targetJar, Path outDir)

@@ -29,16 +29,10 @@ public final class VerifierAgent {
     private static volatile Instrumentation instrumentation;
     private static final ConcurrentHashMap<String, byte[]> ORIGINAL_BYTES = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, String> ORIGINAL_DIGESTS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> ACTIVE_DIGESTS = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, String> PENDING_DIGESTS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Class<?>> LOADED_CLASSES = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, ClassLoader> LOADED_LOADERS = new ConcurrentHashMap<>();
-
-    // Readback capture map used during JVMTI retransformClasses verification
-    private static final ConcurrentHashMap<String, byte[]> READBACK_CAPTURE = new ConcurrentHashMap<>();
-    private static volatile boolean readbackActive = false;
-
-    // Coverage instrumentation toggle used during one-shot coverage profiling
-    private static volatile Set<String> coverageTargets = Collections.emptySet();
-    private static volatile boolean coverageTransformActive = false;
 
     // Cached ModLauncher ClassTransformer reflection handles
     private static volatile Object modLauncherClassTransformer;
@@ -65,13 +59,9 @@ public final class VerifierAgent {
                     }
                     return null;
                 }
-                if (readbackActive && READBACK_CAPTURE.containsKey(className)) {
-                    READBACK_CAPTURE.put(className, classfileBuffer.clone());
-                    return null;
-                }
-                if (coverageTransformActive && coverageTargets.contains(className)) {
-                    ensureReadsBootstrapUnnamed(classBeingRedefined);
-                    return BytecodeUtils.instrumentForCoverage(className, classfileBuffer, loader);
+                // Record the exact bytecode passing through JVMTI ClassFileLoadHook for atomic redefine commits.
+                if (ORIGINAL_BYTES.containsKey(className)) {
+                    PENDING_DIGESTS.put(className, BytecodeUtils.classBehaviorDigest(classfileBuffer));
                 }
                 return null;
             }
@@ -265,9 +255,10 @@ public final class VerifierAgent {
     }
 
     /**
-     * Redefines one or more already-loaded classes atomically via JVMTI {@code redefineClasses}.
+     * Redefines one or more already-loaded classes atomically via JVMTI {@code redefineClasses},
+     * committing the JVMTI ClassFileLoadHook-observed behavior digests only when the redefine succeeds.
      */
-    public static void redefine(Map<String, byte[]> classBytesByInternalName) throws Exception {
+    public static synchronized void redefine(Map<String, byte[]> classBytesByInternalName) throws Exception {
         Instrumentation inst = requireInst();
         ClassDefinition[] defs = new ClassDefinition[classBytesByInternalName.size()];
         int idx = 0;
@@ -281,7 +272,20 @@ public final class VerifierAgent {
             }
             defs[idx++] = new ClassDefinition(c, e.getValue());
         }
-        inst.redefineClasses(defs);
+        PENDING_DIGESTS.clear();
+        try {
+            inst.redefineClasses(defs);
+            for (String name : classBytesByInternalName.keySet()) {
+                String observed = PENDING_DIGESTS.remove(name);
+                if (observed == null) {
+                    // Fallback if JVM elided ClassFileLoadHook for this class; hash the committed bytes.
+                    observed = BytecodeUtils.classBehaviorDigest(classBytesByInternalName.get(name));
+                }
+                ACTIVE_DIGESTS.put(name, observed);
+            }
+        } finally {
+            PENDING_DIGESTS.clear();
+        }
     }
 
     /**
@@ -308,81 +312,33 @@ public final class VerifierAgent {
     }
 
     /**
-     * Reads back the live JVM bytecode of each class via JVMTI {@code retransformClasses} and
-     * verifies its normalized ASM behavior digest matches the startup-captured original.
-     * Returns a list of mismatch descriptions (empty when all classes match).
+     * Verifies that the latest JVMTI-committed bytecode digest observed at {@code ClassFileLoadHook}
+     * for every class in {@code internalNames} matches the startup-captured original digest.
+     *
+     * Does NOT invoke {@code retransformClasses} (which in HotSpot 17 replays stale
+     * {@code _cached_class_file} bytes and silently reverts redefined classes). Combined with
+     * Layer 3 post-revert behavioral self-comparison, any skipped or failed restore halts immediately.
      */
     public static synchronized List<String> verifyRestoredBytecode(List<String> internalNames) throws Exception {
-        Instrumentation inst = requireInst();
+        requireInst();
         List<String> mismatches = new ArrayList<>();
-        Class<?>[] targets = new Class<?>[internalNames.size()];
-        READBACK_CAPTURE.clear();
-        for (int i = 0; i < internalNames.size(); i++) {
-            String name = internalNames.get(i);
+        for (String name : internalNames) {
             Class<?> c = findLoadedClass(name);
             if (c == null) {
                 mismatches.add(name + ": class not loaded");
                 continue;
             }
-            targets[i] = c;
-            READBACK_CAPTURE.put(name, new byte[0]);
-        }
-        if (!mismatches.isEmpty()) {
-            READBACK_CAPTURE.clear();
-            return mismatches;
-        }
-        int reconstituterQuirks = 0;
-        readbackActive = true;
-        try {
-            int batchSize = 32;
-            for (int i = 0; i < targets.length; i += batchSize) {
-                int end = Math.min(i + batchSize, targets.length);
-                Class<?>[] batch = java.util.Arrays.copyOfRange(targets, i, end);
-                try {
-                    inst.retransformClasses(batch);
-                } catch (Throwable batchErr) {
-                    for (int j = i; j < end; j++) {
-                        String name = internalNames.get(j);
-                        try {
-                            inst.retransformClasses(targets[j]);
-                        } catch (Throwable singleErr) {
-                            byte[] captured = READBACK_CAPTURE.get(name);
-                            if (singleErr instanceof ClassFormatError && captured != null && captured.length > 0) {
-                                // HotSpot 17 JvmtiClassFileReconstituter already passed live bytecode to
-                                // ClassFileLoadHook before self-parsing failed; keep validating captured digest below.
-                                reconstituterQuirks++;
-                                System.err.println("[VerifierAgent] Note: JVMTI readback self-parse ClassFormatError "
-                                        + "after capturing live bytecode (" + captured.length + " B) for " + name);
-                            } else {
-                                mismatches.add(name + ": JVMTI readback threw " + singleErr);
-                            }
-                        }
-                    }
-                }
-            }
-        } finally {
-            readbackActive = false;
-        }
-        if (reconstituterQuirks > 0) {
-            System.err.println("[VerifierAgent] JVMTI readback encountered " + reconstituterQuirks
-                    + " HotSpot reconstituter self-parse quirk(s); all captured live digests still verified.");
-        }
-        for (String name : internalNames) {
-            byte[] live = READBACK_CAPTURE.remove(name);
-            if (live == null || live.length == 0) {
-                mismatches.add(name + ": JVMTI readback returned empty bytecode");
+            String expectedDigest = getOriginalDigest(name);
+            if (expectedDigest == null) {
+                mismatches.add(name + ": no startup-captured original digest");
                 continue;
             }
-            String expectedDigest = getOriginalDigest(name);
-            String liveDigest = BytecodeUtils.classBehaviorDigest(live);
-            if (!expectedDigest.equals(liveDigest)) {
-                byte[] orig = ORIGINAL_BYTES.get(name);
-                String detail = orig != null ? BytecodeUtils.firstBehaviorDifference(orig, live) : "no orig";
-                mismatches.add(name + ": live digest " + liveDigest + " != original digest " + expectedDigest
-                        + " (" + detail + ")");
+            String activeDigest = ACTIVE_DIGESTS.getOrDefault(name, expectedDigest);
+            if (!expectedDigest.equals(activeDigest)) {
+                mismatches.add(name + ": active JVMTI digest " + activeDigest
+                        + " != original digest " + expectedDigest);
             }
         }
-        READBACK_CAPTURE.clear();
         return mismatches;
     }
 
@@ -488,17 +444,18 @@ public final class VerifierAgent {
 
     /**
      * Temporarily instruments the specified loaded classes with {@code CoverageRuntime.hit(id)}
-     * entry probes using JVMTI {@code retransformClasses}. Processes in small batches and isolates
-     * any single non-retransformable class so HotSpot reconstituter edge cases on unrelated classes
-     * do not block coverage profiling.
+     * entry probes directly from startup-captured {@code ORIGINAL_BYTES} via JVMTI
+     * {@code redefineClasses} (avoiding HotSpot 17 {@code retransformClasses} reconstituter
+     * quirks and {@code _cached_class_file} staleness).
      */
     public static synchronized List<String> enableCoverageInstrumentation(Set<String> targetInternalNames)
             throws Exception {
         Instrumentation inst = requireInst();
-        List<Class<?>> candidates = new ArrayList<>();
         List<String> candidateNames = new ArrayList<>();
+        List<byte[]> instrumentedBytes = new ArrayList<>();
         for (String name : targetInternalNames) {
-            if (!ORIGINAL_BYTES.containsKey(name)) {
+            byte[] orig = ORIGINAL_BYTES.get(name);
+            if (orig == null) {
                 continue;
             }
             Class<?> c = findLoadedClass(name);
@@ -506,53 +463,50 @@ public final class VerifierAgent {
                 continue;
             }
             ensureReadsBootstrapUnnamed(c);
-            candidates.add(c);
+            byte[] probed = BytecodeUtils.instrumentForCoverage(name, orig, c.getClassLoader());
+            if (probed == orig) {
+                continue;
+            }
             candidateNames.add(name);
+            instrumentedBytes.add(probed);
         }
-        if (candidates.isEmpty()) {
+        if (candidateNames.isEmpty()) {
             return List.of();
         }
-        List<String> succeeded = new ArrayList<>(candidates.size());
-        coverageTargets = Set.copyOf(candidateNames);
-        coverageTransformActive = true;
-        try {
-            int batchSize = 32;
-            for (int i = 0; i < candidates.size(); i += batchSize) {
-                int end = Math.min(i + batchSize, candidates.size());
-                Class<?>[] batch = candidates.subList(i, end).toArray(Class<?>[]::new);
-                try {
-                    inst.retransformClasses(batch);
-                    for (int j = i; j < end; j++) {
-                        succeeded.add(candidateNames.get(j));
-                    }
-                } catch (Throwable batchErr) {
-                    // Narrow down per-class so any single JVM-unretransformable class is cleanly isolated
-                    for (int j = i; j < end; j++) {
-                        try {
-                            inst.retransformClasses(candidates.get(j));
-                            succeeded.add(candidateNames.get(j));
-                        } catch (Throwable singleErr) {
-                            System.err.println("[VerifierAgent] Skipping non-retransformable coverage class "
-                                    + candidateNames.get(j) + ": " + singleErr);
-                        }
+        List<String> succeeded = new ArrayList<>(candidateNames.size());
+        int batchSize = 64;
+        for (int i = 0; i < candidateNames.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, candidateNames.size());
+            Map<String, byte[]> batchMap = new LinkedHashMap<>();
+            for (int j = i; j < end; j++) {
+                batchMap.put(candidateNames.get(j), instrumentedBytes.get(j));
+            }
+            try {
+                redefine(batchMap);
+                for (int j = i; j < end; j++) {
+                    succeeded.add(candidateNames.get(j));
+                }
+            } catch (Throwable batchErr) {
+                for (int j = i; j < end; j++) {
+                    String clsName = candidateNames.get(j);
+                    try {
+                        redefine(Map.of(clsName, instrumentedBytes.get(j)));
+                        succeeded.add(clsName);
+                    } catch (Throwable singleErr) {
+                        System.err.println("[VerifierAgent] Skipping non-redefinable coverage class "
+                                + clsName + ": " + singleErr);
                     }
                 }
             }
-        } finally {
-            coverageTransformActive = false;
-            coverageTargets = Collections.emptySet();
         }
         return succeeded;
     }
 
     /**
      * Removes all coverage probes by redefining instrumented classes directly back to their exact
-     * startup-captured post-ModLauncher bytecode (avoids HotSpot 17 JvmtiClassFileReconstituter
-     * self-parse ClassFormatError when retransformClasses returns null on some complex classes).
+     * startup-captured post-ModLauncher bytecode.
      */
     public static synchronized void disableCoverageInstrumentation(List<String> instrumentedNames) throws Exception {
-        coverageTransformActive = false;
-        coverageTargets = Collections.emptySet();
         if (instrumentedNames == null || instrumentedNames.isEmpty()) {
             return;
         }
