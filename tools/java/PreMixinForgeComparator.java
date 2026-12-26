@@ -581,7 +581,8 @@ public final class PreMixinForgeComparator {
         if (Objects.equals(actualName, expectedName)) return true;
         if (owner.equals(refOwner) && actualName.startsWith(LAMBDA_PREFIX)) {
             String stripped = actualName.substring(LAMBDA_PREFIX.length());
-            return stripped.equals(expectedName) && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$"));
+            return stripped.equals(expectedName)
+                    && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$") || expectedName.startsWith("method_"));
         }
         return false;
     }

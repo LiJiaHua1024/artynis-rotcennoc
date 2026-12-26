@@ -335,10 +335,9 @@ public final class PatchEngine {
                 changed = true;
             }
 
-            // 7. Remove superseded vanilla methods ONLY when all changed_fields in this class were replaced
-            boolean allChangedFieldsReplaced = !cp.changedFields().isEmpty()
-                    && cp.changedFields().stream().allMatch(f -> "replace".equals(f.action()));
-            if (allChangedFieldsReplaced && !cp.supersededVanillaMethods().isEmpty()) {
+            // 7. Remove superseded vanilla methods when no changed_field in this class is conflicting
+            boolean noConflictingChangedFields = cp.changedFields().stream().noneMatch(f -> "conflict".equals(f.action()));
+            if (noConflictingChangedFields && !cp.supersededVanillaMethods().isEmpty()) {
                 Set<String> toRemove = new HashSet<>(cp.supersededVanillaMethods());
                 if (target.methods.removeIf(mn -> toRemove.contains(mn.name + mn.desc))) {
                     changed = true;
@@ -550,17 +549,22 @@ public final class PatchEngine {
         if ("<init>".equals(refName) || "<clinit>".equals(refName)) return refName;
         boolean isLambda = refName.startsWith("lambda$");
         boolean isSyntheticAccess = refName.startsWith("access$");
-        boolean missingInTarget = findMethod(target, refName, refDesc) == null;
+        MethodNode targetExisting = findMethod(target, refName, refDesc);
+        boolean missingInTarget = targetExisting == null;
+        MethodNode helperSrc = findMethod(forge, refName, refDesc);
+        boolean staticMismatchOnSynthetic = !missingInTarget && helperSrc != null
+                && ((targetExisting.access & Opcodes.ACC_STATIC) != (helperSrc.access & Opcodes.ACC_STATIC))
+                && ((targetExisting.access & Opcodes.ACC_SYNTHETIC) != 0 || (helperSrc.access & Opcodes.ACC_SYNTHETIC) != 0);
 
-        if (!isLambda && !missingInTarget) {
+        if (!isLambda && !missingInTarget && !staticMismatchOnSynthetic) {
             return refName;
         }
-        MethodNode helperSrc = findMethod(forge, refName, refDesc);
         if (helperSrc == null) {
             return refName;
         }
 
-        String safeName = (isLambda || (isSyntheticAccess && !missingInTarget)) ? (LAMBDA_PREFIX + refName) : refName;
+        String safeName = (isLambda || staticMismatchOnSynthetic || (isSyntheticAccess && !missingInTarget))
+                ? (LAMBDA_PREFIX + refName) : refName;
         String key = safeName + refDesc;
         if (processedHelpers.add(key) && findMethod(target, safeName, refDesc) == null) {
             MethodNode helperCopy = cloneMethod(helperSrc, safeName);

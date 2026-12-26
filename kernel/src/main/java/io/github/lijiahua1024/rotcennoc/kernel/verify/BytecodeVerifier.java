@@ -265,7 +265,8 @@ public final class BytecodeVerifier {
         if (Objects.equals(actualName, expectedName)) return true;
         if (owner.equals(refOwner) && actualName.startsWith(PatchEngine.LAMBDA_PREFIX)) {
             String stripped = actualName.substring(PatchEngine.LAMBDA_PREFIX.length());
-            return stripped.equals(expectedName) && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$"));
+            return stripped.equals(expectedName)
+                    && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$") || expectedName.startsWith("method_"));
         }
         return false;
     }

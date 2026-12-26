@@ -103,7 +103,7 @@ jobs:
   step2-crossref:
     if: (inputs.mode || 'step2') == 'step2' || inputs.mode == 'full'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -122,7 +122,7 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore MC/Forge/Fabric cache
+      - name: Restore full MC/Forge/Fabric/Top-100 cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -134,28 +134,47 @@ jobs:
             .cache/mc-client-libs
             .cache/mc-natives-linux
             .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
           key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Ensure cache populated (skip mods)
-        run: uv run --project tools python tools/setup_cache.py --skip-mods
+      - name: Ensure cache populated
+        run: uv run --project tools python tools/setup_cache.py
+
+      - name: Regenerate manifest & conflicts with cross-ref fixes
+        run: |
+          uv run --project tools python tools/generate_manifest.py
+          uv run --project tools python tools/verify_manifest.py --require-launch-transforms
 
       - name: Build kernel and patches
         run: ./gradlew --no-daemon :kernel:build :patches:build
 
+      - name: Run BytecodeVerifier + Criterion 1 real Forge diff (regression check)
+        run: |
+          uv run --project tools python tools/verify_bytecode.py --display-mode=headless
+          uv run --project tools python tools/verify_forge_class_diff.py
+
       - name: Run Criterion 2 CrossClassReferenceVerifier (client + server)
         run: uv run --project tools python tools/verify_cross_refs.py --report-only
 
-      - name: Upload Step 2 cross-ref reports (text/JSON only, no jars)
+      - name: Probe Step 3 FML & LootTable details
+        run: uv run --project tools python tools/probe_step3_details.py
+
+      - name: Upload Step 2 reports, regenerated manifest/conflicts, and Step 3 probes (no jars)
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: task05-step2-crossref
           path: |
+            patches/manifest.json
+            patches/conflicts.json
+            .cache/analysis/bytecode_verify.json
+            .cache/analysis/forge_class_diff_*.json
             .cache/analysis/crossref_verify_*.json
-            .cache/probe/crossref_verify_*.txt
+            .cache/probe/*.txt
             .cache/logs/crossref_verify_*.log
           retention-days: 3
 

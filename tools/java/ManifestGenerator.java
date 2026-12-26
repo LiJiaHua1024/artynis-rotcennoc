@@ -1389,6 +1389,54 @@ public final class ManifestGenerator {
                         }
                     }
                 }
+
+                // G4b: Cross-class synthetic helper closure within the patch family (e.g. inner class calling
+                // outer class synthetic access$100 bridge method added by Forge, like WorldSelectionList#access$100).
+                Set<String> familySet = new HashSet<>(family);
+                boolean addedCrossSynth = true;
+                while (addedCrossSynth) {
+                    addedCrossSynth = false;
+                    for (String cls : family) {
+                        ClassRecord cr = data.classes.get(cls);
+                        ClassNode fcn = forgeNodes.get(cls);
+                        if (cr == null || fcn == null || cr.methods.isEmpty()) continue;
+                        List<MethodRecord> snapshot = new ArrayList<>(cr.methods.values());
+                        for (MethodRecord mr : snapshot) {
+                            MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                            if (fmn == null || fmn.instructions == null) continue;
+                            for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                                String refOwner = null, refName = null, refDesc = null;
+                                if (insn instanceof MethodInsnNode mi && !mi.owner.equals(cls) && familySet.contains(mi.owner)) {
+                                    refOwner = mi.owner; refName = mi.name; refDesc = mi.desc;
+                                } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                                    for (Object arg : indy.bsmArgs) {
+                                        if (arg instanceof Handle h && !h.getOwner().equals(cls) && familySet.contains(h.getOwner())) {
+                                            refOwner = h.getOwner(); refName = h.getName(); refDesc = h.getDesc();
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (refOwner == null) continue;
+                                ClassNode targetVcn = vanillaNodes.get(refOwner);
+                                ClassNode targetFcn = forgeNodes.get(refOwner);
+                                if (targetVcn == null || targetFcn == null) continue;
+                                if (isAnonymousClassName(refOwner) && !Objects.equals(targetVcn.superName, targetFcn.superName)) continue;
+                                if (findMethod(targetVcn, refName, refDesc) != null) continue;
+                                MethodNode targetFmn = findMethod(targetFcn, refName, refDesc);
+                                if (targetFmn == null) continue;
+                                String targetSig = refName + refDesc;
+                                ClassRecord targetCr = data.classes.computeIfAbsent(refOwner, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                if (!targetCr.methods.containsKey(targetSig)) {
+                                    String iName = srgToInter.mapMethodName(refOwner, refName, refDesc);
+                                    String iDesc = srgToInter.mapMethodDesc(refDesc);
+                                    targetCr.methods.put(targetSig,
+                                            new MethodRecord(refOwner, targetCr.inter, refName, iName, refDesc, iDesc, methodKind(targetFmn), true));
+                                    addedCrossSynth = true;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         return data;
@@ -1445,6 +1493,24 @@ public final class ManifestGenerator {
             }
         }
         return false;
+    }
+
+    static String findReferencedMethod(MethodNode mn, Set<String> targetMojSigs) {
+        if (mn == null || mn.instructions == null || targetMojSigs.isEmpty()) return null;
+        for (AbstractInsnNode i = mn.instructions.getFirst(); i != null; i = i.getNext()) {
+            if (i instanceof MethodInsnNode mi) {
+                String key = mi.owner + "#" + mi.name + mi.desc;
+                if (targetMojSigs.contains(key)) return key;
+            } else if (i instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                for (Object arg : indy.bsmArgs) {
+                    if (arg instanceof Handle h) {
+                        String key = h.getOwner() + "#" + h.getName() + h.getDesc();
+                        if (targetMojSigs.contains(key)) return key;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     static boolean methodReferencesAnySameClassMethod(MethodNode mn, String owner, Set<String> targetSigs) {
@@ -3065,15 +3131,47 @@ public final class ManifestGenerator {
             ce.active = anyNonRender;
         }
 
-        // 4a) Field-type-change coupling check (same-class and cross-class, fixed-point):
-        boolean fieldCoupledMore = true;
-        while (fieldCoupledMore) {
-            fieldCoupledMore = false;
+        // Cache ClassNodes for coupling passes (4a-4e)
+        Map<String, ClassNode> vanillaNodeCache = new HashMap<>();
+        Map<String, ClassNode> forgeNodeCache = new HashMap<>();
+        for (ClassRecord cr : data.classes.values()) {
+            byte[] vb = vanillaBytes.get(cr.moj);
+            if (vb != null) vanillaNodeCache.put(cr.moj, readClassNode(vb));
+            byte[] fb = forgeBytes.get(cr.moj);
+            if (fb != null) forgeNodeCache.put(cr.moj, readClassNode(fb));
+        }
+
+        // Collect all modified vanilla methods whose ACC_STATIC changed between vanilla and Forge
+        Map<String, MethodRecord> staticChangedMethods = new LinkedHashMap<>();
+        Map<String, Boolean> staticChangedIsPrivate = new HashMap<>();
+        for (ClassRecord cr : data.classes.values()) {
+            ClassNode vcn = vanillaNodeCache.get(cr.moj);
+            ClassNode fcn = forgeNodeCache.get(cr.moj);
+            if (vcn == null || fcn == null) continue;
+            for (MethodRecord mr : cr.methods.values()) {
+                if (mr.isAdded) continue;
+                MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
+                MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                if (vmn != null && fmn != null
+                        && ((vmn.access & Opcodes.ACC_STATIC) != (fmn.access & Opcodes.ACC_STATIC))) {
+                    String mojKey = cr.moj + "#" + mr.srgName + mr.mojDesc;
+                    staticChangedMethods.put(mojKey, mr);
+                    staticChangedIsPrivate.put(mojKey, (vmn.access & Opcodes.ACC_PRIVATE) != 0);
+                }
+            }
+        }
+
+        // Fixed-point coupling across 4a (changed fields), 4b (cross-class conflicting added methods),
+        // 4c (anonymous val$ fields), and 4d (ACC_STATIC modifier changes)
+        boolean anyCoupled = true;
+        while (anyCoupled) {
+            anyCoupled = false;
+
+            // 4a) Field-type-change coupling check (same-class and cross-class)
             for (ClassRecord cr : data.classes.values()) {
                 if (cr.changedFields.isEmpty()) continue;
-                byte[] vb = vanillaBytes.get(cr.moj);
-                if (vb == null) continue;
-                ClassNode vcn = readClassNode(vb);
+                ClassNode vcn = vanillaNodeCache.get(cr.moj);
+                if (vcn == null) continue;
                 boolean classHasConflictingChangedField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
                 for (FieldRecord fr : cr.changedFields.values()) {
                     if ("conflict".equals(fr.action)) continue;
@@ -3095,9 +3193,8 @@ public final class ManifestGenerator {
                         couplingReason = "Co-occurs in " + cr.moj + " with another conflicting changed_field sharing superseded vanilla ctor/method";
                     } else {
                         for (ClassRecord otherCr : data.classes.values()) {
-                            byte[] ovb = vanillaBytes.get(otherCr.moj);
-                            if (ovb == null) continue;
-                            ClassNode ovcn = readClassNode(ovb);
+                            ClassNode ovcn = vanillaNodeCache.get(otherCr.moj);
+                            if (ovcn == null) continue;
                             for (MethodRecord mr : otherCr.methods.values()) {
                                 if (mr.isAdded) continue;
                                 ConflictEntry ce = conflicts.get(mr.interKey());
@@ -3115,12 +3212,10 @@ public final class ManifestGenerator {
 
                     if (couplingReason != null) {
                         fr.action = "conflict";
-                        fieldCoupledMore = true;
+                        anyCoupled = true;
                         for (ClassRecord otherCr : data.classes.values()) {
-                            byte[] ovb = vanillaBytes.get(otherCr.moj);
-                            byte[] ofb = forgeBytes.get(otherCr.moj);
-                            ClassNode ovcn = ovb != null ? readClassNode(ovb) : null;
-                            ClassNode ofcn = ofb != null ? readClassNode(ofb) : null;
+                            ClassNode ovcn = vanillaNodeCache.get(otherCr.moj);
+                            ClassNode ofcn = forgeNodeCache.get(otherCr.moj);
                             for (MethodRecord mr : otherCr.methods.values()) {
                                 boolean coupled = false;
                                 if (!mr.isAdded && ovcn != null) {
@@ -3149,65 +3244,190 @@ public final class ManifestGenerator {
                     }
                 }
             }
-        }
 
-        // 4b) Added-method collision coupling check: if a Forge-added method (e.g. TagFile.remove) is marked conflict,
-        // couple any method in the same class whose Forge bytecode directly references that skipped added method
-        // (or references a constructor/method that calls it, fixed-point loop), so no broken call remains.
-        boolean coupledMore = true;
-        while (coupledMore) {
-            coupledMore = false;
+            // 4b) Cross-class added-method collision coupling check: if ANY Forge-added method (e.g.
+            // PotionBrewing$Mix.<init>(4) or TagFile.remove) is marked conflict and skipped, couple ANY
+            // method in ANY class whose Forge bytecode calls that skipped added method so no NoSuchMethodError remains.
+            Set<String> skippedAddedGlobal = new LinkedHashSet<>();
             for (ClassRecord cr : data.classes.values()) {
-                byte[] fb = forgeBytes.get(cr.moj);
-                if (fb == null) continue;
-                ClassNode fcn = readClassNode(fb);
-                Set<String> skippedAddedSigs = new HashSet<>();
                 for (MethodRecord mr : cr.methods.values()) {
                     ConflictEntry ce = conflicts.get(mr.interKey());
                     if (mr.isAdded && ce != null && ce.active) {
-                        skippedAddedSigs.add(mr.srgName + mr.mojDesc);
+                        skippedAddedGlobal.add(cr.moj + "#" + mr.srgName + mr.mojDesc);
                     }
                 }
-                if (skippedAddedSigs.isEmpty()) continue;
+            }
+            if (!skippedAddedGlobal.isEmpty()) {
+                for (ClassRecord otherCr : data.classes.values()) {
+                    ClassNode fcn = forgeNodeCache.get(otherCr.moj);
+                    if (fcn == null) continue;
+                    for (MethodRecord mr : otherCr.methods.values()) {
+                        ConflictEntry existingCe = conflicts.get(mr.interKey());
+                        if (existingCe != null && existingCe.active) continue;
+                        MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                        String hit = findReferencedMethod(fmn, skippedAddedGlobal);
+                        if (hit != null) {
+                            ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                                    k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                            ce.sources.add(new ConflictSource(
+                                    "artynis:method_coupling", false, "method_coupling", "ADDED_METHOD_REF",
+                                    hit, "References conflicting Forge-added method " + hit
+                            ));
+                            ce.renderOnly = false;
+                            ce.active = true;
+                            anyCoupled = true;
+                        }
+                    }
+                }
+            }
+
+            // 4c) Anonymous-class val$ coupling check
+            for (ClassRecord cr : data.classes.values()) {
+                if (!isAnonymousClassName(cr.moj)) continue;
+                boolean anyActiveConflict = cr.methods.values().stream()
+                        .anyMatch(mr -> { ConflictEntry ce = conflicts.get(mr.interKey()); return ce != null && ce.active; });
+                if (!anyActiveConflict) continue;
+                boolean hasValField = cr.addedFields.values().stream().anyMatch(f -> f.srgName.startsWith("val$"));
+                if (!hasValField) continue;
                 for (MethodRecord mr : cr.methods.values()) {
                     ConflictEntry existingCe = conflicts.get(mr.interKey());
                     if (existingCe != null && existingCe.active) continue;
-                    MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
-                    if (fmn != null && methodReferencesAnySameClassMethod(fmn, cr.moj, skippedAddedSigs)) {
-                        ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
-                                k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                    ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                            k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                    ce.sources.add(new ConflictSource(
+                            "artynis:anon_val_coupling", false, "anon_val_coupling", "ANON_VAL_FIELD",
+                            cr.moj, "Anonymous class shares captured val$ fields with conflicting method"
+                    ));
+                    ce.renderOnly = false;
+                    ce.active = true;
+                    anyCoupled = true;
+                }
+            }
+
+            // 4d) ACC_STATIC modifier-change coupling check (e.g. AbstractFurnaceBlockEntity.canBurn/burn changed
+            // static->instance in Forge while conflicting serverTick stays vanilla and invokes them with INVOKESTATIC).
+            for (Map.Entry<String, MethodRecord> se : staticChangedMethods.entrySet()) {
+                String targetMojKey = se.getKey();
+                MethodRecord targetMr = se.getValue();
+                Set<String> singleTarget = Set.of(targetMojKey);
+                ConflictEntry targetCe = conflicts.get(targetMr.interKey());
+                boolean targetActiveConflict = targetCe != null && targetCe.active;
+
+                if (!targetActiveConflict) {
+                    boolean isPriv = staticChangedIsPrivate.getOrDefault(targetMojKey, false);
+                    String topPrefix = targetMr.mojOwner.contains("$")
+                            ? targetMr.mojOwner.substring(0, targetMr.mojOwner.indexOf('$')) : targetMr.mojOwner;
+                    Collection<String> candidateCallers = isPriv
+                            ? vanillaBytes.keySet().stream().filter(c -> c.equals(topPrefix) || c.startsWith(topPrefix + "$")).toList()
+                            : vanillaBytes.keySet();
+                    String keptVanillaCaller = null;
+                    for (String callerCls : candidateCallers) {
+                        ClassNode cvcn = vanillaNodeCache.computeIfAbsent(callerCls, c -> readClassNode(vanillaBytes.get(c)));
+                        if (cvcn == null) continue;
+                        ClassRecord callerCr = data.classes.get(callerCls);
+                        for (MethodNode cvmn : cvcn.methods) {
+                            MethodRecord callerMr = callerCr != null ? callerCr.methods.get(cvmn.name + cvmn.desc) : null;
+                            boolean callerKeptVanilla = (callerMr == null);
+                            if (!callerKeptVanilla) {
+                                ConflictEntry callerCe = conflicts.get(callerMr.interKey());
+                                callerKeptVanilla = (callerCe != null && callerCe.active);
+                            }
+                            if (!callerKeptVanilla) continue;
+                            if (findReferencedMethod(cvmn, singleTarget) != null) {
+                                keptVanillaCaller = callerCls + "#" + cvmn.name + cvmn.desc;
+                                break;
+                            }
+                        }
+                        if (keptVanillaCaller != null) break;
+                    }
+                    if (keptVanillaCaller != null) {
+                        ConflictEntry ce = conflicts.computeIfAbsent(targetMr.interKey(),
+                                k -> new ConflictEntry(targetMr.mojOwner, targetMr.interOwner, targetMr.srgName, targetMr.interName, targetMr.mojDesc, targetMr.interDesc));
                         ce.sources.add(new ConflictSource(
-                                "artynis:method_coupling", false, "method_coupling", "ADDED_METHOD_REF",
-                                cr.moj, "References conflicting Forge-added method in " + cr.moj + ": " + skippedAddedSigs
+                                "artynis:static_modifier_coupling", false, "static_modifier_coupling", "ACC_STATIC",
+                                keptVanillaCaller,
+                                "Forge changed ACC_STATIC on " + targetMojKey + " while kept-vanilla caller " + keptVanillaCaller + " invokes it with vanilla staticness"
                         ));
                         ce.renderOnly = false;
                         ce.active = true;
-                        coupledMore = true;
+                        anyCoupled = true;
+                    }
+                } else {
+                    // Reverse check: target stays vanilla staticness, so any replace/add method invoking it with Forge staticness must also be conflict
+                    for (ClassRecord callerCr : data.classes.values()) {
+                        ClassNode cfcn = forgeNodeCache.get(callerCr.moj);
+                        if (cfcn == null) continue;
+                        for (MethodRecord callerMr : callerCr.methods.values()) {
+                            ConflictEntry cCe = conflicts.get(callerMr.interKey());
+                            if (cCe != null && cCe.active) continue;
+                            MethodNode cfmn = findMethod(cfcn, callerMr.srgName, callerMr.mojDesc);
+                            if (findReferencedMethod(cfmn, singleTarget) != null) {
+                                ConflictEntry ce = conflicts.computeIfAbsent(callerMr.interKey(),
+                                        k -> new ConflictEntry(callerMr.mojOwner, callerMr.interOwner, callerMr.srgName, callerMr.interName, callerMr.mojDesc, callerMr.interDesc));
+                                ce.sources.add(new ConflictSource(
+                                        "artynis:static_modifier_coupling", false, "static_modifier_coupling", "ACC_STATIC",
+                                        targetMojKey,
+                                        "Calls " + targetMojKey + " with Forge ACC_STATIC while target keeps vanilla ACC_STATIC due to conflict"
+                                ));
+                                ce.renderOnly = false;
+                                ce.active = true;
+                                anyCoupled = true;
+                            }
+                        }
                     }
                 }
             }
         }
 
-        // 4c) Anonymous-class val$ coupling check: if an anonymous class had methods pulled into conflict
-        // (e.g. ShaderInstance$1.method_34233), also couple its <init> so vanilla <init> stays matched with vanilla fields.
+        // 4e) Dead vanilla private synthetic lambdas calling active superseded_vanilla_methods
+        // (e.g. LootDataManager#method_51195 replaced by Forge's lambda$scheduleElementParse$4 while LootDataType#method_51204 was superseded).
+        Set<String> activeSupersededMojTargets = new HashSet<>();
         for (ClassRecord cr : data.classes.values()) {
-            if (!isAnonymousClassName(cr.moj)) continue;
-            boolean anyActiveConflict = cr.methods.values().stream()
-                    .anyMatch(mr -> { ConflictEntry ce = conflicts.get(mr.interKey()); return ce != null && ce.active; });
-            if (!anyActiveConflict) continue;
-            boolean hasValField = cr.addedFields.values().stream().anyMatch(f -> f.srgName.startsWith("val$"));
-            if (!hasValField) continue;
-            for (MethodRecord mr : cr.methods.values()) {
-                ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
-                        k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
-                if (ce.sources.stream().noneMatch(s -> "anon_val_coupling".equals(s.source))) {
-                    ce.sources.add(new ConflictSource(
-                            "artynis:anon_val_coupling", false, "anon_val_coupling", "ANON_VAL_FIELD",
-                            cr.moj, "Anonymous class shares captured val$ fields with conflicting method"
-                    ));
+            if (cr.removedVanillaMethodsForChangedFields.isEmpty()) continue;
+            boolean hasConflictField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
+            if (hasConflictField) continue;
+            ClassNode vcn = vanillaNodeCache.get(cr.moj);
+            if (vcn == null) continue;
+            for (MethodNode vmn : vcn.methods) {
+                String iSig = srgToInter.mapMethodName(cr.moj, vmn.name, vmn.desc) + srgToInter.mapMethodDesc(vmn.desc);
+                if (cr.removedVanillaMethodsForChangedFields.contains(iSig)) {
+                    activeSupersededMojTargets.add(cr.moj + "#" + vmn.name + vmn.desc);
                 }
-                ce.renderOnly = false;
-                ce.active = true;
+            }
+        }
+        if (!activeSupersededMojTargets.isEmpty()) {
+            for (ClassRecord cr : data.classes.values()) {
+                boolean hasConflictField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
+                if (hasConflictField) continue;
+                ClassNode vcn = vanillaNodeCache.get(cr.moj);
+                ClassNode fcn = forgeNodeCache.get(cr.moj);
+                if (vcn == null || fcn == null) continue;
+                for (MethodNode vmn : vcn.methods) {
+                    int privSynth = Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC;
+                    if ((vmn.access & privSynth) != privSynth) continue;
+                    if (findMethod(fcn, vmn.name, vmn.desc) != null) continue;
+                    if (findReferencedMethod(vmn, activeSupersededMojTargets) == null) continue;
+                    // Verify no kept-vanilla method in the same class still calls this dead lambda
+                    Set<String> selfSig = Set.of(cr.moj + "#" + vmn.name + vmn.desc);
+                    boolean stillUsedByKeptVanilla = false;
+                    for (MethodNode otherVmn : vcn.methods) {
+                        if (otherVmn == vmn) continue;
+                        MethodRecord omr = cr.methods.get(otherVmn.name + otherVmn.desc);
+                        boolean keptVanilla = (omr == null);
+                        if (!keptVanilla) {
+                            ConflictEntry oce = conflicts.get(omr.interKey());
+                            keptVanilla = (oce != null && oce.active);
+                        }
+                        if (keptVanilla && findReferencedMethod(otherVmn, selfSig) != null) {
+                            stillUsedByKeptVanilla = true;
+                            break;
+                        }
+                    }
+                    if (!stillUsedByKeptVanilla) {
+                        String iSig = srgToInter.mapMethodName(cr.moj, vmn.name, vmn.desc) + srgToInter.mapMethodDesc(vmn.desc);
+                        cr.removedVanillaMethodsForChangedFields.add(iSig);
+                    }
+                }
             }
         }
 
