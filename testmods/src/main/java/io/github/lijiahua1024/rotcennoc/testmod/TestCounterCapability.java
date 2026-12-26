@@ -71,6 +71,9 @@ public final class TestCounterCapability {
 
         @Override
         public void deserializeNBT(CompoundTag nbt) {
+            if (nbt != null && nbt.getBoolean("throw_on_load")) {
+                throw new IllegalStateException("verifier_cap_load_boom");
+            }
             if (nbt != null && nbt.contains("counter")) {
                 backend.setValue(nbt.getInt("counter"));
             }

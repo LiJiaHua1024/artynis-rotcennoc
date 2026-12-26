@@ -60,6 +60,9 @@ public final class TestNetwork {
         }
 
         public static void handle(PingPacket msg, Supplier<NetworkEvent.Context> ctxSupplier) {
+            if ("THROW_SYNC".equals(msg.text)) {
+                throw new IllegalStateException("verifier_payload_boom");
+            }
             NetworkEvent.Context ctx = ctxSupplier.get();
             ctx.enqueueWork(() -> {
                 ServerPlayer sender = ctx.getSender();

@@ -256,6 +256,10 @@ public final class VerifierSuiteMain {
         boolean passed = zeroDiff == runs && failures.isEmpty();
         System.out.printf(Locale.ROOT, "[Determinism] Result: %d/%d zero-diff (mean boot1=%.0fms, mean boot2=%.0fms)%n",
                 zeroDiff, runs, meanB1, meanB2);
+        for (String s : scenarios) {
+            System.out.printf(Locale.ROOT, "[Determinism]   %-32s mean=%7.2fms  max=%7.2fms%n",
+                    s, meanScen.getOrDefault(s, 0.0), maxScen.getOrDefault(s, 0.0));
+        }
         return new DeterminismReport(passed, runs, zeroDiff, meanB1, meanB2, meanScen, maxScen, failures);
     }
 

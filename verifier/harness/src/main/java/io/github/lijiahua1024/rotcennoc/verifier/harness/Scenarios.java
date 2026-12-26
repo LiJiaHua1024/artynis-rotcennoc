@@ -27,9 +27,12 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.inventory.AnvilMenu;
@@ -209,7 +212,7 @@ public final class Scenarios {
         MinecraftForge.EVENT_BUS.addListener(damageListener);
         List<Pig> spawned = new ArrayList<>();
         try {
-            String[] cases = {"modify_both", "cancel_hurt", "zero_hurt", "cancel_damage"};
+            String[] cases = {"modify_both", "cancel_hurt", "zero_hurt", "cancel_damage", "armored_resistance"};
             for (int i = 0; i < cases.length; i++) {
                 String c = cases[i];
                 Pig pig = EntityType.PIG.create(level);
@@ -220,6 +223,12 @@ public final class Scenarios {
                 pig.setXRot(0.0f);
                 if ("modify_both".equals(c)) {
                     pig.setAbsorptionAmount(1.0f);
+                } else if ("armored_resistance".equals(c)) {
+                    var armorAttr = pig.getAttribute(Attributes.ARMOR);
+                    if (armorAttr != null) {
+                        armorAttr.setBaseValue(10.0);
+                    }
+                    pig.addEffect(new MobEffectInstance(MobEffects.DAMAGE_RESISTANCE, 200, 1));
                 }
                 level.addFreshEntity(pig);
                 spawned.add(pig);
@@ -227,7 +236,9 @@ public final class Scenarios {
                 activeUuid[0] = pig.getUUID();
                 mode[0] = c;
                 pig.invulnerableTime = 0;
-                boolean returned = pig.hurt(level.damageSources().generic(), 4.0f);
+                boolean returned = "armored_resistance".equals(c)
+                        ? pig.hurt(level.damageSources().cactus(), 10.0f)
+                        : pig.hurt(level.damageSources().generic(), 4.0f);
 
                 JsonObject ret = new JsonObject();
                 ret.addProperty("case", c);
@@ -836,7 +847,7 @@ public final class Scenarios {
         TestHooks.reset();
         TestHooks.setSink((hookName, fields) -> ctx.recordEvent(hookName, NbtJson.fromMap(fields)));
         try {
-            Object[][] pings = {{1, "alpha"}, {2, "beta"}};
+            Object[][] pings = {{1, "alpha"}, {2, "beta"}, {3, "THROW_SYNC"}};
             for (Object[] ping : pings) {
                 int seq = (Integer) ping[0];
                 String text = (String) ping[1];
@@ -849,7 +860,15 @@ public final class Scenarios {
                 inData.addProperty("text", text);
                 ctx.recordPacket("ServerboundCustomPayloadPacket", inData);
 
-                player.connection.handleCustomPayload(inbound);
+                JsonObject ret = new JsonObject();
+                ret.addProperty("seq", seq);
+                try {
+                    player.connection.handleCustomPayload(inbound);
+                    ret.add("thrown", JsonNull.INSTANCE);
+                } catch (RuntimeException ex) {
+                    ret.addProperty("thrown", ex.getClass().getName() + ":" + ex.getMessage());
+                }
+                ctx.recordReturn("ServerGamePacketListenerImpl.handleCustomPayload", ret);
             }
         } finally {
             TestHooks.reset();
@@ -993,6 +1012,25 @@ public final class Scenarios {
             post.add("fullNbt", JsonNull.INSTANCE);
         }
         ctx.recordBlockNbt("TestBlockEntity", post);
+
+        // Verify capability deserialization exceptions propagate instead of being silently swallowed.
+        TestBlockEntity probe = new TestBlockEntity(S09_BE_POS.above(), TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState());
+        CompoundTag corruptTag = new CompoundTag();
+        CompoundTag forgeCaps = new CompoundTag();
+        CompoundTag capEntry = new CompoundTag();
+        capEntry.putBoolean("throw_on_load", true);
+        forgeCaps.put(TestMod.BLOCK_ENTITY_CAP_KEY.toString(), capEntry);
+        corruptTag.put("ForgeCaps", forgeCaps);
+
+        JsonObject excRec = new JsonObject();
+        excRec.addProperty("phase", "post_reload");
+        try {
+            probe.load(corruptTag);
+            excRec.add("thrown", JsonNull.INSTANCE);
+        } catch (RuntimeException ex) {
+            excRec.addProperty("thrown", ex.getClass().getName() + ":" + ex.getMessage());
+        }
+        ctx.recordReturn("BlockEntity.loadCorruptCaps", excRec);
     }
 
     // -------------------------------------------------------------------------

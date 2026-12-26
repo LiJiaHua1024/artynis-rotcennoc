@@ -50,3 +50,23 @@ CompareMain <scenarios.txt> <forge-dir> <actual-dir> <rules.json> <report.json>
 - `IGNORE` 只用于没有这种关系的内容，例如真实时间。字段仍必须存在，类型也必须相同。
 - 规则要写明类别、名称、字段和理由，不能忽略整条记录。`path` 里的 `*` 匹配一层。
 - 能通过固定种子消除的差别，就不要写规则。
+
+## 客户端扩展预留
+
+记录格式 1 已为后续客户端校验留出位置，无需修改核心比较程序：
+
+- `header.side`：服务端使用 `forge-server` / `actual-server`，客户端使用 `forge-client` / `actual-client`。
+- `entry.ch`：服务端使用 `server`、`network`、`async`，客户端可增加 `client`、`render` 频道。
+- `entry.kind`：服务端使用 `event`、`return`、`registry`、`block_nbt`、`entity_nbt`、`item_nbt`、`packet`、`log`，客户端可扩展 `screen`、`mixin_audit`、`screenshot` 等类别。
+
+## 一条命令全量自检
+
+在仓库根目录设 `JAVA_HOME` 为 JDK 17 后运行：
+
+```powershell
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
+.\gradlew.bat --no-daemon :verifier:verifyAll
+```
+
+该命令依次执行全部单元测试、20 次连续真 Forge 对拍、全部单处补丁撤回检验、36 项盲测对抗改坏版本检验以及 100 次真实记录随机扰动校验。
+

@@ -29,6 +29,6 @@ tasks.register('verifyAll', JavaExec) {
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
     args 'verify-all',
             (project.findProperty('verifierRuns') ?: '20').toString(),
-            (project.findProperty('verifierParallel') ?: '3').toString()
+            (project.findProperty('verifierParallel') ?: '2').toString()
     systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
 }

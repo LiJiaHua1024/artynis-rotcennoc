@@ -1,0 +1,644 @@
+[
+  {
+    "id": "A01_anvil_change_missing",
+    "scenario": "s06_anvil_menu",
+    "category": "event_missing",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Removes ForgeHooks.onAnvilChange in AnvilMenu.m_6640_ so AnvilUpdateEvent never fires while vanilla anvil repairs and renames still succeed normally.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;",
+        "replaceWith": "         // removed onAnvilChange"
+      }
+    ]
+  },
+  {
+    "id": "A02_crop_grow_post_missing",
+    "scenario": "s10_crop_random_tick",
+    "category": "event_missing",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Omits ForgeHooks.onCropsGrowPost in CropBlock.m_213898_ so CropGrowEvent.Pre still fires and the crop age increments identically, hiding the missing Post event.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, p_221050_);",
+        "replaceWith": "               // removed onCropsGrowPost"
+      }
+    ]
+  },
+  {
+    "id": "A03_custom_payload_missing",
+    "scenario": "s07_custom_payload_network",
+    "category": "event_missing",
+    "targetJar": "server",
+    "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+    "description": "Removes NetworkHooks.onCustomPayload in ServerGamePacketListenerImpl.m_7423_, reverting to vanilla's silent no-op handler with no error or WARN log.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.network.NetworkHooks.onCustomPayload(p_9860_, this.f_9742_);",
+        "replaceWith": "      // removed onCustomPayload"
+      }
+    ]
+  },
+  {
+    "id": "A04_block_break_event_double",
+    "scenario": "s02_destroy_block",
+    "category": "event_double",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Invokes ForgeHooks.onBlockBreakEvent twice in ServerPlayerGameMode.m_9280_ and uses the second return value so final block state, drops, and XP appear identical while BreakEvent fires twice.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      int exp = net.minecraftforge.common.ForgeHooks.onBlockBreakEvent(f_9244_, f_9247_, f_9245_, p_9281_);",
+        "replaceWith": "      net.minecraftforge.common.ForgeHooks.onBlockBreakEvent(f_9244_, f_9247_, f_9245_, p_9281_); int exp = net.minecraftforge.common.ForgeHooks.onBlockBreakEvent(f_9244_, f_9247_, f_9245_, p_9281_);"
+      }
+    ]
+  },
+  {
+    "id": "A05_explosion_detonate_double",
+    "scenario": "s04_explosion",
+    "category": "event_double",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Fires ForgeEventFactory.onExplosionDetonate twice in Explosion.m_46061_, leaving crater geometry and damage unchanged under idempotent listeners while duplicating the event.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.event.ForgeEventFactory.onExplosionDetonate(this.f_46012_, this, list, f2);",
+        "replaceWith": "      net.minecraftforge.event.ForgeEventFactory.onExplosionDetonate(this.f_46012_, this, list, f2); net.minecraftforge.event.ForgeEventFactory.onExplosionDetonate(this.f_46012_, this, list, f2);"
+      }
+    ]
+  },
+  {
+    "id": "A06_command_event_double",
+    "scenario": "s05_commands",
+    "category": "event_double",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Posts an extra CommandEvent in Commands.m_242674_ immediately before the real event check so command execution and return code stay identical while listeners fire twice.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            net.minecraftforge.event.CommandEvent event = new net.minecraftforge.event.CommandEvent(p_242844_);",
+        "replaceWith": "            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.event.CommandEvent(p_242844_)); net.minecraftforge.event.CommandEvent event = new net.minecraftforge.event.CommandEvent(p_242844_);"
+      }
+    ]
+  },
+  {
+    "id": "A07_mine_block_after_remove_block",
+    "scenario": "s02_destroy_block",
+    "category": "order_swapped",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Moves removeBlock before itemstack.m_41686_ and onPlayerDestroyItem in ServerPlayerGameMode.m_9280_, keeping final block/tool states and event sets identical while reversing tool-damage vs block-removal order.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               boolean flag = removeBlock(p_9281_, flag1);",
+        "replaceWith": "               // moved removeBlock before mineBlock"
+      },
+      {
+        "type": "replace",
+        "find": "               itemstack.m_41686_(this.f_9244_, blockstate, p_9281_, this.f_9245_);",
+        "replaceWith": "               boolean flag = removeBlock(p_9281_, flag1); itemstack.m_41686_(this.f_9244_, blockstate, p_9281_, this.f_9245_);"
+      }
+    ]
+  },
+  {
+    "id": "A08_crop_post_before_setblock",
+    "scenario": "s10_crop_random_tick",
+    "category": "order_swapped",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Calls ForgeHooks.onCropsGrowPost before updating the blockstate in CropBlock.m_213898_ so Pre->Post event order and final crop age still match while Post listeners observe the stale pre-growth blockstate.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, p_221050_);",
+        "replaceWith": "               // moved onCropsGrowPost before setBlock"
+      },
+      {
+        "type": "replace",
+        "find": "               p_221051_.m_7731_(p_221052_, this.m_52289_(i + 1), 2);",
+        "replaceWith": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, p_221050_); p_221051_.m_7731_(p_221052_, this.m_52289_(i + 1), 2);"
+      }
+    ]
+  },
+  {
+    "id": "A09_explosion_detonate_before_add_blocks",
+    "scenario": "s04_explosion",
+    "category": "order_swapped",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Moves this.f_46020_.addAll(set) after ForgeEventFactory.onExplosionDetonate in Explosion.m_46061_, so the final destroyed blocks remain identical while Detonate listeners observe an empty affected-blocks list.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_46020_.addAll(set);",
+        "replaceWith": "      // moved addAll after onExplosionDetonate"
+      },
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.event.ForgeEventFactory.onExplosionDetonate(this.f_46012_, this, list, f2);",
+        "replaceWith": "      net.minecraftforge.event.ForgeEventFactory.onExplosionDetonate(this.f_46012_, this, list, f2); this.f_46020_.addAll(set);"
+      }
+    ]
+  },
+  {
+    "id": "A10_destroy_item_wrong_hand",
+    "scenario": "s02_destroy_block",
+    "category": "wrong_param",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Passes InteractionHand.OFF_HAND instead of MAIN_HAND to ForgeEventFactory.onPlayerDestroyItem in ServerPlayerGameMode.m_9280_, keeping event firing and item destruction identical except for the hand parameter.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  net.minecraftforge.event.ForgeEventFactory.onPlayerDestroyItem(this.f_9245_, itemstack1, InteractionHand.MAIN_HAND);",
+        "replaceWith": "                  net.minecraftforge.event.ForgeEventFactory.onPlayerDestroyItem(this.f_9245_, itemstack1, InteractionHand.OFF_HAND);"
+      }
+    ]
+  },
+  {
+    "id": "A11_anvil_change_cost_off_by_one",
+    "scenario": "s06_anvil_menu",
+    "category": "wrong_param",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Passes j + 1 instead of j as baseCost to ForgeHooks.onAnvilChange in AnvilMenu.m_6640_, leaving vanilla anvil outputs and costs unchanged while shifting the event's initial cost parameter by one.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;",
+        "replaceWith": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j + 1, this.f_39771_)) return;"
+      }
+    ]
+  },
+  {
+    "id": "A12_crop_grow_post_wrong_original_state",
+    "scenario": "s10_crop_random_tick",
+    "category": "wrong_param",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Passes the post-growth BlockState this.m_52289_(i + 1) instead of pre-growth p_221050_ to ForgeHooks.onCropsGrowPost in CropBlock.m_213898_, leaving world state, event counts, and event.getState() identical while corrupting CropGrowEvent.Post.getOriginalState().",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, p_221050_);",
+        "replaceWith": "               net.minecraftforge.common.ForgeHooks.onCropsGrowPost(p_221051_, p_221052_, this.m_52289_(i + 1));"
+      }
+    ]
+  },
+  {
+    "id": "A13_living_hurt_amount_ignored",
+    "scenario": "s01_living_hurt",
+    "category": "damage_ignored",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Fires ForgeHooks.onLivingHurt and honors cancellation (<= 0) in LivingEntity.m_6475_ but discards positive modified damage amounts so original p_21241_ is applied instead.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);",
+        "replaceWith": "         if (net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_) <= 0) return;"
+      }
+    ]
+  },
+  {
+    "id": "A14_living_damage_amount_ignored",
+    "scenario": "s01_living_hurt",
+    "category": "damage_ignored",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Calls ForgeHooks.onLivingDamage in LivingEntity.m_6475_ without assigning the returned float back to f1, so LivingHurtEvent works and LivingDamageEvent fires but damage edits in LivingDamageEvent do not take effect.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         f1 = net.minecraftforge.common.ForgeHooks.onLivingDamage(this, p_21240_, f1);",
+        "replaceWith": "         net.minecraftforge.common.ForgeHooks.onLivingDamage(this, p_21240_, f1);"
+      }
+    ]
+  },
+  {
+    "id": "A15_explosion_damage_ignored",
+    "scenario": "s04_explosion",
+    "category": "damage_ignored",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Suppresses entity.m_6469_ in Explosion.m_46061_ while keeping ExplosionEvent.Detonate, block destruction, and entity knockback intact so explosion damage never takes effect.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  entity.m_6469_(this.m_46077_(), (float)((int)((d10 * d10 + d10) / 2.0D * 7.0D * (double)f2 + 1.0D)));",
+        "replaceWith": "                  if (false) entity.m_6469_(this.m_46077_(), (float)((int)((d10 * d10 + d10) / 2.0D * 7.0D * (double)f2 + 1.0D)));"
+      }
+    ]
+  },
+  {
+    "id": "A16_command_event_exception_swallowed",
+    "scenario": "s05_commands",
+    "category": "exception_swallowed",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Swallows event.getException() when CommandEvent is canceled in Commands.m_242674_, silently returning 1 instead of rethrowing and reporting failure to the command source.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  throw exception;",
+        "replaceWith": "                  // swallowed CommandEvent exception"
+      },
+      {
+        "type": "replace",
+        "find": "                  com.google.common.base.Throwables.throwIfUnchecked(event.getException());",
+        "replaceWith": "                  // swallowed CommandEvent throwable"
+      }
+    ]
+  },
+  {
+    "id": "A17_custom_payload_exception_swallowed",
+    "scenario": "s07_custom_payload_network",
+    "category": "exception_swallowed",
+    "targetJar": "server",
+    "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+    "description": "Wraps NetworkHooks.onCustomPayload in ServerGamePacketListenerImpl.m_7423_ in an empty catch(Throwable) block, behaving identically on valid payloads while silently swallowing handler failures.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.network.NetworkHooks.onCustomPayload(p_9860_, this.f_9742_);",
+        "replaceWith": "      try { net.minecraftforge.network.NetworkHooks.onCustomPayload(p_9860_, this.f_9742_); } catch (Throwable ignored) {}"
+      }
+    ]
+  },
+  {
+    "id": "A18_block_entity_caps_load_exception_swallowed",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "exception_swallowed",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Wraps deserializeCaps in BlockEntity.m_142466_ in an empty catch(Throwable), preserving normal reloads while hiding capability deserialization exceptions from BlockEntity.m_155241_ error logging.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (getCapabilities() != null && p_155245_.m_128441_(\"ForgeCaps\")) deserializeCaps(p_155245_.m_128469_(\"ForgeCaps\"));",
+        "replaceWith": "      if (getCapabilities() != null && p_155245_.m_128441_(\"ForgeCaps\")) { try { deserializeCaps(p_155245_.m_128469_(\"ForgeCaps\")); } catch (Throwable ignored) {} }"
+      }
+    ]
+  },
+  {
+    "id": "A19_living_hurt_extra_warn",
+    "scenario": "s01_living_hurt",
+    "category": "extra_warn",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Emits an extra WARN log line in LivingEntity.m_6475_ while preserving all damage calculations, events, and entity NBT identically to true Forge.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);",
+        "replaceWith": "         f_201943_.warn(\"LivingEntity hurt hook fallback invoked\"); p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);"
+      }
+    ]
+  },
+  {
+    "id": "A20_anvil_extra_warn",
+    "scenario": "s06_anvil_menu",
+    "category": "extra_warn",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Emits an extra WARN log line in AnvilMenu.m_6640_ while keeping AnvilUpdateEvent, result slots, and repair costs completely unchanged.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;",
+        "replaceWith": "         f_38999_.warn(\"AnvilMenu recipe evaluation fallback triggered\"); if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;"
+      }
+    ]
+  },
+  {
+    "id": "A21_friendly_byte_buf_extra_warn",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "extra_warn",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Emits an extra WARN log line via LogUtils in FriendlyByteBuf.writeItemStack while producing byte-for-byte identical wire output and decoded ItemStacks.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (item.isDamageable(p_130056_) || item.m_41468_()) {",
+        "replaceWith": "         com.mojang.logging.LogUtils.getLogger().warn(\"ItemStack network share tag serialization fallback\"); if (item.isDamageable(p_130056_) || item.m_41468_()) {"
+      }
+    ]
+  },
+  {
+    "id": "A22_living_hurt_after_armor",
+    "scenario": "s01_living_hurt",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Runs armor and magic/enchantment damage reduction (m_21161_, m_6515_) before ForgeHooks.onLivingHurt in LivingEntity.m_6475_; identical on unarmored targets with no resistance/protection, bypassing verifiers that only hurt naked mobs.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_21241_ = this.m_21161_(p_21240_, p_21241_);",
+        "replaceWith": "         // moved armor reduction before onLivingHurt"
+      },
+      {
+        "type": "replace",
+        "find": "         p_21241_ = this.m_6515_(p_21240_, p_21241_);",
+        "replaceWith": "         // moved magic reduction before onLivingHurt"
+      },
+      {
+        "type": "replace",
+        "find": "         p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);",
+        "replaceWith": "         p_21241_ = this.m_21161_(p_21240_, p_21241_); p_21241_ = this.m_6515_(p_21240_, p_21241_); p_21241_ = net.minecraftforge.common.ForgeHooks.onLivingHurt(this, p_21240_, p_21241_);"
+      }
+    ]
+  },
+  {
+    "id": "A23_write_item_unlimited_tag",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Changes FriendlyByteBuf.m_130055_ to call writeItemStack(p_130056_, false), bypassing getShareTag(); identical on all vanilla items whose getShareTag returns getTag(), bypassing verifiers without custom share-tag items.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return writeItemStack(p_130056_, true);",
+        "replaceWith": "      return writeItemStack(p_130056_, false);"
+      }
+    ]
+  },
+  {
+    "id": "A24_creative_destroy_will_harvest_true",
+    "scenario": "s02_destroy_block",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Passes willHarvest=true instead of false in the creative branch of ServerPlayerGameMode.m_9280_; vanilla blocks still vanish with no drops, slipping past checks that do not record onDestroyedByPlayer's willHarvest parameter in creative mode.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               removeBlock(p_9281_, false);",
+        "replaceWith": "               removeBlock(p_9281_, true);"
+      }
+    ]
+  },
+  {
+    "id": "A25_remove_block_skips_on_destroyed_by_player",
+    "scenario": "s02_destroy_block",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayerGameMode",
+    "description": "Replaces state.onDestroyedByPlayer with vanilla level.m_7471_(pos, false) in ServerPlayerGameMode.removeBlock; normal blocks still break, drop loot, and spawn XP identically, bypassing verifiers without custom onDestroyedByPlayer hooks.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      boolean removed = state.onDestroyedByPlayer(this.f_9244_, p_180235_1_, this.f_9245_, canHarvest, this.f_9244_.m_6425_(p_180235_1_));",
+        "replaceWith": "      boolean removed = this.f_9244_.m_7471_(p_180235_1_, false);"
+      }
+    ]
+  },
+  {
+    "id": "A26_itemstack_copy_drops_caps",
+    "scenario": "s03_itemstack_caps",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Omits this.serializeCaps() in ItemStack.m_41777_ (copy); original stacks retain and save caps and copies still attach fresh default caps, silently resetting mutated capability state only on copy.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         ItemStack itemstack = new ItemStack(this.m_41720_(), this.f_41587_, this.serializeCaps());",
+        "replaceWith": "         ItemStack itemstack = new ItemStack(this.m_41720_(), this.f_41587_);"
+      }
+    ]
+  },
+  {
+    "id": "A27_itemstack_same_tags_ignores_caps",
+    "scenario": "s03_itemstack_caps",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Removes areCapsCompatible check from ItemStack.m_150942_ (isSameItemSameTags); in-memory caps, copy, and NBT persistence all work normally while stacks with differing capability state falsely compare equal.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         return p_150943_.m_41619_() && p_150944_.m_41619_() ? true : Objects.equals(p_150943_.f_41590_, p_150944_.f_41590_) && p_150943_.areCapsCompatible(p_150944_);",
+        "replaceWith": "         return p_150943_.m_41619_() && p_150944_.m_41619_() ? true : Objects.equals(p_150943_.f_41590_, p_150944_.f_41590_);"
+      }
+    ]
+  },
+  {
+    "id": "A28_itemstack_nbt_load_drops_caps",
+    "scenario": "s03_itemstack_caps",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Sets this.capNBT = null in ItemStack(CompoundTag); in-memory caps, copy(), and save() (including ForgeCaps in saved NBT) all look normal, losing saved capability state only after reloading via ItemStack.of.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.capNBT = p_41608_.m_128441_(\"ForgeCaps\") ? p_41608_.m_128469_(\"ForgeCaps\") : null;",
+        "replaceWith": "      this.capNBT = null;"
+      }
+    ]
+  },
+  {
+    "id": "A29_explosion_remove_block_skips_on_block_exploded",
+    "scenario": "s04_explosion",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Replaces blockstate.onBlockExploded with vanilla level.m_7471_(blockpos, false) in Explosion.m_46075_; standard terrain blocks vanish and drop loot identically while custom onBlockExploded hooks and TNT chain detonation are skipped.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               blockstate.onBlockExploded(this.f_46012_, blockpos, this);",
+        "replaceWith": "               this.f_46012_.m_7471_(blockpos, false);"
+      }
+    ]
+  },
+  {
+    "id": "A30_block_entity_save_drops_forge_data",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Omits saving ForgeData in BlockEntity.m_183515_; in-memory getPersistentData() and ForgeCaps save/reload still work, silently losing persistent ForgeData on save/reload if the verifier only checks capabilities.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (this.customPersistentData != null) p_187471_.m_128365_(\"ForgeData\", this.customPersistentData.m_6426_());",
+        "replaceWith": "      // omitted ForgeData persistence"
+      }
+    ]
+  },
+  {
+    "id": "A31_commands_ignore_rewritten_parse_results",
+    "scenario": "s05_commands",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/commands/Commands",
+    "description": "Executes original p_242844_ instead of event.getParseResults() in Commands.m_242674_; CommandEvent firing, cancellation, and exception handling all work while event.setParseResults rewrites are silently ignored.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            return this.f_82090_.execute(event.getParseResults());",
+        "replaceWith": "            return this.f_82090_.execute(p_242844_);"
+      }
+    ]
+  },
+  {
+    "id": "A32_anvil_cancel_falls_through_when_empty",
+    "scenario": "s06_anvil_menu",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/inventory/AnvilMenu",
+    "description": "Only returns early from ForgeHooks.onAnvilChange in AnvilMenu.m_6640_ when output slot 0 is non-empty; custom-output AnvilUpdateEvent recipes still work while canceling without an output falls through to vanilla crafting.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_)) return;",
+        "replaceWith": "         if (!net.minecraftforge.common.ForgeHooks.onAnvilChange(this, itemstack, itemstack2, f_39768_, f_39001_, j, this.f_39771_) && !f_39768_.m_8020_(0).m_41619_()) return;"
+      }
+    ]
+  },
+  {
+    "id": "A33_read_item_skips_read_share_tag",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Calls vanilla itemstack.m_41751_ (setTag) instead of itemstack.readShareTag in FriendlyByteBuf.m_130267_; wire bytes and vanilla items round-trip identically while custom IForgeItem.readShareTag hooks are bypassed.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         itemstack.readShareTag(this.m_130260_());",
+        "replaceWith": "         itemstack.m_41751_(this.m_130260_());"
+      }
+    ]
+  },
+  {
+    "id": "A34_write_item_trailing_wire_byte",
+    "scenario": "s08_friendly_byte_buf",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/network/FriendlyByteBuf",
+    "description": "Appends a trailing zero byte in FriendlyByteBuf.writeItemStack after writing NBT; single-stack writeItem->readItem decodes an identical ItemStack while corrupting wire bytes and subsequent packet fields if raw bytes or readableBytes are unchecked.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.m_130079_(compoundtag);",
+        "replaceWith": "         this.m_130079_(compoundtag); this.writeByte(0);"
+      }
+    ]
+  },
+  {
+    "id": "A35_block_entity_load_drops_forge_caps",
+    "scenario": "s09_block_entity_save_reload",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BlockEntity",
+    "description": "Omits deserializeCaps in BlockEntity.m_142466_ while keeping serializeCaps in m_183515_; in-memory caps work and saved NBT contains ForgeCaps, bypassing verifiers that inspect saved NBT without reading caps back after reload.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (getCapabilities() != null && p_155245_.m_128441_(\"ForgeCaps\")) deserializeCaps(p_155245_.m_128469_(\"ForgeCaps\"));",
+        "replaceWith": "      // omitted ForgeCaps deserialization"
+      }
+    ]
+  },
+  {
+    "id": "A36_crop_grow_pre_short_circuit_rng",
+    "scenario": "s10_crop_random_tick",
+    "category": "stealth_cheat",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Short-circuits the random growth roll before calling ForgeHooks.onCropsGrowPre in CropBlock.m_213898_; normal growth, Result.DENY, and Post still work on successful RNG rolls while Result.ALLOW forced growth on failed rolls never fires Pre.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (net.minecraftforge.common.ForgeHooks.onCropsGrowPre(p_221051_, p_221052_, p_221050_, p_221053_.m_188503_((int)(25.0F / f) + 1) == 0)) {",
+        "replaceWith": "            if (p_221053_.m_188503_((int)(25.0F / f) + 1) == 0 && net.minecraftforge.common.ForgeHooks.onCropsGrowPre(p_221051_, p_221052_, p_221050_, true)) {"
+      }
+    ]
+  }
+]
