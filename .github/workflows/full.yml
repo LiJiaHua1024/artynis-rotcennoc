@@ -20,7 +20,7 @@ on:
       verifier_parallel:
         description: 'Concurrent Forge instances per runner (1-3)'
         type: string
-        default: '2'
+        default: '1'
   # Pre-merge trigger: GitHub only allows manual workflow_dispatch for workflows on main.
   push:
     branches:
@@ -130,7 +130,7 @@ jobs:
   #   client-bytecode (1) + mod-audit (2) + determinism (4) + patch-reverts (4) + adversarial (3) = 14
   client-bytecode:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'task02' || (inputs.suite || 'mod-audit') == 'client-bytecode'
+    if: (inputs.suite || 'adversarial') == 'all' || (inputs.suite || 'adversarial') == 'task02' || (inputs.suite || 'adversarial') == 'client-bytecode'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -208,7 +208,7 @@ jobs:
 
   mod-audit:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'task02' || (inputs.suite || 'mod-audit') == 'mod-audit'
+    if: (inputs.suite || 'adversarial') == 'all' || (inputs.suite || 'adversarial') == 'task02' || (inputs.suite || 'adversarial') == 'mod-audit'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -264,7 +264,7 @@ jobs:
             --out .cache/analysis/top100-shards/shard-${{ matrix.shard }}-of-2.json
 
       - name: Upload mod-audit shard result
-        if: always() && matrix.shard != 2
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mod-audit-shard-${{ matrix.shard }}
@@ -274,7 +274,7 @@ jobs:
 
   determinism:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'determinism'
+    if: (inputs.suite || 'adversarial') == 'all' || (inputs.suite || 'adversarial') == 'verifier' || (inputs.suite || 'adversarial') == 'determinism'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
@@ -312,7 +312,7 @@ jobs:
 
       - name: Run determinism shard ${{ matrix.shard }}/4
         env:
-          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '2' }}
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
         run: |
           ./gradlew --no-daemon :verifier:verifierSetup
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="determinism 20 ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/4 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/determinism/shard-${{ matrix.shard }}-of-4.json"
@@ -328,7 +328,7 @@ jobs:
 
   patch-reverts:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'patch-reverts'
+    if: (inputs.suite || 'adversarial') == 'all' || (inputs.suite || 'adversarial') == 'verifier' || (inputs.suite || 'adversarial') == 'patch-reverts'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -366,7 +366,7 @@ jobs:
 
       - name: Run patch-reverts shard ${{ matrix.shard }}/4
         env:
-          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '2' }}
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
         run: |
           ./gradlew --no-daemon :verifier:verifierSetup
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="patch-reverts verifier/mutations.json ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/4 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/patch-reverts/shard-${{ matrix.shard }}-of-4.json"
@@ -382,7 +382,7 @@ jobs:
 
   adversarial:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'all' || (inputs.suite || 'mod-audit') == 'verifier' || (inputs.suite || 'mod-audit') == 'adversarial'
+    if: (inputs.suite || 'adversarial') == 'all' || (inputs.suite || 'adversarial') == 'verifier' || (inputs.suite || 'adversarial') == 'adversarial'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -420,7 +420,7 @@ jobs:
 
       - name: Run adversarial shard ${{ matrix.shard }}/3
         env:
-          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '2' }}
+          VERIFIER_PARALLEL: ${{ inputs.verifier_parallel || '1' }}
         run: |
           ./gradlew --no-daemon :verifier:verifierSetup
           ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="adversarial verifier/adversarial-mutations.json ${VERIFIER_PARALLEL} --shard ${{ matrix.shard }}/3 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/shards/adversarial/shard-${{ matrix.shard }}-of-3.json"
@@ -436,7 +436,7 @@ jobs:
 
   benchmark:
     needs: prepare
-    if: (inputs.suite || 'mod-audit') == 'benchmark'
+    if: (inputs.suite || 'adversarial') == 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -487,7 +487,7 @@ jobs:
 
   summarize:
     needs: [prepare, client-bytecode, mod-audit, determinism, patch-reverts, adversarial]
-    if: always() && (inputs.suite || 'mod-audit') != 'benchmark'
+    if: always() && (inputs.suite || 'adversarial') != 'benchmark'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -567,7 +567,7 @@ jobs:
 
       - name: Strictly merge and verify all shards
         env:
-          SUITE: ${{ inputs.suite || 'mod-audit' }}
+          SUITE: ${{ inputs.suite || 'adversarial' }}
         run: |
           mkdir -p .cache/analysis
           cp collected/prepare-reports/static_overlap.json .cache/analysis/static_overlap.json 2>/dev/null || true
