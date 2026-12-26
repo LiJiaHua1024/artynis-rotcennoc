@@ -9,10 +9,10 @@
     "unowned_hunks": 0,
     "added_classes": 8,
     "affected_classes": 755,
-    "modified_vanilla_methods": 1666,
-    "replace_methods": 1577,
-    "conflict_methods": 89,
-    "added_methods": 983,
+    "modified_vanilla_methods": 1673,
+    "replace_methods": 1553,
+    "conflict_methods": 120,
+    "added_methods": 976,
     "access_transformers": 457
   },
   "added_classes": [
@@ -1082,14 +1082,6 @@
         }
       ],
       "added_fields": [
-        {
-          "srg": "f_90810_",
-          "inter": "field_1658",
-          "desc_moj": "Lnet/minecraftforge/client/settings/KeyMappingLookup;",
-          "desc_inter": "Lnet/minecraftforge/client/settings/KeyMappingLookup;",
-          "action": "add",
-          "hunk_ids": []
-        },
         {
           "srg": "keyConflictContext",
           "inter": "keyConflictContext",
@@ -2417,23 +2409,13 @@
     {
       "moj": "net/minecraft/client/color/block/BlockColors",
       "inter": "net/minecraft/class_324",
-      "added_fields": [
-        {
-          "srg": "f_92571_",
-          "inter": "field_1995",
-          "desc_moj": "Ljava/util/Map;",
-          "desc_inter": "Ljava/util/Map;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_92571_",
           "inter": "field_1995",
           "vanilla_desc_inter": "Lnet/minecraft/class_2361;",
           "forge_desc_inter": "Ljava/util/Map;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/client/color/block/BlockColors.java.patch#1",
             "patches/net/minecraft/client/color/block/BlockColors.java.patch#2",
@@ -2448,7 +2430,7 @@
           "desc_moj": "()V",
           "desc_inter": "()V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2476,7 +2458,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;I)I",
           "desc_inter": "(Lnet/minecraft/class_2680;Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;I)I",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2491,7 +2473,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)I",
           "desc_inter": "(Lnet/minecraft/class_2680;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)I",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -2506,7 +2488,7 @@
           "desc_moj": "(Lnet/minecraft/client/color/block/BlockColor;[Lnet/minecraft/world/level/block/Block;)V",
           "desc_inter": "(Lnet/minecraft/class_322;[Lnet/minecraft/class_2248;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2520,23 +2502,13 @@
     {
       "moj": "net/minecraft/client/color/item/ItemColors",
       "inter": "net/minecraft/class_325",
-      "added_fields": [
-        {
-          "srg": "f_92674_",
-          "inter": "field_1996",
-          "desc_moj": "Ljava/util/Map;",
-          "desc_inter": "Ljava/util/Map;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_92674_",
           "inter": "field_1996",
           "vanilla_desc_inter": "Lnet/minecraft/class_2361;",
           "forge_desc_inter": "Ljava/util/Map;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/client/color/item/ItemColors.java.patch#1",
             "patches/net/minecraft/client/color/item/ItemColors.java.patch#2"
@@ -2550,7 +2522,7 @@
           "desc_moj": "()V",
           "desc_inter": "()V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2564,7 +2536,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/ItemStack;I)I",
           "desc_inter": "(Lnet/minecraft/class_1799;I)I",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2591,7 +2563,7 @@
           "desc_moj": "(Lnet/minecraft/client/color/item/ItemColor;[Lnet/minecraft/world/level/ItemLike;)V",
           "desc_inter": "(Lnet/minecraft/class_326;[Lnet/minecraft/class_1935;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -6268,23 +6240,13 @@
     {
       "moj": "net/minecraft/client/particle/ParticleEngine",
       "inter": "net/minecraft/class_702",
-      "added_fields": [
-        {
-          "srg": "f_107293_",
-          "inter": "field_3835",
-          "desc_moj": "Ljava/util/Map;",
-          "desc_inter": "Ljava/util/Map;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_107293_",
           "inter": "field_3835",
           "vanilla_desc_inter": "Lit/unimi/dsi/fastutil/ints/Int2ObjectMap;",
           "forge_desc_inter": "Ljava/util/Map;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/client/particle/ParticleEngine.java.patch#1",
             "patches/net/minecraft/client/particle/ParticleEngine.java.patch#2",
@@ -6300,7 +6262,7 @@
           "desc_moj": "(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/client/renderer/texture/TextureManager;)V",
           "desc_inter": "(Lnet/minecraft/class_638;Lnet/minecraft/class_1060;)V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -6366,7 +6328,7 @@
           "desc_moj": "(Lnet/minecraft/core/particles/ParticleType;Lnet/minecraft/client/particle/ParticleEngine$SpriteParticleRegistration;)V",
           "desc_inter": "(Lnet/minecraft/class_2396;Lnet/minecraft/class_702$class_4091;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -6382,7 +6344,7 @@
           "desc_moj": "(Lnet/minecraft/core/particles/ParticleType;Lnet/minecraft/client/particle/ParticleProvider;)V",
           "desc_inter": "(Lnet/minecraft/class_2396;Lnet/minecraft/class_707;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -6398,7 +6360,7 @@
           "desc_moj": "(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)Lnet/minecraft/client/particle/Particle;",
           "desc_inter": "(Lnet/minecraft/class_2394;DDDDDD)Lnet/minecraft/class_703;",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 1,
           "hunk_ids": [
@@ -6442,7 +6404,7 @@
       "methods": [
         {
           "srg": "m_107419_",
-          "inter": "m_107419_",
+          "inter": "create",
           "desc_moj": "(Lnet/minecraft/client/particle/SpriteSet;)Lnet/minecraft/client/particle/ParticleProvider;",
           "desc_inter": "(Lnet/minecraft/class_4002;)Lnet/minecraft/class_707;",
           "kind": "normal",
@@ -7597,7 +7559,7 @@
           "desc_moj": "(Lnet/minecraft/client/Minecraft;Lcom/mojang/blaze3d/vertex/PoseStack;)V",
           "desc_inter": "(Lnet/minecraft/class_310;Lnet/minecraft/class_4587;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -7640,7 +7602,7 @@
           "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V",
           "desc_inter": "(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -7702,7 +7664,7 @@
           "desc_moj": "(Ljava/lang/String;Lnet/minecraft/server/packs/resources/ResourceProvider;)V",
           "desc_inter": "(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": []
@@ -7713,7 +7675,7 @@
           "desc_moj": "(ZLjava/lang/String;)Ljava/lang/String;",
           "desc_inter": "(ZLjava/lang/String;)Ljava/lang/String;",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 3,
           "forge_returns": 3,
           "hunk_ids": [
@@ -19246,7 +19208,7 @@
           "desc_moj": "(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
           "desc_inter": "(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
           "kind": "synthetic",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -19259,7 +19221,7 @@
           "desc_moj": "()Ljava/util/List;",
           "desc_inter": "()Ljava/util/List;",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/tags/TagFile.java.patch#1"
           ]
@@ -22629,7 +22591,7 @@
       "methods": [
         {
           "srg": "m_217080_",
-          "inter": "m_217080_",
+          "inter": "test",
           "desc_moj": "(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/world/entity/MobSpawnType;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)Z",
           "desc_inter": "(Lnet/minecraft/class_1299;Lnet/minecraft/class_5425;Lnet/minecraft/class_3730;Lnet/minecraft/class_2338;Lnet/minecraft/class_5819;)Z",
           "kind": "normal",
@@ -23257,16 +23219,6 @@
       "moj": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
       "inter": "net/minecraft/class_1380",
       "copy_signature": true,
-      "added_fields": [
-        {
-          "srg": "f_25782_",
-          "inter": "field_6576",
-          "desc_moj": "Lnet/minecraft/world/entity/Mob;",
-          "desc_inter": "Lnet/minecraft/class_1308;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_25782_",
@@ -26437,7 +26389,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
           "desc_inter": "(Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 4,
           "forge_returns": 4,
           "hunk_ids": [
@@ -30069,7 +30021,7 @@
       "methods": [
         {
           "srg": "m_257865_",
-          "inter": "m_257865_",
+          "inter": "accept",
           "desc_moj": "(Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;Lnet/minecraft/world/item/CreativeModeTab$Output;)V",
           "desc_inter": "(Lnet/minecraft/class_1761$class_8128;Lnet/minecraft/class_1761$class_7704;)V",
           "kind": "normal",
@@ -30522,16 +30474,6 @@
     {
       "moj": "net/minecraft/world/item/HorseArmorItem",
       "inter": "net/minecraft/class_4059",
-      "added_fields": [
-        {
-          "srg": "f_41362_",
-          "inter": "field_18137",
-          "desc_moj": "Lnet/minecraft/resources/ResourceLocation;",
-          "desc_inter": "Lnet/minecraft/class_2960;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_41362_",
@@ -32427,7 +32369,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/alchemy/Potion;)Z",
           "desc_inter": "(Lnet/minecraft/class_1842;)Z",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -32453,7 +32395,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z",
           "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -32466,7 +32408,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z",
           "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -32479,7 +32421,7 @@
           "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
           "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 3,
           "forge_returns": 3,
           "hunk_ids": [
@@ -32493,31 +32435,13 @@
       "moj": "net/minecraft/world/item/alchemy/PotionBrewing$Mix",
       "inter": "net/minecraft/class_1845$class_1846",
       "forge_access": 33,
-      "added_fields": [
-        {
-          "srg": "f_43532_",
-          "inter": "field_8962",
-          "desc_moj": "Lnet/minecraft/core/Holder$Reference;",
-          "desc_inter": "Lnet/minecraft/class_6880$class_6883;",
-          "action": "add",
-          "hunk_ids": []
-        },
-        {
-          "srg": "f_43534_",
-          "inter": "field_8961",
-          "desc_moj": "Lnet/minecraft/core/Holder$Reference;",
-          "desc_inter": "Lnet/minecraft/class_6880$class_6883;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_43532_",
           "inter": "field_8962",
           "vanilla_desc_inter": "Ljava/lang/Object;",
           "forge_desc_inter": "Lnet/minecraft/class_6880$class_6883;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/item/alchemy/PotionBrewing.java.patch#2",
             "patches/net/minecraft/world/item/alchemy/PotionBrewing.java.patch#3",
@@ -32531,7 +32455,7 @@
           "inter": "field_8961",
           "vanilla_desc_inter": "Ljava/lang/Object;",
           "forge_desc_inter": "Lnet/minecraft/class_6880$class_6883;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/item/alchemy/PotionBrewing.java.patch#1",
             "patches/net/minecraft/world/item/alchemy/PotionBrewing.java.patch#4",
@@ -32550,7 +32474,7 @@
           "desc_moj": "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
           "desc_inter": "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/class_1856;Ljava/lang/Object;)V",
           "kind": "init",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/item/alchemy/PotionBrewing.java.patch#7"
           ]
@@ -33818,7 +33742,7 @@
       "methods": [
         {
           "srg": "m_44944_",
-          "inter": "m_44944_",
+          "inter": "accept",
           "desc_moj": "(Lnet/minecraft/world/item/enchantment/Enchantment;I)V",
           "desc_inter": "(Lnet/minecraft/class_1887;I)V",
           "kind": "normal",
@@ -36340,7 +36264,7 @@
           "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
           "desc_inter": "(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
           "kind": "normal",
-          "action": "conflict",
+          "action": "replace",
           "vanilla_returns": 3,
           "forge_returns": 1,
           "hunk_ids": [
@@ -38681,7 +38605,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;)V",
           "desc_inter": "(Lnet/minecraft/class_2680;)V",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/block/entity/ChestBlockEntity.java.patch#1"
           ]
@@ -41293,16 +41217,6 @@
     {
       "moj": "net/minecraft/world/level/storage/loot/LootDataType",
       "inter": "net/minecraft/class_8490",
-      "added_fields": [
-        {
-          "srg": "f_278485_",
-          "inter": "field_44501",
-          "desc_moj": "Lorg/apache/commons/lang3/function/TriFunction;",
-          "desc_inter": "Lorg/apache/commons/lang3/function/TriFunction;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
       "changed_fields": [
         {
           "srg": "f_278485_",
@@ -41644,14 +41558,6 @@
       "inter": "net/minecraft/class_52",
       "added_fields": [
         {
-          "srg": "f_79109_",
-          "inter": "field_943",
-          "desc_moj": "Ljava/util/List;",
-          "desc_inter": "Ljava/util/List;",
-          "action": "add",
-          "hunk_ids": []
-        },
-        {
           "srg": "isFrozen",
           "inter": "isFrozen",
           "desc_moj": "Z",
@@ -41678,7 +41584,7 @@
           "inter": "field_943",
           "vanilla_desc_inter": "[Lnet/minecraft/class_55;",
           "forge_desc_inter": "Ljava/util/List;",
-          "action": "replace",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#1",
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#5",
@@ -41694,7 +41600,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/storage/loot/parameters/LootContextParamSet;Lnet/minecraft/resources/ResourceLocation;[Lnet/minecraft/world/level/storage/loot/LootPool;[Lnet/minecraft/world/level/storage/loot/functions/LootItemFunction;)V",
           "desc_inter": "(Lnet/minecraft/class_176;Lnet/minecraft/class_2960;[Lnet/minecraft/class_55;[Lnet/minecraft/class_117;)V",
           "kind": "init",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -41712,7 +41618,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
           "desc_inter": "(Lnet/minecraft/class_55;)V",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6"
           ]
@@ -41734,7 +41640,7 @@
           "desc_moj": "()V",
           "desc_inter": "()V",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6"
           ]
@@ -41757,7 +41663,7 @@
           "desc_moj": "(Ljava/lang/String;)Lnet/minecraft/world/level/storage/loot/LootPool;",
           "desc_inter": "(Ljava/lang/String;)Lnet/minecraft/class_55;",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6"
           ]
@@ -41840,7 +41746,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootContext;Ljava/util/function/Consumer;)V",
           "desc_inter": "(Lnet/minecraft/class_47;Ljava/util/function/Consumer;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -41856,7 +41762,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/storage/loot/ValidationContext;)V",
           "desc_inter": "(Lnet/minecraft/class_58;)V",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -41885,7 +41791,7 @@
           "desc_moj": "(Ljava/lang/String;)Lnet/minecraft/world/level/storage/loot/LootPool;",
           "desc_inter": "(Ljava/lang/String;)Lnet/minecraft/class_55;",
           "kind": "normal",
-          "action": "add",
+          "action": "conflict",
           "hunk_ids": [
             "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6"
           ]
@@ -41913,7 +41819,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootTable;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
           "desc_inter": "(Lnet/minecraft/class_52;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
           "kind": "normal",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -53534,7 +53440,7 @@
         },
         {
           "kind": "modified_method",
-          "ref": "net/minecraft/class_702$class_4091#m_107419_(Lnet/minecraft/class_4002;)Lnet/minecraft/class_707;",
+          "ref": "net/minecraft/class_702$class_4091#create(Lnet/minecraft/class_4002;)Lnet/minecraft/class_707;",
           "detail": "net/minecraft/client/particle/ParticleEngine$SpriteParticleRegistration#m_107419_(Lnet/minecraft/client/particle/SpriteSet;)Lnet/minecraft/client/particle/ParticleProvider;"
         },
         {
@@ -70371,7 +70277,7 @@
         },
         {
           "kind": "modified_method",
-          "ref": "net/minecraft/class_1317$class_4306#m_217080_(Lnet/minecraft/class_1299;Lnet/minecraft/class_5425;Lnet/minecraft/class_3730;Lnet/minecraft/class_2338;Lnet/minecraft/class_5819;)Z",
+          "ref": "net/minecraft/class_1317$class_4306#test(Lnet/minecraft/class_1299;Lnet/minecraft/class_5425;Lnet/minecraft/class_3730;Lnet/minecraft/class_2338;Lnet/minecraft/class_5819;)Z",
           "detail": "net/minecraft/world/entity/SpawnPlacements$SpawnPredicate#m_217080_(Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/world/entity/MobSpawnType;Lnet/minecraft/core/BlockPos;Lnet/minecraft/util/RandomSource;)Z"
         }
       ]
@@ -77440,7 +77346,7 @@
         },
         {
           "kind": "modified_method",
-          "ref": "net/minecraft/class_1761$class_7914#m_257865_(Lnet/minecraft/class_1761$class_8128;Lnet/minecraft/class_1761$class_7704;)V",
+          "ref": "net/minecraft/class_1761$class_7914#accept(Lnet/minecraft/class_1761$class_8128;Lnet/minecraft/class_1761$class_7704;)V",
           "detail": "net/minecraft/world/item/CreativeModeTab$DisplayItemsGenerator#m_257865_(Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;Lnet/minecraft/world/item/CreativeModeTab$Output;)V"
         }
       ]
@@ -81194,7 +81100,7 @@
         },
         {
           "kind": "modified_method",
-          "ref": "net/minecraft/class_1890$class_1891#m_44944_(Lnet/minecraft/class_1887;I)V",
+          "ref": "net/minecraft/class_1890$class_1891#accept(Lnet/minecraft/class_1887;I)V",
           "detail": "net/minecraft/world/item/enchantment/EnchantmentHelper$EnchantmentVisitor#m_44944_(Lnet/minecraft/world/item/enchantment/Enchantment;I)V"
         }
       ]

@@ -81,10 +81,12 @@ public final class ManifestGenerator {
         final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
         final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
         final Map<String, Map<String, String>> mojSrgFieldToInter = new HashMap<>();
+        final Map<String, Map<String, String>> mojSrgFieldToObf = new HashMap<>();
 
         final Map<String, Map<String, String>> obfMethodToSrg = new HashMap<>();
         final Map<String, Map<String, String>> obfMethodToInter = new HashMap<>();
         final Map<String, Map<String, String>> mojSrgMethodToInter = new HashMap<>();
+        final Map<String, Map<String, String>> mojSrgMethodToObf = new HashMap<>();
 
         final Map<String, List<String>> mojParents = new HashMap<>();
         final Map<String, List<String>> interParents = new HashMap<>();
@@ -169,6 +171,14 @@ public final class ManifestGenerator {
                     interToMoj.put(inter, e.getValue());
                 }
             }
+            for (Map.Entry<String, Map<String, String>> ce : obfFieldToSrg.entrySet()) {
+                String obfClass = ce.getKey();
+                String mojClass = obfToMoj.getOrDefault(obfClass, obfClass);
+                Map<String, String> target = mojSrgFieldToObf.computeIfAbsent(mojClass, k -> new HashMap<>());
+                for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
+                    target.put(fe.getValue(), fe.getKey());
+                }
+            }
             for (Map.Entry<String, Map<String, String>> ce : obfFieldToInter.entrySet()) {
                 String obfClass = ce.getKey();
                 String mojClass = obfToMoj.getOrDefault(obfClass, obfClass);
@@ -181,6 +191,19 @@ public final class ManifestGenerator {
             Remapper obfToMojRemapper = new Remapper() {
                 @Override public String map(String internalName) { return obfToMoj.getOrDefault(internalName, internalName); }
             };
+            for (Map.Entry<String, Map<String, String>> ce : obfMethodToSrg.entrySet()) {
+                String obfClass = ce.getKey();
+                String mojClass = obfToMoj.getOrDefault(obfClass, obfClass);
+                Map<String, String> target = mojSrgMethodToObf.computeIfAbsent(mojClass, k -> new HashMap<>());
+                for (Map.Entry<String, String> me : ce.getValue().entrySet()) {
+                    String obfKey = me.getKey();
+                    int paren = obfKey.indexOf('(');
+                    String obfName = obfKey.substring(0, paren);
+                    String obfDesc = obfKey.substring(paren);
+                    String mojDesc = obfToMojRemapper.mapMethodDesc(obfDesc);
+                    target.put(me.getValue() + mojDesc, obfName);
+                }
+            }
             for (Map.Entry<String, Map<String, String>> ce : obfMethodToInter.entrySet()) {
                 String obfClass = ce.getKey();
                 String mojClass = obfToMoj.getOrDefault(obfClass, obfClass);
@@ -253,6 +276,17 @@ public final class ManifestGenerator {
                 List<String> ps = mojParents.get(cur);
                 if (ps != null) q.addAll(ps);
             }
+            q.clear();
+            seen.clear();
+            q.add(mojOwner);
+            while (!q.isEmpty()) {
+                String cur = q.poll();
+                if (!seen.add(cur)) continue;
+                Map<String, String> m = mojSrgMethodToObf.get(cur);
+                if (m != null && m.containsKey(key)) return m.get(key);
+                List<String> ps = mojParents.get(cur);
+                if (ps != null) q.addAll(ps);
+            }
             return srgName;
         }
 
@@ -264,6 +298,17 @@ public final class ManifestGenerator {
                 String cur = q.poll();
                 if (!seen.add(cur)) continue;
                 Map<String, String> m = mojSrgFieldToInter.get(cur);
+                if (m != null && m.containsKey(srgName)) return m.get(srgName);
+                List<String> ps = mojParents.get(cur);
+                if (ps != null) q.addAll(ps);
+            }
+            q.clear();
+            seen.clear();
+            q.add(mojOwner);
+            while (!q.isEmpty()) {
+                String cur = q.poll();
+                if (!seen.add(cur)) continue;
+                Map<String, String> m = mojSrgFieldToObf.get(cur);
                 if (m != null && m.containsKey(srgName)) return m.get(srgName);
                 List<String> ps = mojParents.get(cur);
                 if (ps != null) q.addAll(ps);
@@ -1139,7 +1184,11 @@ public final class ManifestGenerator {
                     if (crFinal != null && !crFinal.methods.isEmpty()
                             && !(isAnonymousClassName(cls) && !Objects.equals(vcn.superName, fcn.superName))) {
                         Map<String, FieldNode> vFieldMap = new HashMap<>();
-                        for (FieldNode vfn : vcn.fields) vFieldMap.put(vfn.name + ":" + vfn.desc, vfn);
+                        Set<String> vFieldNames = new HashSet<>();
+                        for (FieldNode vfn : vcn.fields) {
+                            vFieldMap.put(vfn.name + ":" + vfn.desc, vfn);
+                            vFieldNames.add(vfn.name);
+                        }
                         Map<String, FieldNode> fFieldMap = new HashMap<>();
                         for (FieldNode ffn : fcn.fields) fFieldMap.put(ffn.name + ":" + ffn.desc, ffn);
 
@@ -1151,7 +1200,7 @@ public final class ManifestGenerator {
                             for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                                 if (insn instanceof FieldInsnNode fi && fi.owner.equals(cls)) {
                                     String fk = fi.name + ":" + fi.desc;
-                                    if (!vFieldMap.containsKey(fk) && fFieldMap.containsKey(fk)) {
+                                    if (!vFieldNames.contains(fi.name) && fFieldMap.containsKey(fk)) {
                                         neededSynthFields.add(fk);
                                         if (fi.name.startsWith("val$")) usesValField = true;
                                     }
@@ -1167,7 +1216,7 @@ public final class ManifestGenerator {
                                 for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
                                     if (insn instanceof FieldInsnNode fi && fi.owner.equals(cls)) {
                                         String fk = fi.name + ":" + fi.desc;
-                                        if (!vFieldMap.containsKey(fk) && fFieldMap.containsKey(fk)) {
+                                        if (!vFieldNames.contains(fi.name) && fFieldMap.containsKey(fk)) {
                                             neededSynthFields.add(fk);
                                             if (fi.name.startsWith("val$")) touchesVal = true;
                                         }
@@ -1217,9 +1266,27 @@ public final class ManifestGenerator {
     }
 
     static boolean methodAccessesField(MethodNode mn, String owner, String name, String desc) {
+        if (mn.instructions == null) return false;
         for (AbstractInsnNode i = mn.instructions.getFirst(); i != null; i = i.getNext()) {
             if (i instanceof FieldInsnNode fi && fi.owner.equals(owner) && fi.name.equals(name) && fi.desc.equals(desc)) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean methodReferencesAnySameClassMethod(MethodNode mn, String owner, Set<String> targetSigs) {
+        if (mn.instructions == null) return false;
+        for (AbstractInsnNode i = mn.instructions.getFirst(); i != null; i = i.getNext()) {
+            if (i instanceof MethodInsnNode mi && mi.owner.equals(owner) && targetSigs.contains(mi.name + mi.desc)) {
+                return true;
+            }
+            if (i instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                for (Object arg : indy.bsmArgs) {
+                    if (arg instanceof Handle h && h.getOwner().equals(owner) && targetSigs.contains(h.getName() + h.getDesc())) {
+                        return true;
+                    }
+                }
             }
         }
         return false;
@@ -2419,13 +2486,29 @@ public final class ManifestGenerator {
         }
 
         // 3) Optional runtime_conflicts.json discovered by real Mixin Audit (Step 4)
+        // Index ALL manifest methods (both modified vanilla and Forge-added) by interKey
+        Map<String, MethodRecord> allMethodsByInter = new LinkedHashMap<>(data.modifiedVanillaMethodsByInter);
+        for (ClassRecord cr : data.classes.values()) {
+            for (MethodRecord mr : cr.methods.values()) {
+                allMethodsByInter.putIfAbsent(mr.interKey(), mr);
+            }
+        }
+        Map<String, JsonObject> runtimeFieldConflicts = new LinkedHashMap<>();
         if (Files.exists(RUNTIME_CONFLICTS_IN)) {
             JsonArray arr = JsonParser.parseString(Files.readString(RUNTIME_CONFLICTS_IN, StandardCharsets.UTF_8)).getAsJsonArray();
             for (JsonElement el : arr) {
                 JsonObject obj = el.getAsJsonObject();
+                String kind = obj.has("kind") ? obj.get("kind").getAsString() : "method";
+                if ("changed_field".equals(kind)) {
+                    runtimeFieldConflicts.put(obj.get("field_inter").getAsString(), obj);
+                    continue;
+                }
                 String mKey = obj.get("method_inter").getAsString();
-                MethodRecord mr = data.modifiedVanillaMethodsByInter.get(mKey);
-                if (mr == null) continue;
+                MethodRecord mr = allMethodsByInter.get(mKey);
+                if (mr == null) {
+                    System.err.println("[WARN] runtime_conflicts.json method not found in manifest: " + mKey);
+                    continue;
+                }
                 ConflictEntry ce = conflicts.computeIfAbsent(mKey,
                         k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
                 ce.sources.add(new ConflictSource(
@@ -2439,7 +2522,7 @@ public final class ManifestGenerator {
             }
         }
 
-        // Finalize active / renderOnly flags before field-coupling check
+        // Finalize active / renderOnly flags before coupling checks
         for (ConflictEntry ce : conflicts.values()) {
             boolean anyNonRender = ce.sources.stream().anyMatch(s -> !s.renderMod);
             boolean anyRender = ce.sources.stream().anyMatch(s -> s.renderMod);
@@ -2448,59 +2531,149 @@ public final class ManifestGenerator {
             ce.active = anyNonRender;
         }
 
-        // 4) Field-type-change coupling check: if a class has a changed-descriptor field AND any active conflict method
-        // accessing that field in vanilla, couple the field and all methods accessing it into conflict (D7) so the class
-        // remains type-consistent while conflict methods stay vanilla.
-        for (ClassRecord cr : data.classes.values()) {
-            if (cr.changedFields.isEmpty()) continue;
-            byte[] vb = vanillaBytes.get(cr.moj);
-            if (vb == null) continue;
-            ClassNode vcn = readClassNode(vb);
-            for (FieldRecord fr : cr.changedFields.values()) {
-                String oldMojDesc = null;
-                for (FieldNode vfn : vcn.fields) if (vfn.name.equals(fr.srgName)) { oldMojDesc = vfn.desc; break; }
-                if (oldMojDesc == null) continue;
+        // 4a) Field-type-change coupling check (same-class and cross-class, fixed-point):
+        boolean fieldCoupledMore = true;
+        while (fieldCoupledMore) {
+            fieldCoupledMore = false;
+            for (ClassRecord cr : data.classes.values()) {
+                if (cr.changedFields.isEmpty()) continue;
+                byte[] vb = vanillaBytes.get(cr.moj);
+                if (vb == null) continue;
+                ClassNode vcn = readClassNode(vb);
+                boolean classHasConflictingChangedField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
+                for (FieldRecord fr : cr.changedFields.values()) {
+                    if ("conflict".equals(fr.action)) continue;
+                    String oldMojDesc = null;
+                    for (FieldNode vfn : vcn.fields) if (vfn.name.equals(fr.srgName)) { oldMojDesc = vfn.desc; break; }
+                    if (oldMojDesc == null) continue;
 
-                String conflictingMethodRef = null;
-                for (MethodRecord mr : cr.methods.values()) {
-                    if (mr.isAdded) continue;
-                    ConflictEntry ce = conflicts.get(mr.interKey());
-                    if (ce != null && ce.active) {
-                        MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
-                        if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) {
-                            conflictingMethodRef = mr.srgName + mr.mojDesc;
-                            break;
-                        }
-                    }
-                }
-                if (conflictingMethodRef != null) {
-                    fr.action = "conflict";
-                    byte[] fb = forgeBytes.get(cr.moj);
-                    ClassNode fcn = fb != null ? readClassNode(fb) : null;
-                    for (MethodRecord mr : cr.methods.values()) {
-                        boolean coupled = false;
-                        if (!mr.isAdded) {
-                            MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
-                            if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) coupled = true;
-                        } else if (fcn != null) {
-                            MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
-                            if (fmn != null && methodAccessesField(fmn, cr.moj, fr.srgName, fr.forgeDescMoj)) coupled = true;
-                        }
-                        if (coupled) {
-                            ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
-                                    k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
-                            if (ce.sources.stream().noneMatch(s -> "field_coupling".equals(s.source))) {
-                                ce.sources.add(new ConflictSource(
-                                        "artynis:field_coupling", false, "field_coupling", "FIELD_DESC",
-                                        cr.moj + "." + fr.srgName,
-                                        "Shares field " + fr.srgName + " (type changed in Forge) with conflicting method " + conflictingMethodRef
-                                ));
+                    String fieldInterKey = cr.inter + "." + fr.interName;
+                    JsonObject rtFieldConf = runtimeFieldConflicts.get(fieldInterKey);
+                    String couplingReason = null;
+                    String couplingMod = "artynis:field_coupling";
+                    String couplingSource = "field_coupling";
+
+                    if (rtFieldConf != null) {
+                        couplingReason = rtFieldConf.get("reason").getAsString();
+                        couplingMod = rtFieldConf.get("mod").getAsString();
+                        couplingSource = "runtime_audit_field_coupling";
+                    } else if (classHasConflictingChangedField && !cr.removedVanillaMethodsForChangedFields.isEmpty()) {
+                        couplingReason = "Co-occurs in " + cr.moj + " with another conflicting changed_field sharing superseded vanilla ctor/method";
+                    } else {
+                        for (ClassRecord otherCr : data.classes.values()) {
+                            byte[] ovb = vanillaBytes.get(otherCr.moj);
+                            if (ovb == null) continue;
+                            ClassNode ovcn = readClassNode(ovb);
+                            for (MethodRecord mr : otherCr.methods.values()) {
+                                if (mr.isAdded) continue;
+                                ConflictEntry ce = conflicts.get(mr.interKey());
+                                if (ce != null && ce.active) {
+                                    MethodNode vmn = findMethod(ovcn, mr.srgName, mr.mojDesc);
+                                    if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) {
+                                        couplingReason = "Shares field " + cr.moj + "." + fr.srgName + " (type changed in Forge) with conflicting method " + mr.mojOwner + "#" + mr.srgName + mr.mojDesc;
+                                        break;
+                                    }
+                                }
                             }
-                            ce.renderOnly = false;
-                            ce.active = true;
+                            if (couplingReason != null) break;
+                        }
+                    }
+
+                    if (couplingReason != null) {
+                        fr.action = "conflict";
+                        fieldCoupledMore = true;
+                        for (ClassRecord otherCr : data.classes.values()) {
+                            byte[] ovb = vanillaBytes.get(otherCr.moj);
+                            byte[] ofb = forgeBytes.get(otherCr.moj);
+                            ClassNode ovcn = ovb != null ? readClassNode(ovb) : null;
+                            ClassNode ofcn = ofb != null ? readClassNode(ofb) : null;
+                            for (MethodRecord mr : otherCr.methods.values()) {
+                                boolean coupled = false;
+                                if (!mr.isAdded && ovcn != null) {
+                                    MethodNode vmn = findMethod(ovcn, mr.srgName, mr.mojDesc);
+                                    if (vmn != null && methodAccessesField(vmn, cr.moj, fr.srgName, oldMojDesc)) coupled = true;
+                                }
+                                if (!coupled && ofcn != null) {
+                                    MethodNode fmn = findMethod(ofcn, mr.srgName, mr.mojDesc);
+                                    if (fmn != null && methodAccessesField(fmn, cr.moj, fr.srgName, fr.forgeDescMoj)) coupled = true;
+                                }
+                                if (coupled) {
+                                    ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                                            k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                                    final String finalSrc = couplingSource;
+                                    if (ce.sources.stream().noneMatch(s -> finalSrc.equals(s.source) && (cr.moj + "." + fr.srgName).equals(s.injectionPoint))) {
+                                        ce.sources.add(new ConflictSource(
+                                                couplingMod, false, couplingSource, "FIELD_DESC",
+                                                cr.moj + "." + fr.srgName, couplingReason
+                                        ));
+                                    }
+                                    ce.renderOnly = false;
+                                    ce.active = true;
+                                }
+                            }
                         }
                     }
                 }
+            }
+        }
+
+        // 4b) Added-method collision coupling check: if a Forge-added method (e.g. TagFile.remove) is marked conflict,
+        // couple any method in the same class whose Forge bytecode directly references that skipped added method
+        // (or references a constructor/method that calls it, fixed-point loop), so no broken call remains.
+        boolean coupledMore = true;
+        while (coupledMore) {
+            coupledMore = false;
+            for (ClassRecord cr : data.classes.values()) {
+                byte[] fb = forgeBytes.get(cr.moj);
+                if (fb == null) continue;
+                ClassNode fcn = readClassNode(fb);
+                Set<String> skippedAddedSigs = new HashSet<>();
+                for (MethodRecord mr : cr.methods.values()) {
+                    ConflictEntry ce = conflicts.get(mr.interKey());
+                    if (mr.isAdded && ce != null && ce.active) {
+                        skippedAddedSigs.add(mr.srgName + mr.mojDesc);
+                    }
+                }
+                if (skippedAddedSigs.isEmpty()) continue;
+                for (MethodRecord mr : cr.methods.values()) {
+                    ConflictEntry existingCe = conflicts.get(mr.interKey());
+                    if (existingCe != null && existingCe.active) continue;
+                    MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                    if (fmn != null && methodReferencesAnySameClassMethod(fmn, cr.moj, skippedAddedSigs)) {
+                        ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                                k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                        ce.sources.add(new ConflictSource(
+                                "artynis:method_coupling", false, "method_coupling", "ADDED_METHOD_REF",
+                                cr.moj, "References conflicting Forge-added method in " + cr.moj + ": " + skippedAddedSigs
+                        ));
+                        ce.renderOnly = false;
+                        ce.active = true;
+                        coupledMore = true;
+                    }
+                }
+            }
+        }
+
+        // 4c) Anonymous-class val$ coupling check: if an anonymous class had methods pulled into conflict
+        // (e.g. ShaderInstance$1.method_34233), also couple its <init> so vanilla <init> stays matched with vanilla fields.
+        for (ClassRecord cr : data.classes.values()) {
+            if (!isAnonymousClassName(cr.moj)) continue;
+            boolean anyActiveConflict = cr.methods.values().stream()
+                    .anyMatch(mr -> { ConflictEntry ce = conflicts.get(mr.interKey()); return ce != null && ce.active; });
+            if (!anyActiveConflict) continue;
+            boolean hasValField = cr.addedFields.values().stream().anyMatch(f -> f.srgName.startsWith("val$"));
+            if (!hasValField) continue;
+            for (MethodRecord mr : cr.methods.values()) {
+                ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                        k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                if (ce.sources.stream().noneMatch(s -> "anon_val_coupling".equals(s.source))) {
+                    ce.sources.add(new ConflictSource(
+                            "artynis:anon_val_coupling", false, "anon_val_coupling", "ANON_VAL_FIELD",
+                            cr.moj, "Anonymous class shares captured val$ fields with conflicting method"
+                    ));
+                }
+                ce.renderOnly = false;
+                ce.active = true;
             }
         }
 

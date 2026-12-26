@@ -1,8 +1,8 @@
 {
   "summary": {
-    "total_entries": 102,
-    "active_conflicts": 89,
-    "render_only_conflicts": 13
+    "total_entries": 132,
+    "active_conflicts": 120,
+    "render_only_conflicts": 12
   },
   "conflicts": [
     {
@@ -253,6 +253,188 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_1799;method_7960()Z [ordinal=1] | locals=CAPTURE_FAILHARD",
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_324#<init>()V",
+      "moj_class": "net/minecraft/client/color/block/BlockColors",
+      "inter_class": "net/minecraft/class_324",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/block/BlockColors.f_92571_",
+          "reason": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_324#method_1697(Lnet/minecraft/class_2680;Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;I)I",
+      "moj_class": "net/minecraft/client/color/block/BlockColors",
+      "inter_class": "net/minecraft/class_324",
+      "srg_method": "m_92577_",
+      "inter_method": "method_1697",
+      "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/core/BlockPos;I)I",
+      "desc_inter": "(Lnet/minecraft/class_2680;Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;I)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/block/BlockColors.f_92571_",
+          "reason": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_324#method_1691(Lnet/minecraft/class_2680;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)I",
+      "moj_class": "net/minecraft/client/color/block/BlockColors",
+      "inter_class": "net/minecraft/class_324",
+      "srg_method": "m_92582_",
+      "inter_method": "method_1691",
+      "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)I",
+      "desc_inter": "(Lnet/minecraft/class_2680;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/block/BlockColors.f_92571_",
+          "reason": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_324#method_1690(Lnet/minecraft/class_322;[Lnet/minecraft/class_2248;)V",
+      "moj_class": "net/minecraft/client/color/block/BlockColors",
+      "inter_class": "net/minecraft/class_324",
+      "srg_method": "m_92589_",
+      "inter_method": "method_1690",
+      "desc_moj": "(Lnet/minecraft/client/color/block/BlockColor;[Lnet/minecraft/world/level/block/Block;)V",
+      "desc_inter": "(Lnet/minecraft/class_322;[Lnet/minecraft/class_2248;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/block/BlockColors.f_92571_",
+          "reason": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_325#<init>()V",
+      "moj_class": "net/minecraft/client/color/item/ItemColors",
+      "inter_class": "net/minecraft/class_325",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/item/ItemColors.f_92674_",
+          "reason": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_325#method_1704(Lnet/minecraft/class_1799;I)I",
+      "moj_class": "net/minecraft/client/color/item/ItemColors",
+      "inter_class": "net/minecraft/class_325",
+      "srg_method": "m_92676_",
+      "inter_method": "method_1704",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;I)I",
+      "desc_inter": "(Lnet/minecraft/class_1799;I)I",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/item/ItemColors.f_92674_",
+          "reason": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_325#method_1708(Lnet/minecraft/class_326;[Lnet/minecraft/class_1935;)V",
+      "moj_class": "net/minecraft/client/color/item/ItemColors",
+      "inter_class": "net/minecraft/class_325",
+      "srg_method": "m_92689_",
+      "inter_method": "method_1708",
+      "desc_moj": "(Lnet/minecraft/client/color/item/ItemColor;[Lnet/minecraft/world/level/ItemLike;)V",
+      "desc_inter": "(Lnet/minecraft/class_326;[Lnet/minecraft/class_1935;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/color/item/ItemColors.f_92674_",
+          "reason": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
         }
       ]
     },
@@ -612,6 +794,32 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_702#<init>(Lnet/minecraft/class_638;Lnet/minecraft/class_1060;)V",
+      "moj_class": "net/minecraft/client/particle/ParticleEngine",
+      "inter_class": "net/minecraft/class_702",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/client/multiplayer/ClientLevel;Lnet/minecraft/client/renderer/texture/TextureManager;)V",
+      "desc_inter": "(Lnet/minecraft/class_638;Lnet/minecraft/class_1060;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/particle/ParticleEngine.f_107293_",
+          "reason": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_702#method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
       "moj_class": "net/minecraft/client/particle/ParticleEngine",
       "inter_class": "net/minecraft/class_702",
@@ -642,6 +850,84 @@
           "annotation": "@Redirect",
           "injection_point": "FIELD Lnet/minecraft/class_702;field_17820:Ljava/util/List;",
           "reason": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_702;field_17820:Ljava/util/List;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_702#method_18834(Lnet/minecraft/class_2396;Lnet/minecraft/class_702$class_4091;)V",
+      "moj_class": "net/minecraft/client/particle/ParticleEngine",
+      "inter_class": "net/minecraft/class_702",
+      "srg_method": "m_107378_",
+      "inter_method": "method_18834",
+      "desc_moj": "(Lnet/minecraft/core/particles/ParticleType;Lnet/minecraft/client/particle/ParticleEngine$SpriteParticleRegistration;)V",
+      "desc_inter": "(Lnet/minecraft/class_2396;Lnet/minecraft/class_702$class_4091;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/particle/ParticleEngine.f_107293_",
+          "reason": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_702#method_3043(Lnet/minecraft/class_2396;Lnet/minecraft/class_707;)V",
+      "moj_class": "net/minecraft/client/particle/ParticleEngine",
+      "inter_class": "net/minecraft/class_702",
+      "srg_method": "m_107381_",
+      "inter_method": "method_3043",
+      "desc_moj": "(Lnet/minecraft/core/particles/ParticleType;Lnet/minecraft/client/particle/ParticleProvider;)V",
+      "desc_inter": "(Lnet/minecraft/class_2396;Lnet/minecraft/class_707;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/particle/ParticleEngine.f_107293_",
+          "reason": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_702#method_3055(Lnet/minecraft/class_2394;DDDDDD)Lnet/minecraft/class_703;",
+      "moj_class": "net/minecraft/client/particle/ParticleEngine",
+      "inter_class": "net/minecraft/class_702",
+      "srg_method": "m_107395_",
+      "inter_method": "method_3055",
+      "desc_moj": "(Lnet/minecraft/core/particles/ParticleOptions;DDDDDD)Lnet/minecraft/client/particle/Particle;",
+      "desc_inter": "(Lnet/minecraft/class_2394;DDDDDD)Lnet/minecraft/class_703;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/client/particle/ParticleEngine.f_107293_",
+          "reason": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow"
         }
       ]
     },
@@ -878,7 +1164,7 @@
         "malilib",
         "carry-on"
       ],
-      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V | unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588; | broken: LocalCapture LVT changed (CAPTURE_FAILHARD) | unknown: Slice not matched in vanilla",
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V | broken: LocalCapture LVT changed (CAPTURE_FAILHARD) | unknown: Slice not matched in vanilla",
       "details": [
         {
           "mod": "fabric-api",
@@ -887,14 +1173,6 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V",
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V"
-        },
-        {
-          "mod": "iris",
-          "render_mod": true,
-          "source": "static_unknown",
-          "annotation": "@ModifyArg",
-          "injection_point": "INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588;",
-          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_4597$class_4598;getBuffer(Lnet/minecraft/class_1921;)Lnet/minecraft/class_4588;"
         },
         {
           "mod": "iris",
@@ -991,6 +1269,32 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_4603#method_23067(Lnet/minecraft/class_310;Lnet/minecraft/class_4587;)V",
+      "moj_class": "net/minecraft/client/renderer/ScreenEffectRenderer",
+      "inter_class": "net/minecraft/class_4603",
+      "srg_method": "m_110718_",
+      "inter_method": "method_23067",
+      "desc_moj": "(Lnet/minecraft/client/Minecraft;Lcom/mojang/blaze3d/vertex/PoseStack;)V",
+      "desc_inter": "(Lnet/minecraft/class_310;Lnet/minecraft/class_4587;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "puzzles-lib"
+      ],
+      "reason_summary": "Runtime audit: @ModifyVariable(at=@At(\"STORE\")) implicit BlockState discriminator found 0 candidates after Forge changed local to Pair<BlockState, BlockPos>",
+      "details": [
+        {
+          "mod": "puzzles-lib",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "@ModifyVariable",
+          "injection_point": "fuzs.puzzleslib.mixin.client.ScreenEffectRendererFabricMixin",
+          "reason": "Runtime audit: @ModifyVariable(at=@At(\"STORE\")) implicit BlockState discriminator found 0 candidates after Forge changed local to Pair<BlockState, BlockPos>"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_5944#<init>(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
       "moj_class": "net/minecraft/client/renderer/ShaderInstance",
       "inter_class": "net/minecraft/class_5944",
@@ -998,13 +1302,14 @@
       "inter_method": "<init>",
       "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceProvider;Ljava/lang/String;Lcom/mojang/blaze3d/vertex/VertexFormat;)V",
       "desc_inter": "(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
-      "active": false,
-      "render_only": true,
+      "active": true,
+      "render_only": false,
       "has_render_conflict": true,
       "mods": [
-        "iris"
+        "iris",
+        "fabric-api"
       ],
-      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_284;method_34419(IILjava/lang/CharSequence;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;",
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_284;method_34419(IILjava/lang/CharSequence;)V | broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject; | Runtime audit: Forge delegated constructor via this(...), causing non-static @ModifyArg modifyProgramId to fall before this() invocation",
       "details": [
         {
           "mod": "iris",
@@ -1021,6 +1326,14 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;",
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3518;method_15255(Ljava/io/Reader;)Lcom/google/gson/JsonObject;"
+        },
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "@ModifyArg",
+          "injection_point": "net.fabricmc.fabric.mixin.client.rendering.shader.ShaderProgramMixin",
+          "reason": "Runtime audit: Forge delegated constructor via this(...), causing non-static @ModifyArg modifyProgramId to fall before this() invocation"
         }
       ]
     },
@@ -1047,6 +1360,67 @@
           "annotation": "@ModifyVariable",
           "injection_point": "STORE",
           "reason": "broken: Match count changed: 9->11 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_5944$1#<init>(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
+      "moj_class": "net/minecraft/client/renderer/ShaderInstance$1",
+      "inter_class": "net/minecraft/class_5944$1",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Ljava/lang/String;Lnet/minecraft/server/packs/resources/ResourceProvider;)V",
+      "desc_inter": "(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:anon_val_coupling"
+      ],
+      "reason_summary": "Anonymous class shares captured val$ fields with conflicting method",
+      "details": [
+        {
+          "mod": "artynis:anon_val_coupling",
+          "render_mod": false,
+          "source": "anon_val_coupling",
+          "annotation": "ANON_VAL_FIELD",
+          "injection_point": "net/minecraft/client/renderer/ShaderInstance$1",
+          "reason": "Anonymous class shares captured val$ fields with conflicting method"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_5944$1#method_34233(ZLjava/lang/String;)Ljava/lang/String;",
+      "moj_class": "net/minecraft/client/renderer/ShaderInstance$1",
+      "inter_class": "net/minecraft/class_5944$1",
+      "srg_method": "m_142138_",
+      "inter_method": "method_34233",
+      "desc_moj": "(ZLjava/lang/String;)Ljava/lang/String;",
+      "desc_inter": "(ZLjava/lang/String;)Ljava/lang/String;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api",
+        "artynis:anon_val_coupling"
+      ],
+      "reason_summary": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer) | Anonymous class shares captured val$ fields with conflicting method",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "@ModifyVariable",
+          "injection_point": "net.fabricmc.fabric.mixin.client.rendering.shader.ShaderProgramImportProcessorMixin",
+          "reason": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)"
+        },
+        {
+          "mod": "artynis:anon_val_coupling",
+          "render_mod": false,
+          "source": "anon_val_coupling",
+          "annotation": "ANON_VAL_FIELD",
+          "injection_point": "net/minecraft/client/renderer/ShaderInstance$1",
+          "reason": "Anonymous class shares captured val$ fields with conflicting method"
         }
       ]
     },
@@ -1722,6 +2096,58 @@
       ]
     },
     {
+      "method_inter": "net/minecraft/class_7475#method_43950(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
+      "moj_class": "net/minecraft/tags/TagFile",
+      "inter_class": "net/minecraft/class_7475",
+      "srg_method": "m_215966_",
+      "inter_method": "method_43950",
+      "desc_moj": "(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
+      "desc_inter": "(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:method_coupling"
+      ],
+      "reason_summary": "References conflicting Forge-added method in net/minecraft/tags/TagFile: [remove()Ljava/util/List;]",
+      "details": [
+        {
+          "mod": "artynis:method_coupling",
+          "render_mod": false,
+          "source": "method_coupling",
+          "annotation": "ADDED_METHOD_REF",
+          "injection_point": "net/minecraft/tags/TagFile",
+          "reason": "References conflicting Forge-added method in net/minecraft/tags/TagFile: [remove()Ljava/util/List;]"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_7475#remove()Ljava/util/List;",
+      "moj_class": "net/minecraft/tags/TagFile",
+      "inter_class": "net/minecraft/class_7475",
+      "srg_method": "remove",
+      "inter_method": "remove",
+      "desc_moj": "()Ljava/util/List;",
+      "desc_inter": "()Ljava/util/List;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge-added record component method TagFile.remove() collides with Fabric API TagFileMixin.remove() without @Overwrite",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "Mixin method",
+          "injection_point": "net.fabricmc.fabric.mixin.tag.TagFileMixin",
+          "reason": "Runtime audit: Forge-added record component method TagFile.remove() collides with Fabric API TagFileMixin.remove() without @Overwrite"
+        }
+      ]
+    },
+    {
       "method_inter": "net/minecraft/class_7046#method_41022(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
       "moj_class": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
       "inter_class": "net/minecraft/class_7046",
@@ -2046,7 +2472,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2054,7 +2480,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2072,7 +2498,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2080,7 +2506,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2098,7 +2524,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2106,7 +2532,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2124,7 +2550,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2132,7 +2558,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2151,7 +2577,7 @@
         "debugify",
         "artynis:field_coupling"
       ],
-      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1588;method_5951(Lnet/minecraft/class_1297;FF)V | Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1588;method_5951(Lnet/minecraft/class_1297;FF)V | Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "debugify",
@@ -2167,7 +2593,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2185,7 +2611,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2193,7 +2619,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2211,7 +2637,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2219,7 +2645,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2237,7 +2663,7 @@
       "mods": [
         "artynis:field_coupling"
       ],
-      "reason_summary": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V",
+      "reason_summary": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V",
       "details": [
         {
           "mod": "artynis:field_coupling",
@@ -2245,7 +2671,7 @@
           "source": "field_coupling",
           "annotation": "FIELD_DESC",
           "injection_point": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_",
-          "reason": "Shares field f_25782_ (type changed in Forge) with conflicting method m_8037_()V"
+          "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ]
     },
@@ -2342,6 +2768,32 @@
           "annotation": "@ModifyVariable",
           "injection_point": "LOAD [ordinal=1]",
           "reason": "broken: Slice boundary disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1657#method_18808(Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+      "moj_class": "net/minecraft/world/entity/player/Player",
+      "inter_class": "net/minecraft/class_1657",
+      "srg_method": "m_6298_",
+      "inter_method": "method_18808",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+      "desc_inter": "(Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "supplementaries"
+      ],
+      "reason_summary": "Runtime audit: LVT local order changed at INVOKE_ASSIGN ([Predicate, I, ItemStack] -> [Predicate, ItemStack, I]) breaking LocalCapture",
+      "details": [
+        {
+          "mod": "supplementaries",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "@Inject",
+          "injection_point": "net.mehvahdjukaar.supplementaries.mixins.PlayerProjectileMixin",
+          "reason": "Runtime audit: LVT local order changed at INVOKE_ASSIGN ([Predicate, I, ItemStack] -> [Predicate, ItemStack, I]) breaking LocalCapture"
         }
       ]
     },
@@ -2524,6 +2976,154 @@
           "annotation": "@Redirect",
           "injection_point": "INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z",
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845#method_20361(Lnet/minecraft/class_1842;)Z",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43511_",
+      "inter_method": "method_20361",
+      "desc_moj": "(Lnet/minecraft/world/item/alchemy/Potion;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1842;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+      "details": [
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_",
+          "reason": "Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845#method_8070(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43519_",
+      "inter_method": "method_8070",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "emi"
+      ],
+      "reason_summary": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor",
+      "details": [
+        {
+          "mod": "emi",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43532_",
+          "reason": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845#method_8075(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43524_",
+      "inter_method": "method_8075",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Z",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "emi"
+      ],
+      "reason_summary": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor",
+      "details": [
+        {
+          "mod": "emi",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43532_",
+          "reason": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845#method_8078(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing",
+      "inter_class": "net/minecraft/class_1845",
+      "srg_method": "m_43529_",
+      "inter_method": "method_8078",
+      "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+      "desc_inter": "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "emi",
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor | Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+      "details": [
+        {
+          "mod": "emi",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43532_",
+          "reason": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor"
+        },
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_",
+          "reason": "Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1845$class_1846#<init>(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/class_1856;Ljava/lang/Object;)V",
+      "moj_class": "net/minecraft/world/item/alchemy/PotionBrewing$Mix",
+      "inter_class": "net/minecraft/class_1845$class_1846",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/world/item/crafting/Ingredient;Ljava/lang/Object;)V",
+      "desc_inter": "(Lnet/minecraftforge/registries/IForgeRegistry;Ljava/lang/Object;Lnet/minecraft/class_1856;Ljava/lang/Object;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "emi",
+        "artynis:field_coupling"
+      ],
+      "reason_summary": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor | Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;",
+      "details": [
+        {
+          "mod": "emi",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43532_",
+          "reason": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor"
+        },
+        {
+          "mod": "artynis:field_coupling",
+          "render_mod": false,
+          "source": "field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_",
+          "reason": "Shares field net/minecraft/world/item/alchemy/PotionBrewing$Mix.f_43534_ (type changed in Forge) with conflicting method net/minecraft/world/item/alchemy/PotionBrewing#m_43529_(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"
         }
       ]
     },
@@ -2813,32 +3413,6 @@
       ]
     },
     {
-      "method_inter": "net/minecraft/class_2325#method_10012(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
-      "moj_class": "net/minecraft/world/level/block/DropperBlock",
-      "inter_class": "net/minecraft/class_2325",
-      "srg_method": "m_5824_",
-      "inter_method": "method_10012",
-      "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
-      "desc_inter": "(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
-      "active": true,
-      "render_only": false,
-      "has_render_conflict": false,
-      "mods": [
-        "fabric-api"
-      ],
-      "reason_summary": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
-      "details": [
-        {
-          "mod": "fabric-api",
-          "render_mod": false,
-          "source": "static_unknown",
-          "annotation": "@Inject",
-          "injection_point": "INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
-          "reason": "unknown: Target not matched in vanilla: INVOKE Lnet/minecraft/class_2357;dispense(Lnet/minecraft/class_2342;Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;"
-        }
-      ]
-    },
-    {
       "method_inter": "net/minecraft/class_2609#method_31651(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;Lnet/minecraft/class_2609;)V",
       "moj_class": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
       "inter_class": "net/minecraft/class_2609",
@@ -2955,6 +3529,32 @@
           "annotation": "@ModifyVariable",
           "injection_point": "STORE",
           "reason": "broken: Match count changed: 4->3 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_2595#method_31664(Lnet/minecraft/class_2680;)V",
+      "moj_class": "net/minecraft/world/level/block/entity/ChestBlockEntity",
+      "inter_class": "net/minecraft/class_2595",
+      "srg_method": "m_155250_",
+      "inter_method": "method_31664",
+      "desc_moj": "(Lnet/minecraft/world/level/block/state/BlockState;)V",
+      "desc_inter": "(Lnet/minecraft/class_2680;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "lithium"
+      ],
+      "reason_summary": "Runtime audit: Forge-added override ChestBlockEntity.setBlockState collides with Lithium unprefixed @Intrinsic interface method",
+      "details": [
+        {
+          "mod": "lithium",
+          "render_mod": false,
+          "source": "runtime_audit",
+          "annotation": "@Intrinsic",
+          "injection_point": "me.jellysquid.mods.lithium.mixin.util.inventory_change_listening.ChestBlockEntityMixin",
+          "reason": "Runtime audit: Forge-added override ChestBlockEntity.setBlockState collides with Lithium unprefixed @Intrinsic interface method"
         }
       ]
     },
@@ -3119,6 +3719,214 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V",
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_3499;method_15179(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2415;Lnet/minecraft/class_2470;Lnet/minecraft/class_2338;Lnet/minecraft/class_3341;Z)V"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#<init>(Lnet/minecraft/class_176;Lnet/minecraft/class_2960;[Lnet/minecraft/class_55;[Lnet/minecraft/class_117;)V",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "<init>",
+      "inter_method": "<init>",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/parameters/LootContextParamSet;Lnet/minecraft/resources/ResourceLocation;[Lnet/minecraft/world/level/storage/loot/LootPool;[Lnet/minecraft/world/level/storage/loot/functions/LootItemFunction;)V",
+      "desc_inter": "(Lnet/minecraft/class_176;Lnet/minecraft/class_2960;[Lnet/minecraft/class_55;[Lnet/minecraft/class_117;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "addPool",
+      "inter_method": "addPool",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+      "desc_inter": "(Lnet/minecraft/class_55;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#freeze()V",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "freeze",
+      "inter_method": "freeze",
+      "desc_moj": "()V",
+      "desc_inter": "()V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#getPool(Ljava/lang/String;)Lnet/minecraft/class_55;",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "getPool",
+      "inter_method": "getPool",
+      "desc_moj": "(Ljava/lang/String;)Lnet/minecraft/world/level/storage/loot/LootPool;",
+      "desc_inter": "(Ljava/lang/String;)Lnet/minecraft/class_55;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#method_328(Lnet/minecraft/class_47;Ljava/util/function/Consumer;)V",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "m_79131_",
+      "inter_method": "method_328",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootContext;Ljava/util/function/Consumer;)V",
+      "desc_inter": "(Lnet/minecraft/class_47;Ljava/util/function/Consumer;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#method_330(Lnet/minecraft/class_58;)V",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "m_79136_",
+      "inter_method": "method_330",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/ValidationContext;)V",
+      "desc_inter": "(Lnet/minecraft/class_58;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52#removePool(Ljava/lang/String;)Lnet/minecraft/class_55;",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable",
+      "inter_class": "net/minecraft/class_52",
+      "srg_method": "removePool",
+      "inter_method": "removePool",
+      "desc_moj": "(Ljava/lang/String;)Lnet/minecraft/world/level/storage/loot/LootPool;",
+      "desc_inter": "(Ljava/lang/String;)Lnet/minecraft/class_55;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_52$class_54#method_339(Lnet/minecraft/class_52;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
+      "moj_class": "net/minecraft/world/level/storage/loot/LootTable$Serializer",
+      "inter_class": "net/minecraft/class_52$class_54",
+      "srg_method": "serialize",
+      "inter_method": "method_339",
+      "desc_moj": "(Lnet/minecraft/world/level/storage/loot/LootTable;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
+      "desc_inter": "(Lnet/minecraft/class_52;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "runtime_audit_field_coupling",
+          "annotation": "FIELD_DESC",
+          "injection_point": "net/minecraft/world/level/storage/loot/LootTable.f_79109_",
+          "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
         }
       ]
     },

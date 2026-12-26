@@ -1,0 +1,101 @@
+[
+  {
+    "kind": "method",
+    "method_inter": "net/minecraft/class_5944#<init>(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@ModifyArg",
+    "mixin_class": "net.fabricmc.fabric.mixin.client.rendering.shader.ShaderProgramMixin",
+    "reason": "Runtime audit: Forge delegated constructor via this(...), causing non-static @ModifyArg modifyProgramId to fall before this() invocation"
+  },
+  {
+    "kind": "method",
+    "method_inter": "net/minecraft/class_5944$1#method_34233(ZLjava/lang/String;)Ljava/lang/String;",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@ModifyVariable",
+    "mixin_class": "net.fabricmc.fabric.mixin.client.rendering.shader.ShaderProgramImportProcessorMixin",
+    "reason": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)"
+  },
+  {
+    "kind": "method",
+    "method_inter": "net/minecraft/class_1657#method_18808(Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
+    "mod": "supplementaries",
+    "render_mod": false,
+    "annotation": "@Inject",
+    "mixin_class": "net.mehvahdjukaar.supplementaries.mixins.PlayerProjectileMixin",
+    "reason": "Runtime audit: LVT local order changed at INVOKE_ASSIGN ([Predicate, I, ItemStack] -> [Predicate, ItemStack, I]) breaking LocalCapture"
+  },
+  {
+    "kind": "method",
+    "method_inter": "net/minecraft/class_4603#method_23067(Lnet/minecraft/class_310;Lnet/minecraft/class_4587;)V",
+    "mod": "puzzles-lib",
+    "render_mod": false,
+    "annotation": "@ModifyVariable",
+    "mixin_class": "fuzs.puzzleslib.mixin.client.ScreenEffectRendererFabricMixin",
+    "reason": "Runtime audit: @ModifyVariable(at=@At(\"STORE\")) implicit BlockState discriminator found 0 candidates after Forge changed local to Pair<BlockState, BlockPos>"
+  },
+  {
+    "kind": "added_method",
+    "method_inter": "net/minecraft/class_7475#remove()Ljava/util/List;",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "Mixin method",
+    "mixin_class": "net.fabricmc.fabric.mixin.tag.TagFileMixin",
+    "reason": "Runtime audit: Forge-added record component method TagFile.remove() collides with Fabric API TagFileMixin.remove() without @Overwrite"
+  },
+  {
+    "kind": "added_method",
+    "method_inter": "net/minecraft/class_2595#method_31664(Lnet/minecraft/class_2680;)V",
+    "mod": "lithium",
+    "render_mod": false,
+    "annotation": "@Intrinsic",
+    "mixin_class": "me.jellysquid.mods.lithium.mixin.util.inventory_change_listening.ChestBlockEntityMixin",
+    "reason": "Runtime audit: Forge-added override ChestBlockEntity.setBlockState collides with Lithium unprefixed @Intrinsic interface method"
+  },
+  {
+    "kind": "changed_field",
+    "field_inter": "net/minecraft/class_324.field_1995",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@Shadow",
+    "mixin_class": "net.fabricmc.fabric.mixin.registry.sync.client.BlockColorsMixin",
+    "reason": "Runtime audit: Forge changed BlockColors.f_92571_ (field_1995) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+  },
+  {
+    "kind": "changed_field",
+    "field_inter": "net/minecraft/class_325.field_1996",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@Shadow",
+    "mixin_class": "net.fabricmc.fabric.mixin.registry.sync.client.ItemColorsMixin",
+    "reason": "Runtime audit: Forge changed ItemColors.f_92674_ (field_1996) descriptor IdMapper -> Map, breaking Fabric API @Shadow"
+  },
+  {
+    "kind": "changed_field",
+    "field_inter": "net/minecraft/class_52.field_943",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@Shadow",
+    "mixin_class": "net.fabricmc.fabric.mixin.loot.table.LootTableMixin",
+    "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
+  },
+  {
+    "kind": "changed_field",
+    "field_inter": "net/minecraft/class_702.field_3835",
+    "mod": "fabric-api",
+    "render_mod": false,
+    "annotation": "@Shadow",
+    "mixin_class": "net.fabricmc.fabric.mixin.registry.sync.client.ParticleManagerMixin",
+    "reason": "Runtime audit: Forge changed ParticleEngine.f_107293_ (field_3835) descriptor Int2ObjectMap -> Map, breaking Fabric API @Shadow"
+  },
+  {
+    "kind": "changed_field",
+    "field_inter": "net/minecraft/class_1845$class_1846.field_8962",
+    "mod": "emi",
+    "render_mod": false,
+    "annotation": "@Accessor",
+    "mixin_class": "dev.emi.emi.mixin.accessor.BrewingRecipeRegistryRecipeAccessor",
+    "reason": "Runtime audit: Forge changed PotionBrewing$Mix.f_43532_ (field_8962) descriptor Object -> Holder$Reference, breaking EMI @Accessor"
+  }
+]
