@@ -1,0 +1,90 @@
+name: Fast Check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: fast-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fast-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Verify JAVA_HOME is JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME"
+          "$JAVA_HOME/bin/java" -version
+          "$JAVA_HOME/bin/javac" -version
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Cache Minecraft, Forge, and Fabric downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+          key: fast-mc-cache-v1-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py') }}
+          restore-keys: |
+            fast-mc-cache-v1-${{ runner.os }}-
+
+      - name: Build and run Java unit tests
+        run: ./gradlew --no-daemon build test
+
+      - name: Run Python tools unit tests
+        run: uv run --project tools python -m unittest discover -s tools -v
+
+      - name: Prepare cache (without Top-100 mods) and verify manifest
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/verify_manifest.py
+
+      - name: Setup verifier mods and run single Forge self-comparison
+        run: |
+          ./gradlew --no-daemon :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="determinism 1 1 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/fast-determinism.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="random-trace-check 100 20261226 --baseline-dir verifier/.cache/baseline-traces --out verifier/.cache/fast-random-check.json"
+
+      - name: Upload traces, reports, and logs (no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fast-check-outputs
+          path: |
+            verifier/.cache/baseline-traces/*.jsonl
+            verifier/.cache/baseline-traces/timings-*.json
+            verifier/.cache/fast-determinism.json
+            verifier/.cache/fast-random-check.json
+            verifier/.cache/runs/**/boot*.log
+            .cache/logs/*.log
+          if-no-files-found: warn
+          retention-days: 7

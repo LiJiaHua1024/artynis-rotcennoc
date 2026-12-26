@@ -15,20 +15,45 @@ dependencies {
 tasks.register('verifierSetup', JavaExec) {
     group = 'verification'
     description = 'Install Forge 47.4.32 into verifier/.cache and build testmods + harness'
+    dependsOn tasks.named('jar')
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
     args 'setup'
     systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
 }
 
+tasks.register('verifierRun', JavaExec) {
+    group = 'verification'
+    description = 'Run any VerifierSuiteMain subcommand via -PverifierArgs="..."'
+    dependsOn tasks.named('jar')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
+    systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
+    doFirst {
+        def raw = project.findProperty('verifierArgs')?.toString()?.trim()
+        if (!raw) {
+            throw new GradleException('Provide -PverifierArgs="<command> [args...]"')
+        }
+        args = raw.split(/\s+/).toList()
+    }
+}
+
 tasks.register('verifyAll', JavaExec) {
     group = 'verification'
-    description = 'Run all verifier criteria (unit tests + 20x determinism + patch reverts + adversarial + 100 random trace checks)'
+    description = 'Run all verifier criteria (default parallel=1; pass -PallowLocalFull=true when running locally)'
     dependsOn tasks.named('test'), tasks.named('jar')
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
-    args 'verify-all',
-            (project.findProperty('verifierRuns') ?: '20').toString(),
-            (project.findProperty('verifierParallel') ?: '2').toString()
     systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
+    doFirst {
+        def cliArgs = [
+                'verify-all',
+                (project.findProperty('verifierRuns') ?: '20').toString(),
+                (project.findProperty('verifierParallel') ?: '1').toString()
+        ]
+        if (project.findProperty('allowLocalFull')?.toString()?.toBoolean()) {
+            cliArgs << '--allow-local-full'
+        }
+        args = cliArgs
+    }
 }

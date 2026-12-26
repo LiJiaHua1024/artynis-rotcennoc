@@ -2450,13 +2450,16 @@ public final class ManifestGenerator {
         Set<String> seenMixinKeys = new HashSet<>();
         Set<String> fabricApiSubModIds = new HashSet<>();
 
-        Path fapiPath = Paths.get(modManifest.getAsJsonObject("fabric_api").get("local_path").getAsString());
+        Path fapiPath = resolveCachedModPath(
+                modManifest.getAsJsonObject("fabric_api").get("local_path").getAsString(),
+                CACHE.resolve("downloads")
+        );
         scanModJarBytes(Files.readAllBytes(fapiPath), "fabric-api", false, true, fabricApiSubModIds,
                 data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, overlapRows, seenMixinKeys);
 
         for (JsonElement el : modManifest.getAsJsonArray("top_mods")) {
             JsonObject m = el.getAsJsonObject();
-            Path p = Paths.get(m.get("local_path").getAsString());
+            Path p = resolveCachedModPath(m.get("local_path").getAsString(), CACHE.resolve("mods"));
             if (!Files.exists(p)) continue;
             scanModJarBytes(Files.readAllBytes(p), m.get("slug").getAsString(), m.get("is_render_mod").getAsBoolean(), false,
                     fabricApiSubModIds, data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, overlapRows, seenMixinKeys);
@@ -3035,5 +3038,18 @@ public final class ManifestGenerator {
                 sortedConflicts.size(), activeConflictsCount, renderOnlyConflictsCount);
         System.out.printf("  Return-count changed methods with RETURN/TAIL injections: total=%d (non_render=%d, replace+non_render=%d)%n",
                 retKeys.size(), retAllNonRender, retReplaceNonRender);
+    }
+
+    private static Path resolveCachedModPath(String rawPath, Path fallbackDir) {
+        if (rawPath != null && !rawPath.isBlank()) {
+            Path direct = Paths.get(rawPath);
+            if (Files.exists(direct)) return direct;
+            String normalized = rawPath.replace('\\', '/');
+            int slash = normalized.lastIndexOf('/');
+            String baseName = slash >= 0 ? normalized.substring(slash + 1) : normalized;
+            Path fallback = fallbackDir.resolve(baseName);
+            if (Files.exists(fallback)) return fallback;
+        }
+        return Paths.get(rawPath);
     }
 }
