@@ -10,3 +10,24 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+tasks.register('verifierSetup', JavaExec) {
+    group = 'verification'
+    description = 'Install Forge 47.4.32 into verifier/.cache and build testmods + harness'
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
+    args 'setup'
+    systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
+}
+
+tasks.register('verifyAll', JavaExec) {
+    group = 'verification'
+    description = 'Run all verifier criteria (unit tests + 20x determinism + patch reverts + adversarial + 100 random trace checks)'
+    dependsOn tasks.named('test'), tasks.named('jar')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = 'io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain'
+    args 'verify-all',
+            (project.findProperty('verifierRuns') ?: '20').toString(),
+            (project.findProperty('verifierParallel') ?: '3').toString()
+    systemProperty 'rotcennoc.root', rootProject.projectDir.absolutePath
+}

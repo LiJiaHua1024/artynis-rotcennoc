@@ -1,0 +1,58 @@
+[
+  {
+    "kind": "event",
+    "name": "LivingHurtEvent",
+    "path": "uuid",
+    "mode": "ALIAS",
+    "domain": "entity",
+    "reason": "Minecraft Entity.<init> generates a random UUID per spawned entity; ALIAS preserves entity identity across events and NBT."
+  },
+  {
+    "kind": "event",
+    "name": "LivingDamageEvent",
+    "path": "uuid",
+    "mode": "ALIAS",
+    "domain": "entity",
+    "reason": "Minecraft Entity.<init> generates a random UUID per spawned entity; ALIAS preserves entity identity across events and NBT."
+  },
+  {
+    "kind": "entity_nbt",
+    "name": "Pig",
+    "path": "uuid",
+    "mode": "ALIAS",
+    "domain": "entity",
+    "reason": "Minecraft Entity.<init> generates a random UUID per spawned entity; ALIAS verifies consistency with LivingHurtEvent and LivingDamageEvent."
+  },
+  {
+    "kind": "entity_nbt",
+    "name": "Pig",
+    "path": "nbt/UUID",
+    "mode": "ALIAS",
+    "domain": "entity_nbt_uuid",
+    "reason": "Entity NBT UUID IntArray reflects the random per-run entity UUID; ALIAS preserves identity across snapshots."
+  },
+  {
+    "kind": "event",
+    "name": "ExplosionEvent.Detonate",
+    "path": "affectedEntities/*/uuid",
+    "mode": "ALIAS",
+    "domain": "entity",
+    "reason": "Affected entities in ExplosionEvent.Detonate carry random per-run entity UUIDs; ALIAS verifies identity matches post-explosion snapshots."
+  },
+  {
+    "kind": "entity_nbt",
+    "name": "ExplosionPig",
+    "path": "uuid",
+    "mode": "ALIAS",
+    "domain": "entity",
+    "reason": "Explosion test pigs carry random per-run entity UUIDs; ALIAS verifies consistency with ExplosionEvent.Detonate."
+  },
+  {
+    "kind": "entity_nbt",
+    "name": "ExplosionPig",
+    "path": "nbt/UUID",
+    "mode": "ALIAS",
+    "domain": "entity_nbt_uuid",
+    "reason": "Entity NBT UUID IntArray reflects the random per-run entity UUID; ALIAS preserves identity across snapshots."
+  }
+]

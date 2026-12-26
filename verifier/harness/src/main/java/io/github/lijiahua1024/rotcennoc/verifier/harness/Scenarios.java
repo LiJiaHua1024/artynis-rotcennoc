@@ -1,0 +1,1183 @@
+package io.github.lijiahua1024.rotcennoc.verifier.harness;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
+import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
+import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
+import io.netty.buffer.Unpooled;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.inventory.AnvilMenu;
+import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.item.EnchantedBookItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.enchantment.EnchantmentInstance;
+import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.capabilities.CapabilityProvider;
+import net.minecraftforge.event.AnvilUpdateEvent;
+import net.minecraftforge.event.CommandEvent;
+import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
+import net.minecraftforge.eventbus.api.Event;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.IForgeRegistry;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/**
+ * First batch of 10 server-side scenarios spanning 10 distinct Minecraft packages:
+ *  S01 net.minecraft.world.entity               LivingEntity.m_6475_ (actuallyHurt)
+ *  S02 net.minecraft.server.level               ServerPlayerGameMode.m_9280_ (destroyBlock)
+ *  S03 net.minecraft.world.item                 ItemStack (superclass, ctors, caps, save, copy, equality)
+ *  S04 net.minecraft.world.level                Explosion (<init>, explode, finalizeExplosion, getPosition, getExploder)
+ *  S05 net.minecraft.commands                   Commands.m_242674_ (performCommand)
+ *  S06 net.minecraft.world.inventory            AnvilMenu.m_6640_ (createResult)
+ *  S07 net.minecraft.server.network             ServerGamePacketListenerImpl.m_7423_ (handleCustomPayload)
+ *  S08 net.minecraft.network                    FriendlyByteBuf.m_130055_/writeItemStack & m_130267_ (readItem)
+ *  S09 net.minecraft.world.level.block.entity   BlockEntity.m_183515_ (saveAdditional) & m_142466_ (load) [save & reload]
+ *  S10 net.minecraft.world.level.block          CropBlock.m_213898_ (randomTick)
+ *
+ * Scenarios only describe actions and record observations; they contain no expected values.
+ */
+public final class Scenarios {
+    public static final List<String> ALL = List.of(
+            "s01_living_hurt",
+            "s02_destroy_block",
+            "s03_itemstack_caps",
+            "s04_explosion",
+            "s05_commands",
+            "s06_anvil_menu",
+            "s07_custom_payload_network",
+            "s08_friendly_byte_buf",
+            "s09_block_entity_save_reload",
+            "s10_crop_random_tick"
+    );
+
+    public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
+
+    private Scenarios() {
+    }
+
+    /** Force-loads all active scenario arena chunks so entity sections are ENTITY_TICKING before scenarios run. */
+    public static void forceLoadArenaChunks(ServerLevel level) {
+        int[][] centers = {
+                {100, 100}, {200, 200}, {214, 200}, {400, 400},
+                {600, 600}, {900, 900}, {1000, 1000}
+        };
+        for (int[] c : centers) {
+            int cx = c[0] >> 4;
+            int cz = c[1] >> 4;
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    level.setChunkForced(cx + dx, cz + dz, true);
+                }
+            }
+        }
+    }
+
+    public static void runMain(String name, MinecraftServer server, ServerLevel level,
+                               ScenarioContext ctx, long seed) {
+        switch (name) {
+            case "s01_living_hurt" -> runS01LivingHurt(level, ctx);
+            case "s02_destroy_block" -> runS02DestroyBlock(server, level, ctx);
+            case "s03_itemstack_caps" -> runS03ItemStackCaps(ctx);
+            case "s04_explosion" -> runS04Explosion(level, ctx, seed);
+            case "s05_commands" -> runS05Commands(server, ctx);
+            case "s06_anvil_menu" -> runS06AnvilMenu(server, level, ctx);
+            case "s07_custom_payload_network" -> runS07CustomPayloadNetwork(server, level, ctx);
+            case "s08_friendly_byte_buf" -> runS08FriendlyByteBuf(ctx);
+            case "s09_block_entity_save_reload" -> runS09SavePhase(server, level, ctx);
+            case "s10_crop_random_tick" -> runS10CropRandomTick(level, ctx);
+            default -> throw new IllegalArgumentException("Unknown scenario: " + name);
+        }
+    }
+
+    public static void runReload(String name, MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        if ("s09_block_entity_save_reload".equals(name)) {
+            runS09ReloadPhase(level, ctx);
+        } else {
+            throw new IllegalArgumentException("Scenario has no reload phase: " + name);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S01: net.minecraft.world.entity.LivingEntity#m_6475_ (actuallyHurt)
+    // -------------------------------------------------------------------------
+    private static void runS01LivingHurt(ServerLevel level, ScenarioContext ctx) {
+        final UUID[] activeUuid = new UUID[1];
+        final String[] mode = new String[1];
+
+        Consumer<LivingHurtEvent> hurtListener = event -> {
+            if (activeUuid[0] == null || !activeUuid[0].equals(event.getEntity().getUUID())) {
+                return;
+            }
+            float in = event.getAmount();
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.addProperty("entity", BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString());
+            data.addProperty("uuid", event.getEntity().getUUID().toString());
+            data.addProperty("source", event.getSource().getMsgId());
+            data.addProperty("amountIn", NbtJson.f(in));
+            data.addProperty("healthBefore", NbtJson.f(event.getEntity().getHealth()));
+            data.addProperty("absorptionBefore", NbtJson.f(event.getEntity().getAbsorptionAmount()));
+            if ("modify_both".equals(mode[0])) {
+                event.setAmount(7.0f);
+            } else if ("cancel_hurt".equals(mode[0])) {
+                event.setCanceled(true);
+            } else if ("zero_hurt".equals(mode[0])) {
+                event.setAmount(0.0f);
+            }
+            data.addProperty("amountOut", NbtJson.f(event.getAmount()));
+            data.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("LivingHurtEvent", data);
+        };
+
+        Consumer<LivingDamageEvent> damageListener = event -> {
+            if (activeUuid[0] == null || !activeUuid[0].equals(event.getEntity().getUUID())) {
+                return;
+            }
+            float in = event.getAmount();
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.addProperty("entity", BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString());
+            data.addProperty("uuid", event.getEntity().getUUID().toString());
+            data.addProperty("source", event.getSource().getMsgId());
+            data.addProperty("amountIn", NbtJson.f(in));
+            data.addProperty("healthBefore", NbtJson.f(event.getEntity().getHealth()));
+            data.addProperty("absorptionBefore", NbtJson.f(event.getEntity().getAbsorptionAmount()));
+            if ("modify_both".equals(mode[0])) {
+                event.setAmount(5.5f);
+            } else if ("cancel_damage".equals(mode[0])) {
+                event.setCanceled(true);
+            }
+            data.addProperty("amountOut", NbtJson.f(event.getAmount()));
+            data.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("LivingDamageEvent", data);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(hurtListener);
+        MinecraftForge.EVENT_BUS.addListener(damageListener);
+        List<Pig> spawned = new ArrayList<>();
+        try {
+            String[] cases = {"modify_both", "cancel_hurt", "zero_hurt", "cancel_damage"};
+            for (int i = 0; i < cases.length; i++) {
+                String c = cases[i];
+                Pig pig = EntityType.PIG.create(level);
+                pig.setPos(100.5 + i * 2.0, 100.0, 100.5);
+                pig.setNoGravity(true);
+                pig.setNoAi(true);
+                pig.setYRot(0.0f);
+                pig.setXRot(0.0f);
+                if ("modify_both".equals(c)) {
+                    pig.setAbsorptionAmount(1.0f);
+                }
+                level.addFreshEntity(pig);
+                spawned.add(pig);
+
+                activeUuid[0] = pig.getUUID();
+                mode[0] = c;
+                pig.invulnerableTime = 0;
+                boolean returned = pig.hurt(level.damageSources().generic(), 4.0f);
+
+                JsonObject ret = new JsonObject();
+                ret.addProperty("case", c);
+                ret.addProperty("returned", returned);
+                ret.addProperty("healthAfter", NbtJson.f(pig.getHealth()));
+                ret.addProperty("absorptionAfter", NbtJson.f(pig.getAbsorptionAmount()));
+                ctx.recordReturn("LivingEntity.hurt", ret);
+
+                JsonObject snap = NbtJson.entitySnapshot(pig);
+                snap.addProperty("case", c);
+                ctx.recordEntityNbt("Pig", snap);
+            }
+        } finally {
+            activeUuid[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(hurtListener);
+            MinecraftForge.EVENT_BUS.unregister(damageListener);
+            spawned.forEach(Entity::discard);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S02: net.minecraft.server.level.ServerPlayerGameMode#m_9280_ (destroyBlock)
+    // -------------------------------------------------------------------------
+    private static void runS02DestroyBlock(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000002"), "VerifierPlayer02"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.setPos(200.5, 101.0, 200.5);
+
+        final BlockPos[] watchPos = new BlockPos[1];
+        final String[] caseName = new String[1];
+        final boolean[] cancelBreak = new boolean[1];
+        final int[] expOverride = new int[]{-1};
+
+        Consumer<BlockEvent.BreakEvent> breakListener = event -> {
+            if (watchPos[0] == null || !watchPos[0].equals(event.getPos())) {
+                return;
+            }
+            int expIn = event.getExpToDrop();
+            if (cancelBreak[0]) {
+                event.setCanceled(true);
+            } else if (expOverride[0] >= 0) {
+                event.setExpToDrop(expOverride[0]);
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("case", caseName[0]);
+            data.add("pos", NbtJson.pos(event.getPos()));
+            data.addProperty("block", BuiltInRegistries.BLOCK.getKey(event.getState().getBlock()).toString());
+            data.addProperty("player", event.getPlayer().getGameProfile().getName());
+            data.addProperty("expIn", expIn);
+            data.addProperty("expOut", event.getExpToDrop());
+            data.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("BlockEvent.BreakEvent", data);
+        };
+
+        Consumer<PlayerDestroyItemEvent> destroyItemListener = event -> {
+            if (event.getEntity() != player) {
+                return;
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("case", caseName[0]);
+            data.addProperty("hand", event.getHand() == null ? "null" : event.getHand().name());
+            data.add("original", NbtJson.itemStack(event.getOriginal()));
+            ctx.recordEvent("PlayerDestroyItemEvent", data);
+        };
+
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> {
+            JsonObject data = NbtJson.fromMap(fields);
+            data.addProperty("case", caseName[0]);
+            ctx.recordEvent(hookName, data);
+        });
+        MinecraftForge.EVENT_BUS.addListener(breakListener);
+        MinecraftForge.EVENT_BUS.addListener(destroyItemListener);
+
+        try {
+            // Prepare flat support floor so drops do not fall away
+            for (int x = 198; x <= 218; x++) {
+                for (int z = 198; z <= 202; z++) {
+                    level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(new BlockPos(x, 100, z), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+
+            // Case A: Survival, BreakEvent canceled
+            runS02Case(level, player, ctx, new BlockPos(200, 100, 200), "A_break_event_cancel",
+                    GameType.SURVIVAL, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
+                    watchPos, caseName, cancelBreak, expOverride, true, -1, false, true, false);
+
+            // Case B: Survival, onBlockStartBreak returns true (cancels break)
+            runS02Case(level, player, ctx, new BlockPos(202, 100, 200), "B_start_break_cancel",
+                    GameType.SURVIVAL, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
+                    watchPos, caseName, cancelBreak, expOverride, false, 5, true, true, false);
+
+            // Case C: Survival, full harvest + exp=13 + mineBlock-before-removeBlock ordering
+            ItemStack damagedTool = new ItemStack(TestMod.TEST_BREAK_TOOL.get());
+            damagedTool.setDamageValue(2);
+            runS02Case(level, player, ctx, new BlockPos(204, 100, 200), "C_survival_harvest_order_exp",
+                    GameType.SURVIVAL, damagedTool,
+                    watchPos, caseName, cancelBreak, expOverride, false, 13, false, true, false);
+
+            // Case D: Survival, canHarvestBlock returns false even with Iron Pickaxe
+            runS02Case(level, player, ctx, new BlockPos(206, 100, 200), "D_can_harvest_false_iron_pick",
+                    GameType.SURVIVAL, new ItemStack(Items.IRON_PICKAXE),
+                    watchPos, caseName, cancelBreak, expOverride, false, 0, false, false, false);
+
+            // Case E: Survival, tool at last durability breaks -> PlayerDestroyItemEvent before removeBlock
+            ItemStack almostBroken = new ItemStack(TestMod.TEST_BREAK_TOOL.get());
+            almostBroken.setDamageValue(9);
+            runS02Case(level, player, ctx, new BlockPos(208, 100, 200), "E_tool_breaks_destroy_item_event",
+                    GameType.SURVIVAL, almostBroken,
+                    watchPos, caseName, cancelBreak, expOverride, false, 0, false, true, false);
+
+            // Case F: Survival, onDestroyedByPlayer returns false -> skips destroy/playerDestroy/popExperience
+            runS02Case(level, player, ctx, new BlockPos(210, 100, 200), "F_on_destroyed_returns_false",
+                    GameType.SURVIVAL, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
+                    watchPos, caseName, cancelBreak, expOverride, false, 7, false, true, true);
+
+            // Case G1: Creative mode, normal break -> removeBlock(pos, false), no mineBlock/canHarvest/xp
+            runS02Case(level, player, ctx, new BlockPos(212, 100, 200), "G1_creative_remove",
+                    GameType.CREATIVE, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
+                    watchPos, caseName, cancelBreak, expOverride, false, 13, false, true, false);
+
+            // Case G2: Creative mode, onDestroyedByPlayer returns false -> block stays, destroy skipped
+            runS02Case(level, player, ctx, new BlockPos(214, 100, 200), "G2_creative_on_destroyed_false",
+                    GameType.CREATIVE, new ItemStack(TestMod.TEST_BREAK_TOOL.get()),
+                    watchPos, caseName, cancelBreak, expOverride, false, 0, false, true, true);
+        } finally {
+            watchPos[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(breakListener);
+            MinecraftForge.EVENT_BUS.unregister(destroyItemListener);
+            TestHooks.reset();
+            clearRegionEntities(level, new AABB(195, 95, 195, 220, 110, 205));
+        }
+    }
+
+    private static void runS02Case(ServerLevel level, ServerPlayer player, ScenarioContext ctx,
+                                   BlockPos pos, String cName, GameType gameType, ItemStack tool,
+                                   BlockPos[] watchPos, String[] caseName, boolean[] cancelBreak, int[] expOverride,
+                                   boolean doCancelBreak, int setExp, boolean startBreakCancel,
+                                   Boolean canHarvest, boolean onDestroyedFalse) {
+        AABB box = new AABB(pos).inflate(4.0);
+        clearRegionEntities(level, box);
+        level.setBlock(pos, TestMod.TEST_BREAK_BLOCK.get().defaultBlockState(), 3);
+        player.gameMode.changeGameModeForPlayer(gameType);
+        player.setItemInHand(InteractionHand.MAIN_HAND, tool);
+        player.setPos(pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5);
+
+        watchPos[0] = pos;
+        caseName[0] = cName;
+        cancelBreak[0] = doCancelBreak;
+        expOverride[0] = setExp;
+        TestHooks.onBlockStartBreakCancel = startBreakCancel;
+        TestHooks.canHarvestOverride = canHarvest;
+        TestHooks.onDestroyedByPlayerReturnsFalse = onDestroyedFalse;
+
+        boolean returned = player.gameMode.destroyBlock(pos);
+
+        JsonObject ret = new JsonObject();
+        ret.addProperty("case", cName);
+        ret.addProperty("returned", returned);
+        ret.add("mainHandAfter", NbtJson.itemStack(player.getMainHandItem()));
+        ctx.recordReturn("ServerPlayerGameMode.destroyBlock", ret);
+
+        JsonObject blockSnap = NbtJson.blockState(pos, level.getBlockState(pos), level.getBlockEntity(pos));
+        blockSnap.addProperty("case", cName);
+        ctx.recordBlockNbt("after_destroyBlock", blockSnap);
+
+        recordSortedDropsAndOrbs(level, box, ctx, cName);
+        clearRegionEntities(level, box);
+    }
+
+    // -------------------------------------------------------------------------
+    // S03: net.minecraft.world.item.ItemStack (superclass, ctors, caps, save, copy, equality)
+    // -------------------------------------------------------------------------
+    private static void runS03ItemStackCaps(ScenarioContext ctx) {
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> ctx.recordEvent(hookName, NbtJson.fromMap(fields)));
+        try {
+            // Deterministic registry snapshot verifying Forge registries & testmod registrations
+            recordRegistrySnapshot(ctx, "blocks", ForgeRegistries.BLOCKS);
+            recordRegistrySnapshot(ctx, "items", ForgeRegistries.ITEMS);
+            recordRegistrySnapshot(ctx, "block_entity_types", ForgeRegistries.BLOCK_ENTITY_TYPES);
+
+            JsonObject meta = new JsonObject();
+            meta.addProperty("superclass", ItemStack.class.getSuperclass().getName());
+            meta.addProperty("extendsCapabilityProvider", CapabilityProvider.class.isAssignableFrom(ItemStack.class));
+            ctx.recordReturn("ItemStack.classHierarchy", meta);
+
+            // Vanilla stack without caps: exercise all public constructors
+            Holder<Item> holder = BuiltInRegistries.ITEM.wrapAsHolder(Items.DIAMOND_SWORD);
+            ItemStack c1 = new ItemStack(Items.DIAMOND_SWORD);
+            ItemStack c2 = new ItemStack(Items.DIAMOND_SWORD, 1);
+            ItemStack c3 = new ItemStack(holder);
+            ItemStack c4 = new ItemStack(holder, 1);
+            ItemStack c5 = new ItemStack(Items.DIAMOND_SWORD, 1, null);
+            ItemStack cEmpty = ItemStack.EMPTY;
+
+            c2.setDamageValue(5);
+            c2.setHoverName(Component.literal("VerifierSword"));
+            CompoundTag vanillaSaved = c2.save(new CompoundTag());
+            ItemStack vanillaCopied = c2.copy();
+            ItemStack vanillaLoaded = ItemStack.of(vanillaSaved);
+
+            JsonObject vanillaRes = new JsonObject();
+            vanillaRes.addProperty("allCapsCompatible",
+                    c1.areCapsCompatible(c1) && c2.areCapsCompatible(c2) && c3.areCapsCompatible(c3)
+                            && c4.areCapsCompatible(c4) && c5.areCapsCompatible(c5) && cEmpty.areCapsCompatible(cEmpty));
+            vanillaRes.addProperty("noForgeCapsKey", !vanillaSaved.contains("ForgeCaps"));
+            vanillaRes.addProperty("copySameTags", ItemStack.isSameItemSameTags(c2, vanillaCopied));
+            vanillaRes.addProperty("loadedSameTags", ItemStack.isSameItemSameTags(c2, vanillaLoaded));
+            vanillaRes.addProperty("emptyCopyIsEmpty", cEmpty.copy() == ItemStack.EMPTY);
+            vanillaRes.addProperty("ofEmptyIsEmpty", ItemStack.of(new CompoundTag()).isEmpty());
+            vanillaRes.add("saved", NbtJson.toJson(vanillaSaved));
+            vanillaRes.add("copiedSaved", NbtJson.toJson(vanillaCopied.save(new CompoundTag())));
+            vanillaRes.add("loadedSaved", NbtJson.toJson(vanillaLoaded.save(new CompoundTag())));
+            ctx.recordItemNbt("vanilla_no_caps", vanillaRes);
+
+            // Custom item WITH capability (initCapabilities + ForgeCaps)
+            TestHooks.capItemDamageable = false;
+            TestHooks.defaultItemCapValue = 11;
+            ItemStack capStack = new ItemStack(TestMod.TEST_CAP_ITEM.get(), 1);
+            int initialVal = readCounter(capStack);
+            writeCounter(capStack, 42);
+            CompoundTag capSaved = capStack.save(new CompoundTag());
+            ItemStack capCopied = capStack.copy();
+            int copiedValBefore = readCounter(capCopied);
+            boolean sameBeforeMutate = ItemStack.isSameItemSameTags(capStack, capCopied);
+            writeCounter(capCopied, 99);
+            int origValAfter = readCounter(capStack);
+            int copiedValAfter = readCounter(capCopied);
+            boolean sameAfterMutate = ItemStack.isSameItemSameTags(capStack, capCopied);
+
+            ItemStack capLoaded = ItemStack.of(capSaved);
+            int loadedVal = readCounter(capLoaded);
+            boolean sameWithLoaded = ItemStack.isSameItemSameTags(capStack, capLoaded);
+
+            // 3-arg constructor with explicit capNBT
+            CompoundTag customCapNbt = new CompoundTag();
+            CompoundTag parentTag = new CompoundTag();
+            parentTag.putInt("counter", 88);
+            customCapNbt.put("Parent", parentTag);
+            ItemStack capThreeArg = new ItemStack(TestMod.TEST_CAP_ITEM.get(), 1, customCapNbt);
+            int threeArgVal = readCounter(capThreeArg);
+
+            // deserializeNBT on fresh stack
+            ItemStack capDeser = new ItemStack(TestMod.TEST_CAP_ITEM.get(), 1);
+            capDeser.deserializeNBT(capSaved);
+            int deserVal = readCounter(capDeser);
+
+            JsonObject capRes = new JsonObject();
+            capRes.addProperty("initialVal", initialVal);
+            capRes.addProperty("copiedValBefore", copiedValBefore);
+            capRes.addProperty("sameBeforeMutate", sameBeforeMutate);
+            capRes.addProperty("origValAfter", origValAfter);
+            capRes.addProperty("copiedValAfter", copiedValAfter);
+            capRes.addProperty("sameAfterMutate", sameAfterMutate);
+            capRes.addProperty("loadedVal", loadedVal);
+            capRes.addProperty("sameWithLoaded", sameWithLoaded);
+            capRes.addProperty("threeArgVal", threeArgVal);
+            capRes.addProperty("deserVal", deserVal);
+            capRes.add("capSaved", NbtJson.toJson(capSaved));
+            capRes.add("threeArgSaved", NbtJson.toJson(capThreeArg.save(new CompoundTag())));
+            ctx.recordItemNbt("custom_with_caps", capRes);
+
+            // isDamageable(this) in both 3-arg ctor and CompoundTag ctor
+            TestHooks.capItemDamageable = true;
+            ItemStack dmgCtorStack = new ItemStack(TestMod.TEST_CAP_ITEM.get(), 1);
+            CompoundTag rawTagWithoutDamage = new CompoundTag();
+            rawTagWithoutDamage.putString("id", "rotcennoc_testmod:test_cap_item");
+            rawTagWithoutDamage.putByte("Count", (byte) 1);
+            ItemStack dmgNbtStack = ItemStack.of(rawTagWithoutDamage);
+
+            JsonObject dmgRes = new JsonObject();
+            dmgRes.add("ctorSaved", NbtJson.toJson(dmgCtorStack.save(new CompoundTag())));
+            dmgRes.add("nbtCtorSaved", NbtJson.toJson(dmgNbtStack.save(new CompoundTag())));
+            ctx.recordItemNbt("is_damageable_ctors", dmgRes);
+        } finally {
+            TestHooks.reset();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S04: net.minecraft.world.level.Explosion
+    // -------------------------------------------------------------------------
+    private static void runS04Explosion(ServerLevel level, ScenarioContext ctx, long seed) {
+        BlockPos center = new BlockPos(400, 100, 400);
+        BlockPos posDrop = new BlockPos(401, 100, 400);
+        BlockPos posNoDrop = new BlockPos(399, 100, 400);
+        AABB box = new AABB(center).inflate(6.0);
+
+        for (int dx = -4; dx <= 4; dx++) {
+            for (int dz = -4; dz <= 4; dz++) {
+                level.setBlock(center.offset(dx, -2, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                level.setBlock(center.offset(dx, -1, dz), Blocks.BEDROCK.defaultBlockState(), 3);
+                for (int dy = 0; dy <= 5; dy++) {
+                    level.setBlock(center.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        clearRegionEntities(level, box);
+        level.setBlock(posDrop, TestMod.TEST_EXPLODE_BLOCK.get().defaultBlockState(), 3);
+        level.setBlock(posNoDrop, TestMod.TEST_EXPLODE_BLOCK.get().defaultBlockState(), 3);
+
+        TestHooks.reset();
+        TestHooks.setExplodeDropOverride(posDrop, true);
+        TestHooks.setExplodeDropOverride(posNoDrop, false);
+        TestHooks.setSink((hookName, fields) -> ctx.recordEvent(hookName, NbtJson.fromMap(fields)));
+
+        Pig exploder = EntityType.PIG.create(level);
+        exploder.setPos(400.5, 105.0, 400.5);
+        exploder.setNoGravity(true);
+        exploder.setNoAi(true);
+        exploder.setYRot(0.0f);
+        exploder.setXRot(0.0f);
+        level.addFreshEntity(exploder);
+
+        Pig pigKeep = EntityType.PIG.create(level);
+        pigKeep.setPos(400.5, 100.0, 404.5);
+        pigKeep.setNoGravity(true);
+        pigKeep.setNoAi(true);
+        pigKeep.setYRot(0.0f);
+        pigKeep.setXRot(0.0f);
+        level.addFreshEntity(pigKeep);
+
+        Pig pigRemoved = EntityType.PIG.create(level);
+        pigRemoved.setPos(400.5, 100.0, 396.5);
+        pigRemoved.setNoGravity(true);
+        pigRemoved.setNoAi(true);
+        pigRemoved.setYRot(0.0f);
+        pigRemoved.setXRot(0.0f);
+        level.addFreshEntity(pigRemoved);
+
+        // Fix level.random seed so Explosion.explode() ray attenuation is 100% deterministic.
+        level.random.setSeed(seed + 404L);
+
+        Explosion explosion = new Explosion(level, exploder, null, null,
+                400.5, 100.5, 400.5, 4.0f, false, Explosion.BlockInteraction.DESTROY);
+
+        JsonObject ctorInfo = new JsonObject();
+        Vec3 expPos = explosion.getPosition();
+        ctorInfo.add("position", expPos == null ? JsonNull.INSTANCE : NbtJson.vec3(expPos));
+        Entity expSrc = explosion.getExploder();
+        ctorInfo.addProperty("exploderIsSource", expSrc == exploder);
+        ctorInfo.addProperty("exploderType", expSrc == null ? "null"
+                : BuiltInRegistries.ENTITY_TYPE.getKey(expSrc.getType()).toString());
+        ctx.recordReturn("Explosion.getters", ctorInfo);
+
+        Consumer<ExplosionEvent.Detonate> detonateListener = event -> {
+            if (event.getExplosion() != explosion) {
+                return;
+            }
+            List<BlockPos> sortedBlocks = new ArrayList<>(event.getAffectedBlocks());
+            sortedBlocks.sort(Comparator.comparingInt((BlockPos bp) -> bp.getX())
+                    .thenComparingInt(bp -> bp.getY())
+                    .thenComparingInt(bp -> bp.getZ()));
+            JsonArray affectedBlocks = new JsonArray();
+            for (BlockPos bp : sortedBlocks) {
+                if (bp.equals(posDrop) || bp.equals(posNoDrop)) {
+                    affectedBlocks.add(NbtJson.pos(bp));
+                }
+            }
+            JsonArray affectedEntities = new JsonArray();
+            event.getAffectedEntities().stream()
+                    .sorted(Comparator.comparingDouble((Entity e) -> e.getX()).thenComparingDouble(e -> e.getZ()))
+                    .forEach(e -> {
+                        JsonObject eo = new JsonObject();
+                        eo.addProperty("type", BuiltInRegistries.ENTITY_TYPE.getKey(e.getType()).toString());
+                        eo.addProperty("uuid", e.getUUID().toString());
+                        eo.addProperty("isKeep", e == pigKeep);
+                        eo.addProperty("isRemoved", e == pigRemoved);
+                        affectedEntities.add(eo);
+                    });
+            boolean removedOk = event.getAffectedEntities().remove(pigRemoved);
+            JsonObject data = new JsonObject();
+            data.addProperty("totalAffectedBlocks", event.getAffectedBlocks().size());
+            data.add("trackedBlocks", affectedBlocks);
+            data.add("affectedEntities", affectedEntities);
+            data.addProperty("removedPigRemoved", removedOk);
+            ctx.recordEvent("ExplosionEvent.Detonate", data);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(detonateListener);
+        try {
+            explosion.explode();
+            level.random.setSeed(seed + 405L);
+            explosion.finalizeExplosion(false);
+
+            JsonObject dropState = NbtJson.blockState(posDrop, level.getBlockState(posDrop), null);
+            dropState.addProperty("label", "posDrop");
+            ctx.recordBlockNbt("after_explosion", dropState);
+
+            JsonObject noDropState = NbtJson.blockState(posNoDrop, level.getBlockState(posNoDrop), null);
+            noDropState.addProperty("label", "posNoDrop");
+            ctx.recordBlockNbt("after_explosion", noDropState);
+
+            JsonObject keepSnap = NbtJson.entitySnapshot(pigKeep);
+            keepSnap.addProperty("role", "keep");
+            ctx.recordEntityNbt("ExplosionPig", keepSnap);
+
+            JsonObject remSnap = NbtJson.entitySnapshot(pigRemoved);
+            remSnap.addProperty("role", "removed");
+            ctx.recordEntityNbt("ExplosionPig", remSnap);
+
+            recordSortedDropsAndOrbs(level, box, ctx, "explosion_drops");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(detonateListener);
+            TestHooks.reset();
+            exploder.discard();
+            pigKeep.discard();
+            pigRemoved.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S05: net.minecraft.commands.Commands#m_242674_ (performCommand)
+    // -------------------------------------------------------------------------
+    private static void runS05Commands(MinecraftServer server, ScenarioContext ctx) {
+        final String[] mode = new String[1];
+        CommandSourceStack source = server.createCommandSourceStack().withSuppressedOutput();
+        var dispatcher = server.getCommands().getDispatcher();
+
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> {
+            JsonObject data = NbtJson.fromMap(fields);
+            data.addProperty("case", mode[0]);
+            ctx.recordEvent(hookName, data);
+        });
+
+        Consumer<CommandEvent> cmdListener = event -> {
+            String raw = event.getParseResults().getReader().getString();
+            if (!raw.startsWith("rotcennoc_echo")) {
+                return;
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.addProperty("rawInput", raw);
+            if ("redirect".equals(mode[0])) {
+                event.setParseResults(dispatcher.parse("rotcennoc_echo redirected", source));
+            } else if ("cancel_ok".equals(mode[0])) {
+                event.setCanceled(true);
+            } else if ("cancel_syntax_exc".equals(mode[0])) {
+                event.setCanceled(true);
+                event.setException(CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().create());
+            } else if ("cancel_error".equals(mode[0])) {
+                event.setCanceled(true);
+                event.setException(new VerifierCommandError("verifier_unchecked_error"));
+            }
+            data.addProperty("afterInput", event.getParseResults().getReader().getString());
+            data.addProperty("canceled", event.isCanceled());
+            data.addProperty("exception", event.getException() == null ? "null" : event.getException().getClass().getName());
+            ctx.recordEvent("CommandEvent", data);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(cmdListener);
+        try {
+            // Case A: normal execution
+            mode[0] = "normal";
+            runCommandCase(server, source, ctx, "normal", "rotcennoc_echo hello");
+
+            // Case B: CommandEvent replaces ParseResults
+            mode[0] = "redirect";
+            runCommandCase(server, source, ctx, "redirect", "rotcennoc_echo original");
+
+            // Case C: CommandEvent cancels without exception -> returns 1
+            mode[0] = "cancel_ok";
+            runCommandCase(server, source, ctx, "cancel_ok", "rotcennoc_echo blocked");
+
+            // Case D: CommandEvent cancels with checked CommandSyntaxException -> caught by performCommand, returns 0
+            mode[0] = "cancel_syntax_exc";
+            runCommandCase(server, source, ctx, "cancel_syntax_exc", "rotcennoc_echo syntax_fail");
+
+            // Case E: CommandEvent cancels with Error -> Throwables.throwIfUnchecked rethrows out of performCommand
+            mode[0] = "cancel_error";
+            runCommandCase(server, source, ctx, "cancel_error", "rotcennoc_echo unchecked_fail");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(cmdListener);
+            TestHooks.reset();
+        }
+    }
+
+    private static void runCommandCase(MinecraftServer server, CommandSourceStack source, ScenarioContext ctx,
+                                       String cName, String command) {
+        ParseResults<CommandSourceStack> parsed = server.getCommands().getDispatcher().parse(command, source);
+        JsonObject ret = new JsonObject();
+        ret.addProperty("case", cName);
+        try {
+            int result = server.getCommands().performCommand(parsed, command);
+            ret.addProperty("returned", result);
+            ret.add("thrown", JsonNull.INSTANCE);
+        } catch (VerifierCommandError err) {
+            ret.add("returned", JsonNull.INSTANCE);
+            ret.addProperty("thrown", err.getClass().getSimpleName() + ":" + err.getMessage());
+        }
+        ctx.recordReturn("Commands.performCommand", ret);
+    }
+
+    private static final class VerifierCommandError extends Error {
+        VerifierCommandError(String message) {
+            super(message);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S06: net.minecraft.world.inventory.AnvilMenu#m_6640_ (createResult)
+    // -------------------------------------------------------------------------
+    private static void runS06AnvilMenu(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000006"), "VerifierPlayer06"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        BlockPos anvilPos = new BlockPos(600, 100, 600);
+        level.setBlock(anvilPos, Blocks.ANVIL.defaultBlockState(), 3);
+
+        final String[] mode = new String[1];
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> {
+            JsonObject data = NbtJson.fromMap(fields);
+            data.addProperty("case", mode[0]);
+            ctx.recordEvent(hookName, data);
+        });
+
+        Consumer<AnvilUpdateEvent> anvilListener = event -> {
+            if (event.getPlayer() != player) {
+                return;
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.addProperty("leftItem", BuiltInRegistries.ITEM.getKey(event.getLeft().getItem()).toString());
+            data.addProperty("rightItem", BuiltInRegistries.ITEM.getKey(event.getRight().getItem()).toString());
+            data.addProperty("name", event.getName() == null ? "" : event.getName());
+            if ("custom_output".equals(mode[0]) && event.getRight().is(Items.DIAMOND)) {
+                ItemStack out = new ItemStack(Items.DIAMOND_SWORD);
+                out.setHoverName(Component.literal("EventOutput"));
+                event.setOutput(out);
+                event.setCost(7);
+                event.setMaterialCost(1);
+            } else if ("cancel_anvil".equals(mode[0]) && event.getRight().is(Items.IRON_INGOT)) {
+                event.setCanceled(true);
+            }
+            data.addProperty("canceled", event.isCanceled());
+            data.addProperty("cost", event.getCost());
+            data.addProperty("materialCost", event.getMaterialCost());
+            data.add("output", NbtJson.itemStack(event.getOutput()));
+            ctx.recordEvent("AnvilUpdateEvent", data);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(anvilListener);
+        try {
+            // Case A: AnvilUpdateEvent overrides output & cost
+            mode[0] = "custom_output";
+            AnvilMenu menuA = new AnvilMenu(1, player.getInventory(), ContainerLevelAccess.create(level, anvilPos));
+            menuA.getSlot(0).set(new ItemStack(Items.IRON_SWORD));
+            menuA.getSlot(1).set(new ItemStack(Items.DIAMOND));
+            menuA.setItemName("ForgedBlade");
+            recordAnvilResult(ctx, "custom_output", menuA);
+
+            // Case B: AnvilUpdateEvent cancels repair
+            mode[0] = "cancel_anvil";
+            AnvilMenu menuB = new AnvilMenu(2, player.getInventory(), ContainerLevelAccess.create(level, anvilPos));
+            ItemStack dmgSword = new ItemStack(Items.IRON_SWORD);
+            dmgSword.setDamageValue(50);
+            menuB.getSlot(0).set(dmgSword);
+            menuB.getSlot(1).set(new ItemStack(Items.IRON_INGOT));
+            recordAnvilResult(ctx, "cancel_anvil", menuB);
+
+            // Case C: isBookEnchantable rejects enchanted book on TestNoBookItem
+            mode[0] = "no_book_enchant";
+            AnvilMenu menuC = new AnvilMenu(3, player.getInventory(), ContainerLevelAccess.create(level, anvilPos));
+            ItemStack sharpBook = EnchantedBookItem.createForEnchantment(
+                    new EnchantmentInstance(Enchantments.SHARPNESS, 1));
+            menuC.getSlot(0).set(new ItemStack(TestMod.TEST_NO_BOOK_SWORD.get()));
+            menuC.getSlot(1).set(sharpBook.copy());
+            recordAnvilResult(ctx, "no_book_enchant", menuC);
+
+            // Case D: Control - normal Iron Sword + Sharpness I book
+            mode[0] = "normal_book_enchant";
+            AnvilMenu menuD = new AnvilMenu(4, player.getInventory(), ContainerLevelAccess.create(level, anvilPos));
+            menuD.getSlot(0).set(new ItemStack(Items.IRON_SWORD));
+            menuD.getSlot(1).set(sharpBook.copy());
+            recordAnvilResult(ctx, "normal_book_enchant", menuD);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(anvilListener);
+            TestHooks.reset();
+            level.setBlock(anvilPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    private static void recordAnvilResult(ScenarioContext ctx, String cName, AnvilMenu menu) {
+        JsonObject out = new JsonObject();
+        out.addProperty("case", cName);
+        out.addProperty("cost", menu.getCost());
+        out.addProperty("repairItemCountCost", menu.repairItemCountCost);
+        out.add("result", NbtJson.itemStack(menu.getSlot(2).getItem()));
+        ctx.recordReturn("AnvilMenu.createResult", out);
+    }
+
+    // -------------------------------------------------------------------------
+    // S07: net.minecraft.server.network.ServerGamePacketListenerImpl#m_7423_ (handleCustomPayload)
+    // -------------------------------------------------------------------------
+    private static void runS07CustomPayloadNetwork(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000007"), "VerifierPlayer07"));
+        RecordingPacketListener.attach(server, player, ctx, true);
+
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> ctx.recordEvent(hookName, NbtJson.fromMap(fields)));
+        try {
+            Object[][] pings = {{1, "alpha"}, {2, "beta"}};
+            for (Object[] ping : pings) {
+                int seq = (Integer) ping[0];
+                String text = (String) ping[1];
+                ServerboundCustomPayloadPacket inbound = TestNetwork.createServerboundPing(seq, text);
+
+                JsonObject inData = new JsonObject();
+                inData.addProperty("direction", "C2S");
+                inData.addProperty("channelId", inbound.getIdentifier().toString());
+                inData.addProperty("seq", seq);
+                inData.addProperty("text", text);
+                ctx.recordPacket("ServerboundCustomPayloadPacket", inData);
+
+                player.connection.handleCustomPayload(inbound);
+            }
+        } finally {
+            TestHooks.reset();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S08: net.minecraft.network.FriendlyByteBuf#m_130055_/writeItemStack & m_130267_ (readItem)
+    // -------------------------------------------------------------------------
+    private static void runS08FriendlyByteBuf(ScenarioContext ctx) {
+        TestHooks.reset();
+        final String[] mode = new String[1];
+        TestHooks.setSink((hookName, fields) -> {
+            JsonObject data = NbtJson.fromMap(fields);
+            data.addProperty("case", mode[0]);
+            ctx.recordEvent(hookName, data);
+        });
+        try {
+            ItemStack base = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM.get(), 1);
+            CompoundTag origTag = new CompoundTag();
+            origTag.putInt("keep", 1);
+            origTag.putInt("secret", 99);
+            base.setTag(origTag);
+
+            // Case A: ClientboundContainerSetSlotPacket uses writeItem (limitedTag=true) + readItem (readShareTag)
+            mode[0] = "packet_limited_share_tag";
+            TestHooks.shareTagItemDamageable = true;
+            ClientboundContainerSetSlotPacket outPkt = new ClientboundContainerSetSlotPacket(0, 1, 5, base.copy());
+            FriendlyByteBuf bufA = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                outPkt.write(bufA);
+                byte[] wireBytes = new byte[bufA.readableBytes()];
+                bufA.getBytes(bufA.readerIndex(), wireBytes);
+
+                JsonObject pktRec = new JsonObject();
+                pktRec.addProperty("case", mode[0]);
+                pktRec.addProperty("wireLength", wireBytes.length);
+                pktRec.addProperty("wireHex", HexFormat.of().formatHex(wireBytes));
+                ctx.recordPacket("ClientboundContainerSetSlotPacket", pktRec);
+
+                ClientboundContainerSetSlotPacket decodedPkt = new ClientboundContainerSetSlotPacket(bufA);
+                JsonObject decoded = new JsonObject();
+                decoded.addProperty("case", mode[0]);
+                decoded.addProperty("containerId", decodedPkt.getContainerId());
+                decoded.addProperty("slot", decodedPkt.getSlot());
+                decoded.add("item", NbtJson.itemStack(decodedPkt.getItem()));
+                ctx.recordItemNbt("decoded_limited", decoded);
+            } finally {
+                bufA.release();
+            }
+
+            // Case B: writeItemStack(stack, false) writes full tag (skips getShareTag)
+            mode[0] = "write_full_tag_unlimited";
+            TestHooks.shareTagItemDamageable = true;
+            FriendlyByteBuf bufB = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                bufB.writeItemStack(base.copy(), false);
+                byte[] wireBytes = new byte[bufB.readableBytes()];
+                bufB.getBytes(bufB.readerIndex(), wireBytes);
+
+                JsonObject pktRec = new JsonObject();
+                pktRec.addProperty("case", mode[0]);
+                pktRec.addProperty("wireLength", wireBytes.length);
+                pktRec.addProperty("wireHex", HexFormat.of().formatHex(wireBytes));
+                ctx.recordPacket("FriendlyByteBuf.writeItemStack", pktRec);
+
+                ItemStack decodedB = bufB.readItem();
+                JsonObject resB = new JsonObject();
+                resB.addProperty("case", mode[0]);
+                resB.add("item", NbtJson.itemStack(decodedB));
+                ctx.recordItemNbt("decoded_unlimited", resB);
+            } finally {
+                bufB.release();
+            }
+
+            // Case C: isDamageable returns false -> tag omitted (tests item.isDamageable(stack) check)
+            mode[0] = "not_damageable_omits_tag";
+            TestHooks.shareTagItemDamageable = false;
+            FriendlyByteBuf bufC = new FriendlyByteBuf(Unpooled.buffer());
+            try {
+                bufC.writeItem(base.copy());
+                ItemStack decodedC = bufC.readItem();
+                JsonObject resC = new JsonObject();
+                resC.addProperty("case", mode[0]);
+                resC.add("item", NbtJson.itemStack(decodedC));
+                ctx.recordItemNbt("decoded_not_damageable", resC);
+            } finally {
+                bufC.release();
+            }
+        } finally {
+            TestHooks.reset();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S09: net.minecraft.world.level.block.entity.BlockEntity#m_183515_ & m_142466_ (Save & Reload)
+    // -------------------------------------------------------------------------
+    private static void runS09SavePhase(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        level.setBlock(S09_BE_POS, TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState(), 3);
+        BlockEntity raw = level.getBlockEntity(S09_BE_POS);
+        if (!(raw instanceof TestBlockEntity be)) {
+            throw new IllegalStateException("Expected TestBlockEntity at " + S09_BE_POS + ", got " + raw);
+        }
+        be.setVanillaVal(123);
+        be.getPersistentData().putString("verifier_note", "persisted_across_restart");
+        be.getPersistentData().putInt("verifier_num", 456);
+        be.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(77));
+        be.setChanged();
+
+        JsonObject pre = new JsonObject();
+        pre.addProperty("phase", "pre_save");
+        pre.addProperty("vanillaVal", be.getVanillaVal());
+        pre.add("forgeData", NbtJson.toJson(be.getPersistentData()));
+        pre.addProperty("capCounter", be.getCapability(TestCounterCapability.CAPABILITY)
+                .map(TestCounterCapability.ITestCounter::getValue).orElse(-1));
+        pre.add("fullNbt", NbtJson.toJson(be.saveWithFullMetadata()));
+        ctx.recordBlockNbt("TestBlockEntity", pre);
+
+        boolean saved = server.saveEverything(true, true, true);
+        JsonObject saveRet = new JsonObject();
+        saveRet.addProperty("phase", "pre_save");
+        saveRet.addProperty("saved", saved);
+        ctx.recordReturn("MinecraftServer.saveEverything", saveRet);
+    }
+
+    private static void runS09ReloadPhase(ServerLevel level, ScenarioContext ctx) {
+        BlockEntity raw = level.getBlockEntity(S09_BE_POS);
+        JsonObject post = new JsonObject();
+        post.addProperty("phase", "post_reload");
+        post.addProperty("present", raw instanceof TestBlockEntity);
+        if (raw instanceof TestBlockEntity be) {
+            post.addProperty("vanillaVal", be.getVanillaVal());
+            post.add("forgeData", NbtJson.toJson(be.getPersistentData()));
+            post.addProperty("capCounter", be.getCapability(TestCounterCapability.CAPABILITY)
+                    .map(TestCounterCapability.ITestCounter::getValue).orElse(-1));
+            post.add("fullNbt", NbtJson.toJson(be.saveWithFullMetadata()));
+        } else {
+            post.add("vanillaVal", JsonNull.INSTANCE);
+            post.add("forgeData", JsonNull.INSTANCE);
+            post.add("capCounter", JsonNull.INSTANCE);
+            post.add("fullNbt", JsonNull.INSTANCE);
+        }
+        ctx.recordBlockNbt("TestBlockEntity", post);
+    }
+
+    // -------------------------------------------------------------------------
+    // S10: net.minecraft.world.level.block.CropBlock#m_213898_ (randomTick)
+    // -------------------------------------------------------------------------
+    private static void runS10CropRandomTick(ServerLevel level, ScenarioContext ctx) {
+        BlockPos cropPos = new BlockPos(1000, 100, 1000);
+        BlockPos unloadedPos = new BlockPos(30000, 100, 30000);
+
+        // Setup deterministic hydrated farmland + bright light
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                level.setBlock(cropPos.offset(dx, -1, dz),
+                        Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7), 3);
+                level.setBlock(cropPos.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
+        }
+        level.setBlock(cropPos.offset(0, 2, 0), Blocks.GLOWSTONE.defaultBlockState(), 3);
+
+        final String[] mode = new String[1];
+        final Event.Result[] preResult = new Event.Result[]{Event.Result.DEFAULT};
+        final Set<BlockPos> watchPositions = Set.of(cropPos, unloadedPos);
+
+        Consumer<BlockEvent.CropGrowEvent.Pre> preListener = event -> {
+            if (!watchPositions.contains(event.getPos())) {
+                return;
+            }
+            event.setResult(preResult[0]);
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.add("pos", NbtJson.pos(event.getPos()));
+            data.addProperty("state", event.getState().toString());
+            data.addProperty("resultSet", event.getResult().name());
+            ctx.recordEvent("CropGrowEvent.Pre", data);
+        };
+
+        Consumer<BlockEvent.CropGrowEvent.Post> postListener = event -> {
+            if (!watchPositions.contains(event.getPos())) {
+                return;
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("case", mode[0]);
+            data.add("pos", NbtJson.pos(event.getPos()));
+            data.addProperty("originalState", event.getOriginalState().toString());
+            data.addProperty("currentState", event.getLevel().getBlockState(event.getPos()).toString());
+            ctx.recordEvent("CropGrowEvent.Post", data);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(preListener);
+        MinecraftForge.EVENT_BUS.addListener(postListener);
+        CropBlock wheat = (CropBlock) Blocks.WHEAT;
+        try {
+            // Case A: Pre sets ALLOW while RNG returns 1 (vanilla would NOT grow)
+            mode[0] = "A_pre_allow_forces_grow";
+            preResult[0] = Event.Result.ALLOW;
+            BlockState age0 = wheat.getStateForAge(0);
+            level.setBlock(cropPos, age0, 3);
+            wheat.randomTick(age0, level, cropPos, fixedIntRandom(1));
+            recordCropState(level, cropPos, ctx, mode[0]);
+
+            // Case B: Pre sets DENY while RNG returns 0 (vanilla WOULD grow)
+            mode[0] = "B_pre_deny_blocks_grow";
+            preResult[0] = Event.Result.DENY;
+            BlockState age2 = wheat.getStateForAge(2);
+            level.setBlock(cropPos, age2, 3);
+            wheat.randomTick(age2, level, cropPos, fixedIntRandom(0));
+            recordCropState(level, cropPos, ctx, mode[0]);
+
+            // Case C: Pre leaves DEFAULT with RNG returning 0 (normal growth + Post fires)
+            mode[0] = "C_pre_default_grows";
+            preResult[0] = Event.Result.DEFAULT;
+            BlockState age3 = wheat.getStateForAge(3);
+            level.setBlock(cropPos, age3, 3);
+            wheat.randomTick(age3, level, cropPos, fixedIntRandom(0));
+            recordCropState(level, cropPos, ctx, mode[0]);
+
+            // Case D: Unloaded chunk guard (!level.isAreaLoaded(pos, 1) return)
+            mode[0] = "D_unloaded_area_guard";
+            preResult[0] = Event.Result.ALLOW;
+            int cx = unloadedPos.getX() >> 4;
+            int cz = unloadedPos.getZ() >> 4;
+            boolean loadedBefore = level.hasChunk(cx, cz);
+            boolean areaLoadedBefore = level.isAreaLoaded(unloadedPos, 1);
+            wheat.randomTick(wheat.getStateForAge(0), level, unloadedPos, fixedIntRandom(0));
+            boolean loadedAfter = level.hasChunk(cx, cz);
+
+            JsonObject guard = new JsonObject();
+            guard.addProperty("case", mode[0]);
+            guard.addProperty("loadedBefore", loadedBefore);
+            guard.addProperty("areaLoadedBefore", areaLoadedBefore);
+            guard.addProperty("loadedAfter", loadedAfter);
+            ctx.recordReturn("CropBlock.unloadedGuard", guard);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(preListener);
+            MinecraftForge.EVENT_BUS.unregister(postListener);
+            level.setBlock(cropPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(cropPos.offset(0, 2, 0), Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    private static void recordCropState(ServerLevel level, BlockPos pos, ScenarioContext ctx, String cName) {
+        JsonObject snap = NbtJson.blockState(pos, level.getBlockState(pos), null);
+        snap.addProperty("case", cName);
+        ctx.recordBlockNbt("CropBlock", snap);
+    }
+
+    private static RandomSource fixedIntRandom(int fixedReturn) {
+        return new LegacyRandomSource(12345L) {
+            @Override
+            public int nextInt(int bound) {
+                return bound <= 0 ? 0 : Math.floorMod(fixedReturn, bound);
+            }
+        };
+    }
+
+    // -------------------------------------------------------------------------
+    // Shared helpers
+    // -------------------------------------------------------------------------
+    private static int readCounter(ItemStack stack) {
+        return stack.getCapability(TestCounterCapability.CAPABILITY)
+                .map(TestCounterCapability.ITestCounter::getValue)
+                .orElse(-1);
+    }
+
+    private static void writeCounter(ItemStack stack, int value) {
+        stack.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(value));
+    }
+
+    private static void clearRegionEntities(ServerLevel level, AABB box) {
+        for (Entity e : level.getEntities((Entity) null, box, ent -> ent instanceof ItemEntity || ent instanceof ExperienceOrb)) {
+            e.discard();
+        }
+    }
+
+    private static void recordSortedDropsAndOrbs(ServerLevel level, AABB box, ScenarioContext ctx, String cName) {
+        List<ItemEntity> items = new ArrayList<>(level.getEntitiesOfClass(ItemEntity.class, box));
+        items.sort(Comparator.comparing((ItemEntity ie) -> BuiltInRegistries.ITEM.getKey(ie.getItem().getItem()).toString())
+                .thenComparingInt(ie -> ie.getItem().getCount()));
+        JsonArray itemArr = new JsonArray();
+        for (ItemEntity ie : items) {
+            itemArr.add(NbtJson.itemStack(ie.getItem()));
+        }
+
+        List<ExperienceOrb> orbs = new ArrayList<>(level.getEntitiesOfClass(ExperienceOrb.class, box));
+        orbs.sort(Comparator.comparingInt(ExperienceOrb::getValue));
+        JsonArray orbArr = new JsonArray();
+        int totalXp = 0;
+        for (ExperienceOrb orb : orbs) {
+            orbArr.add(orb.getValue());
+            totalXp += orb.getValue();
+        }
+
+        JsonObject drops = new JsonObject();
+        drops.addProperty("case", cName);
+        drops.add("items", itemArr);
+        drops.add("xpOrbValues", orbArr);
+        drops.addProperty("totalXp", totalXp);
+        ctx.recordEntityNbt("world_drops", drops);
+    }
+
+    private static <T> void recordRegistrySnapshot(ScenarioContext ctx, String regName, IForgeRegistry<T> registry) {
+        TreeSet<String> allKeys = new TreeSet<>();
+        JsonArray testModKeys = new JsonArray();
+        for (ResourceLocation key : registry.getKeys()) {
+            String s = key.toString();
+            allKeys.add(s);
+            if (TestMod.MOD_ID.equals(key.getNamespace())) {
+                testModKeys.add(s);
+            }
+        }
+        String digest;
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            for (String k : allKeys) {
+                md.update(k.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) '\n');
+            }
+            digest = HexFormat.of().formatHex(md.digest());
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+        JsonObject data = new JsonObject();
+        data.addProperty("count", allKeys.size());
+        data.addProperty("sha256", digest);
+        data.add("testModEntries", testModKeys);
+        ctx.recordRegistry(regName, data);
+    }
+}

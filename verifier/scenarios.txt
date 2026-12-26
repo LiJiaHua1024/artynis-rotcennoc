@@ -1,0 +1,11 @@
+# First-batch server-side scenarios across 10 distinct Minecraft packages
+s01_living_hurt
+s02_destroy_block
+s03_itemstack_caps
+s04_explosion
+s05_commands
+s06_anvil_menu
+s07_custom_payload_network
+s08_friendly_byte_buf
+s09_block_entity_save_reload
+s10_crop_random_tick
