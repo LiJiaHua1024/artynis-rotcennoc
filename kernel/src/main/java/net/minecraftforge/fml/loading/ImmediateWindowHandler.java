@@ -38,7 +38,15 @@ public class ImmediateWindowHandler {
             Supplier<String> title,
             LongSupplier monitor
     ) {
-        return monitor.getAsLong();
+        try {
+            ClassLoader cl = ImmediateWindowHandler.class.getClassLoader();
+            Class<?> glfw = Class.forName("org.lwjgl.glfw.GLFW", true, cl);
+            Method createWindow = glfw.getMethod("glfwCreateWindow", int.class, int.class, CharSequence.class, long.class, long.class);
+            Object handle = createWindow.invoke(null, width.getAsInt(), height.getAsInt(), title.get(), monitor.getAsLong(), 0L);
+            return ((Long) handle).longValue();
+        } catch (Throwable t) {
+            throw new RuntimeException("Failed to create Minecraft GLFW window", t);
+        }
     }
 
     public static boolean positionWindow(

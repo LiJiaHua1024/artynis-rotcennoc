@@ -36,11 +36,11 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v7-fml-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v8-fml-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
 
     /**
-     * Exact set of 8 ModLauncher-coupled FML/EventBus classes replaced in kernel/ (0 classes replaced in forge-universal.jar).
+     * Exact set of 9 ModLauncher-coupled FML/EventBus classes replaced in kernel/ (0 classes replaced in forge-universal.jar).
      * Both the primary class and any nested $*.class entries are stripped from the cached runtime jar.
      */
     public static final Map<String, Set<String>> REPLACED_CLASSES_BY_JAR = Map.of(
@@ -54,6 +54,7 @@ public final class ForgeApiRemapper {
             "fmlloader-1.20.1-47.4.32.jar", Set.of(
                     "net/minecraftforge/fml/loading/FMLLoader",
                     "net/minecraftforge/fml/loading/ImmediateWindowHandler",
+                    "net/minecraftforge/fml/loading/JarVersionLookupHandler",
                     "net/minecraftforge/fml/loading/LanguageLoadingProvider"
             ),
             "javafmllanguage-1.20.1-47.4.32.jar", Set.of(
