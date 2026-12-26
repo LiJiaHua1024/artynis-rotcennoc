@@ -2,29 +2,27 @@
 
 更新：2026-12-26
 
-- 阶段 0 试路：过关。审阅见 `reports/01-pilot-review.md`
-- 下一步，可以同时做，各用一个会话：
-  - `tasks/02-patch-engine.md`（阶段 1 第一段）
-  - `tasks/03-verifier.md`（阶段 2）
+- 阶段 0 试路：过关
+- 阶段 1 微内核：第 1 段（补丁引擎）通过，漏掉的 coremod 归入第 2 段
+- 阶段 2 验证器：服务端部分通过，客户端部分未开始
+- 审阅见 `reports/02-03-review.md`
 - 执行者：Gemini 4 Neon
-- Gradle 骨架已搭好。`verifier/` 有比较程序的核心，`kernel/`、`patches/` 还没有代码
-- Git 已初始化，分支 `main`，没有远程仓库
 
-## 两个会话同时进行时
+## 下一步，按顺序做
 
-- 02 只写 `kernel/`、`patches/`、`tools/`；03 只写 `verifier/`、`testmods/`
-- 各自只更新下面自己那一行
-- 两边都要启动游戏，同时运行的实例合计不超过 6 个
+1. `tasks/04-remote-testing.md`：让测试在 GitHub Actions 上跑
+2. `tasks/05-forge-bootstrap.md`：阶段 1 第 2 段
 
 ## 进度
 
-- 任务 02：已完成，6 条过关条件全部通过（静态漏判 11 项 <= 20，D8 成立），报告见 `reports/02-patch-engine.md`，待审阅者验收
-- 任务 03：已完成，6 条过关条件全部通过（20/20 零差异、42/42 可观测撤回与 36/36 盲测对抗全检出、25 单元 + 100 随机全过），报告见 `reports/03-verifier.md`，待审阅者验收
+- 任务 04：未开始
+- 任务 05：未开始，等任务 04
 
 ## 等待决定
 
-无
+- GitHub 仓库公开还是私有，由用户定。任务 04 需要仓库和推送权限才能过关
 
-## 给云端执行者
+## 已知的坑
 
-Gemini Work 看不到本机 E 盘，云端能否启动 Minecraft 也没测过。用它之前，仓库要先推到 GitHub，这一步需要用户授权。
+- 验证器是 Forge 模组，内核能加载 Forge 模组之后才能检查我们这边
+- 现有代码只能在 Windows 上运行，任务 04 修
