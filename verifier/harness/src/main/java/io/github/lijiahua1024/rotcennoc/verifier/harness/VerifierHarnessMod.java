@@ -116,7 +116,8 @@ public final class VerifierHarnessMod {
                 long idleSec = Long.parseLong(System.getProperty("rotcennoc.verifier.daemon.idleTimeoutSec", "600"));
                 String srvJar = System.getProperty("rotcennoc.verifier.daemon.forgeServerJar", "");
                 String uniJar = System.getProperty("rotcennoc.verifier.daemon.forgeUniversalJar", "");
-                DaemonServer daemon = new DaemonServer(server, level, token, readyFile, idleSec, srvJar, uniJar);
+                String userdevJar = System.getProperty("rotcennoc.verifier.daemon.userdevJar", "");
+                DaemonServer daemon = new DaemonServer(server, level, token, readyFile, idleSec, srvJar, uniJar, userdevJar);
                 daemon.start(port);
                 this.activeDaemon = daemon;
             } catch (Throwable t) {

@@ -190,6 +190,7 @@ public final class ForgeServerRunner {
         cmd.add("-Drotcennoc.verifier.daemon.idleTimeoutSec=" + idleTimeoutSec);
         cmd.add("-Drotcennoc.verifier.daemon.forgeServerJar=" + env.forgeServerJar().toAbsolutePath());
         cmd.add("-Drotcennoc.verifier.daemon.forgeUniversalJar=" + env.forgeUniversalJar().toAbsolutePath());
+        cmd.add("-Drotcennoc.verifier.daemon.userdevJar=" + env.userdevJar().toAbsolutePath());
         String argsFile = ForgeEnvSetup.isWindows() ? "win_args.txt" : "unix_args.txt";
         cmd.add("@libraries/net/minecraftforge/forge/" + ForgeEnvSetup.FORGE_FULL + "/" + argsFile);
         cmd.add("--nogui");

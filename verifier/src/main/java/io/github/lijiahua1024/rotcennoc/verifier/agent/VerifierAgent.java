@@ -325,7 +325,22 @@ public final class VerifierAgent {
         }
         readbackActive = true;
         try {
-            inst.retransformClasses(targets);
+            int batchSize = 32;
+            for (int i = 0; i < targets.length; i += batchSize) {
+                int end = Math.min(i + batchSize, targets.length);
+                Class<?>[] batch = java.util.Arrays.copyOfRange(targets, i, end);
+                try {
+                    inst.retransformClasses(batch);
+                } catch (Throwable batchErr) {
+                    for (int j = i; j < end; j++) {
+                        try {
+                            inst.retransformClasses(targets[j]);
+                        } catch (Throwable singleErr) {
+                            mismatches.add(internalNames.get(j) + ": JVMTI readback threw " + singleErr);
+                        }
+                    }
+                }
+            }
         } finally {
             readbackActive = false;
         }
@@ -425,14 +440,15 @@ public final class VerifierAgent {
 
     /**
      * Temporarily instruments the specified loaded classes with {@code CoverageRuntime.hit(id)}
-     * entry probes using JVMTI {@code retransformClasses}. Returns the list of actually instrumented
-     * internal class names (which must later be passed to {@link #disableCoverageInstrumentation(List)}).
+     * entry probes using JVMTI {@code retransformClasses}. Processes in small batches and isolates
+     * any single non-retransformable class so HotSpot reconstituter edge cases on unrelated classes
+     * do not block coverage profiling.
      */
     public static synchronized List<String> enableCoverageInstrumentation(Set<String> targetInternalNames)
             throws Exception {
         Instrumentation inst = requireInst();
-        List<Class<?>> toTransform = new ArrayList<>();
-        List<String> names = new ArrayList<>();
+        List<Class<?>> candidates = new ArrayList<>();
+        List<String> candidateNames = new ArrayList<>();
         for (String name : targetInternalNames) {
             if (!ORIGINAL_BYTES.containsKey(name)) {
                 continue;
@@ -442,31 +458,72 @@ public final class VerifierAgent {
                 continue;
             }
             ensureReadsBootstrapUnnamed(c);
-            toTransform.add(c);
-            names.add(name);
+            candidates.add(c);
+            candidateNames.add(name);
         }
-        if (toTransform.isEmpty()) {
-            return names;
+        if (candidates.isEmpty()) {
+            return List.of();
         }
-        coverageTargets = Set.copyOf(names);
+        List<String> succeeded = new ArrayList<>(candidates.size());
+        coverageTargets = Set.copyOf(candidateNames);
         coverageTransformActive = true;
         try {
-            inst.retransformClasses(toTransform.toArray(Class<?>[]::new));
+            int batchSize = 32;
+            for (int i = 0; i < candidates.size(); i += batchSize) {
+                int end = Math.min(i + batchSize, candidates.size());
+                Class<?>[] batch = candidates.subList(i, end).toArray(Class<?>[]::new);
+                try {
+                    inst.retransformClasses(batch);
+                    for (int j = i; j < end; j++) {
+                        succeeded.add(candidateNames.get(j));
+                    }
+                } catch (Throwable batchErr) {
+                    // Narrow down per-class so any single JVM-unretransformable class is cleanly isolated
+                    for (int j = i; j < end; j++) {
+                        try {
+                            inst.retransformClasses(candidates.get(j));
+                            succeeded.add(candidateNames.get(j));
+                        } catch (Throwable singleErr) {
+                            System.err.println("[VerifierAgent] Skipping non-retransformable coverage class "
+                                    + candidateNames.get(j) + ": " + singleErr);
+                        }
+                    }
+                }
+            }
         } finally {
             coverageTransformActive = false;
             coverageTargets = Collections.emptySet();
         }
-        return names;
+        return succeeded;
     }
 
     /**
-     * Removes all coverage probes by restoring exact original startup bytecode.
+     * Removes all coverage probes cleanly via JVMTI {@code retransformClasses} (returning null from
+     * the transformer restores the initial classfile bytes directly without mixing redefine/retransform).
      */
     public static synchronized void disableCoverageInstrumentation(List<String> instrumentedNames) throws Exception {
         if (instrumentedNames == null || instrumentedNames.isEmpty()) {
             return;
         }
-        restoreOriginals(instrumentedNames);
+        Instrumentation inst = requireInst();
+        coverageTransformActive = false;
+        coverageTargets = Collections.emptySet();
+        List<Class<?>> targets = new ArrayList<>(instrumentedNames.size());
+        for (String name : instrumentedNames) {
+            Class<?> c = findLoadedClass(name);
+            if (c != null) {
+                targets.add(c);
+            }
+        }
+        if (targets.isEmpty()) {
+            return;
+        }
+        int batchSize = 32;
+        for (int i = 0; i < targets.size(); i += batchSize) {
+            int end = Math.min(i + batchSize, targets.size());
+            Class<?>[] batch = targets.subList(i, end).toArray(Class<?>[]::new);
+            inst.retransformClasses(batch);
+        }
     }
 
     private static Instrumentation requireInst() {

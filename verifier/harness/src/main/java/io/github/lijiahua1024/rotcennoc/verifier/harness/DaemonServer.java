@@ -65,6 +65,7 @@ public final class DaemonServer {
     private final long idleTimeoutMs;
     private final String forgeServerJarPath;
     private final String forgeUniversalJarPath;
+    private final String userdevJarPath;
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean poisoned = new AtomicBoolean(false);
@@ -100,7 +101,8 @@ public final class DaemonServer {
     private final Method mEndRecording;
 
     public DaemonServer(MinecraftServer server, ServerLevel level, String token, Path readyFile,
-                        long idleTimeoutSec, String forgeServerJarPath, String forgeUniversalJarPath) throws Exception {
+                        long idleTimeoutSec, String forgeServerJarPath, String forgeUniversalJarPath,
+                        String userdevJarPath) throws Exception {
         this.server = server;
         this.level = level;
         this.token = token;
@@ -108,6 +110,7 @@ public final class DaemonServer {
         this.idleTimeoutMs = Math.max(10L, idleTimeoutSec) * 1000L;
         this.forgeServerJarPath = forgeServerJarPath;
         this.forgeUniversalJarPath = forgeUniversalJarPath;
+        this.userdevJarPath = userdevJarPath;
 
         ClassLoader sysCl = ClassLoader.getSystemClassLoader();
         this.agentCls = Class.forName("io.github.lijiahua1024.rotcennoc.verifier.agent.VerifierAgent", false, sysCl);
@@ -225,8 +228,10 @@ public final class DaemonServer {
                             try {
                                 fut.complete(dispatchOnServerThread(cmd, req));
                             } catch (Throwable t) {
-                                LOGGER.error("Daemon command {} failed", cmd, t);
-                                fut.complete(errorResp("SERVER_ERROR: " + t, false));
+                                Throwable root = (t instanceof java.lang.reflect.InvocationTargetException ite && ite.getCause() != null)
+                                        ? ite.getCause() : t;
+                                LOGGER.error("Daemon command {} failed", cmd, root);
+                                fut.complete(errorResp("SERVER_ERROR: " + root, false));
                             }
                         });
                         resp = fut.get(240, TimeUnit.SECONDS);
@@ -297,10 +302,9 @@ public final class DaemonServer {
         }
         WorldResetter.resetAfterRun(server, level, seed);
 
-        // Collect all patched Minecraft classes (forgeServerJar) and Forge API classes (forgeUniversalJar)
-        Set<String> candidates = new LinkedHashSet<>();
-        collectJarClassNames(forgeServerJarPath, candidates);
-        collectJarClassNames(forgeUniversalJarPath, candidates);
+        // Collect all patched Minecraft classes (from userdev.jar patches/*.java.patch + inner classes
+        // present in forgeServerJar) plus core Forge API classes in forgeUniversalJar.
+        Set<String> candidates = collectPatchedCandidateClasses(userdevJarPath, forgeServerJarPath, forgeUniversalJarPath);
 
         List<String> instrumented = (List<String>) mEnableCoverage.invoke(null, candidates);
         Map<String, Set<String>> byScen = new LinkedHashMap<>();
@@ -740,23 +744,62 @@ public final class DaemonServer {
         return obj;
     }
 
-    private static void collectJarClassNames(String jarPath, Set<String> out) throws IOException {
-        if (jarPath == null || jarPath.isBlank()) {
-            return;
-        }
-        Path p = Path.of(jarPath);
-        if (!Files.exists(p)) {
-            return;
-        }
-        try (ZipFile zf = new ZipFile(p.toFile())) {
-            Enumeration<? extends ZipEntry> en = zf.entries();
-            while (en.hasMoreElements()) {
-                String n = en.nextElement().getName();
-                if (n.endsWith(".class") && !n.endsWith("module-info.class") && !n.endsWith("package-info.class")) {
-                    out.add(n.substring(0, n.length() - 6));
+    private static Set<String> collectPatchedCandidateClasses(String userdevJarPath, String forgeServerJarPath,
+                                                              String forgeUniversalJarPath) throws IOException {
+        Set<String> patchedRoots = new HashSet<>();
+        if (userdevJarPath != null && !userdevJarPath.isBlank() && Files.exists(Path.of(userdevJarPath))) {
+            try (ZipFile ud = new ZipFile(userdevJarPath)) {
+                Enumeration<? extends ZipEntry> en = ud.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName();
+                    if (n.startsWith("patches/") && n.endsWith(".java.patch")) {
+                        patchedRoots.add(n.substring("patches/".length(), n.length() - ".java.patch".length()));
+                    }
                 }
             }
         }
+        Set<String> out = new LinkedHashSet<>();
+        if (forgeServerJarPath != null && !forgeServerJarPath.isBlank() && Files.exists(Path.of(forgeServerJarPath))) {
+            try (ZipFile zf = new ZipFile(forgeServerJarPath)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName();
+                    if (!n.endsWith(".class") || n.endsWith("module-info.class") || n.endsWith("package-info.class")) {
+                        continue;
+                    }
+                    String internal = n.substring(0, n.length() - 6);
+                    if (patchedRoots.isEmpty()) {
+                        out.add(internal);
+                    } else {
+                        int dollar = internal.indexOf('$');
+                        String topLevel = dollar >= 0 ? internal.substring(0, dollar) : internal;
+                        if (patchedRoots.contains(topLevel)) {
+                            out.add(internal);
+                        }
+                    }
+                }
+            }
+        }
+        if (forgeUniversalJarPath != null && !forgeUniversalJarPath.isBlank()
+                && Files.exists(Path.of(forgeUniversalJarPath))) {
+            try (ZipFile zf = new ZipFile(forgeUniversalJarPath)) {
+                Enumeration<? extends ZipEntry> en = zf.entries();
+                while (en.hasMoreElements()) {
+                    String n = en.nextElement().getName();
+                    if (!n.endsWith(".class") || n.endsWith("module-info.class") || n.endsWith("package-info.class")) {
+                        continue;
+                    }
+                    String internal = n.substring(0, n.length() - 6);
+                    if (internal.startsWith("net/minecraftforge/common/")
+                            || internal.startsWith("net/minecraftforge/event/")
+                            || internal.startsWith("net/minecraftforge/network/")
+                            || internal.startsWith("net/minecraftforge/registries/")) {
+                        out.add(internal);
+                    }
+                }
+            }
+        }
+        return out;
     }
 
     private static Map<String, byte[]> decodeBase64Map(JsonObject obj) {

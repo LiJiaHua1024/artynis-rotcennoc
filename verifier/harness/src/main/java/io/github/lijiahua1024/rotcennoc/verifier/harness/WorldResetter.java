@@ -91,9 +91,16 @@ public final class WorldResetter {
         int cz = Scenarios.S09_BE_POS.getZ() >> 4;
         long t0 = System.nanoTime();
 
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                level.setChunkForced(cx + dx, cz + dz, false);
+        // TicketType.FORCED (level 31) propagates up to ChunkMap.MAX_CHUNK_DISTANCE (44), i.e. 13 chunks.
+        // Unforce every forced chunk within Chebyshev distance 15 of (cx, cz) (including s10 at (62, 62),
+        // which is only 5 chunks away!) so (cx, cz) rises above ticket level 44 and truly unloads.
+        java.util.List<net.minecraft.world.level.ChunkPos> temporarilyUnforced = new java.util.ArrayList<>();
+        for (long posLong : new java.util.ArrayList<>(level.getForcedChunks())) {
+            int fx = net.minecraft.world.level.ChunkPos.getX(posLong);
+            int fz = net.minecraft.world.level.ChunkPos.getZ(posLong);
+            if (Math.max(Math.abs(fx - cx), Math.abs(fz - cz)) <= 15) {
+                temporarilyUnforced.add(new net.minecraft.world.level.ChunkPos(fx, fz));
+                level.setChunkForced(fx, fz, false);
             }
         }
 
@@ -121,11 +128,10 @@ public final class WorldResetter {
             sleepQuietly(2);
         }
 
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                level.setChunkForced(cx + dx, cz + dz, true);
-            }
+        for (net.minecraft.world.level.ChunkPos cp : temporarilyUnforced) {
+            level.setChunkForced(cp.x, cp.z, true);
         }
+        Scenarios.forceLoadArenaChunks(level);
         level.getChunk(cx, cz);
         drainExecutors(server, level);
 
