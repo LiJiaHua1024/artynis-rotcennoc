@@ -9,7 +9,10 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,7 +39,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v8-fml-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v9-fml-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
 
     /**
@@ -316,12 +319,19 @@ public final class ForgeApiRemapper {
 
         // Pass 2: apply FML/EventBus launch-time transforms and write with SafeClassWriter when frames/maxs changed
         SafeClassWriter.MetaSource metaSource = SafeClassWriter.fromMetaMapAndClassLoader(metas, hierarchyLoader);
-        int capTokens = 0, objHolders = 0, eventAts = 0, eventSubclasses = 0;
+        Set<String> knownMojClasses = mapper.allKnownMojClasses();
+        int capTokens = 0, objHolders = 0, eventAts = 0, eventSubclasses = 0, remappedClassStrings = 0;
+        Set<String> remappedStringOwners = new TreeSet<>();
 
         Path tmp = dstJar.resolveSibling(dstJar.getFileName() + ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             for (ClassEntry ce : classEntries) {
                 ClassNode cn = ce.node();
+                int strCount = remapHardcodedMcClassNameStrings(cn, knownMojClasses, mapper);
+                if (strCount > 0) {
+                    remappedClassStrings += strCount;
+                    remappedStringOwners.add(cn.name);
+                }
                 boolean needsFrames = false;
                 if (fml.applyCapabilityTokenSubclass(cn)) {
                     capTokens++;
@@ -353,9 +363,37 @@ public final class ForgeApiRemapper {
             }
         }
         Files.move(tmp, dstJar, StandardCopyOption.REPLACE_EXISTING);
-        LOGGER.info("Applied D17 transforms to forge-universal: CapabilityToken={}, ObjectHolder={}, EventAT={}, EventSubclass={}",
-                capTokens, objHolders, eventAts, eventSubclasses);
+        LOGGER.info("Applied D17 transforms to forge-universal: CapabilityToken={}, ObjectHolder={}, EventAT={}, EventSubclass={}, remappedClassStrings={} (in {})",
+                capTokens, objHolders, eventAts, eventSubclasses, remappedClassStrings, remappedStringOwners);
         return classEntries.size();
+    }
+
+    /**
+     * Remaps exact dotted Mojang Minecraft class-name LDC string literals (such as ObjectHolderRegistry's
+     * VANILLA_OBJECT_HOLDERS table: "net.minecraft.world.level.block.Blocks" -> "net.minecraft.class_2246")
+     * to Fabric Intermediary names so Class.forName lookups inside Forge API resolve under KnotClassLoader.
+     */
+    private static int remapHardcodedMcClassNameStrings(
+            ClassNode cn, Set<String> knownMojClasses, SrgToIntermediaryMapper mapper
+    ) {
+        if (cn.methods == null) return 0;
+        int count = 0;
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof LdcInsnNode ldc && ldc.cst instanceof String s) {
+                    if (!s.startsWith("net.minecraft.") && !s.startsWith("com.mojang.")) continue;
+                    String internal = s.replace('.', '/');
+                    if (!knownMojClasses.contains(internal)) continue;
+                    String mappedInternal = mapper.mapClass(internal);
+                    if (!mappedInternal.equals(internal)) {
+                        ldc.cst = mappedInternal.replace('/', '.');
+                        count++;
+                    }
+                }
+            }
+        }
+        return count;
     }
 
     private static int remapSelectedClasses(
