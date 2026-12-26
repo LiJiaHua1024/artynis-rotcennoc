@@ -74,6 +74,8 @@
 | `testmods/` | 自写的 Forge 测试模组 | 只依赖 Forge API |
 | `tools/` | 下载、统计、生成清单的脚本 | 无 |
 
+骨架已由审阅者搭好：根目录一个 Gradle 构建，含 `kernel`、`patches`、`verifier`。编译前把 `JAVA_HOME` 设成 D2 的 JDK 17。增删模块或改变依赖方向，要先改这一条。发布时怎么把 `kernel` 和 `patches` 合成一个 jar，留到阶段 6 决定。
+
 Java 包名 `io.github.lijiahua1024.rotcennoc`，模组 ID `artynis_rotcennoc`。`testmods/` 用独立的 Gradle 构建，避免 ForgeGradle 和 Loom 放在同一个构建里。`pilot/` 只作参考，不被正式代码引用。
 理由：验证器和被验证的代码分开，内核的错误才不会同时出现在两边。
 

@@ -6,7 +6,7 @@
 
 ## 边界
 
-代码写在 `verifier/` 和 `testmods/`。验证器不引用 `kernel/` 和 `patches/`。这一段只做服务端；客户端的检查后面单独出任务，但记录格式要给它留出位置。
+代码写在 `verifier/` 和 `testmods/`。`verifier/` 的 Gradle 模块已经搭好，需要的依赖写进它自己的 `build.gradle`；`testmods/` 的独立构建由你建。根目录的构建文件归任务 02，需要改时写进报告。验证器不引用 `kernel/` 和 `patches/`。这一段只做服务端；客户端的检查后面单独出任务，但记录格式要给它留出位置。
 
 ## 组成
 

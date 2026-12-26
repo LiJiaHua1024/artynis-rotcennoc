@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_rotcennoc_patches",
+  "version": "${version}",
+  "name": "Artynis Rotcennoc Patches",
+  "description": "Hand-written patches for methods that conflict with Fabric mods.",
+  "authors": ["LiJiaHua1024"],
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "depends": {
+    "artynis_rotcennoc": "*"
+  }
+}

@@ -28,7 +28,7 @@
 - 失败要暴露：不写空 catch，不返回假结果，不把 mixin 设成 `required: false` 来消除报错。
 - 不阅读、不参考、不复制 Kilt 的源码。需要参照时看 Forge、Fabric 和 Minecraft 本身。
 - 仓库和发布物里不放 Minecraft 的代码或 jar，由脚本在本地下载生成。
-- commit、push 等 Git 写操作要用户明确说出该动作才做。
+- commit、push 等 Git 写操作要用户明确说出该动作才做。获准提交后，每满足一条过关条件提交一次，只提交自己任务范围内的目录。其他会话的改动保持原样。
 
 ## 汇报
 

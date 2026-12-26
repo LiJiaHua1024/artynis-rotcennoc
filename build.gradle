@@ -1,0 +1,31 @@
+plugins {
+    id 'fabric-loom' apply false
+}
+
+subprojects {
+    apply plugin: 'java'
+
+    version = mod_version
+    group = maven_group
+    base.archivesName = "artynis-rotcennoc-${name}"
+
+    repositories {
+        mavenCentral()
+    }
+
+    tasks.withType(JavaCompile).configureEach {
+        options.release = 17
+        options.encoding = 'UTF-8'
+    }
+
+    tasks.withType(Test).configureEach {
+        useJUnitPlatform()
+    }
+
+    tasks.withType(ProcessResources).configureEach {
+        inputs.property 'version', project.version
+        filesMatching('fabric.mod.json') {
+            expand 'version': project.version
+        }
+    }
+}

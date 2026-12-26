@@ -7,7 +7,8 @@
   - `tasks/02-patch-engine.md`（阶段 1 第一段）
   - `tasks/03-verifier.md`（阶段 2）
 - 执行者：Gemini 4 Neon
-- 还没有初始化 Git，没有 GitHub 仓库
+- Gradle 骨架已搭好，能编译，里面还没有代码
+- Git 已初始化，分支 `main`，没有远程仓库
 
 ## 两个会话同时进行时
 
