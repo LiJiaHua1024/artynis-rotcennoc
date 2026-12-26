@@ -72,6 +72,9 @@ renamer.mappings.from minecraft.dependency.toSrgFile
 
 renamer.classes(tasks.named('jar', Jar)) {
     archiveClassifier = ''
+    javaLauncher.set(javaToolchains.launcherFor { spec ->
+        spec.languageVersion.set(JavaLanguageVersion.of(17))
+    })
 }
 
 tasks.named('assemble') {
