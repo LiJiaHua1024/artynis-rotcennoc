@@ -7,6 +7,7 @@
 - 阶段 2 验证器：服务端部分通过，客户端部分未开始
 - 审阅见 `reports/02-03-review.md`
 - 执行者：Gemini 4 Neon
+- 仓库：https://github.com/LiJiaHua1024/artynis-rotcennoc ，公开
 
 ## 下一步，按顺序做
 
@@ -20,7 +21,7 @@
 
 ## 等待决定
 
-- GitHub 仓库公开还是私有，由用户定。任务 04 需要仓库和推送权限才能过关
+无
 
 ## 已知的坑
 
