@@ -405,4 +405,219 @@ public final class ShardMerger {
     public static String toJson(Object obj) {
         return GSON.toJson(obj);
     }
+
+    // ==================== CLIENT DETERMINISM SHARDING (WITH SCREENSHOT ERRORS) ====================
+
+    public record ClientDeterminismRunOutcome(
+            int runIndex,
+            boolean passed,
+            int exitCode,
+            long wallMs,
+            double startupMs,
+            double scenariosMs,
+            double shutdownMs,
+            Map<String, Double> scenarioMs,
+            ScreenshotComparator.DirectoryDiffReport screenshots,
+            String failure
+    ) {
+    }
+
+    public record ClientDeterminismShardFile(
+            int schemaVersion,
+            int shardIndex,
+            int shardTotal,
+            int totalRuns,
+            List<Integer> assignedRuns,
+            List<ClientDeterminismRunOutcome> results
+    ) {
+    }
+
+    public record ScreenshotAggregate(
+            int totalComparisons,
+            int exactMatches,
+            int maxChannelDiff,
+            double maxPixelDiffRatio,
+            double maxMeanAbsChannelError,
+            Map<String, Integer> perShotMaxChannelDiff,
+            Map<String, Double> perShotMaxMeanAbsError
+    ) {
+    }
+
+    public record MergedClientDeterminismReport(
+            boolean passed,
+            int expectedShards,
+            int foundShards,
+            int expectedRuns,
+            int completedRuns,
+            int zeroDiffRuns,
+            double meanWallMs,
+            double meanStartupMs,
+            double meanScenariosMs,
+            Map<String, Double> meanScenarioMs,
+            Map<String, Double> maxScenarioMs,
+            ScreenshotAggregate screenshotSummary,
+            List<String> errors,
+            List<ClientDeterminismRunOutcome> results
+    ) {
+    }
+
+    public static void writeClientDeterminismShard(Path file, ClientDeterminismShardFile payload) throws IOException {
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, GSON.toJson(payload), StandardCharsets.UTF_8);
+    }
+
+    public static MergedClientDeterminismReport mergeClientDeterminism(
+            Path shardsDir, int expectedShards, int expectedRuns) throws IOException {
+        List<String> errors = new ArrayList<>();
+        if (expectedShards < 1) {
+            errors.add("expectedShards must be >= 1, got " + expectedShards);
+        }
+        if (expectedRuns < 1) {
+            errors.add("expectedRuns must be >= 1, got " + expectedRuns);
+        }
+
+        int foundShards = 0;
+        Map<Integer, ClientDeterminismRunOutcome> byRun = new HashMap<>();
+
+        for (int idx = 1; idx <= expectedShards; idx++) {
+            Path file = shardsDir.resolve(shardFileName(idx, expectedShards));
+            if (!Files.exists(file)) {
+                errors.add("Missing client determinism shard file: " + file.getFileName());
+                continue;
+            }
+            String text = Files.readString(file, StandardCharsets.UTF_8).strip();
+            if (text.isEmpty()) {
+                errors.add("Empty client determinism shard file: " + file.getFileName());
+                continue;
+            }
+            ClientDeterminismShardFile shard;
+            try {
+                shard = GSON.fromJson(text, ClientDeterminismShardFile.class);
+            } catch (JsonSyntaxException e) {
+                errors.add("Corrupt JSON in " + file.getFileName() + ": " + e.getMessage());
+                continue;
+            }
+            if (shard == null) {
+                errors.add("Null payload in " + file.getFileName());
+                continue;
+            }
+            if (shard.shardIndex() != idx || shard.shardTotal() != expectedShards) {
+                errors.add("Shard metadata mismatch in " + file.getFileName()
+                        + ": got " + shard.shardIndex() + "/" + shard.shardTotal()
+                        + ", expected " + idx + "/" + expectedShards);
+                continue;
+            }
+            if (shard.totalRuns() != expectedRuns) {
+                errors.add("Shard " + idx + "/" + expectedShards + " totalRuns=" + shard.totalRuns()
+                        + " != expectedRuns=" + expectedRuns);
+                continue;
+            }
+            if (shard.results() == null || shard.assignedRuns() == null) {
+                errors.add("Shard " + idx + "/" + expectedShards + " missing results/assignedRuns");
+                continue;
+            }
+            foundShards++;
+
+            Set<Integer> expectedAssigned = new HashSet<>(shard.assignedRuns());
+            Set<Integer> actualAssigned = new HashSet<>();
+            for (ClientDeterminismRunOutcome r : shard.results()) {
+                actualAssigned.add(r.runIndex());
+                if (r.runIndex() < 1 || r.runIndex() > expectedRuns) {
+                    errors.add("Out-of-range runIndex " + r.runIndex() + " in " + file.getFileName());
+                    continue;
+                }
+                if (byRun.putIfAbsent(r.runIndex(), r) != null) {
+                    errors.add("Duplicate runIndex " + r.runIndex() + " across shards");
+                }
+            }
+            if (!expectedAssigned.equals(actualAssigned)) {
+                errors.add("Shard " + idx + "/" + expectedShards + " assignedRuns mismatch: expected="
+                        + expectedAssigned + " actual=" + actualAssigned);
+            }
+        }
+
+        List<ClientDeterminismRunOutcome> ordered = new ArrayList<>();
+        int zeroDiff = 0;
+        List<Long> wallList = new ArrayList<>();
+        List<Double> startupList = new ArrayList<>();
+        List<Double> scensList = new ArrayList<>();
+        Map<String, List<Double>> scenTimings = new LinkedHashMap<>();
+
+        int totalShotComp = 0;
+        int exactShotComp = 0;
+        int maxShotCh = 0;
+        double maxShotRatio = 0.0;
+        double maxShotMean = 0.0;
+        Map<String, Integer> perShotMaxCh = new LinkedHashMap<>();
+        Map<String, Double> perShotMaxMean = new LinkedHashMap<>();
+
+        for (int run = 1; run <= expectedRuns; run++) {
+            ClientDeterminismRunOutcome r = byRun.get(run);
+            if (r == null) {
+                errors.add("Missing client determinism run #" + run);
+                continue;
+            }
+            ordered.add(r);
+            wallList.add(r.wallMs());
+            startupList.add(r.startupMs());
+            scensList.add(r.scenariosMs());
+            if (r.scenarioMs() != null) {
+                r.scenarioMs().forEach((k, v) -> scenTimings.computeIfAbsent(k, x -> new ArrayList<>()).add(v));
+            }
+            if (r.screenshots() != null) {
+                ScreenshotComparator.DirectoryDiffReport sr = r.screenshots();
+                totalShotComp += sr.totalScreenshots();
+                exactShotComp += sr.exactMatches();
+                if (sr.maxChannelDiff() > maxShotCh) {
+                    maxShotCh = sr.maxChannelDiff();
+                }
+                if (sr.maxPixelDiffRatio() > maxShotRatio) {
+                    maxShotRatio = sr.maxPixelDiffRatio();
+                }
+                if (sr.maxMeanAbsChannelError() > maxShotMean) {
+                    maxShotMean = sr.maxMeanAbsChannelError();
+                }
+                if (sr.diffs() != null) {
+                    for (ScreenshotComparator.ImageDiff d : sr.diffs()) {
+                        String key = d.scenario() + ":" + d.name();
+                        perShotMaxCh.merge(key, d.maxChannelDiff(), Math::max);
+                        perShotMaxMean.merge(key, d.meanAbsChannelError(), Math::max);
+                    }
+                }
+            }
+            if (r.passed() && r.exitCode() == 0) {
+                zeroDiff++;
+            } else {
+                errors.add("Client determinism run #" + run + " failed (exit=" + r.exitCode() + "): "
+                        + (r.failure() != null ? r.failure() : "<no detail>"));
+            }
+        }
+
+        Map<String, Double> meanScen = new LinkedHashMap<>();
+        Map<String, Double> maxScen = new LinkedHashMap<>();
+        for (Map.Entry<String, List<Double>> e : scenTimings.entrySet()) {
+            List<Double> vals = e.getValue();
+            double sum = 0;
+            double max = 0;
+            for (double v : vals) {
+                sum += v;
+                if (v > max) {
+                    max = v;
+                }
+            }
+            meanScen.put(e.getKey(), vals.isEmpty() ? 0.0 : sum / vals.size());
+            maxScen.put(e.getKey(), max);
+        }
+        double meanWall = wallList.stream().mapToLong(Long::longValue).average().orElse(0.0);
+        double meanStart = startupList.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+        double meanScens = scensList.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+        ScreenshotAggregate shotAgg = new ScreenshotAggregate(
+                totalShotComp, exactShotComp, maxShotCh, maxShotRatio, maxShotMean, perShotMaxCh, perShotMaxMean);
+
+        boolean passed = errors.isEmpty() && foundShards == expectedShards
+                && ordered.size() == expectedRuns && zeroDiff == expectedRuns;
+        return new MergedClientDeterminismReport(
+                passed, expectedShards, foundShards, expectedRuns, ordered.size(), zeroDiff,
+                meanWall, meanStart, meanScens, meanScen, maxScen, shotAgg, errors, ordered);
+    }
 }

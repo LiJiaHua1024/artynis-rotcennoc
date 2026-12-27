@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.verifier.agent.BytecodeUtils;
+import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeClientRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -61,6 +62,10 @@ public final class DaemonClient {
 
     public static Path defaultStateFile(ForgeEnvSetup env) {
         return env.cacheDir().resolve("daemon").resolve("daemon.json");
+    }
+
+    public static Path defaultClientStateFile(ForgeEnvSetup env) {
+        return env.cacheDir().resolve("daemon-client").resolve("daemon.json");
     }
 
     public static String computeJarFingerprint(ForgeEnvSetup env) throws IOException {
@@ -167,6 +172,73 @@ public final class DaemonClient {
                 + "\nLog tail:\n" + readTail(logFile, 4000));
     }
 
+    public static DaemonClient connectOrStartClient(ForgeEnvSetup env, ForgeClientRunner runner,
+                                                    Path stateFile, Path daemonWorkDir, long seed,
+                                                    int idleTimeoutSec, boolean reuseExisting)
+            throws IOException, InterruptedException {
+        env.ensureForgeServerInstalled();
+        env.ensureForgeClientInstalled();
+        env.ensureModsBuilt();
+
+        if (reuseExisting) {
+            DaemonClient existing = tryConnect(env, stateFile);
+            if (existing != null) {
+                return existing;
+            }
+        }
+
+        byte[] tokBytes = new byte[16];
+        RNG.nextBytes(tokBytes);
+        String token = HexFormat.of().formatHex(tokBytes);
+        Path readyFile = daemonWorkDir.resolve("ready.json");
+        Path outDir = daemonWorkDir.resolve("out");
+        Path logFile = daemonWorkDir.resolve("daemon-client.log");
+
+        long t0 = System.nanoTime();
+        System.out.println("[ClientDaemon] Starting resident Forge 47.4.32 client at " + daemonWorkDir + " ...");
+        Process proc = runner.startDaemonProcess(daemonWorkDir, outDir, seed, readyFile, token, idleTimeoutSec, logFile);
+
+        long deadline = System.currentTimeMillis() + 240_000L;
+        while (System.currentTimeMillis() < deadline) {
+            if (!proc.isAlive()) {
+                String tail = readTail(logFile, 4000);
+                throw new IllegalStateException("Resident Forge client daemon exited early (code=" + proc.exitValue()
+                        + "). Log tail:\n" + tail);
+            }
+            if (Files.exists(readyFile)) {
+                try {
+                    String txt = Files.readString(readyFile, StandardCharsets.UTF_8);
+                    JsonObject obj = JsonParser.parseString(txt).getAsJsonObject();
+                    int port = obj.get("port").getAsInt();
+                    long pid = obj.get("pid").getAsLong();
+                    DaemonState st = new DaemonState(
+                            port, pid, token, computeJarFingerprint(env),
+                            daemonWorkDir.toAbsolutePath().toString(),
+                            logFile.toAbsolutePath().toString(),
+                            obj.get("startedAtEpochMs").getAsLong());
+                    if (stateFile != null) {
+                        Files.createDirectories(stateFile.getParent());
+                        Files.writeString(stateFile, PRETTY.toJson(st), StandardCharsets.UTF_8);
+                    }
+                    DaemonClient client = new DaemonClient(st, stateFile, proc);
+                    JsonObject pong = client.send(cmd("ping"));
+                    if (pong.has("ok") && pong.get("ok").getAsBoolean()) {
+                        double bootSec = (System.nanoTime() - t0) / 1_000_000_000.0;
+                        System.out.printf(java.util.Locale.ROOT,
+                                "[ClientDaemon] Ready on 127.0.0.1:%d (pid=%d, boot=%.2fs)%n", port, pid, bootSec);
+                        return client;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            Thread.sleep(200);
+        }
+        proc.descendants().forEach(ProcessHandle::destroyForcibly);
+        proc.destroyForcibly();
+        throw new IllegalStateException("Timed out waiting for Forge client daemon ready file " + readyFile
+                + "\nLog tail:\n" + readTail(logFile, 4000));
+    }
+
     public static boolean stop(Path stateFile) {
         if (!Files.exists(stateFile)) {
             return false;
@@ -222,6 +294,7 @@ public final class DaemonClient {
         if (ownedProcess != null) {
             try {
                 if (!ownedProcess.waitFor(15, java.util.concurrent.TimeUnit.SECONDS)) {
+                    ownedProcess.descendants().forEach(ProcessHandle::destroyForcibly);
                     ownedProcess.destroyForcibly();
                     ownedProcess.waitFor(5, java.util.concurrent.TimeUnit.SECONDS);
                 }

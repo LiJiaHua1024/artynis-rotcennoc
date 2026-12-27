@@ -1,0 +1,1203 @@
+[
+  {
+    "id": "CP01_c01_onScreenKeyReleasedPre",
+    "scenario": "c01_keyboard_input",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Revert ForgeHooksClient.onScreenKeyReleasedPre in KeyboardHandler.m_90893_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPost(screen, p_90895_, p_90896_, p_90898_);",
+        "replaceWith": "                     aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPost(screen, p_90895_, p_90896_, p_90898_);"
+      }
+    ]
+  },
+  {
+    "id": "CP02_c01_onScreenKeyReleasedPost",
+    "scenario": "c01_keyboard_input",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Revert ForgeHooksClient.onScreenKeyReleasedPost in KeyboardHandler.m_90893_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPost(screen, p_90895_, p_90896_, p_90898_);",
+        "replaceWith": "                     aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);"
+      }
+    ]
+  },
+  {
+    "id": "CP03_c01_onScreenKeyPressedPre",
+    "scenario": "c01_keyboard_input",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Revert ForgeHooksClient.onScreenKeyPressedPre in KeyboardHandler.m_90893_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPost(screen, p_90895_, p_90896_, p_90898_);",
+        "replaceWith": "                  aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPost(screen, p_90895_, p_90896_, p_90898_);"
+      }
+    ]
+  },
+  {
+    "id": "CP04_c01_onScreenKeyPressedPost",
+    "scenario": "c01_keyboard_input",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Revert ForgeHooksClient.onScreenKeyPressedPost in KeyboardHandler.m_90893_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPost(screen, p_90895_, p_90896_, p_90898_);",
+        "replaceWith": "                  aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);"
+      }
+    ]
+  },
+  {
+    "id": "CP05_c01_onKeyInput",
+    "scenario": "c01_keyboard_input",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Revert ForgeHooksClient.onKeyInput in KeyboardHandler.m_90893_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.onKeyInput(p_90895_, p_90896_, p_90897_, p_90898_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP06_c02_pickItem_flag_init",
+    "scenario": "c02_container_mouse_click",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert pickItem local flag in AbstractContainerScreen.m_6375_ back to vanilla matchesMouse && hasInfiniteItems",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         InputConstants.Key mouseKey = InputConstants.Type.MOUSE.m_84895_(p_97750_);\n         boolean flag = this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey);",
+        "replaceWith": "         InputConstants.Key mouseKey = InputConstants.Type.MOUSE.m_84895_(p_97750_);\n         boolean flag = this.f_96541_.f_91066_.f_92097_.m_90830_(p_97750_) && this.f_96541_.f_91072_.m_105290_();"
+      }
+    ]
+  },
+  {
+    "id": "CP07_c02_slot_outside_gui_no_drop",
+    "scenario": "c02_container_mouse_click",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert 'if (slot != null) flag1 = false;' guard preventing item drop when clicking a slot outside GUI bounds in AbstractContainerScreen.m_6375_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            boolean flag1 = this.m_7467_(p_97748_, p_97749_, j, k, p_97750_);\n            if (slot != null) flag1 = false; // Forge, prevent dropping of items through slots outside of GUI boundaries",
+        "replaceWith": "            boolean flag1 = this.m_7467_(p_97748_, p_97749_, j, k, p_97750_);"
+      }
+    ]
+  },
+  {
+    "id": "CP08a_c02_clone_use_flag_literal",
+    "scenario": "c02_container_mouse_click",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Literally revert clone pickItem check in AbstractContainerScreen.m_6375_ back to 'if (flag)' while keeping Forge's flag initialization intact",
+    "expectedCatchable": false,
+    "unobservableReason": "With hunk 1 intact, local variable flag is already initialized to keyPickItem.isActiveAndMatches(mouseKey) earlier in the same method and never mutated, so replacing the pure re-check with 'if (flag)' evaluates the identical boolean with zero observable difference. Reverting the check to vanilla matchesMouse && hasInfiniteItems is verified by CP08b.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     if (this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey)) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);",
+        "replaceWith": "                     if (flag) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);"
+      }
+    ]
+  },
+  {
+    "id": "CP08b_c02_clone_pickItem_vanilla",
+    "scenario": "c02_container_mouse_click",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert clone pickItem check in AbstractContainerScreen.m_6375_ to vanilla matchesMouse && hasInfiniteItems",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     if (this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey)) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);",
+        "replaceWith": "                     if (this.f_96541_.f_91066_.f_92097_.m_90830_(p_97750_) && this.f_96541_.f_91072_.m_105290_()) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);"
+      }
+    ]
+  },
+  {
+    "id": "CP09a_c02_quickcraft_use_flag_literal",
+    "scenario": "c02_container_mouse_click",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Literally revert quickCraftingType=2 pickItem check in AbstractContainerScreen.m_6375_ back to 'else if (flag)' while keeping Forge's flag initialization intact",
+    "expectedCatchable": false,
+    "unobservableReason": "With hunk 1 intact, local variable flag already equals keyPickItem.isActiveAndMatches(mouseKey) and is unchanged before line 338, so 'else if (flag)' is semantically identical. Reverting the check to vanilla matchesMouse && hasInfiniteItems is verified by CP09b.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     } else if (this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey)) {\n                        this.f_97717_ = 2;",
+        "replaceWith": "                     } else if (flag) {\n                        this.f_97717_ = 2;"
+      }
+    ]
+  },
+  {
+    "id": "CP09b_c02_quickcraft_pickItem_vanilla",
+    "scenario": "c02_container_mouse_click",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert quickCraftingType=2 pickItem check in AbstractContainerScreen.m_6375_ to vanilla matchesMouse && hasInfiniteItems",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     } else if (this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey)) {\n                        this.f_97717_ = 2;",
+        "replaceWith": "                     } else if (this.f_96541_.f_91066_.f_92097_.m_90830_(p_97750_) && this.f_96541_.f_91072_.m_105290_()) {\n                        this.f_97717_ = 2;"
+      }
+    ]
+  },
+  {
+    "id": "CP10_c03_resetAll_setToDefault",
+    "scenario": "c03_keybinds_screen",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Revert keymapping.setToDefault() in KeyBindsScreen Reset All handler (m_268771_) back to vanilla setKey(getDefaultKey())",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         for(KeyMapping keymapping : this.f_96282_.f_92059_) {\n            keymapping.setToDefault();\n         }",
+        "replaceWith": "         for(KeyMapping keymapping : this.f_96282_.f_92059_) {\n            keymapping.m_90848_(keymapping.m_90861_());\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CP11_c03_keyPressed_escape_clearMod",
+    "scenario": "c03_keybinds_screen",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Revert setKeyModifierAndCode(null, UNKNOWN) on Escape in KeyBindsScreen.m_7933_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            this.f_193975_.setKeyModifierAndCode(null, InputConstants.f_84822_);\n            this.f_96282_.m_92159_(this.f_193975_, InputConstants.f_84822_);",
+        "replaceWith": "            this.f_96282_.m_92159_(this.f_193975_, InputConstants.f_84822_);"
+      }
+    ]
+  },
+  {
+    "id": "CP12_c03_keyPressed_bind_setModAndCode",
+    "scenario": "c03_keybinds_screen",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Revert setKeyModifierAndCode(null, getKey(...)) on key bind in KeyBindsScreen.m_7933_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            this.f_193975_.setKeyModifierAndCode(null, InputConstants.m_84827_(p_193987_, p_193988_));\n            this.f_96282_.m_92159_(this.f_193975_, InputConstants.m_84827_(p_193987_, p_193988_));",
+        "replaceWith": "            this.f_96282_.m_92159_(this.f_193975_, InputConstants.m_84827_(p_193987_, p_193988_));"
+      }
+    ]
+  },
+  {
+    "id": "CP13_c03_keyPressed_modifier_keep_selected",
+    "scenario": "c03_keybinds_screen",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Revert KeyModifier.isKeyCodeModifier guard in KeyBindsScreen.m_7933_ so pressing Shift clears selectedKey immediately",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (p_193987_ == 256 || !net.minecraftforge.client.settings.KeyModifier.isKeyCodeModifier(this.f_193975_.getKey()))\n         this.f_193975_ = null;",
+        "replaceWith": "         this.f_193975_ = null;"
+      }
+    ]
+  },
+  {
+    "id": "CP14_c03_keyReleased_modifier_finish",
+    "scenario": "c03_keybinds_screen",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Revert KeyBindsScreen.m_7920_ modifier-release completion back to plain super.keyReleased",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (this.f_193975_ != null && this.f_193975_.getKey() == key) {\n         this.f_193975_ = null;\n         this.f_193976_ = Util.m_137550_();\n         this.f_193977_.m_269130_();\n      }",
+        "replaceWith": "      if (false) {}"
+      }
+    ]
+  },
+  {
+    "id": "CP15_c04_init_pre_event",
+    "scenario": "c04_screen_init",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Revert ScreenEvent.Init.Pre post and cancel guard in Screen.m_6575_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));",
+        "replaceWith": "      if (!this.f_267454_) {\n         this.m_7856_();\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));"
+      }
+    ]
+  },
+  {
+    "id": "CP16_c04_init_post_event",
+    "scenario": "c04_screen_init",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Revert ScreenEvent.Init.Post post in Screen.m_6575_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));",
+        "replaceWith": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CP17_c04_addEventWidget_children",
+    "scenario": "c04_screen_init",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Break Screen.addEventWidget so event-added widgets are not registered in children list",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (b instanceof NarratableEntry ne)\n         this.f_169368_.add(ne);\n      f_96540_.add(b);",
+        "replaceWith": "      if (b instanceof NarratableEntry ne)\n         this.f_169368_.add(ne);"
+      }
+    ]
+  },
+  {
+    "id": "CP18_c05_pre_cancel_guard",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert 'if (preEvent.isCanceled()) return;' in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.event.RenderTooltipEvent.Pre preEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipPre(this.tooltipStack, this, p_283230_, p_283417_, m_280182_(), m_280206_(), p_282615_, p_282675_, p_282442_);\n         if (preEvent.isCanceled()) return;",
+        "replaceWith": "         net.minecraftforge.client.event.RenderTooltipEvent.Pre preEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipPre(this.tooltipStack, this, p_283230_, p_283417_, m_280182_(), m_280206_(), p_282615_, p_282675_, p_282442_);"
+      }
+    ]
+  },
+  {
+    "id": "CP19_c05_pre_font_width",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert component.getWidth(preEvent.getFont()) back to original font in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            int k = clienttooltipcomponent.m_142069_(preEvent.getFont());",
+        "replaceWith": "            int k = clienttooltipcomponent.m_142069_(p_282675_);"
+      }
+    ]
+  },
+  {
+    "id": "CP20_c05_pre_xy_positioner",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert preEvent.getX()/getY() back to original mouse coordinates in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         Vector2ic vector2ic = p_282442_.m_262814_(this.m_280182_(), this.m_280206_(), preEvent.getX(), preEvent.getY(), i2, j2);",
+        "replaceWith": "         Vector2ic vector2ic = p_282442_.m_262814_(this.m_280182_(), this.m_280206_(), p_283230_, p_283417_, i2, j2);"
+      }
+    ]
+  },
+  {
+    "id": "CP21_c05_color_event_and_bg",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert onRenderTooltipColor and custom-color renderTooltipBackground back to vanilla TooltipRenderUtil.m_280205_ in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, preEvent.getFont(), p_282615_);\n            TooltipRenderUtil.renderTooltipBackground(this, l, i1, i2, j2, 400, colorEvent.getBackgroundStart(), colorEvent.getBackgroundEnd(), colorEvent.getBorderStart(), colorEvent.getBorderEnd());",
+        "replaceWith": "            TooltipRenderUtil.m_280205_(this, l, i1, i2, j2, 400);"
+      }
+    ]
+  },
+  {
+    "id": "CP22_c05_pre_font_renderText",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert component.renderText(preEvent.getFont(), ...) back to original font in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            clienttooltipcomponent1.m_142440_(preEvent.getFont(), l, k1, this.f_279612_.m_85850_().m_252922_(), this.f_279627_);",
+        "replaceWith": "            clienttooltipcomponent1.m_142440_(p_282675_, l, k1, this.f_279612_.m_85850_().m_252922_(), this.f_279627_);"
+      }
+    ]
+  },
+  {
+    "id": "CP23_c05_pre_font_renderImage",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert component.renderImage(preEvent.getFont(), ...) back to original font in GuiGraphics.m_280497_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            clienttooltipcomponent2.m_183452_(preEvent.getFont(), l, k1, this);",
+        "replaceWith": "            clienttooltipcomponent2.m_183452_(p_282675_, l, k1, this);"
+      }
+    ]
+  },
+  {
+    "id": "CP24_c05_pre_event_full_revert",
+    "scenario": "c05_tooltip_events",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Revert RenderTooltipEvent.Pre call completely in GuiGraphics.m_280497_ while keeping RenderTooltipEvent.Color",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.event.RenderTooltipEvent.Pre preEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipPre(this.tooltipStack, this, p_283230_, p_283417_, m_280182_(), m_280206_(), p_282615_, p_282675_, p_282442_);\n         if (preEvent.isCanceled()) return;",
+        "replaceWith": ""
+      },
+      {
+        "type": "replace",
+        "find": "            int k = clienttooltipcomponent.m_142069_(preEvent.getFont());",
+        "replaceWith": "            int k = clienttooltipcomponent.m_142069_(p_282675_);"
+      },
+      {
+        "type": "replace",
+        "find": "         Vector2ic vector2ic = p_282442_.m_262814_(this.m_280182_(), this.m_280206_(), preEvent.getX(), preEvent.getY(), i2, j2);",
+        "replaceWith": "         Vector2ic vector2ic = p_282442_.m_262814_(this.m_280182_(), this.m_280206_(), p_283230_, p_283417_, i2, j2);"
+      },
+      {
+        "type": "replace",
+        "find": "            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, preEvent.getFont(), p_282615_);",
+        "replaceWith": "            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, p_282675_, p_282615_);"
+      },
+      {
+        "type": "replace",
+        "find": "            clienttooltipcomponent1.m_142440_(preEvent.getFont(), l, k1, this.f_279612_.m_85850_().m_252922_(), this.f_279627_);",
+        "replaceWith": "            clienttooltipcomponent1.m_142440_(p_282675_, l, k1, this.f_279612_.m_85850_().m_252922_(), this.f_279627_);"
+      },
+      {
+        "type": "replace",
+        "find": "            clienttooltipcomponent2.m_183452_(preEvent.getFont(), l, k1, this);",
+        "replaceWith": "            clienttooltipcomponent2.m_183452_(p_282675_, l, k1, this);"
+      }
+    ]
+  },
+  {
+    "id": "CP25_c06_bg_top_line_hardcoded",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert top outer line color in TooltipRenderUtil.renderTooltipBackground to vanilla hardcoded -267386864",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280217_(p_282666_, i, j - 1, k, p_283422_, backgroundTop);",
+        "replaceWith": "      m_280217_(p_282666_, i, j - 1, k, p_283422_, -267386864);"
+      }
+    ]
+  },
+  {
+    "id": "CP26_c06_bg_bottom_line_hardcoded",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert bottom outer line color in TooltipRenderUtil.renderTooltipBackground to vanilla hardcoded -267386864",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280217_(p_282666_, i, j + l, k, p_283422_, backgroundBottom);",
+        "replaceWith": "      m_280217_(p_282666_, i, j + l, k, p_283422_, -267386864);"
+      }
+    ]
+  },
+  {
+    "id": "CP27_c06_bg_rect_no_gradient",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert main background gradient rectangle in TooltipRenderUtil.renderTooltipBackground to vanilla solid -267386864",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      renderRectangle(p_282666_, i, j, k, l, p_283422_, backgroundTop, backgroundBottom);",
+        "replaceWith": "      m_280538_(p_282666_, i, j, k, l, p_283422_, -267386864);"
+      }
+    ]
+  },
+  {
+    "id": "CP28_c06_bg_left_border_hardcoded",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert left outer vertical gradient in TooltipRenderUtil.renderTooltipBackground to vanilla solid -267386864",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280556_(p_282666_, i - 1, j, l, p_283422_, backgroundTop, backgroundBottom);",
+        "replaceWith": "      m_280387_(p_282666_, i - 1, j, l, p_283422_, -267386864);"
+      }
+    ]
+  },
+  {
+    "id": "CP29_c06_bg_right_border_hardcoded",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert right outer vertical gradient in TooltipRenderUtil.renderTooltipBackground to vanilla solid -267386864",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280556_(p_282666_, i + k, j, l, p_283422_, backgroundTop, backgroundBottom);",
+        "replaceWith": "      m_280387_(p_282666_, i + k, j, l, p_283422_, -267386864);"
+      }
+    ]
+  },
+  {
+    "id": "CP30_c06_inner_border_hardcoded",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert inner border gradient in TooltipRenderUtil.renderTooltipBackground to vanilla hardcoded colors",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280115_(p_282666_, i, j + 1, k, l, p_283422_, borderTop, borderBottom);",
+        "replaceWith": "      m_280115_(p_282666_, i, j + 1, k, l, p_283422_, 1347420415, 1344798847);"
+      }
+    ]
+  },
+  {
+    "id": "CP31_c06_renderRectangle_single_color",
+    "scenario": "c06_tooltip_render_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Revert TooltipRenderUtil.renderRectangle gradient fillGradient call back to single-color fill",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      p_281392_.m_280120_(p_282294_, p_283353_, p_282294_ + p_282640_, p_283353_ + p_281964_, p_283211_, p_282349_, colorTo);",
+        "replaceWith": "      p_281392_.m_280046_(p_282294_, p_283353_, p_282294_ + p_282640_, p_283353_ + p_281964_, p_283211_, p_282349_);"
+      }
+    ]
+  },
+  {
+    "id": "CP32_c07_targeted_entity_tags",
+    "scenario": "c07_hud_debug_overlay",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/components/DebugScreenOverlay",
+    "description": "Revert targeted entity tag listing in DebugScreenOverlay.m_94078_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            entity.m_6095_().m_204041_().m_203616_().forEach(t -> list.add(\"#\" + t.f_203868_()));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP33_c08_onBlockColorsInit",
+    "scenario": "c08_block_colors",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/block/BlockColors",
+    "description": "Revert ForgeHooksClient.onBlockColorsInit in BlockColors.m_92574_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.onBlockColorsInit(blockcolors);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP34_c08_delegate_to_idmapper",
+    "scenario": "c08_block_colors",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/block/BlockColors",
+    "description": "Revert BlockColors delegate HashMap field and lookups back to vanilla IdMapper while keeping onBlockColorsInit intact (structural restart-only change)",
+    "expectedCatchable": false,
+    "unobservableReason": "Without multiplayer numeric registry-ID remapping (ForgeRegistry.sync), BuiltInRegistries.BLOCK numeric IDs are constant for registered blocks, so IdMapper and HashMap<Holder.Reference<Block>, BlockColor> return identical colors. Kept in catalog to document D11 boundary and exercise structural MUST_RESTART fallback.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   // FORGE: Use registry delegate as non-Vanilla block ids are not constant\n   private final java.util.Map<net.minecraft.core.Holder.Reference<Block>, BlockColor> f_92571_ = new java.util.HashMap<>();",
+        "replaceWith": "   private final IdMapper<BlockColor> f_92571_ = new IdMapper<>(32);"
+      },
+      {
+        "type": "replace",
+        "find": "      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92583_.m_60734_()));",
+        "replaceWith": "      BlockColor blockcolor = this.f_92571_.m_7942_(BuiltInRegistries.f_256975_.m_7447_(p_92583_.m_60734_()));"
+      },
+      {
+        "type": "replace",
+        "find": "      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92578_.m_60734_()));",
+        "replaceWith": "      BlockColor blockcolor = this.f_92571_.m_7942_(BuiltInRegistries.f_256975_.m_7447_(p_92578_.m_60734_()));"
+      },
+      {
+        "type": "replace",
+        "find": "         this.f_92571_.put(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(block), p_92590_);",
+        "replaceWith": "         this.f_92571_.m_122664_(p_92590_, BuiltInRegistries.f_256975_.m_7447_(block));"
+      }
+    ]
+  },
+  {
+    "id": "CP35_c09_registerAdditionalModels",
+    "scenario": "c09_model_bakery_bake",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Revert ForgeHooksClient.onRegisterAdditionalModels loop in ModelBakery.<init>",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      Set<ResourceLocation> additionalModels = Sets.newHashSet();\n      net.minecraftforge.client.ForgeHooksClient.onRegisterAdditionalModels(additionalModels);\n      for (ResourceLocation rl : additionalModels) {\n         UnbakedModel unbakedmodel = this.m_119341_(rl); // loadTopLevel(...), but w/o ModelResourceLocation limitation\n         this.f_119212_.put(rl, unbakedmodel);\n         this.f_119214_.put(rl, unbakedmodel);\n      }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP36_c09_bake_generated_custom_sprites",
+    "scenario": "c09_model_bakery_bake",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Revert generated item model baking in ModelBakery$ModelBakerImpl.bake to ignore custom sprites parameter",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  return ModelBakery.f_119241_.m_111670_(sprites, blockmodel).m_111449_(this, blockmodel, sprites, p_249765_, p_252176_, false);",
+        "replaceWith": "                  return ModelBakery.f_119241_.m_111670_(this.f_243920_, blockmodel).m_111449_(this, blockmodel, this.f_243920_, p_249765_, p_252176_, false);"
+      }
+    ]
+  },
+  {
+    "id": "CP37_c09_bake_block_custom_sprites",
+    "scenario": "c09_model_bakery_bake",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Revert general unbakedmodel.bake in ModelBakery$ModelBakerImpl.bake to ignore custom sprites parameter",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            BakedModel bakedmodel1 = unbakedmodel.m_7611_(this, sprites, p_249765_, p_252176_);",
+        "replaceWith": "            BakedModel bakedmodel1 = unbakedmodel.m_7611_(this, this.f_243920_, p_249765_, p_252176_);"
+      }
+    ]
+  },
+  {
+    "id": "CP38_c09_m245240_inline_vanilla_delegation",
+    "scenario": "c09_model_bakery_bake",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Revert ModelBakerImpl.m_245240_ delegation to bake(..., this.f_243920_) by inlining the identical body while keeping 3-arg bake intact",
+    "expectedCatchable": false,
+    "unobservableReason": "ModelBakerImpl is a private inner class with no subclasses; inlining the exact body of bake(loc, state, this.f_243920_) into m_245240_ while keeping the 3-arg bake overload intact produces identical caching and BakedModel results.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      public BakedModel m_245240_(ResourceLocation p_252176_, ModelState p_249765_) {\n         return bake(p_252176_, p_249765_, this.f_243920_);\n      }",
+        "replaceWith": "      public BakedModel m_245240_(ResourceLocation p_252176_, ModelState p_249765_) {\n         ModelBakery.BakedCacheKey k = new ModelBakery.BakedCacheKey(p_252176_, p_249765_.m_6189_(), p_249765_.m_7538_());\n         BakedModel m = ModelBakery.this.f_119213_.get(k);\n         if (m != null) return m;\n         UnbakedModel u = this.m_245361_(p_252176_);\n         if (u instanceof BlockModel bm && bm.m_111490_() == ModelBakery.f_119232_) {\n            return ModelBakery.f_119241_.m_111670_(this.f_243920_, bm).m_111449_(this, bm, this.f_243920_, p_249765_, p_252176_, false);\n         }\n         BakedModel m1 = u.m_7611_(this, this.f_243920_, p_249765_, p_252176_);\n         ModelBakery.this.f_119213_.put(k, m1);\n         return m1;\n      }"
+      }
+    ]
+  },
+  {
+    "id": "CP39_c10_render_custom_types_loop",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert ParticleEngine.render loop over particles.keySet() back to vanilla fixed RENDER_ORDER list",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      for(ParticleRenderType particlerendertype : this.f_107289_.keySet()) { // Forge: allow custom IParticleRenderType's",
+        "replaceWith": "      for(ParticleRenderType particlerendertype : f_107288_) {"
+      }
+    ]
+  },
+  {
+    "id": "CP40_c10_render_skip_no_render",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert ParticleRenderType.NO_RENDER skip guard in ParticleEngine.render",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (particlerendertype == ParticleRenderType.f_107434_) continue;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP41_c10_render_frustum_culling",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert frustum culling check using particle.shouldCull() in ParticleEngine.render",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (clippingHelper != null && particle.shouldCull() && !clippingHelper.m_113029_(particle.m_107277_())) continue;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP42_c10_destroy_block_extensions",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert IClientBlockExtensions.addDestroyEffects check in ParticleEngine.m_107355_ back to vanilla shouldSpawnTerrainParticles",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!p_107357_.m_60795_() && !net.minecraftforge.client.extensions.common.IClientBlockExtensions.of(p_107357_).addDestroyEffects(p_107357_, this.f_107287_, p_107356_, this)) {",
+        "replaceWith": "      if (!p_107357_.m_60795_() && p_107357_.m_245147_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP43_c10_destroy_updateSprite",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert .updateSprite(p_107357_, p_107356_) in ParticleEngine.m_107355_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     this.m_107344_(new TerrainParticle(this.f_107287_, (double)p_107356_.m_123341_() + d7, (double)p_107356_.m_123342_() + d8, (double)p_107356_.m_123343_() + d9, d4 - 0.5D, d5 - 0.5D, d6 - 0.5D, p_107357_, p_107356_).updateSprite(p_107357_, p_107356_));",
+        "replaceWith": "                     this.m_107344_(new TerrainParticle(this.f_107287_, (double)p_107356_.m_123341_() + d7, (double)p_107356_.m_123342_() + d8, (double)p_107356_.m_123343_() + d9, d4 - 0.5D, d5 - 0.5D, d6 - 0.5D, p_107357_, p_107356_));"
+      }
+    ]
+  },
+  {
+    "id": "CP44_c10_crack_updateSprite",
+    "scenario": "c10_particle_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Revert .updateSprite(blockstate, p_107368_) in ParticleEngine.m_107367_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.m_107344_((new TerrainParticle(this.f_107287_, d0, d1, d2, 0.0D, 0.0D, 0.0D, blockstate, p_107368_).updateSprite(blockstate, p_107368_)).m_107268_(0.2F).m_6569_(0.6F));",
+        "replaceWith": "         this.m_107344_((new TerrainParticle(this.f_107287_, d0, d1, d2, 0.0D, 0.0D, 0.0D, blockstate, p_107368_)).m_107268_(0.2F).m_6569_(0.6F));"
+      }
+    ]
+  },
+  {
+    "id": "CP45_c11_handleCameraTransforms",
+    "scenario": "c11_item_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/ItemRenderer",
+    "description": "Revert ForgeHooksClient.handleCameraTransforms in ItemRenderer.m_115143_ back to vanilla getTransforms().getTransform().apply()",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_115151_ = net.minecraftforge.client.ForgeHooksClient.handleCameraTransforms(p_115147_, p_115151_, p_270188_, p_115146_);",
+        "replaceWith": "         p_115151_.m_7442_().m_269404_(p_270188_).m_111763_(p_115146_, p_115147_);"
+      }
+    ]
+  },
+  {
+    "id": "CP46_c11_renderPasses_and_renderTypes",
+    "scenario": "c11_item_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/ItemRenderer",
+    "description": "Revert getRenderPasses and getRenderTypes loops in ItemRenderer.m_115143_ back to vanilla single ItemBlockRenderTypes.m_109279_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            for (var model : p_115151_.getRenderPasses(p_115144_, flag1)) {\n            for (var rendertype : model.getRenderTypes(p_115144_, flag1)) {",
+        "replaceWith": "            RenderType rendertype = ItemBlockRenderTypes.m_109279_(p_115144_, flag1);"
+      },
+      {
+        "type": "replace",
+        "find": "            this.m_115189_(model, p_115144_, p_115149_, p_115150_, p_115147_, vertexconsumer);\n            }\n            }",
+        "replaceWith": "            this.m_115189_(p_115151_, p_115144_, p_115149_, p_115150_, p_115147_, vertexconsumer);"
+      }
+    ]
+  },
+  {
+    "id": "CP47_c11_custom_bewlr",
+    "scenario": "c11_item_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/ItemRenderer",
+    "description": "Revert IClientItemExtensions.getCustomRenderer() in ItemRenderer.m_115143_ back to vanilla blockEntityRenderer",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            net.minecraftforge.client.extensions.common.IClientItemExtensions.of(p_115144_).getCustomRenderer().m_108829_(p_115144_, p_270188_, p_115147_, p_115148_, p_115149_, p_115150_);",
+        "replaceWith": "            this.f_174223_.m_108829_(p_115144_, p_270188_, p_115147_, p_115148_, p_115149_, p_115150_);"
+      }
+    ]
+  },
+  {
+    "id": "CP48_c12_getArmorModelHook",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert getArmorModelHook in HumanoidArmorLayer.m_117118_ back to vanilla default HumanoidModel",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            net.minecraft.client.model.Model model = getArmorModelHook(p_117121_, itemstack, p_117122_, p_117124_);",
+        "replaceWith": "            net.minecraft.client.model.Model model = p_117124_;"
+      }
+    ]
+  },
+  {
+    "id": "CP49_c12_dyeable_interface",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert DyeableLeatherItem interface check in HumanoidArmorLayer.m_117118_ back to vanilla DyeableArmorItem class check",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (armoritem instanceof net.minecraft.world.item.DyeableLeatherItem) {\n               int i = ((net.minecraft.world.item.DyeableLeatherItem)armoritem).m_41121_(itemstack);",
+        "replaceWith": "            if (armoritem instanceof DyeableArmorItem) {\n               int i = ((DyeableArmorItem)armoritem).m_41121_(itemstack);"
+      }
+    ]
+  },
+  {
+    "id": "CP50_c12_dyeable_base_texture",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert getArmorResource(..., null) for dyeable base layer in HumanoidArmorLayer.m_117118_ back to vanilla getArmorLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, f, f1, f2, this.getArmorResource(p_117121_, itemstack, p_117122_, null));",
+        "replaceWith": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, f, f1, f2, this.m_117080_(armoritem, flag, null));"
+      }
+    ]
+  },
+  {
+    "id": "CP51_c12_dyeable_overlay_texture",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert getArmorResource(..., 'overlay') for dyeable overlay layer in HumanoidArmorLayer.m_117118_ back to vanilla getArmorLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, \"overlay\"));",
+        "replaceWith": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.m_117080_(armoritem, flag, \"overlay\"));"
+      }
+    ]
+  },
+  {
+    "id": "CP52_c12_plain_texture",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert getArmorResource(..., null) for non-dyeable armor in HumanoidArmorLayer.m_117118_ back to vanilla getArmorLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, null));",
+        "replaceWith": "               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.m_117080_(armoritem, flag, null));"
+      }
+    ]
+  },
+  {
+    "id": "CP53_c12_renderTrim_custom_model",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert renderTrim in HumanoidArmorLayer.m_117118_ to render on vanilla default model p_117124_ instead of Forge hook model",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               this.renderTrim(armoritem.m_40401_(), p_117119_, p_117120_, p_117123_, p_289638_, model, flag);",
+        "replaceWith": "               this.renderTrim(armoritem.m_40401_(), p_117119_, p_117120_, p_117123_, p_289638_, p_117124_, flag);"
+      }
+    ]
+  },
+  {
+    "id": "CP54_c12_renderGlint_custom_model",
+    "scenario": "c12_armor_layer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Revert renderGlint in HumanoidArmorLayer.m_117118_ to render on vanilla default model p_117124_ instead of Forge hook model",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               this.renderGlint(p_117119_, p_117120_, p_117123_, model);",
+        "replaceWith": "               this.renderGlint(p_117119_, p_117120_, p_117123_, p_117124_);"
+      }
+    ]
+  },
+  {
+    "id": "CP55_c13_playSound_hook",
+    "scenario": "c13_sound_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Revert ForgeHooksClient.playSound in SoundEngine.m_120312_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_120313_ = net.minecraftforge.client.ForgeHooksClient.playSound(this, p_120313_);\n         if (p_120313_ != null && p_120313_.m_7767_()) {",
+        "replaceWith": "         if (p_120313_.m_7767_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP56_c13_playSoundSource_event",
+    "scenario": "c13_sound_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Revert PlaySoundSourceEvent post in SoundEngine.m_120312_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlaySoundSourceEvent(this, soundinstance, p_194495_));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP57_c13_getStream_hook",
+    "scenario": "c13_sound_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Revert soundinstance.getStream(...) in SoundEngine.m_120312_ back to vanilla soundBuffers.getStream(sound.getPath(), looping)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                              soundinstance.getStream(this.f_120222_, sound, flag2).thenAccept((p_194504_) -> {",
+        "replaceWith": "                                 this.f_120222_.m_120204_(sound.m_119790_(), flag2).thenAccept((p_194504_) -> {"
+      }
+    ]
+  },
+  {
+    "id": "CP58_c13_playStreamingSource_event",
+    "scenario": "c13_sound_engine",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Revert PlayStreamingSourceEvent post in SoundEngine.m_120312_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlayStreamingSourceEvent(this, soundinstance, p_194498_));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP59_c14_onDataPacket",
+    "scenario": "c14_client_network",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Revert BlockEntity.onDataPacket in ClientPacketListener.m_205555_ back to vanilla BlockEntity.load(tag)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_205557_.onDataPacket(f_104885_, p_104976_);",
+        "replaceWith": "         CompoundTag compoundtag = p_104976_.m_131708_();\n         if (compoundtag != null) {\n            p_205557_.m_142466_(compoundtag);\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CP60_c14_onCustomPayload",
+    "scenario": "c14_client_network",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Revert NetworkHooks.onCustomPayload in ClientPacketListener.m_7413_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (net.minecraftforge.network.NetworkHooks.onCustomPayload(p_105004_, this.f_104885_)) return;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP61_c14_firePlayerLogin",
+    "scenario": "c14_client_network",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Revert ForgeHooksClient.firePlayerLogin in ClientPacketListener.m_5998_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.firePlayerLogin(this.f_104888_.f_91072_, this.f_104888_.f_91074_, this.f_104888_.m_91403_().f_104885_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP62_c15_block_overlay_event",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Revert ForgeHooksClient.renderBlockOverlay event check in ScreenEffectRenderer.m_110718_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (!net.minecraftforge.client.ForgeHooksClient.renderBlockOverlay(player, p_110720_, net.minecraftforge.client.event.RenderBlockScreenEffectEvent.OverlayType.BLOCK, overlay.getLeft(), overlay.getRight()))\n               m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);",
+        "replaceWith": "            m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);"
+      }
+    ]
+  },
+  {
+    "id": "CP63_c15_block_overlay_getTexture",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Revert ModelData-aware BlockModelShaper.getTexture(...) in ScreenEffectRenderer.m_110718_ back to vanilla getParticleIcon(state)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);",
+        "replaceWith": "               m_173296_(p_110719_.m_91289_().m_110907_().m_110882_(overlay.getLeft()), p_110720_);"
+      }
+    ]
+  },
+  {
+    "id": "CP64_c15_water_overlay_event",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Revert ForgeHooksClient.renderWaterOverlay event check in ScreenEffectRenderer.m_110718_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (!net.minecraftforge.client.ForgeHooksClient.renderWaterOverlay(player, p_110720_))\n            m_110725_(p_110719_, p_110720_);",
+        "replaceWith": "            m_110725_(p_110719_, p_110720_);"
+      }
+    ]
+  },
+  {
+    "id": "CP65_c15_custom_fluid_overlay",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Revert IClientFluidTypeExtensions.renderOverlay call in ScreenEffectRenderer.m_110718_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         else if (!player.getEyeInFluidType().isAir()) net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(player.getEyeInFluidType()).renderOverlay(p_110719_, p_110720_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP66_c15_fire_overlay_event",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Revert ForgeHooksClient.renderFireOverlay event check in ScreenEffectRenderer.m_110718_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (!net.minecraftforge.client.ForgeHooksClient.renderFireOverlay(player, p_110720_))\n            m_110728_(p_110719_, p_110720_);",
+        "replaceWith": "            m_110728_(p_110719_, p_110720_);"
+      }
+    ]
+  }
+]

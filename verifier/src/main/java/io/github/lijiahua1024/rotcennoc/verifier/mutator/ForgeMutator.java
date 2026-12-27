@@ -50,6 +50,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeMutator {
     private final ForgeEnvSetup env;
+    private final boolean clientSide;
     private final List<String> compileClasspath;
     private final List<File> compileClasspathFiles;
     private final JavaCompiler inProcessCompiler;
@@ -58,11 +59,20 @@ public final class ForgeMutator {
     private final Map<String, byte[]> baseMainClassCache = new ConcurrentHashMap<>();
 
     public ForgeMutator(ForgeEnvSetup env) throws IOException {
+        this(env, false);
+    }
+
+    public ForgeMutator(ForgeEnvSetup env, boolean clientSide) throws IOException {
         this.env = env;
-        this.compileClasspath = buildCompileClasspath(env);
+        this.clientSide = clientSide;
+        this.compileClasspath = clientSide ? buildClientCompileClasspath(env) : buildCompileClasspath(env);
         this.compileClasspathFiles = this.compileClasspath.stream().map(File::new).toList();
         JavaCompiler sys = ToolProvider.getSystemJavaCompiler();
         this.inProcessCompiler = (sys != null && Runtime.version().feature() == 17) ? sys : null;
+    }
+
+    public static ForgeMutator forClient(ForgeEnvSetup env) throws IOException {
+        return new ForgeMutator(env, true);
     }
 
     public record Edit(
@@ -136,11 +146,16 @@ public final class ForgeMutator {
     public TimedMutatedBuild buildTimed(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
         long tStart = System.nanoTime();
         CompiledClasses compiled = compileMutatedClasses(spec, outDir);
-        boolean isUniversal = "universal".equals(spec.resolvedTargetJar());
-        Path baseJar = isUniversal ? env.forgeUniversalJar() : env.forgeServerJar();
+        String target = spec.resolvedTargetJar();
+        boolean isUniversal = "universal".equals(target);
+        boolean isClient = "client".equals(target) || (clientSide && !isUniversal);
+        Path baseJar = isUniversal
+                ? (clientSide ? env.forgeClientUniversalJar() : env.forgeUniversalJar())
+                : (isClient ? env.forgeClientJar() : env.forgeServerJar());
 
         long tRepack0 = System.nanoTime();
-        Path outJar = outDir.resolve(isUniversal ? "mutated-universal.jar" : "mutated-server.jar");
+        String outName = isUniversal ? "mutated-universal.jar" : (isClient ? "mutated-client.jar" : "mutated-server.jar");
+        Path outJar = outDir.resolve(outName);
         repackageJar(baseJar, outJar, spec.className(), compiled.classes());
         double repackMs = (System.nanoTime() - tRepack0) / 1_000_000.0;
         double totalMs = (System.nanoTime() - tStart) / 1_000_000.0;
@@ -175,11 +190,33 @@ public final class ForgeMutator {
             throw new IllegalStateException("Compiled output missing " + mainClassEntry + " for " + spec.id());
         }
 
-        byte[] originalMainBytes = loadBaseMainClassBytes(spec.className(), isUniversal);
-        if (originalMainBytes != null && Arrays.equals(originalMainBytes, compiled.get(mainClassEntry))) {
-            throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for " + mainClassEntry);
+        if (!anyCompiledClassDiffersFromBase(spec.resolvedTargetJar(), compiled)) {
+            throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for all classes of " + spec.className());
         }
         return new CompiledClasses(spec.className(), spec.resolvedTargetJar(), compiled, extractEditMs, javacMs);
+    }
+
+    private boolean anyCompiledClassDiffersFromBase(String targetJar, Map<String, byte[]> compiled) throws IOException {
+        boolean isUniversal = "universal".equals(targetJar);
+        boolean isClient = "client".equals(targetJar) || (clientSide && !isUniversal);
+        Path baseJar = isUniversal
+                ? (clientSide ? env.forgeClientUniversalJar() : env.forgeUniversalJar())
+                : (isClient ? env.forgeClientJar() : env.forgeServerJar());
+        try (ZipFile zf = new ZipFile(baseJar.toFile())) {
+            for (Map.Entry<String, byte[]> e : compiled.entrySet()) {
+                ZipEntry ze = zf.getEntry(e.getKey());
+                if (ze == null) {
+                    return true;
+                }
+                try (InputStream is = zf.getInputStream(ze)) {
+                    byte[] orig = is.readAllBytes();
+                    if (!Arrays.equals(orig, e.getValue())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -189,7 +226,7 @@ public final class ForgeMutator {
     public Map<String, byte[]> getOrCompileCleanClasses(String className, String targetJar)
             throws IOException, InterruptedException {
         boolean isUniversal = "universal".equals(targetJar);
-        String cacheKey = (isUniversal ? "U:" : "S:") + className;
+        String cacheKey = (clientSide ? "C:" : "S:") + (isUniversal ? "U:" : "M:") + className;
         Map<String, byte[]> cached = cleanClassCache.get(cacheKey);
         if (cached != null) {
             return cached;
@@ -212,7 +249,8 @@ public final class ForgeMutator {
     private Path cleanClassDiskCacheFile(String className, boolean isUniversal) throws IOException {
         Path sourceZip = isUniversal ? env.forgeApiSourcesJar() : env.patchedSourcesJar();
         long size = Files.exists(sourceZip) ? Files.size(sourceZip) : 0L;
-        String bucket = ForgeEnvSetup.FORGE_FULL + "-" + (isUniversal ? "u" : "s") + "-" + size;
+        String sideTag = clientSide ? "c" : "s";
+        String bucket = ForgeEnvSetup.FORGE_FULL + "-" + sideTag + (isUniversal ? "u" : "m") + "-" + size;
         return env.cacheDir().resolve("clean-classes").resolve(bucket).resolve(className + ".zip");
     }
 
@@ -284,12 +322,16 @@ public final class ForgeMutator {
         return norm;
     }
 
-    private byte[] loadBaseMainClassBytes(String className, boolean isUniversal) throws IOException {
-        String key = (isUniversal ? "U:" : "S:") + className;
+    private byte[] loadBaseMainClassBytes(String className, String targetJar) throws IOException {
+        boolean isUniversal = "universal".equals(targetJar);
+        boolean isClient = "client".equals(targetJar) || (clientSide && !isUniversal);
+        String key = (isClient ? "C:" : "S:") + (isUniversal ? "U:" : "M:") + className;
         if (baseMainClassCache.containsKey(key)) {
             return baseMainClassCache.get(key);
         }
-        Path baseJar = isUniversal ? env.forgeUniversalJar() : env.forgeServerJar();
+        Path baseJar = isUniversal
+                ? (clientSide ? env.forgeClientUniversalJar() : env.forgeUniversalJar())
+                : (isClient ? env.forgeClientJar() : env.forgeServerJar());
         byte[] bytes = readZipBytes(baseJar, className + ".class");
         if (bytes != null) {
             baseMainClassCache.put(key, bytes);
@@ -557,6 +599,42 @@ public final class ForgeMutator {
                     .forEach(p -> cp.add(p.toString()));
         }
         return cp;
+    }
+
+    private static List<String> buildClientCompileClasspath(ForgeEnvSetup env) throws IOException {
+        List<String> cp = new ArrayList<>();
+        java.util.Set<Path> seen = new java.util.LinkedHashSet<>();
+        addIfPresent(cp, seen, env.forgeClientJar());
+        addIfPresent(cp, seen, env.forgeClientUniversalJar());
+        addIfPresent(cp, seen, env.vanillaSrgClientJar());
+        try {
+            var codeSource = org.jetbrains.annotations.Nullable.class.getProtectionDomain().getCodeSource();
+            if (codeSource != null) {
+                addIfPresent(cp, seen, Path.of(codeSource.getLocation().toURI()));
+            }
+        } catch (Exception e) {
+            throw new IOException("Cannot locate org.jetbrains.annotations jar", e);
+        }
+        for (Path dir : List.of(env.forgeClientDir().resolve("libraries"), env.mcClientLibsDir())) {
+            if (!Files.exists(dir)) continue;
+            try (Stream<Path> s = Files.walk(dir)) {
+                s.filter(p -> p.toString().endsWith(".jar"))
+                        .filter(p -> !p.getFileName().toString().contains("-slim.jar"))
+                        .filter(p -> !p.getFileName().toString().contains("-extra.jar"))
+                        .filter(p -> !p.getFileName().toString().contains("-natives-"))
+                        .sorted()
+                        .forEach(p -> addIfPresent(cp, seen, p));
+            }
+        }
+        return cp;
+    }
+
+    private static void addIfPresent(List<String> cp, java.util.Set<Path> seen, Path p) {
+        if (p == null) return;
+        Path norm = p.toAbsolutePath().normalize();
+        if (Files.exists(norm) && seen.add(norm)) {
+            cp.add(norm.toString());
+        }
     }
 
     private static String readZipText(Path zipPath, String entryName) throws IOException {

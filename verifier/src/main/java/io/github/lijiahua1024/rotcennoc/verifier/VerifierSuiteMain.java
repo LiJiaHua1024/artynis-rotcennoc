@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.HunkAnalyzer;
+import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeClientRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -67,8 +68,11 @@ public final class VerifierSuiteMain {
     private final Path verifierDir;
     private final Path scenariosFile;
     private final Path rulesFile;
+    private final Path clientScenariosFile;
+    private final Path clientRulesFile;
     private ForgeEnvSetup env;
     private ForgeServerRunner runner;
+    private ForgeClientRunner clientRunner;
     private final ForgeServerRunner.RunOptions runOptions;
     private Path baselineDirOverride;
 
@@ -81,6 +85,8 @@ public final class VerifierSuiteMain {
         this.verifierDir = this.repoRoot.resolve("verifier");
         this.scenariosFile = this.verifierDir.resolve("scenarios.txt");
         this.rulesFile = this.verifierDir.resolve("rules.json");
+        this.clientScenariosFile = this.verifierDir.resolve("client-scenarios.txt");
+        this.clientRulesFile = this.verifierDir.resolve("client-rules.json");
         this.runOptions = runOptions != null ? runOptions : ForgeServerRunner.RunOptions.defaults();
     }
 
@@ -96,6 +102,13 @@ public final class VerifierSuiteMain {
             this.runner = new ForgeServerRunner(env(), runOptions);
         }
         return this.runner;
+    }
+
+    private ForgeClientRunner clientRunner() {
+        if (this.clientRunner == null) {
+            this.clientRunner = new ForgeClientRunner(env(), runOptions);
+        }
+        return this.clientRunner;
     }
 
     public void setBaselineDirOverride(Path baselineDirOverride) {
@@ -140,7 +153,8 @@ public final class VerifierSuiteMain {
                         "limit", "runs", "count", "seed", "ids",
                         "id", "spec", "class", "class-file", "target-jar", "mode",
                         "idle-timeout", "shuffle-seed", "restart", "fast",
-                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads" -> true;
+                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads",
+                        "dump-patches" -> true;
                 default -> false;
             };
         }
@@ -376,6 +390,126 @@ public final class VerifierSuiteMain {
                 yield suite.runSwapStress(swaps, outPath);
             }
             case "revert-fault-test" -> suite.runRevertFaultTest(outPath);
+            case "client-setup" -> {
+                suite.runClientSetup();
+                yield true;
+            }
+            case "client-probe" -> suite.runClientProbe(outPath);
+            case "analyze-client-hunks" -> {
+                Path dumpPath = cli.opt("dump-patches", null) != null ? Path.of(cli.opt("dump-patches", null)) : null;
+                yield suite.runAnalyzeClientHunks(cli.optInt("threads", 0), outPath, dumpPath);
+            }
+            case "client-baseline" -> {
+                if (outPath != null) {
+                    suite.setBaselineDirOverride(outPath);
+                }
+                suite.runClientBaseline(true);
+                yield true;
+            }
+            case "client-determinism" -> {
+                int runs = cli.options.containsKey("runs")
+                        ? cli.optInt("runs", 20)
+                        : Integer.parseInt(cli.pos(0, "20"));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                if (shard == null && runs > 1) {
+                    requireExplicitLocalFull(allowLocalFull, "client-determinism (" + runs + " runs)",
+                            "Pass --runs 1 or --shard 1/4 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientDeterminismShard(runs, parallel, shard, outPath);
+                }
+                yield suite.runClientDeterminismSingle(runs, parallel, outPath);
+            }
+            case "client-merge-determinism" -> {
+                Path shardsDir = Path.of(requireOpt(cli, "shards-dir"));
+                int expectedShards = Integer.parseInt(requireOpt(cli, "expected-shards"));
+                int expectedRuns = Integer.parseInt(requireOpt(cli, "expected-runs"));
+                ShardMerger.MergedClientDeterminismReport merged =
+                        ShardMerger.mergeClientDeterminism(shardsDir, expectedShards, expectedRuns);
+                if (outPath != null) {
+                    writeJson(outPath, merged);
+                }
+                printClientDeterminismMerge(merged);
+                yield merged.passed();
+            }
+            case "client-random-trace-check" -> {
+                int count = cli.options.containsKey("count")
+                        ? cli.optInt("count", 100)
+                        : Integer.parseInt(cli.pos(0, "100"));
+                long seed = cli.options.containsKey("seed")
+                        ? Long.parseLong(cli.opt("seed", Long.toString(DEFAULT_SEED)))
+                        : Long.parseLong(cli.pos(1, Long.toString(DEFAULT_SEED)));
+                RandomCheckReport rep = suite.runClientRandomTraceCheck(count, seed);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
+            case "client-patch-reverts" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("client-mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "client-patch-reverts (full catalog)",
+                            "Pass --shard 1/6 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientMutationShard("client-patch-reverts", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runClientMutationCatalog("client-patch-reverts", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
+            case "client-adversarial" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("client-adversarial-mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "client-adversarial (full catalog)",
+                            "Pass --shard 1/4 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientMutationShard("client-adversarial", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runClientMutationCatalog("client-adversarial", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
+            case "client-daemon" -> {
+                String action = cli.pos(0, "status");
+                int idleSec = cli.optInt("idle-timeout", 600);
+                yield suite.runClientDaemonCommand(action, idleSec);
+            }
+            case "client-check" -> suite.runClientCheckCommand(cli, outPath);
+            case "client-fast-catalog" -> {
+                String label = cli.pos(0, "client-patch-reverts");
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(1, suite.verifierDir.resolve(
+                                label.contains("adversarial") ? "client-adversarial-mutations.json" : "client-mutations.json").toString()));
+                FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                        cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+                int limit = cli.optInt("limit", 0);
+                Long shuffleSeed = cli.options.containsKey("shuffle-seed")
+                        ? Long.parseLong(cli.opt("shuffle-seed", "0")) : null;
+                boolean useCoverage = !cli.hasFlag("no-coverage");
+                yield suite.runClientFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, outPath);
+            }
+            case "client-revert-fault-test" -> suite.runClientRevertFaultTest(outPath);
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -440,6 +574,407 @@ public final class VerifierSuiteMain {
         env().ensureForgeServerInstalled();
         env().ensureModsBuilt();
         System.out.println("[Setup] Forge 47.4.32 server & verifier mods ready.");
+    }
+
+    public void runClientSetup() throws IOException, InterruptedException {
+        env().ensureForgeServerInstalled();
+        env().ensureForgeClientInstalled();
+        env().ensureModsBuilt();
+        System.out.println("[ClientSetup] Forge 47.4.32 client, MC client libs/natives/assets & verifier mods ready.");
+    }
+
+    public boolean runClientProbe(Path outPath) throws Exception {
+        runClientSetup();
+        Path workDir = env().cacheDir().resolve("probe-client").resolve("run");
+        Path probeOut = env().cacheDir().resolve("probe-client").resolve("out");
+        List<String> extra = List.of(
+                "-Drotcennoc.verifier.client.probe.forgeClientJar=" + env().forgeClientJar().toAbsolutePath()
+        );
+        ForgeClientRunner.ClientRunResult res = clientRunner().runWithAgent(
+                workDir, probeOut, DEFAULT_SEED, "forge-client-probe", "probe", List.of("all"), extra);
+        Path reportFile = probeOut.resolve("client-probe-report.json");
+        if (res.exitCode() != 0 || !Files.exists(reportFile)) {
+            System.err.println("[ClientProbe] Failed: exit=" + res.exitCode() + ", wallMs=" + res.wallMs()
+                    + ", log=" + res.logFile());
+            if (Files.exists(res.logFile())) {
+                String logText = Files.readString(res.logFile(), StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 6000)));
+            }
+            return false;
+        }
+        String text = Files.readString(reportFile, StandardCharsets.UTF_8);
+        System.out.println("=== CLIENT VERIFIER PROBE REPORT (wall=" + res.wallMs() + "ms) ===");
+        System.out.println(text);
+        if (outPath != null) {
+            Path abs = outPath.toAbsolutePath().normalize();
+            if (abs.getParent() != null) {
+                Files.createDirectories(abs.getParent());
+            }
+            Files.writeString(abs, text, StandardCharsets.UTF_8);
+        }
+        JsonObject obj = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+        return obj.has("passed") && obj.get("passed").getAsBoolean();
+    }
+
+    public boolean runAnalyzeClientHunks(int threads, Path outPath, Path dumpPath) throws Exception {
+        runClientSetup();
+        HunkAnalyzer.ClientHunkAnalysisReport rep = HunkAnalyzer.analyzeClientHunks(env(), threads, dumpPath);
+        System.out.printf(Locale.ROOT,
+                "[ClientHunks] total=%d server=%d clientOnly=%d (files=%d, compiled=%d, uncompiled=%d) elapsed=%dms%n",
+                rep.totalForgeHunks(), rep.serverHunks(), rep.clientOnlyHunks(), rep.clientPatchFiles(),
+                rep.compiledClientClasses(), rep.uncompiledClientClasses(), rep.elapsedMs());
+        System.out.println("  swapCounts:          " + rep.swapCounts());
+        System.out.println("  mustRestartByReason: " + rep.mustRestartByReason());
+        System.out.println("  checkModeCounts:     " + rep.checkModeCounts());
+        System.out.println("  checkRuleCounts:     " + rep.checkRuleCounts());
+        System.out.println("  byPackageCounts:     " + rep.byPackageCounts());
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.totalForgeHunks() == 1938 && rep.clientOnlyHunks() == 535;
+    }
+
+    public Path clientBaselineDir() {
+        return baselineDirOverride != null ? baselineDirOverride : env().cacheDir().resolve("client-baseline-traces");
+    }
+
+    private List<String> readClientScenarioList() throws IOException {
+        return Files.readAllLines(clientScenariosFile, StandardCharsets.UTF_8).stream()
+                .map(String::strip)
+                .filter(s -> !s.isEmpty() && !s.startsWith("#"))
+                .toList();
+    }
+
+    public ForgeClientRunner.ClientRunResult runClientBaseline(boolean force)
+            throws IOException, InterruptedException {
+        runClientSetup();
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+        if (!force && allTracesExist(baseTraces, scenarios)) {
+            System.out.println("[ClientBaseline] Reusing existing client baseline at " + baseTraces);
+            return null;
+        }
+        Path workDir = env().cacheDir().resolve("runs-client").resolve("baseline");
+        System.out.println("[ClientBaseline] Running clean Forge 47.4.32 client baseline (" + scenarios.size() + " scenarios)...");
+        ForgeClientRunner.ClientRunResult res = clientRunner().run(
+                workDir, baseTraces, DEFAULT_SEED, "forge-client", "main", scenarios, null, null, null);
+        if (res.exitCode() != 0) {
+            if (Files.exists(res.logFile())) {
+                String logText = Files.readString(res.logFile(), StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 6000)));
+            }
+            throw new IllegalStateException("Client baseline Forge run failed: exit=" + res.exitCode()
+                    + " log=" + res.logFile());
+        }
+        for (String s : scenarios) {
+            try {
+                Trace t = TraceReader.read(baseTraces.resolve(s + ".jsonl"));
+                if (t.status() != Trace.Status.COMPLETED || t.entries().isEmpty()) {
+                    throw new IllegalStateException("Client baseline scenario " + s + " unusable: status="
+                            + t.status() + " entries=" + t.entries().size() + " error=" + t.error());
+                }
+            } catch (TraceFormatException e) {
+                throw new IllegalStateException("Client baseline scenario " + s + " malformed: " + e.getMessage(), e);
+            }
+        }
+        System.out.printf(Locale.ROOT,
+                "[ClientBaseline] Done: wall=%dms (startup=%.0fms, scenarios=%.0fms, shutdown=%.0fms) scenarios=%s%n",
+                res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(), res.scenarioMs());
+        return res;
+    }
+
+    public boolean runClientDeterminismShard(int totalRuns, int parallel, ShardMerger.ShardSpec shard, Path outPath)
+            throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+
+        List<Integer> allRuns = new ArrayList<>();
+        for (int i = 1; i <= totalRuns; i++) {
+            allRuns.add(i);
+        }
+        List<Integer> assigned = shard.select(allRuns);
+        System.out.printf(Locale.ROOT,
+                "[ClientDeterminism shard %d/%d] Running %d/%d client runs (parallel=%d): %s%n",
+                shard.index(), shard.total(), assigned.size(), totalRuns, threads, assigned);
+
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes =
+                executeClientDeterminismRuns(assigned, threads, scenarios, baseTraces);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve("client-determinism").resolve(shard.fileName());
+        ShardMerger.writeClientDeterminismShard(target,
+                new ShardMerger.ClientDeterminismShardFile(1, shard.index(), shard.total(), totalRuns, assigned, outcomes));
+        System.out.println("[ClientDeterminism shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return outcomes.stream().allMatch(r -> r.passed() && r.exitCode() == 0);
+    }
+
+    public boolean runClientDeterminismSingle(int runs, int parallel, Path outPath) throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(baselineDirOverride == null);
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+        List<Integer> runIndices = new ArrayList<>();
+        for (int i = 1; i <= runs; i++) {
+            runIndices.add(i);
+        }
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes =
+                executeClientDeterminismRuns(runIndices, threads, scenarios, baseTraces);
+        Path tmpDir = env().cacheDir().resolve("shards").resolve("client-determinism-local");
+        ForgeServerRunner.deleteTree(tmpDir);
+        ShardMerger.writeClientDeterminismShard(tmpDir.resolve(ShardMerger.shardFileName(1, 1)),
+                new ShardMerger.ClientDeterminismShardFile(1, 1, 1, runs, runIndices, outcomes));
+        ShardMerger.MergedClientDeterminismReport merged = ShardMerger.mergeClientDeterminism(tmpDir, 1, runs);
+        if (outPath != null) {
+            writeJson(outPath, merged);
+        }
+        printClientDeterminismMerge(merged);
+        return merged.passed();
+    }
+
+    private List<ShardMerger.ClientDeterminismRunOutcome> executeClientDeterminismRuns(
+            List<Integer> runIndices, int threads, List<String> scenarios, Path baseTraces) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<ShardMerger.ClientDeterminismRunOutcome>> futures = new ArrayList<>();
+        for (int runIdx : runIndices) {
+            futures.add(pool.submit(() -> {
+                Path work = env().cacheDir().resolve("runs-client").resolve("det-" + runIdx);
+                Path traces = env().cacheDir().resolve("traces-client-det").resolve("run-" + runIdx);
+                ForgeClientRunner.ClientRunResult res = clientRunner().run(
+                        work, traces, DEFAULT_SEED, "forge-client", "main", scenarios, null, null, null);
+                List<Verdict> verdicts = CompareMain.run(clientScenariosFile, baseTraces, res.traceDir(), clientRulesFile);
+                int code = CompareMain.exitCode(verdicts);
+                ScreenshotComparator.DirectoryDiffReport shots =
+                        ScreenshotComparator.compareTraceDirectories(scenarios, baseTraces, res.traceDir());
+                if (code == 0 && res.exitCode() == 0 && shots.allExact()) {
+                    System.out.printf(Locale.ROOT,
+                            "[ClientDeterminism] Run %02d: PASS (0 diffs, screenshots=%d/%d exact maxChDiff=%d, wall=%dms)%n",
+                            runIdx, shots.exactMatches(), shots.totalScreenshots(), shots.maxChannelDiff(), res.wallMs());
+                    return new ShardMerger.ClientDeterminismRunOutcome(
+                            runIdx, true, code, res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(),
+                            res.scenarioMs(), shots, "");
+                } else {
+                    StringBuilder sb = new StringBuilder("Run " + runIdx + " procExit=" + res.exitCode()
+                            + " cmpExit=" + code + " shotsExact=" + shots.exactMatches() + "/" + shots.totalScreenshots()
+                            + " maxChDiff=" + shots.maxChannelDiff() + ":");
+                    for (Verdict v : verdicts) {
+                        if (v.outcome() != Verdict.Outcome.PASS) {
+                            sb.append(" ").append(v.scenario()).append("[").append(v.cause()).append("]=")
+                                    .append(v.detail().replace('\n', ' '));
+                        }
+                    }
+                    String msg = sb.toString();
+                    System.out.println("[ClientDeterminism] Run " + runIdx + ": FAIL - " + msg);
+                    return new ShardMerger.ClientDeterminismRunOutcome(
+                            runIdx, false, code != 0 ? code : (res.exitCode() != 0 ? res.exitCode() : 1),
+                            res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(),
+                            res.scenarioMs(), shots, msg);
+                }
+            }));
+        }
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes = new ArrayList<>();
+        try {
+            for (Future<ShardMerger.ClientDeterminismRunOutcome> f : futures) {
+                outcomes.add(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return outcomes;
+    }
+
+    private static void printClientDeterminismMerge(ShardMerger.MergedClientDeterminismReport r) {
+        System.out.printf(Locale.ROOT,
+                "[ClientMergeDeterminism] shards=%d/%d runs=%d/%d zeroDiff=%d/%d meanWall=%.0fms (startup=%.0fms scens=%.0fms) passed=%s%n",
+                r.foundShards(), r.expectedShards(), r.completedRuns(), r.expectedRuns(),
+                r.zeroDiffRuns(), r.expectedRuns(), r.meanWallMs(), r.meanStartupMs(), r.meanScenariosMs(), r.passed());
+        if (r.screenshotSummary() != null) {
+            ShardMerger.ScreenshotAggregate sa = r.screenshotSummary();
+            System.out.printf(Locale.ROOT,
+                    "[ClientMergeDeterminism] Screenshots: %d/%d exact, maxChannelDiff=%d, maxPixelDiffRatio=%.6f, maxMeanAbsError=%.6f%n",
+                    sa.exactMatches(), sa.totalComparisons(), sa.maxChannelDiff(),
+                    sa.maxPixelDiffRatio(), sa.maxMeanAbsChannelError());
+            sa.perShotMaxChannelDiff().forEach((k, v) -> System.out.printf(Locale.ROOT,
+                    "  [Shot] %-48s maxChDiff=%d maxMeanAbsErr=%.6f%n",
+                    k, v, sa.perShotMaxMeanAbsError().getOrDefault(k, 0.0)));
+        }
+        if (r.meanScenarioMs() != null) {
+            r.meanScenarioMs().forEach((s, mean) -> System.out.printf(Locale.ROOT,
+                    "  [Scen] %-32s mean=%7.2fms  max=%7.2fms%n",
+                    s, mean, r.maxScenarioMs().getOrDefault(s, 0.0)));
+        }
+        for (String err : r.errors()) {
+            System.out.println("  [FAIL] " + err);
+        }
+    }
+
+    public RandomCheckReport runClientRandomTraceCheck(int count, long seed) throws Exception {
+        if (baselineDirOverride == null || !allTracesExist(clientBaselineDir(), readClientScenarioList())) {
+            runClientBaseline(false);
+        }
+        return runRandomTraceCheckFor(readClientScenarioList(), clientBaselineDir(), clientRulesFile, count, seed);
+    }
+
+    public boolean runClientMutationShard(String label, Path catalogFile, int parallel,
+                                          ShardMerger.ShardSpec shard, Path outPath) throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> assignedSpecs = shard.select(allSpecs);
+        List<String> assignedIds = assignedSpecs.stream().map(ForgeMutator.MutationSpec::id).toList();
+
+        System.out.printf(Locale.ROOT,
+                "[%s shard %d/%d] Running %d/%d client mutations from %s (parallel=%d)...%n",
+                label, shard.index(), shard.total(), assignedSpecs.size(), allSpecs.size(),
+                catalogFile.getFileName(), threads);
+
+        CatalogReport rep = executeClientMutationList(label, assignedSpecs, threads);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve(label).resolve(shard.fileName());
+        ShardMerger.writeMutationShard(target,
+                new ShardMerger.MutationShardFile(1, label, shard.index(), shard.total(), allSpecs.size(), assignedIds, rep.outcomes()));
+        System.out.println("[" + label + " shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return rep.passed();
+    }
+
+    public CatalogReport runClientMutationCatalog(String label, Path catalogFile, int parallel, int limit)
+            throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> specs = ForgeMutator.loadCatalog(catalogFile);
+        if (limit > 0 && limit < specs.size()) {
+            specs = specs.subList(0, limit);
+        }
+        System.out.printf(Locale.ROOT, "[%s] Running %d client mutations from %s (parallel=%d)...%n",
+                label, specs.size(), catalogFile.getFileName(), threads);
+        return executeClientMutationList(label, specs, threads);
+    }
+
+    private static final Set<String> SLOW_CLIENT_SCENARIOS = Set.of(
+            "c09_model_bakery_bake",
+            "c14_client_network"
+    );
+
+    private CatalogReport executeClientMutationList(String label, List<ForgeMutator.MutationSpec> specs, int threads)
+            throws Exception {
+        long t0 = System.nanoTime();
+        ForgeMutator mutator = ForgeMutator.forClient(env());
+        List<String> allScenarios = readClientScenarioList();
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<MutationOutcome>> futures = new ArrayList<>();
+        for (ForgeMutator.MutationSpec spec : specs) {
+            Callable<MutationOutcome> task = () -> executeSingleClientMutation(label, mutator, spec, allScenarios);
+            futures.add(pool.submit(task));
+        }
+
+        List<MutationOutcome> outcomes = new ArrayList<>();
+        try {
+            for (Future<MutationOutcome> f : futures) {
+                MutationOutcome mo = f.get();
+                outcomes.add(mo);
+                System.out.printf(Locale.ROOT, "[%s] %-38s %-28s -> %-7s [%-13s] ok=%s%n",
+                        label, mo.id(), mo.scenario(), mo.outcome(), mo.cause(), mo.ok());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        int catchable = 0;
+        int caught = 0;
+        int unobs = 0;
+        int mislabeled = 0;
+        boolean allOk = true;
+        for (MutationOutcome mo : outcomes) {
+            if ("ERROR".equals(mo.outcome())) {
+                allOk = false;
+            }
+            if (mo.expectedCatchable()) {
+                catchable++;
+                if (mo.ok()) caught++;
+                else allOk = false;
+            } else {
+                unobs++;
+                if (!mo.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
+            }
+        }
+        double perMin = wallMs > 0 ? (outcomes.size() * 60_000.0 / wallMs) : 0.0;
+        System.out.printf(Locale.ROOT,
+                "[%s] Summary: %d/%d catchable caught, %d unobservable (%d mislabeled), wall=%.1fs (%.2f mutations/min), passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, wallMs / 1000.0, perMin, allOk);
+        return new CatalogReport(allOk, label, specs.size(), catchable, caught, unobs, mislabeled, wallMs, outcomes);
+    }
+
+    private MutationOutcome executeSingleClientMutation(String label, ForgeMutator mutator,
+                                                        ForgeMutator.MutationSpec spec, List<String> allScenarios) {
+        try {
+            Path mutBase = env().cacheDir().resolve("mutations-client").resolve(label).resolve(spec.id());
+            ForgeServerRunner.deleteTree(mutBase);
+            ForgeMutator.MutatedBuild built = mutator.build(spec, mutBase.resolve("build"));
+
+            List<String> targetScenarios;
+            if ("all".equalsIgnoreCase(spec.scenario())) {
+                targetScenarios = allScenarios;
+            } else {
+                targetScenarios = allScenarios.stream()
+                        .filter(s -> !SLOW_CLIENT_SCENARIOS.contains(s) || s.equals(spec.scenario()))
+                        .toList();
+            }
+
+            Path workDir = mutBase.resolve("run");
+            Path actualTraces = mutBase.resolve("traces");
+            clientRunner().run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge-client",
+                    "main", targetScenarios, built.mutatedServerJar(), built.mutatedUniversalJar(), null);
+
+            Path cmpDir = mutBase.resolve("cmp");
+            Path forgeSub = cmpDir.resolve("forge");
+            Files.createDirectories(forgeSub);
+            Path scenListFile = cmpDir.resolve("scenarios.txt");
+            Files.writeString(scenListFile, String.join("\n", targetScenarios) + "\n", StandardCharsets.UTF_8);
+            for (String s : targetScenarios) {
+                Files.copy(clientBaselineDir().resolve(s + ".jsonl"), forgeSub.resolve(s + ".jsonl"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            List<Verdict> verdicts = CompareMain.run(scenListFile, forgeSub, actualTraces, clientRulesFile);
+            int code = CompareMain.exitCode(verdicts);
+
+            Verdict chosen = null;
+            for (Verdict v : verdicts) {
+                if (v.scenario().equals(spec.scenario()) && v.outcome() == Verdict.Outcome.FAIL) {
+                    chosen = v;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                for (Verdict v : verdicts) {
+                    if (v.outcome() != Verdict.Outcome.PASS) {
+                        chosen = v;
+                        break;
+                    }
+                }
+            }
+            if (chosen == null) {
+                chosen = Verdict.pass(spec.scenario());
+            }
+
+            boolean caught = (code == 1)
+                    && chosen.outcome() == Verdict.Outcome.FAIL
+                    && REAL_DIFF_CAUSES.contains(chosen.cause());
+            boolean ok = spec.expectedCatchable() ? caught : !caught;
+            String firstLine = chosen.detail().isEmpty() ? "" : chosen.detail().split("\n", 2)[0];
+            return new MutationOutcome(spec.id(), spec.scenario(), spec.category(),
+                    spec.expectedCatchable(), chosen.outcome().name(), chosen.cause().name(), firstLine, ok);
+        } catch (Exception e) {
+            return new MutationOutcome(spec.id(), spec.scenario(), spec.category(),
+                    spec.expectedCatchable(), "ERROR", "MUTATOR_EXCEPTION", e.toString(), false);
+        }
     }
 
     public Path baselineDir() {
@@ -809,12 +1344,16 @@ public final class VerifierSuiteMain {
         if (baselineDirOverride == null || !allTracesExist(baselineDir(), readScenarioList())) {
             runBaseline(false);
         }
-        List<String> scenarios = readScenarioList();
-        List<Rule> rules = Rule.load(rulesFile);
+        return runRandomTraceCheckFor(readScenarioList(), baselineDir(), rulesFile, count, seed);
+    }
+
+    private RandomCheckReport runRandomTraceCheckFor(
+            List<String> scenarios, Path baseDir, Path rulesPath, int count, long seed) throws Exception {
+        List<Rule> rules = Rule.load(rulesPath);
         List<Trace> realTraces = new ArrayList<>();
         List<Path> tracePaths = new ArrayList<>();
         for (String s : scenarios) {
-            Path p = baselineDir().resolve(s + ".jsonl");
+            Path p = baseDir.resolve(s + ".jsonl");
             realTraces.add(TraceReader.read(p));
             tracePaths.add(p);
         }
@@ -1491,6 +2030,230 @@ public final class VerifierSuiteMain {
                 List.of(new ForgeMutator.Edit("revertPatchHunk", null, null, 1))
         );
         FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.FaultAndCoverageReport rep = engine.runRevertFaultAndCoverageTests(four, uncovered);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    public boolean runClientDaemonCommand(String action, int idleSec) throws Exception {
+        Path stateFile = DaemonClient.defaultClientStateFile(env());
+        return switch (action.toLowerCase(Locale.ROOT)) {
+            case "start" -> {
+                runClientBaseline(false);
+                FastVerifierEngine engine = FastVerifierEngine.forClient(
+                        env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+                DaemonClient dc = engine.ensureDaemonReady(new FastVerifierEngine.CheckOptions(
+                        FastVerifierEngine.RunMode.AUTO, true, true, true, idleSec, false, false));
+                System.out.println("[ClientDaemon] Running on 127.0.0.1:" + dc.state().port() + " (pid=" + dc.state().pid() + ")");
+                yield true;
+            }
+            case "status" -> {
+                DaemonClient dc = DaemonClient.tryConnect(env(), stateFile);
+                if (dc == null) {
+                    System.out.println("[ClientDaemon] Not running.");
+                    yield false;
+                }
+                JsonObject pong = dc.ping();
+                System.out.println("[ClientDaemon] Running on 127.0.0.1:" + dc.state().port()
+                        + " pid=" + dc.state().pid() + " status=" + pong);
+                yield true;
+            }
+            case "stop" -> {
+                boolean stopped = DaemonClient.stop(stateFile);
+                System.out.println(stopped ? "[ClientDaemon] Stopped." : "[ClientDaemon] Was not running.");
+                yield true;
+            }
+            default -> throw new IllegalArgumentException("Unknown client-daemon action: " + action);
+        };
+    }
+
+    public boolean runClientCheckCommand(CliArgs cli, Path outPath) throws Exception {
+        runClientBaseline(false);
+        FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+        int idleSec = cli.optInt("idle-timeout", 600);
+        boolean useCoverage = !cli.hasFlag("no-coverage");
+        boolean verifyRevert = !cli.hasFlag("no-revert-check");
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, verifyRevert, true, idleSec, false, false);
+
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+        FastVerifierEngine.FastCheckResult res;
+
+        String classOpt = cli.opt("class", null);
+        String classFileOpt = cli.opt("class-file", null);
+        String specOpt = cli.opt("spec", null);
+        String idOpt = cli.opt("id", cli.pos(0, null));
+
+        if (classOpt != null && classFileOpt != null) {
+            String targetJar = cli.opt("target-jar", "client");
+            res = engine.checkExternalClass(classOpt.replace('.', '/'), Path.of(classFileOpt), targetJar, opts);
+        } else {
+            ForgeMutator.MutationSpec spec;
+            if (specOpt != null) {
+                spec = new Gson().fromJson(Files.readString(Path.of(specOpt), StandardCharsets.UTF_8),
+                        ForgeMutator.MutationSpec.class);
+            } else if (idOpt != null && !idOpt.isBlank()) {
+                spec = findClientMutationById(idOpt, cli.opt("catalog", null));
+            } else {
+                throw new IllegalArgumentException("client-check requires --id <id>, --spec <file>, or --class <name> --class-file <path>");
+            }
+            res = engine.checkSpec(spec, opts);
+        }
+
+        System.out.println("=== CLIENT FAST CHECK RESULT ===");
+        System.out.printf(Locale.ROOT, "  Target:     %s (%s)%n", res.id(), res.scenario());
+        System.out.printf(Locale.ROOT, "  Mode:       %s%s%n", res.executionMode(),
+                res.fallbackReason().isEmpty() ? "" : " (" + res.fallbackReason() + ")");
+        System.out.printf(Locale.ROOT, "  Changed:    %s%n", res.changedMethods());
+        System.out.printf(Locale.ROOT, "  Scenarios:  %s%n", res.scenariosRun());
+        System.out.printf(Locale.ROOT, "  Verdict:    %s [%s] (revertSelfCheck=%s)%n",
+                res.outcome(), res.cause(), res.revertSelfCheckPassed());
+        System.out.printf(Locale.ROOT, "  Timings:    compile=%.0fms daemon/run=%.0fms compare=%.0fms total=%.0fms%n",
+                res.compileMs(), res.daemonMs(), res.compareMs(), res.totalMs());
+        if (outPath != null) {
+            writeJson(outPath, res);
+        }
+        return "PASS".equals(res.outcome());
+    }
+
+    private ForgeMutator.MutationSpec findClientMutationById(String id, String explicitCatalog) throws IOException {
+        List<Path> catalogs = explicitCatalog != null
+                ? List.of(Path.of(explicitCatalog))
+                : List.of(verifierDir.resolve("client-mutations.json"), verifierDir.resolve("client-adversarial-mutations.json"));
+        for (Path cat : catalogs) {
+            if (!Files.exists(cat)) {
+                continue;
+            }
+            for (ForgeMutator.MutationSpec s : ForgeMutator.loadCatalog(cat)) {
+                if (s.id().equals(id)) {
+                    return s;
+                }
+            }
+        }
+        throw new IllegalArgumentException("Client mutation id not found: " + id);
+    }
+
+    public boolean runClientFastCatalog(
+            String label, Path catalogFile, FastVerifierEngine.RunMode mode,
+            ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
+            boolean useCoverage, Path outPath
+    ) throws Exception {
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
+        if (limit > 0 && limit < specs.size()) {
+            specs = new ArrayList<>(specs.subList(0, limit));
+        }
+        if (shuffleSeed != null) {
+            Collections.shuffle(specs, new Random(shuffleSeed));
+        }
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, true, false, 600, false, false);
+
+        List<FastVerifierEngine.FastCheckResult> details = new ArrayList<>();
+        List<MutationOutcome> outcomes = new ArrayList<>();
+        long t0 = System.nanoTime();
+        try {
+            if (mode != FastVerifierEngine.RunMode.RESTART) {
+                engine.ensureDaemonReady(opts);
+            }
+            for (ForgeMutator.MutationSpec spec : specs) {
+                FastVerifierEngine.FastCheckResult r = engine.checkSpec(spec, opts);
+                details.add(r);
+                outcomes.add(r.toMutationOutcome());
+                System.out.printf(Locale.ROOT,
+                        "[ClientFast:%s] %-38s %-13s %-7s [%-13s] ok=%-5s %.0fms (scens=%d)%n",
+                        label, r.id(), r.executionMode(), r.outcome(), r.cause(), r.ok(),
+                        r.totalMs(), r.scenariosRun().size());
+            }
+        } finally {
+            engine.closeScopedDaemon();
+        }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        int fastCnt = 0;
+        int restartCnt = 0;
+        int noCovCnt = 0;
+        int catchable = 0;
+        int caught = 0;
+        int unobs = 0;
+        int mislabeled = 0;
+        double fastMsSum = 0.0;
+        boolean allOk = true;
+        for (FastVerifierEngine.FastCheckResult r : details) {
+            switch (r.executionMode()) {
+                case "FAST_REDEFINE" -> {
+                    fastCnt++;
+                    fastMsSum += r.totalMs();
+                }
+                case "RESTART" -> restartCnt++;
+                case "NO_COVERAGE" -> noCovCnt++;
+                default -> { }
+            }
+            if ("ERROR".equals(r.outcome()) || "NO_COVERAGE".equals(r.outcome())) {
+                allOk = false;
+            }
+            if (r.expectedCatchable()) {
+                catchable++;
+                if (r.ok()) caught++;
+                else allOk = false;
+            } else {
+                unobs++;
+                if (!r.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
+            }
+        }
+        double meanAll = specs.isEmpty() ? 0.0 : (double) wallMs / specs.size();
+        double meanFast = fastCnt == 0 ? 0.0 : fastMsSum / fastCnt;
+        FastCatalogReport rep = new FastCatalogReport(
+                allOk, label, mode.name(), specs.size(), fastCnt, restartCnt, noCovCnt,
+                catchable, caught, unobs, mislabeled, engine.coverageProfileMs(),
+                wallMs, meanAll, meanFast, details, outcomes);
+        System.out.printf(Locale.ROOT,
+                "[ClientFast:%s] Summary: %d/%d caught, %d unobs (%d mislabeled), fast=%d restart=%d noCov=%d, wall=%.1fs (mean=%.0fms, fastMean=%.0fms) passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, fastCnt, restartCnt, noCovCnt,
+                wallMs / 1000.0, meanAll, meanFast, allOk);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return allOk;
+    }
+
+    public boolean runClientRevertFaultTest(Path outPath) throws Exception {
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> reverts = ForgeMutator.loadCatalog(verifierDir.resolve("client-mutations.json"));
+        List<String> ids = List.of(
+                "CP01_c01_onScreenKeyReleasedPre",
+                "CP25_c06_bg_top_line_hardcoded",
+                "CP33_c08_onBlockColorsInit",
+                "CP45_c11_handleCameraTransforms"
+        );
+        List<ForgeMutator.MutationSpec> four = new ArrayList<>();
+        for (String id : ids) {
+            reverts.stream().filter(s -> s.id().equals(id)).findFirst().ifPresent(four::add);
+        }
+        // Real Forge client hunk in an untested class to verify NO_COVERAGE -> not pass
+        ForgeMutator.MutationSpec uncovered = new ForgeMutator.MutationSpec(
+                "CU01_chat_screen_uncovered",
+                "none",
+                "uncovered_probe",
+                "client",
+                "net/minecraft/client/gui/screens/ChatScreen",
+                "Revert hunk #1 in ChatScreen (untested by current client scenarios)",
+                true,
+                null,
+                List.of(new ForgeMutator.Edit("revertPatchHunk", null, null, 1))
+        );
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
         FastVerifierEngine.FaultAndCoverageReport rep = engine.runRevertFaultAndCoverageTests(four, uncovered);
         if (outPath != null) {
             writeJson(outPath, rep);

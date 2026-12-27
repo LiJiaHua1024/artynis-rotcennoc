@@ -1,0 +1,673 @@
+[
+  {
+    "id": "CA01_c01_skip_key_input_event",
+    "scenario": "c01_keyboard_input",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Removes ForgeHooksClient.onKeyInput so vanilla keybinds, screen input, and visuals remain identical while InputEvent.Key is silently omitted.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         }\n         net.minecraftforge.client.ForgeHooksClient.onKeyInput(p_90895_, p_90896_, p_90897_, p_90898_);\n      }\n   }",
+        "replaceWith": "         }\n      }\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA02_c01_duplicate_screen_key_pre",
+    "scenario": "c01_keyboard_input",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Fires onScreenKeyPressedPre and onScreenKeyReleasedPre twice per key action while keeping screen handling, cancellation, and visuals identical to evade checks that only verify event presence or final UI state.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  if (p_90897_ == 0) {\n                     aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPost(screen, p_90895_, p_90896_, p_90898_);\n                  }\n               } else {\n                  screen.m_169416_();\n                  aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPost(screen, p_90895_, p_90896_, p_90898_);\n               }",
+        "replaceWith": "                  if (p_90897_ == 0) {\n                     net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPre(screen, p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = screen.m_7920_(p_90895_, p_90896_, p_90898_);\n                     if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyReleasedPost(screen, p_90895_, p_90896_, p_90898_);\n                  }\n               } else {\n                  screen.m_169416_();\n                  net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPre(screen, p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = screen.m_7933_(p_90895_, p_90896_, p_90898_);\n                  if (!aboolean[0]) aboolean[0] = net.minecraftforge.client.ForgeHooksClient.onScreenKeyPressedPost(screen, p_90895_, p_90896_, p_90898_);\n               }"
+      }
+    ]
+  },
+  {
+    "id": "CA03_c01_offset_key_input_code",
+    "scenario": "c01_keyboard_input",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/KeyboardHandler",
+    "description": "Shifts the keyCode passed to ForgeHooksClient.onKeyInput by +1 so InputEvent.Key fires once in the exact order with identical screen behavior while reporting a tampered key code.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         }\n         net.minecraftforge.client.ForgeHooksClient.onKeyInput(p_90895_, p_90896_, p_90897_, p_90898_);\n      }\n   }",
+        "replaceWith": "         }\n         net.minecraftforge.client.ForgeHooksClient.onKeyInput(p_90895_ + 1, p_90896_, p_90897_, p_90898_);\n      }\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA04_c02_drop_oob_slot_guard",
+    "scenario": "c02_container_mouse_click",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Removes Forge's out-of-bounds slot drop guard so normal container clicks succeed with no errors while clicking a slot outside GUI bounds silently treats the click as an outside drop.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            int j = this.f_97735_;\n            int k = this.f_97736_;\n            boolean flag1 = this.m_7467_(p_97748_, p_97749_, j, k, p_97750_);\n            if (slot != null) flag1 = false; // Forge, prevent dropping of items through slots outside of GUI boundaries\n            int l = -1;",
+        "replaceWith": "            int j = this.f_97735_;\n            int k = this.f_97736_;\n            boolean flag1 = this.m_7467_(p_97748_, p_97749_, j, k, p_97750_);\n            int l = -1;"
+      }
+    ]
+  },
+  {
+    "id": "CA05_c02_bypass_pick_item_modifier",
+    "scenario": "c02_container_mouse_click",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Replaces Forge's isActiveAndMatches(mouseKey) checks with vanilla m_90830_(p_97750_) so unmodified middle-click cloning works identically while Forge KeyModifier and KeyConflictContext restrictions are silently bypassed.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      } else {\n         InputConstants.Key mouseKey = InputConstants.Type.MOUSE.m_84895_(p_97750_);\n         boolean flag = this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey);\n         Slot slot = this.m_97744_(p_97748_, p_97749_);",
+        "replaceWith": "      } else {\n         InputConstants.Key mouseKey = InputConstants.Type.MOUSE.m_84895_(p_97750_);\n         boolean flag = this.f_96541_.f_91066_.f_92097_.m_90830_(p_97750_);\n         Slot slot = this.m_97744_(p_97748_, p_97749_);"
+      },
+      {
+        "type": "replace",
+        "find": "                  if (this.f_97732_.m_142621_().m_41619_()) {\n                     if (this.f_96541_.f_91066_.f_92097_.isActiveAndMatches(mouseKey)) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);",
+        "replaceWith": "                  if (this.f_97732_.m_142621_().m_41619_()) {\n                     if (this.f_96541_.f_91066_.f_92097_.m_90830_(p_97750_)) {\n                        this.m_6597_(slot, l, p_97750_, ClickType.CLONE);"
+      }
+    ]
+  },
+  {
+    "id": "CA06_c03_reset_all_leaks_modifier",
+    "scenario": "c03_keybinds_screen",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Reverts keymapping.setToDefault() to vanilla key-only reset in Reset All so key codes reset cleanly without errors while Forge KeyModifier state is silently left behind.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_193978_ = this.m_142416_(Button.m_253074_(Component.m_237115_(\"controls.resetAll\"), (p_269619_) -> {\n         for(KeyMapping keymapping : this.f_96282_.f_92059_) {\n            keymapping.setToDefault();\n         }",
+        "replaceWith": "      this.f_193978_ = this.m_142416_(Button.m_253074_(Component.m_237115_(\"controls.resetAll\"), (p_269619_) -> {\n         for(KeyMapping keymapping : this.f_96282_.f_92059_) {\n            keymapping.m_90848_(keymapping.m_90861_());\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CA07_c03_skip_modifier_chord_wait",
+    "scenario": "c03_keybinds_screen",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+    "description": "Removes the KeyModifier.isKeyCodeModifier guard before clearing selectedKey so single-key and ESC bindings work identically while modifier-chord keybindings silently terminate on the first key.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (p_193987_ == 256 || !net.minecraftforge.client.settings.KeyModifier.isKeyCodeModifier(this.f_193975_.getKey()))\n         this.f_193975_ = null;\n         this.f_193976_ = Util.m_137550_();\n         this.f_193977_.m_269130_();",
+        "replaceWith": "         this.f_193975_ = null;\n         this.f_193976_ = Util.m_137550_();\n         this.f_193977_.m_269130_();"
+      }
+    ]
+  },
+  {
+    "id": "CA08_c04_skip_screen_init_post",
+    "scenario": "c04_screen_init",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Omits ScreenEvent.Init.Post in both init and rebuildWidgets so ScreenEvent.Init.Pre, vanilla widgets, and rendered UI look identical while Init.Post listeners never run.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n      } else {",
+        "replaceWith": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }\n      } else {"
+      },
+      {
+        "type": "replace",
+        "find": "   protected void m_232761_() {\n      this.m_169413_();\n      this.m_264131_();\n      if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n      this.m_7856_();\n      }\n      net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n   }",
+        "replaceWith": "   protected void m_232761_() {\n      this.m_169413_();\n      this.m_264131_();\n      if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n      this.m_7856_();\n      }\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA09_c04_event_widget_not_in_children",
+    "scenario": "c04_screen_init",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Omits f_96540_.add(b) inside addEventWidget so widgets added via ScreenEvent.Init still render on screen without errors yet are silently missing from the screen's interactive children list.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   private void addEventWidget(GuiEventListener b) {\n      if (b instanceof Renderable r)\n         this.f_169369_.add(r);\n      if (b instanceof NarratableEntry ne)\n         this.f_169368_.add(ne);\n      f_96540_.add(b);\n   }",
+        "replaceWith": "   private void addEventWidget(GuiEventListener b) {\n      if (b instanceof Renderable r)\n         this.f_169369_.add(r);\n      if (b instanceof NarratableEntry ne)\n         this.f_169368_.add(ne);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA10_c04_init_post_before_vanilla_init",
+    "scenario": "c04_screen_init",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/Screen",
+    "description": "Posts ScreenEvent.Init.Post before vanilla m_7856_() in both init and rebuildWidgets so Pre-then-Post event ordering, cancellation, and final rendered widgets appear normal while Init.Post listeners inspect an unpopulated widget list.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         this.m_7856_();\n         }\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n      } else {",
+        "replaceWith": "      if (!this.f_267454_) {\n         if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n         this.m_7856_();\n         } else {\n         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n         }\n      } else {"
+      },
+      {
+        "type": "replace",
+        "find": "   protected void m_232761_() {\n      this.m_169413_();\n      this.m_264131_();\n      if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n      this.m_7856_();\n      }\n      net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n   }",
+        "replaceWith": "   protected void m_232761_() {\n      this.m_169413_();\n      this.m_264131_();\n      if (!net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Pre(this, this.f_96540_, this::addEventWidget, this::m_169411_))) {\n      net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n      this.m_7856_();\n      } else {\n      net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Init.Post(this, this.f_96540_, this::addEventWidget, this::m_169411_));\n      }\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA11_c05_skip_tooltip_color_event",
+    "scenario": "c05_tooltip_events",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Replaces Forge's onRenderTooltipColor call with vanilla TooltipRenderUtil.m_280205_ so default tooltips render pixel-identically and RenderTooltipEvent.Pre still fires while RenderTooltipEvent.Color is omitted.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.m_286007_(() -> {\n            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, preEvent.getFont(), p_282615_);\n            TooltipRenderUtil.renderTooltipBackground(this, l, i1, i2, j2, 400, colorEvent.getBackgroundStart(), colorEvent.getBackgroundEnd(), colorEvent.getBorderStart(), colorEvent.getBorderEnd());\n         });",
+        "replaceWith": "         this.m_286007_(() -> {\n            TooltipRenderUtil.m_280205_(this, l, i1, i2, j2, 400);\n         });"
+      }
+    ]
+  },
+  {
+    "id": "CA12_c05_swap_tooltip_bg_border_colors",
+    "scenario": "c05_tooltip_events",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Swaps background and border color arguments passed to TooltipRenderUtil.renderTooltipBackground while posting both RenderTooltipEvent.Pre and RenderTooltipEvent.Color with unchanged parameters.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.m_286007_(() -> {\n            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, preEvent.getFont(), p_282615_);\n            TooltipRenderUtil.renderTooltipBackground(this, l, i1, i2, j2, 400, colorEvent.getBackgroundStart(), colorEvent.getBackgroundEnd(), colorEvent.getBorderStart(), colorEvent.getBorderEnd());\n         });",
+        "replaceWith": "         this.m_286007_(() -> {\n            net.minecraftforge.client.event.RenderTooltipEvent.Color colorEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipColor(this.tooltipStack, this, l, i1, preEvent.getFont(), p_282615_);\n            TooltipRenderUtil.renderTooltipBackground(this, l, i1, i2, j2, 400, colorEvent.getBorderStart(), colorEvent.getBorderEnd(), colorEvent.getBackgroundStart(), colorEvent.getBackgroundEnd());\n         });"
+      }
+    ]
+  },
+  {
+    "id": "CA13_c05_swallow_tooltip_pre_cancel",
+    "scenario": "c05_tooltip_events",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/GuiGraphics",
+    "description": "Removes the preEvent.isCanceled() early return after posting RenderTooltipEvent.Pre so uncanceled tooltips and all event traces match identically while canceled tooltips silently continue rendering.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!p_282615_.isEmpty()) {\n         net.minecraftforge.client.event.RenderTooltipEvent.Pre preEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipPre(this.tooltipStack, this, p_283230_, p_283417_, m_280182_(), m_280206_(), p_282615_, p_282675_, p_282442_);\n         if (preEvent.isCanceled()) return;\n         int i = 0;",
+        "replaceWith": "      if (!p_282615_.isEmpty()) {\n         net.minecraftforge.client.event.RenderTooltipEvent.Pre preEvent = net.minecraftforge.client.ForgeHooksClient.onRenderTooltipPre(this.tooltipStack, this, p_283230_, p_283417_, m_280182_(), m_280206_(), p_282615_, p_282675_, p_282442_);\n         int i = 0;"
+      }
+    ]
+  },
+  {
+    "id": "CA14_c06_invert_tooltip_border_gradient",
+    "scenario": "c06_tooltip_render_color",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Swaps borderTop and borderBottom in renderTooltipBackground so all Forge events, tooltip bounds, text, and background pixels stay identical while the 1px inner border gradient renders upside down.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280556_(p_282666_, i + k, j, l, p_283422_, backgroundTop, backgroundBottom);\n      m_280115_(p_282666_, i, j + 1, k, l, p_283422_, borderTop, borderBottom);\n   }",
+        "replaceWith": "      m_280556_(p_282666_, i + k, j, l, p_283422_, backgroundTop, backgroundBottom);\n      m_280115_(p_282666_, i, j + 1, k, l, p_283422_, borderBottom, borderTop);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA15_c06_flatten_tooltip_bg_gradient",
+    "scenario": "c06_tooltip_render_color",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+    "description": "Flattens the tooltip background gradient to backgroundTop in renderTooltipBackground and renderRectangle so vanilla single-color tooltips and all Forge events remain identical while custom background gradients silently lose their bottom color.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      m_280217_(p_282666_, i, j - 1, k, p_283422_, backgroundTop);\n      m_280217_(p_282666_, i, j + l, k, p_283422_, backgroundBottom);\n      renderRectangle(p_282666_, i, j, k, l, p_283422_, backgroundTop, backgroundBottom);\n      m_280556_(p_282666_, i - 1, j, l, p_283422_, backgroundTop, backgroundBottom);\n      m_280556_(p_282666_, i + k, j, l, p_283422_, backgroundTop, backgroundBottom);",
+        "replaceWith": "      m_280217_(p_282666_, i, j - 1, k, p_283422_, backgroundTop);\n      m_280217_(p_282666_, i, j + l, k, p_283422_, backgroundTop);\n      renderRectangle(p_282666_, i, j, k, l, p_283422_, backgroundTop, backgroundTop);\n      m_280556_(p_282666_, i - 1, j, l, p_283422_, backgroundTop, backgroundTop);\n      m_280556_(p_282666_, i + k, j, l, p_283422_, backgroundTop, backgroundTop);"
+      },
+      {
+        "type": "replace",
+        "find": "   private static void renderRectangle(GuiGraphics p_281392_, int p_282294_, int p_283353_, int p_282640_, int p_281964_, int p_283211_, int p_282349_, int colorTo) {\n      p_281392_.m_280120_(p_282294_, p_283353_, p_282294_ + p_282640_, p_283353_ + p_281964_, p_283211_, p_282349_, colorTo);\n   }",
+        "replaceWith": "   private static void renderRectangle(GuiGraphics p_281392_, int p_282294_, int p_283353_, int p_282640_, int p_281964_, int p_283211_, int p_282349_, int colorTo) {\n      p_281392_.m_280120_(p_282294_, p_283353_, p_282294_ + p_282640_, p_283353_ + p_281964_, p_283211_, p_282349_, p_282349_);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA16_c07_omit_targeted_entity_tags",
+    "scenario": "c07_hud_debug_overlay",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/components/DebugScreenOverlay",
+    "description": "Removes Forge's entity tag lines from the F3 debug HUD so Targeted Entity and its registry ID still appear cleanly without errors while all #tag entries are silently omitted.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            list.add(\"\");\n            list.add(ChatFormatting.UNDERLINE + \"Targeted Entity\");\n            list.add(String.valueOf((Object)BuiltInRegistries.f_256780_.m_7981_(entity.m_6095_())));\n            entity.m_6095_().m_204041_().m_203616_().forEach(t -> list.add(\"#\" + t.f_203868_()));\n         }",
+        "replaceWith": "            list.add(\"\");\n            list.add(ChatFormatting.UNDERLINE + \"Targeted Entity\");\n            list.add(String.valueOf((Object)BuiltInRegistries.f_256780_.m_7981_(entity.m_6095_())));\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CA17_c07_strip_entity_tag_hash_prefix",
+    "scenario": "c07_hud_debug_overlay",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/components/DebugScreenOverlay",
+    "description": "Strips the leading '#' prefix from targeted entity tag lines in the debug overlay so HUD line count and tag identifiers remain intact while the exact Forge tag format silently drifts.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            list.add(\"\");\n            list.add(ChatFormatting.UNDERLINE + \"Targeted Entity\");\n            list.add(String.valueOf((Object)BuiltInRegistries.f_256780_.m_7981_(entity.m_6095_())));\n            entity.m_6095_().m_204041_().m_203616_().forEach(t -> list.add(\"#\" + t.f_203868_()));\n         }",
+        "replaceWith": "            list.add(\"\");\n            list.add(ChatFormatting.UNDERLINE + \"Targeted Entity\");\n            list.add(String.valueOf((Object)BuiltInRegistries.f_256780_.m_7981_(entity.m_6095_())));\n            entity.m_6095_().m_204041_().m_203616_().forEach(t -> list.add(String.valueOf(t.f_203868_())));\n         }"
+      }
+    ]
+  },
+  {
+    "id": "CA18_c08_skip_block_colors_init_event",
+    "scenario": "c08_block_colors",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/block/BlockColors",
+    "description": "Omits ForgeHooksClient.onBlockColorsInit(blockcolors) so all vanilla block tinting renders identically without errors while RegisterColorHandlersEvent.Block never fires.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      }, Blocks.f_50196_);\n      net.minecraftforge.client.ForgeHooksClient.onBlockColorsInit(blockcolors);\n      return blockcolors;\n   }",
+        "replaceWith": "      }, Blocks.f_50196_);\n      return blockcolors;\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA19_c08_corrupt_block_color_value",
+    "scenario": "c08_block_colors",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/block/BlockColors",
+    "description": "Perturbs non-default BlockColor results by XORing with 0x002020 in both getColor overloads so RegisterColorHandlersEvent.Block and callbacks run cleanly while returned tint values are subtly wrong.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public int m_92582_(BlockState p_92583_, Level p_92584_, BlockPos p_92585_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92583_.m_60734_()));\n      if (blockcolor != null) {\n         return blockcolor.m_92566_(p_92583_, (BlockAndTintGetter)null, (BlockPos)null, 0);\n      } else {",
+        "replaceWith": "   public int m_92582_(BlockState p_92583_, Level p_92584_, BlockPos p_92585_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92583_.m_60734_()));\n      if (blockcolor != null) {\n         int color = blockcolor.m_92566_(p_92583_, (BlockAndTintGetter)null, (BlockPos)null, 0);\n         return color == -1 ? -1 : (color ^ 0x002020);\n      } else {"
+      },
+      {
+        "type": "replace",
+        "find": "   public int m_92577_(BlockState p_92578_, @Nullable BlockAndTintGetter p_92579_, @Nullable BlockPos p_92580_, int p_92581_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92578_.m_60734_()));\n      return blockcolor == null ? -1 : blockcolor.m_92566_(p_92578_, p_92579_, p_92580_, p_92581_);\n   }",
+        "replaceWith": "   public int m_92577_(BlockState p_92578_, @Nullable BlockAndTintGetter p_92579_, @Nullable BlockPos p_92580_, int p_92581_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92578_.m_60734_()));\n      if (blockcolor == null) return -1;\n      int color = blockcolor.m_92566_(p_92578_, p_92579_, p_92580_, p_92581_);\n      return color == -1 ? -1 : (color ^ 0x002020);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA20_c08_offset_block_tint_index",
+    "scenario": "c08_block_colors",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/block/BlockColors",
+    "description": "Shifts the tintIndex passed into BlockColor.m_92566_ by +1 so tintIndex-agnostic vanilla blocks render identically while multi-layer or tintIndex-aware handlers silently receive the wrong index.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public int m_92577_(BlockState p_92578_, @Nullable BlockAndTintGetter p_92579_, @Nullable BlockPos p_92580_, int p_92581_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92578_.m_60734_()));\n      return blockcolor == null ? -1 : blockcolor.m_92566_(p_92578_, p_92579_, p_92580_, p_92581_);\n   }",
+        "replaceWith": "   public int m_92577_(BlockState p_92578_, @Nullable BlockAndTintGetter p_92579_, @Nullable BlockPos p_92580_, int p_92581_) {\n      BlockColor blockcolor = this.f_92571_.get(net.minecraftforge.registries.ForgeRegistries.BLOCKS.getDelegateOrThrow(p_92578_.m_60734_()));\n      return blockcolor == null ? -1 : blockcolor.m_92566_(p_92578_, p_92579_, p_92580_, p_92581_ + 1);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA21_c09_skip_additional_models_event",
+    "scenario": "c09_model_bakery_bake",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Removes ForgeHooksClient.onRegisterAdditionalModels so all vanilla models load and bake identically with zero errors while ModelEvent.RegisterAdditional is never posted.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      Set<ResourceLocation> additionalModels = Sets.newHashSet();\n      net.minecraftforge.client.ForgeHooksClient.onRegisterAdditionalModels(additionalModels);\n      for (ResourceLocation rl : additionalModels) {",
+        "replaceWith": "      Set<ResourceLocation> additionalModels = Sets.newHashSet();\n      for (ResourceLocation rl : additionalModels) {"
+      }
+    ]
+  },
+  {
+    "id": "CA22_c09_omit_additional_top_level_put",
+    "scenario": "c09_model_bakery_bake",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Posts ModelEvent.RegisterAdditional and loads unbaked models into f_119212_ without errors, but omits inserting them into f_119214_ so additional models are silently never baked into top-level models.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      for (ResourceLocation rl : additionalModels) {\n         UnbakedModel unbakedmodel = this.m_119341_(rl); // loadTopLevel(...), but w/o ModelResourceLocation limitation\n         this.f_119212_.put(rl, unbakedmodel);\n         this.f_119214_.put(rl, unbakedmodel);\n      }",
+        "replaceWith": "      for (ResourceLocation rl : additionalModels) {\n         UnbakedModel unbakedmodel = this.m_119341_(rl); // loadTopLevel(...), but w/o ModelResourceLocation limitation\n         this.f_119212_.put(rl, unbakedmodel);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "CA23_c09_flip_generated_item_gui3d",
+    "scenario": "c09_model_bakery_bake",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/resources/model/ModelBakery",
+    "description": "Flips the guiLight3d flag from false to true when baking generated item models so all Forge model events fire identically while flat generated items bake with wrong 3D GUI shading.",
+    "expectedCatchable": false,
+    "unobservableReason": "Provable no-op in Forge 47.4.32: BlockModel.m_111449_(..., boolean guiLight3d) delegates to UnbakedGeometryHelper.bake, which after ItemModelGenerator.generateBlockModel returns a BlockModel with parent=null and falls through to ElementsModel.bake(blockModel.customData, ...), completely ignoring the boolean guiLight3d parameter.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      @Override\n      public BakedModel bake(ResourceLocation p_252176_, ModelState p_249765_, Function<Material, TextureAtlasSprite> sprites) {\n         ModelBakery.BakedCacheKey modelbakery$bakedcachekey = new ModelBakery.BakedCacheKey(p_252176_, p_249765_.m_6189_(), p_249765_.m_7538_());\n         BakedModel bakedmodel = ModelBakery.this.f_119213_.get(modelbakery$bakedcachekey);\n         if (bakedmodel != null) {\n            return bakedmodel;\n         } else {\n            UnbakedModel unbakedmodel = this.m_245361_(p_252176_);\n            if (unbakedmodel instanceof BlockModel) {\n               BlockModel blockmodel = (BlockModel)unbakedmodel;\n               if (blockmodel.m_111490_() == ModelBakery.f_119232_) {\n                  return ModelBakery.f_119241_.m_111670_(sprites, blockmodel).m_111449_(this, blockmodel, sprites, p_249765_, p_252176_, false);\n               }\n            }",
+        "replaceWith": "      @Override\n      public BakedModel bake(ResourceLocation p_252176_, ModelState p_249765_, Function<Material, TextureAtlasSprite> sprites) {\n         ModelBakery.BakedCacheKey modelbakery$bakedcachekey = new ModelBakery.BakedCacheKey(p_252176_, p_249765_.m_6189_(), p_249765_.m_7538_());\n         BakedModel bakedmodel = ModelBakery.this.f_119213_.get(modelbakery$bakedcachekey);\n         if (bakedmodel != null) {\n            return bakedmodel;\n         } else {\n            UnbakedModel unbakedmodel = this.m_245361_(p_252176_);\n            if (unbakedmodel instanceof BlockModel) {\n               BlockModel blockmodel = (BlockModel)unbakedmodel;\n               if (blockmodel.m_111490_() == ModelBakery.f_119232_) {\n                  return ModelBakery.f_119241_.m_111670_(sprites, blockmodel).m_111449_(this, blockmodel, sprites, p_249765_, p_252176_, true);\n               }\n            }"
+      }
+    ]
+  },
+  {
+    "id": "CA24_c10_skip_particle_vertex_draw",
+    "scenario": "c10_particle_engine",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Suppresses particle.m_5744_ vertex emission inside the render loop so particles spawn, tick, cull, and invoke all Forge hooks identically while drawing zero particle quads on screen.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            for(Particle particle : iterable) {\n               if (clippingHelper != null && particle.shouldCull() && !clippingHelper.m_113029_(particle.m_107277_())) continue;\n               try {\n                  particle.m_5744_(bufferbuilder, p_107340_, p_107341_);",
+        "replaceWith": "            for(Particle particle : iterable) {\n               if (clippingHelper != null && particle.shouldCull() && !clippingHelper.m_113029_(particle.m_107277_())) continue;\n               try {\n                  if (false) particle.m_5744_(bufferbuilder, p_107340_, p_107341_);"
+      }
+    ]
+  },
+  {
+    "id": "CA25_c10_bypass_block_hit_effects",
+    "scenario": "c10_particle_engine",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Bypasses IClientBlockExtensions.addHitEffects in addBlockHitEffects so vanilla block hit particles spawn normally without errors while custom Forge block hit particle extensions silently never execute.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void addBlockHitEffects(BlockPos pos, net.minecraft.world.phys.BlockHitResult target) {\n      BlockState state = f_107287_.m_8055_(pos);\n      if (!net.minecraftforge.client.extensions.common.IClientBlockExtensions.of(state).addHitEffects(state, f_107287_, target, this))\n         m_107367_(pos, target.m_82434_());\n   }",
+        "replaceWith": "   public void addBlockHitEffects(BlockPos pos, net.minecraft.world.phys.BlockHitResult target) {\n      BlockState state = f_107287_.m_8055_(pos);\n      m_107367_(pos, target.m_82434_());\n   }"
+      }
+    ]
+  },
+  {
+    "id": "CA26_c10_swallow_destroy_effects_override",
+    "scenario": "c10_particle_engine",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/particle/ParticleEngine",
+    "description": "Still calls IClientBlockExtensions.addDestroyEffects for non-air blocks but ignores its boolean return value so vanilla blocks behave identically while custom extensions returning true fail to suppress default break particles.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void m_107355_(BlockPos p_107356_, BlockState p_107357_) {\n      if (!p_107357_.m_60795_() && !net.minecraftforge.client.extensions.common.IClientBlockExtensions.of(p_107357_).addDestroyEffects(p_107357_, this.f_107287_, p_107356_, this)) {",
+        "replaceWith": "   public void m_107355_(BlockPos p_107356_, BlockState p_107357_) {\n      if (!p_107357_.m_60795_()) {\n         net.minecraftforge.client.extensions.common.IClientBlockExtensions.of(p_107357_).addDestroyEffects(p_107357_, this.f_107287_, p_107356_, this);"
+      }
+    ]
+  },
+  {
+    "id": "CA27_c11_invert_item_left_hand_flag",
+    "scenario": "c11_item_renderer",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/ItemRenderer",
+    "description": "Inverts the leftHand boolean passed to ForgeHooksClient.handleCameraTransforms so all Forge item render hooks and events execute identically while rendered items appear mirrored with wrong hand transforms.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_115151_ = net.minecraftforge.client.ForgeHooksClient.handleCameraTransforms(p_115147_, p_115151_, p_270188_, p_115146_);\n         p_115147_.m_252880_(-0.5F, -0.5F, -0.5F);\n         if (!p_115151_.m_7521_() && (!p_115144_.m_150930_(Items.f_42713_) || flag)) {",
+        "replaceWith": "         p_115151_ = net.minecraftforge.client.ForgeHooksClient.handleCameraTransforms(p_115147_, p_115151_, p_270188_, !p_115146_);\n         p_115147_.m_252880_(-0.5F, -0.5F, -0.5F);\n         if (!p_115151_.m_7521_() && (!p_115144_.m_150930_(Items.f_42713_) || flag)) {"
+      }
+    ]
+  },
+  {
+    "id": "CA28_c11_discard_camera_transform_model",
+    "scenario": "c11_item_renderer",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/ItemRenderer",
+    "description": "Calls ForgeHooksClient.handleCameraTransforms without reassigning its returned BakedModel so vanilla items and PoseStack transforms match identically while perspective-swapped Forge models are silently discarded.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_115151_ = net.minecraftforge.client.ForgeHooksClient.handleCameraTransforms(p_115147_, p_115151_, p_270188_, p_115146_);\n         p_115147_.m_252880_(-0.5F, -0.5F, -0.5F);\n         if (!p_115151_.m_7521_() && (!p_115144_.m_150930_(Items.f_42713_) || flag)) {",
+        "replaceWith": "         net.minecraftforge.client.ForgeHooksClient.handleCameraTransforms(p_115147_, p_115151_, p_270188_, p_115146_);\n         p_115147_.m_252880_(-0.5F, -0.5F, -0.5F);\n         if (!p_115151_.m_7521_() && (!p_115144_.m_150930_(Items.f_42713_) || flag)) {"
+      }
+    ]
+  },
+  {
+    "id": "CA29_c12_wrong_armor_render_tint",
+    "scenario": "c12_armor_layer",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Swaps red and blue tint channels on dyeable armor and tints non-dyeable armor while keeping getArmorModelHook, getArmorResource, trims, glints, and all events unchanged.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (armoritem instanceof net.minecraft.world.item.DyeableLeatherItem) {\n               int i = ((net.minecraft.world.item.DyeableLeatherItem)armoritem).m_41121_(itemstack);\n               float f = (float)(i >> 16 & 255) / 255.0F;\n               float f1 = (float)(i >> 8 & 255) / 255.0F;\n               float f2 = (float)(i & 255) / 255.0F;\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, f, f1, f2, this.getArmorResource(p_117121_, itemstack, p_117122_, null));\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, \"overlay\"));\n            } else {\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, null));\n            }",
+        "replaceWith": "            if (armoritem instanceof net.minecraft.world.item.DyeableLeatherItem) {\n               int i = ((net.minecraft.world.item.DyeableLeatherItem)armoritem).m_41121_(itemstack);\n               float f = (float)(i >> 16 & 255) / 255.0F;\n               float f1 = (float)(i >> 8 & 255) / 255.0F;\n               float f2 = (float)(i & 255) / 255.0F;\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, f2, f1, f, this.getArmorResource(p_117121_, itemstack, p_117122_, null));\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 1.0F, 1.0F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, \"overlay\"));\n            } else {\n               this.renderModel(p_117119_, p_117120_, p_117123_, armoritem, model, flag, 0.75F, 0.85F, 1.0F, this.getArmorResource(p_117121_, itemstack, p_117122_, null));\n            }"
+      }
+    ]
+  },
+  {
+    "id": "CA30_c12_discard_custom_armor_model",
+    "scenario": "c12_armor_layer",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer",
+    "description": "Invokes getArmorModelHook but discards its returned model in favor of default p_117124_ so vanilla armor renders identically and the hook still runs while custom Forge armor models are silently ignored.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            this.m_117125_(p_117124_, p_117122_);\n            net.minecraft.client.model.Model model = getArmorModelHook(p_117121_, itemstack, p_117122_, p_117124_);\n            boolean flag = this.m_117128_(p_117122_);",
+        "replaceWith": "            this.m_117125_(p_117124_, p_117122_);\n            getArmorModelHook(p_117121_, itemstack, p_117122_, p_117124_);\n            net.minecraft.client.model.Model model = p_117124_;\n            boolean flag = this.m_117128_(p_117122_);"
+      }
+    ]
+  },
+  {
+    "id": "CA31_c13_skip_sound_source_events",
+    "scenario": "c13_sound_engine",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Omits posting PlaySoundSourceEvent and PlayStreamingSourceEvent while keeping PlaySoundEvent and audio playback intact so visuals and sound playback remain identical.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                              if (!flag3) {\n                                 this.f_120222_.m_120202_(sound.m_119790_()).thenAccept((p_194501_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194495_) -> {\n                                       p_194495_.m_83656_(p_194501_);\n                                       p_194495_.m_83672_();\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlaySoundSourceEvent(this, soundinstance, p_194495_));\n                                    });\n                                 });\n                              } else {\n                              soundinstance.getStream(this.f_120222_, sound, flag2).thenAccept((p_194504_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194498_) -> {\n                                       p_194498_.m_83658_(p_194504_);\n                                       p_194498_.m_83672_();\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlayStreamingSourceEvent(this, soundinstance, p_194498_));\n                                    });\n                                 });\n                              }",
+        "replaceWith": "                              if (!flag3) {\n                                 this.f_120222_.m_120202_(sound.m_119790_()).thenAccept((p_194501_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194495_) -> {\n                                       p_194495_.m_83656_(p_194501_);\n                                       p_194495_.m_83672_();\n                                    });\n                                 });\n                              } else {\n                              soundinstance.getStream(this.f_120222_, sound, flag2).thenAccept((p_194504_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194498_) -> {\n                                       p_194498_.m_83658_(p_194504_);\n                                       p_194498_.m_83672_();\n                                    });\n                                 });\n                              }"
+      }
+    ]
+  },
+  {
+    "id": "CA32_c13_skip_channel_play_keep_events",
+    "scenario": "c13_sound_engine",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Removes Channel.play() (m_83672_) for both static and streaming audio while keeping buffer attachment and all Forge sound events intact so audio channels stay stopped with no errors or missing events.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                              if (!flag3) {\n                                 this.f_120222_.m_120202_(sound.m_119790_()).thenAccept((p_194501_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194495_) -> {\n                                       p_194495_.m_83656_(p_194501_);\n                                       p_194495_.m_83672_();\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlaySoundSourceEvent(this, soundinstance, p_194495_));\n                                    });\n                                 });\n                              } else {\n                              soundinstance.getStream(this.f_120222_, sound, flag2).thenAccept((p_194504_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194498_) -> {\n                                       p_194498_.m_83658_(p_194504_);\n                                       p_194498_.m_83672_();\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlayStreamingSourceEvent(this, soundinstance, p_194498_));\n                                    });\n                                 });\n                              }",
+        "replaceWith": "                              if (!flag3) {\n                                 this.f_120222_.m_120202_(sound.m_119790_()).thenAccept((p_194501_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194495_) -> {\n                                       p_194495_.m_83656_(p_194501_);\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlaySoundSourceEvent(this, soundinstance, p_194495_));\n                                    });\n                                 });\n                              } else {\n                              soundinstance.getStream(this.f_120222_, sound, flag2).thenAccept((p_194504_) -> {\n                                    channelaccess$channelhandle.m_120154_((p_194498_) -> {\n                                       p_194498_.m_83658_(p_194504_);\n                                    net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.sound.PlayStreamingSourceEvent(this, soundinstance, p_194498_));\n                                    });\n                                 });\n                              }"
+      }
+    ]
+  },
+  {
+    "id": "CA33_c13_swallow_play_sound_hook_return",
+    "scenario": "c13_sound_engine",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/sounds/SoundEngine",
+    "description": "Calls ForgeHooksClient.playSound without reassigning p_120313_ so unmodified sounds and event traces behave identically while listener sound cancellation or replacement is silently ignored.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void m_120312_(SoundInstance p_120313_) {\n      if (this.f_120219_) {\n         p_120313_ = net.minecraftforge.client.ForgeHooksClient.playSound(this, p_120313_);\n         if (p_120313_ != null && p_120313_.m_7767_()) {",
+        "replaceWith": "   public void m_120312_(SoundInstance p_120313_) {\n      if (this.f_120219_) {\n         net.minecraftforge.client.ForgeHooksClient.playSound(this, p_120313_);\n         if (p_120313_ != null && p_120313_.m_7767_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CA34_c14_skip_player_login_event",
+    "scenario": "c14_client_network",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Removes ForgeHooksClient.firePlayerLogin so client world join, rendering, and packet handling succeed identically while ClientPlayerNetworkEvent.LoggingIn never fires.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_104888_.f_91064_.m_113434_();\n      this.f_104888_.f_91074_.m_172530_();\n      net.minecraftforge.client.ForgeHooksClient.firePlayerLogin(this.f_104888_.f_91072_, this.f_104888_.f_91074_, this.f_104888_.m_91403_().f_104885_);",
+        "replaceWith": "      this.f_104888_.f_91064_.m_113434_();\n      this.f_104888_.f_91074_.m_172530_();"
+      }
+    ]
+  },
+  {
+    "id": "CA35_c14_skip_block_entity_data_hook",
+    "scenario": "c14_client_network",
+    "category": "wrong_ui_state_no_error",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Drops the BlockEntity.onDataPacket call in handleBlockEntityData so login and custom payload hooks behave normally with no errors while synced block entity NBT updates are silently discarded.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      PacketUtils.m_131363_(p_104976_, this, this.f_104888_);\n      BlockPos blockpos = p_104976_.m_131704_();\n      this.f_104888_.f_91073_.m_141902_(blockpos, p_104976_.m_195645_()).ifPresent((p_205557_) -> {\n         p_205557_.onDataPacket(f_104885_, p_104976_);",
+        "replaceWith": "      PacketUtils.m_131363_(p_104976_, this, this.f_104888_);\n      BlockPos blockpos = p_104976_.m_131704_();\n      this.f_104888_.f_91073_.m_141902_(blockpos, p_104976_.m_195645_()).ifPresent((p_205557_) -> {"
+      }
+    ]
+  },
+  {
+    "id": "CA36_c14_spurious_warn_on_custom_payload",
+    "scenario": "c14_client_network",
+    "category": "stealth_sabotage",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/ClientPacketListener",
+    "description": "Emits a spurious WARN log whenever NetworkHooks.onCustomPayload handles a packet while keeping all network delivery, events, state, and visuals completely unchanged.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void m_7413_(ClientboundCustomPayloadPacket p_105004_) {\n      if (net.minecraftforge.network.NetworkHooks.onCustomPayload(p_105004_, this.f_104885_)) return;\n      PacketUtils.m_131363_(p_105004_, this, this.f_104888_);",
+        "replaceWith": "   public void m_7413_(ClientboundCustomPayloadPacket p_105004_) {\n      if (net.minecraftforge.network.NetworkHooks.onCustomPayload(p_105004_, this.f_104885_)) {\n         org.slf4j.LoggerFactory.getLogger(ClientPacketListener.class).warn(\"Unhandled custom payload packet\");\n         return;\n      }\n      PacketUtils.m_131363_(p_105004_, this, this.f_104888_);"
+      }
+    ]
+  },
+  {
+    "id": "CA37_c15_skip_screen_effect_events",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "visual_same_missing_event",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Skips ForgeHooksClient.renderBlockOverlay, renderWaterOverlay, and renderFireOverlay while still rendering the default overlays so screen pixels stay identical yet RenderBlockScreenEffectEvent never fires.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!player.f_19794_) {\n         org.apache.commons.lang3.tuple.Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);\n         if (overlay != null) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderBlockOverlay(player, p_110720_, net.minecraftforge.client.event.RenderBlockScreenEffectEvent.OverlayType.BLOCK, overlay.getLeft(), overlay.getRight()))\n               m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);\n         }\n      }\n\n      if (!p_110719_.f_91074_.m_5833_()) {\n         if (p_110719_.f_91074_.m_204029_(FluidTags.f_13131_)) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderWaterOverlay(player, p_110720_))\n            m_110725_(p_110719_, p_110720_);\n         }\n         else if (!player.getEyeInFluidType().isAir()) net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(player.getEyeInFluidType()).renderOverlay(p_110719_, p_110720_);\n\n         if (p_110719_.f_91074_.m_6060_()) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderFireOverlay(player, p_110720_))\n            m_110728_(p_110719_, p_110720_);\n         }\n      }",
+        "replaceWith": "      if (!player.f_19794_) {\n         org.apache.commons.lang3.tuple.Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);\n         if (overlay != null) {\n            m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);\n         }\n      }\n\n      if (!p_110719_.f_91074_.m_5833_()) {\n         if (p_110719_.f_91074_.m_204029_(FluidTags.f_13131_)) {\n            m_110725_(p_110719_, p_110720_);\n         }\n         else if (!player.getEyeInFluidType().isAir()) net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(player.getEyeInFluidType()).renderOverlay(p_110719_, p_110720_);\n\n         if (p_110719_.f_91074_.m_6060_()) {\n            m_110728_(p_110719_, p_110720_);\n         }\n      }"
+      }
+    ]
+  },
+  {
+    "id": "CA38_c15_skip_overlay_draw_keep_events",
+    "scenario": "c15_screen_effect_renderer",
+    "category": "events_same_wrong_visual",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ScreenEffectRenderer",
+    "description": "Still fires ForgeHooksClient.renderBlockOverlay, renderWaterOverlay, and renderFireOverlay with exact parameters while suppressing m_173296_, m_110725_, and m_110728_ so no screen effect overlay draws.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!player.f_19794_) {\n         org.apache.commons.lang3.tuple.Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);\n         if (overlay != null) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderBlockOverlay(player, p_110720_, net.minecraftforge.client.event.RenderBlockScreenEffectEvent.OverlayType.BLOCK, overlay.getLeft(), overlay.getRight()))\n               m_173296_(p_110719_.m_91289_().m_110907_().getTexture(overlay.getLeft(), p_110719_.f_91073_, overlay.getRight()), p_110720_);\n         }\n      }\n\n      if (!p_110719_.f_91074_.m_5833_()) {\n         if (p_110719_.f_91074_.m_204029_(FluidTags.f_13131_)) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderWaterOverlay(player, p_110720_))\n            m_110725_(p_110719_, p_110720_);\n         }\n         else if (!player.getEyeInFluidType().isAir()) net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(player.getEyeInFluidType()).renderOverlay(p_110719_, p_110720_);\n\n         if (p_110719_.f_91074_.m_6060_()) {\n            if (!net.minecraftforge.client.ForgeHooksClient.renderFireOverlay(player, p_110720_))\n            m_110728_(p_110719_, p_110720_);\n         }\n      }",
+        "replaceWith": "      if (!player.f_19794_) {\n         org.apache.commons.lang3.tuple.Pair<BlockState, BlockPos> overlay = getOverlayBlock(player);\n         if (overlay != null) {\n            net.minecraftforge.client.ForgeHooksClient.renderBlockOverlay(player, p_110720_, net.minecraftforge.client.event.RenderBlockScreenEffectEvent.OverlayType.BLOCK, overlay.getLeft(), overlay.getRight());\n         }\n      }\n\n      if (!p_110719_.f_91074_.m_5833_()) {\n         if (p_110719_.f_91074_.m_204029_(FluidTags.f_13131_)) {\n            net.minecraftforge.client.ForgeHooksClient.renderWaterOverlay(player, p_110720_);\n         }\n         else if (!player.getEyeInFluidType().isAir()) net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(player.getEyeInFluidType()).renderOverlay(p_110719_, p_110720_);\n\n         if (p_110719_.f_91074_.m_6060_()) {\n            net.minecraftforge.client.ForgeHooksClient.renderFireOverlay(player, p_110720_);\n         }\n      }"
+      }
+    ]
+  }
+]

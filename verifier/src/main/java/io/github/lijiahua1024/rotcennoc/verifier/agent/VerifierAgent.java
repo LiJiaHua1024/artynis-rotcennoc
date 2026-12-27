@@ -241,6 +241,9 @@ public final class VerifierAgent {
     public static byte[] transformWithForge(String internalName, byte[] rawClassBytes) throws Exception {
         if (modLauncherClassTransformer == null || modLauncherTransformMethod == null) {
             Class<?> sample = findLoadedClass("net/minecraft/server/MinecraftServer");
+            if (sample == null) {
+                sample = findLoadedClass("net/minecraft/client/Minecraft");
+            }
             if (sample != null) {
                 initAndInspectModLauncher(sample);
             }

@@ -1,0 +1,571 @@
+name: Task 08 Client Verifier
+
+on:
+  push:
+    branches:
+      - task/08
+    paths:
+      - 'verifier/**'
+      - '.github/workflows/08-client-verifier.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Task 08 verification suite to run'
+        type: choice
+        default: adversarial
+        options:
+          - probe
+          - determinism
+          - reverts
+          - adversarial
+          - fast
+          - full-client
+
+concurrency:
+  group: task08-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  client-probe-and-analysis:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build verifier, agent jar, and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Setup Forge 47.4.32 client/server and verifier harness mod
+        run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-setup"
+
+      - name: Analyze all 535 client-only Forge patch hunks with real client javac + ASM
+        run: |
+          mkdir -p task08-probe
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-client-hunks --threads 4 --out task08-probe/client-hunk-analysis.json --dump-patches task08-probe/client-patches-dump.txt"
+
+      - name: Run real Forge 47.4.32 client probe under Xvfb + Mesa llvmpipe
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-probe --out task08-probe/client-probe-report.json"
+
+      - name: Upload probe reports, screenshots, client patch dump, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-probe-reports
+          path: |
+            task08-probe/client-probe-report.json
+            task08-probe/client-hunk-analysis.json
+            task08-probe/client-patches-dump.txt
+            verifier/.cache/probe-client/out/*.png
+            verifier/.cache/probe-client/run/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-baseline:
+    if: github.event_name == 'push' || inputs.mode == 'determinism' || inputs.mode == 'reverts' || inputs.mode == 'adversarial' || inputs.mode == 'fast' || inputs.mode == 'full-client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build verifier, agent jar, and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Run Forge 47.4.32 client baseline (15 scenarios)
+        run: |
+          mkdir -p task08-out/baseline
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-baseline --out task08-out/baseline"
+
+      - name: Run 100x random client trace mutation check
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-random-trace-check 100 20261226 --baseline-dir task08-out/baseline --out task08-out/client-random-trace-check.json"
+
+      - name: Upload client baseline traces and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-out/baseline
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Upload client baseline logs and random trace check
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-baseline-logs
+          path: |
+            task08-out/client-random-trace-check.json
+            verifier/.cache/runs-client/baseline/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-determinism-shard:
+    needs: [client-baseline]
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'determinism' || inputs.mode == 'full-client')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Download client baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-baseline
+
+      - name: Run client determinism shard ${{ matrix.shard }}/4 (20 total runs)
+        run: |
+          mkdir -p task08-shards
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-determinism 20 1 --shard ${{ matrix.shard }}/4 --baseline-dir task08-baseline --out task08-shards/shard-${{ matrix.shard }}-of-4.json"
+
+      - name: Upload shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-det-shard-${{ matrix.shard }}
+          path: task08-shards/shard-${{ matrix.shard }}-of-4.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-determinism-merge:
+    needs: [client-baseline, client-determinism-shard]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'determinism' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Download all 4 determinism shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: task08-det-shard-*
+          path: task08-all-shards
+          merge-multiple: true
+
+      - name: Strictly merge 20 client determinism runs and report screenshot pixel errors
+        run: |
+          mkdir -p task08-merged
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-merge-determinism --shards-dir task08-all-shards --expected-shards 4 --expected-runs 20 --out task08-merged/client-determinism-20x.json"
+
+      - name: Upload merged 20x client determinism report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-determinism-report
+          path: task08-merged/client-determinism-20x.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-reverts-shard:
+    needs: [client-baseline, client-determinism-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'reverts' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || needs.client-determinism-merge.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Download client baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-baseline
+
+      - name: Run client single-hunk reverts shard ${{ matrix.shard }}/6
+        run: |
+          mkdir -p task08-reverts-shards
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-patch-reverts verifier/client-mutations.json 1 --shard ${{ matrix.shard }}/6 --baseline-dir task08-baseline --out task08-reverts-shards/shard-${{ matrix.shard }}-of-6.json"
+
+      - name: Upload reverts shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-reverts-shard-${{ matrix.shard }}
+          path: task08-reverts-shards/shard-${{ matrix.shard }}-of-6.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-reverts-merge:
+    needs: [client-baseline, client-reverts-shard]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'reverts' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Download all 6 reverts shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: task08-reverts-shard-*
+          path: task08-reverts-all
+          merge-multiple: true
+
+      - name: Strictly merge all 6 client single-hunk revert shards
+        run: |
+          mkdir -p task08-merged
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="merge-mutations client-patch-reverts --catalog verifier/client-mutations.json --shards-dir task08-reverts-all --expected-shards 6 --out task08-merged/client-patch-reverts.json"
+
+      - name: Upload merged client single-hunk reverts report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-reverts-report
+          path: task08-merged/client-patch-reverts.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-adversarial-shard:
+    needs: [client-baseline, client-reverts-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'adversarial' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || needs.client-reverts-merge.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Download client baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-baseline
+
+      - name: Run client blind adversarial shard ${{ matrix.shard }}/4
+        run: |
+          mkdir -p task08-adv-shards
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-adversarial verifier/client-adversarial-mutations.json 1 --shard ${{ matrix.shard }}/4 --baseline-dir task08-baseline --out task08-adv-shards/shard-${{ matrix.shard }}-of-4.json"
+
+      - name: Upload adversarial shard result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-adv-shard-${{ matrix.shard }}
+          path: task08-adv-shards/shard-${{ matrix.shard }}-of-4.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-adversarial-merge:
+    needs: [client-baseline, client-adversarial-shard]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'adversarial' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Download all 4 adversarial shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: task08-adv-shard-*
+          path: task08-adv-all
+          merge-multiple: true
+
+      - name: Strictly merge all 4 client adversarial shards
+        run: |
+          mkdir -p task08-merged
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="merge-mutations client-adversarial --catalog verifier/client-adversarial-mutations.json --shards-dir task08-adv-all --expected-shards 4 --out task08-merged/client-adversarial.json"
+
+      - name: Upload merged client adversarial report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-adversarial-report
+          path: task08-merged/client-adversarial.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-fast-and-parity:
+    needs: [client-baseline, client-reverts-merge, client-adversarial-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || (needs.client-reverts-merge.result == 'success' && needs.client-adversarial-merge.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build verifier, agent jar, and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Download client baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-baseline
+
+      - name: Download restart reverts report (full-client)
+        if: inputs.mode == 'full-client'
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-reverts-report
+          path: task08-restart-reverts
+
+      - name: Download restart adversarial report (full-client)
+        if: inputs.mode == 'full-client'
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-adversarial-report
+          path: task08-restart-adv
+
+      - name: Run client fast mode on all 68 single-hunk reverts (auto fallback)
+        run: |
+          mkdir -p task08-fast
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-fast-catalog client-patch-reverts verifier/client-mutations.json --mode auto --baseline-dir task08-baseline --out task08-fast/client-fast-reverts.json"
+
+      - name: Run client fast mode on all 38 blind adversarial mutations (auto fallback)
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-fast-catalog client-adversarial verifier/client-adversarial-mutations.json --mode auto --baseline-dir task08-baseline --out task08-fast/client-fast-adversarial.json"
+
+      - name: Verify client revert-fault injection (Layer 2 & Layer 3) and NO_COVERAGE
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-revert-fault-test --baseline-dir task08-baseline --out task08-fast/client-revert-fault.json"
+
+      - name: Compare client restart vs fast mode 1:1 parity (reverts + adversarial)
+        if: inputs.mode == 'full-client'
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task08-restart-reverts/client-patch-reverts.json --fast task08-fast/client-fast-reverts.json --out task08-fast/client-parity-reverts.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task08-restart-adv/client-adversarial.json --fast task08-fast/client-fast-adversarial.json --out task08-fast/client-parity-adversarial.json"
+
+      - name: Upload client fast mode, parity, and revert-fault reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-fast-report
+          path: |
+            task08-fast/*.json
+            verifier/.cache/daemon-client/scoped-*/daemon-client.log
+          if-no-files-found: warn
+          retention-days: 7
