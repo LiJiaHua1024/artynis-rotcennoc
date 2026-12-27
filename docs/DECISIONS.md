@@ -73,7 +73,7 @@
 | `kernel/` | 补丁引擎、名字转换、模组加载、生命周期 | Fabric Loader、Forge 原件 |
 | `patches/` | 冲突名单和手写补丁 | `kernel/` 的公开接口 |
 | `verifier/` | 场景、记录格式、比较程序、改坏工具 | 不依赖 `kernel/` 和 `patches/` |
-| `testmods/` | 自写的 Forge 测试模组 | 只依赖 Forge API |
+| `testmods/` | 自写的 Forge 和 Fabric 测试模组 | Forge 模组只依赖 Forge API，Fabric 模组只依赖 Fabric API 和它要测的库 |
 | `tools/` | 下载、统计、生成清单的脚本 | 无 |
 
 骨架已由审阅者搭好：根目录一个 Gradle 构建，含 `kernel`、`patches`、`verifier`。编译前把 `JAVA_HOME` 设成 D2 的 JDK 17。增删模块或改变依赖方向，要先改这一条。发布时怎么把 `kernel` 和 `patches` 合成一个 jar，留到阶段 6 决定。
@@ -149,3 +149,14 @@ Java 包名 `io.github.lijiahua1024.rotcennoc`，模组 ID `artynis_rotcennoc`�
 **D26 记录投入和效果的曲线。**（2026-12-27）
 阶段 5 每一轮记录：修了几个根因、花了多少 token、没参与修复的模组通过率变了多少、新弄坏了几个。
 连续两轮没参与修复的模组通过率没有上升，就不再加人手，先查内核、规则或测试的问题。
+
+**D27 Fabric 模组初始化时，Forge 自带的注册项必须已经可用。**（2026-12-27）
+范围：`ForgeMod` 等 Forge 本体登记的属性、流体类型等。Forge 模组的注册时机不变。
+理由：Forge 改过的原版方法直接读这些项。Fabric 模组在初始化时就会调用这些方法，例如注册生物属性，读不到就崩（`reports/07-08-review.md`）。
+推翻条件：提前登记使注册表内容或编号和真 Forge 不同，且无法修正。
+
+**D28 Fabric 模组自带的 `net.minecraftforge.*` 类，以 Forge 原件为准。**（2026-12-27，待验证）
+做法：原件做底，把 Fabric 那份里多出的成员补上，使两边的调用方都能用。规则按类的结构写，不写模组名。
+理由：Forge 模组的行为要和真 Forge 一致，所以原件优先；直接丢掉 Fabric 那份，依赖它的 Fabric 模组会坏。
+推翻条件：两份类有无法合并的冲突（同名同签名的成员含义不同、父类不同等）。出现时写出选项交审阅者。
+
