@@ -175,13 +175,18 @@ def build_summary(criteria: list[int], step_timings: list[dict], total_elapsed_s
             "passed": ok,
             "groups_total": s5.get("groups_total"),
             "both_passed": s5.get("both_passed"),
+            "baseline_already_failed": s5.get("baseline_already_failed"),
             "new_failures_non_render": s5.get("new_failures_non_render"),
+            "new_failures_non_render_unexpected": s5.get("new_failures_non_render_unexpected"),
             "new_failures_render_d3": s5.get("new_failures_render_d3"),
+            "failure_class_counts": s5.get("failure_class_counts"),
         }
         lines.append(
             f"  [{'PASS' if ok else 'FAIL'}] Criterion 5: Top-100 Fabric + Forge testmods 1200t world run "
             f"(groups={s5.get('groups_total')}, both_passed={s5.get('both_passed')}, "
-            f"new_non_render={s5.get('new_failures_non_render')}, new_render_d3={s5.get('new_failures_render_d3')})"
+            f"baseline_failed={s5.get('baseline_already_failed')}, "
+            f"new_non_render={s5.get('new_failures_non_render')} [unexpected={s5.get('new_failures_non_render_unexpected')}], "
+            f"new_render_d3={s5.get('new_failures_render_d3')}, classes={s5.get('failure_class_counts')})"
         )
 
     return summary, "\n".join(lines) + "\n"

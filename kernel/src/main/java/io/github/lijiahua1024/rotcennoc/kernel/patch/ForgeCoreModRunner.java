@@ -187,10 +187,26 @@ public final class ForgeCoreModRunner implements Closeable {
      * Returns the list of transformers that ran on this class.
      */
     public List<LoadedTransformer> transformSrgClass(ClassNode srgClassNode) {
+        return transformSrgClass(srgClassNode, Collections.emptySet());
+    }
+
+    /**
+     * Runs matching Forge JS coremods against the given SRG ClassNode in-place, optionally skipping
+     * external (non-Forge) METHOD transformers whose target SRG method signature is in
+     * {@code skipExternalMethodSigs} (used on unpatched vanilla bytecode when Forge's manifest
+     * already supplies that method from the real Forge ClassNode).
+     */
+    public List<LoadedTransformer> transformSrgClass(ClassNode srgClassNode, Set<String> skipExternalMethodSigs) {
         List<LoadedTransformer> list = transformersByMojClass.get(srgClassNode.name);
         if (list == null || list.isEmpty()) return List.of();
         List<LoadedTransformer> ran = new ArrayList<>();
         for (LoadedTransformer lt : list) {
+            boolean isExternal = !lt.coreModId().startsWith("forge:");
+            if (isExternal && "METHOD".equals(lt.targetType())
+                    && skipExternalMethodSigs != null
+                    && skipExternalMethodSigs.contains(lt.targetMethodName() + lt.targetMethodDesc())) {
+                continue;
+            }
             CoreModTracker.setCoreMod(lt.ownerCoreMod());
             try {
                 if ("CLASS".equals(lt.targetType())) {

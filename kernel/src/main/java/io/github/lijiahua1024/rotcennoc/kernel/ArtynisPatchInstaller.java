@@ -59,7 +59,7 @@ public final class ArtynisPatchInstaller {
     private static Path installedRemappedForgeUniversal;
     private static Path installedRemappedAddedMc;
     private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
-    private static List<String> pendingExternalMixinConnectors = List.of();
+    private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConnectors = List.of();
 
     private ArtynisPatchInstaller() {}
 
@@ -94,6 +94,7 @@ public final class ArtynisPatchInstaller {
             ArtynisReflectionBridge.init(mapper);
 
             FabricLauncher launcher = FabricLauncherBase.getLauncher();
+            detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
 
             // 1. Add EventBus (with EventSubclassTransformer on Event) + Forge base runtime libs FIRST
             Path transformedEventBus = ForgeApiRemapper.prepareEventBusJar(launcher.getTargetClassLoader());
@@ -248,7 +249,7 @@ public final class ArtynisPatchInstaller {
 
                 FmlBytecodeTransforms modFml = new FmlBytecodeTransforms();
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinDecls = new ArrayList<>();
-                List<String> mixinConnectors = new ArrayList<>();
+                List<ForgeModDiscoverer.MixinConfigDecl> mixinConnectors = new ArrayList<>();
 
                 // Remap and load JiJ / external GAMELIBRARY jars first so mod classes can link against them
                 for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
@@ -266,7 +267,9 @@ public final class ArtynisPatchInstaller {
                     for (String mc : lib.mixinConfigs()) {
                         mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
                     }
-                    mixinConnectors.addAll(lib.mixinConnectors());
+                    for (String conn : lib.mixinConnectors()) {
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), conn));
+                    }
                 }
 
                 // Remap and load external Forge MOD jars in ModSorter's exact topological order
@@ -288,7 +291,9 @@ public final class ArtynisPatchInstaller {
                     for (String mc : mod.mixinConfigs()) {
                         mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), mc));
                     }
-                    mixinConnectors.addAll(mod.mixinConnectors());
+                    for (String conn : mod.mixinConnectors()) {
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), conn));
+                    }
                 }
 
                 ArtynisFmlBootstrap.finalizeWithModFiles(finalModFiles, discovery.brokenFiles());
@@ -342,17 +347,49 @@ public final class ArtynisPatchInstaller {
 
         ClassLoader cl = FabricLauncherBase.getLauncher().getTargetClassLoader();
         Set<String> connected = new LinkedHashSet<>();
-        for (String connectorClass : pendingExternalMixinConnectors) {
+        for (ForgeModDiscoverer.MixinConfigDecl connDecl : pendingExternalMixinConnectors) {
+            String connectorClass = connDecl.configPath();
             if (!connected.add(connectorClass)) continue;
+            Set<String> beforeConfigs = new HashSet<>();
+            for (Config cfg : Mixins.getConfigs()) {
+                beforeConfigs.add(cfg.getName());
+            }
             try {
                 Class<?> cls = Class.forName(connectorClass, true, cl);
                 if (IMixinConnector.class.isAssignableFrom(cls)) {
                     IMixinConnector conn = (IMixinConnector) cls.getDeclaredConstructor().newInstance();
                     conn.connect();
-                    LOGGER.info("Invoked external Forge IMixinConnector '{}'", connectorClass);
+                    for (Config cfg : Mixins.getConfigs()) {
+                        if (beforeConfigs.add(cfg.getName())) {
+                            ArtynisMixinErrorHandler.registerForgeMixinConfig(cfg.getName(), connDecl.modId());
+                            cfg.getConfig().decorate("modId", connDecl.modId());
+                            cfg.getConfig().decorate("fabric-modId", connDecl.modId());
+                        }
+                    }
+                    LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
                 }
             } catch (Throwable t) {
                 throw new RuntimeException("Failed to invoke external Forge IMixinConnector " + connectorClass, t);
+            }
+        }
+    }
+
+    /**
+     * Detects when another mod already on KnotClassLoader shadows core Forge API classes under
+     * net.minecraftforge.* before Artynis injects fmlcore/forge-universal (e.g. a Fabric port of
+     * Forge's config package), surfacing the exact class and source URL cleanly in startup logs.
+     */
+    private static void detectPreExistingForgeApiShadowing(ClassLoader cl) {
+        if (cl == null) return;
+        for (String res : new String[]{
+                "net/minecraftforge/fml/config/ModConfig.class",
+                "net/minecraftforge/fml/config/ConfigTracker.class",
+                "net/minecraftforge/common/ForgeConfigSpec.class"
+        }) {
+            java.net.URL existing = cl.getResource(res);
+            if (existing != null) {
+                LOGGER.error("[ArtynisRotcennoc] FORGE_API_SHADOWED class={} source={}",
+                        res.substring(0, res.length() - 6).replace('/', '.'), existing);
             }
         }
     }

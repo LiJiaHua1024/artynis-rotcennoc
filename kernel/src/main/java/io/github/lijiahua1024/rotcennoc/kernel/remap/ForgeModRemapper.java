@@ -67,7 +67,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v2-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v3-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -214,35 +214,60 @@ public final class ForgeModRemapper {
             }
         }
 
-        // Parse declared Mixin config JSONs to locate refmap files & mixin class names
+        // Parse declared Mixin config JSONs AND auto-discover any additional Mixin config JSONs
+        // bundled inside the jar (e.g. configs registered dynamically via IMixinConnector).
+        Set<String> candidateMixinConfigs = new LinkedHashSet<>();
         if (declaredMixinConfigs != null) {
             for (String cfgPath : declaredMixinConfigs) {
-                String normCfg = cfgPath.startsWith("/") ? cfgPath.substring(1) : cfgPath;
-                byte[] cfgBytes = rawResources.get(normCfg);
-                if (cfgBytes == null) continue;
-                try {
-                    JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                    if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                        String rm = cfgObj.get("refmap").getAsString().trim();
-                        if (!rm.isEmpty()) {
-                            refmapPaths.add(rm.startsWith("/") ? rm.substring(1) : rm);
-                        }
+                candidateMixinConfigs.add(cfgPath.startsWith("/") ? cfgPath.substring(1) : cfgPath);
+            }
+        }
+        for (Map.Entry<String, byte[]> re : rawResources.entrySet()) {
+            String rname = re.getKey();
+            if (!rname.endsWith(".json") || rname.startsWith("assets/") || rname.startsWith("data/") || rname.startsWith("META-INF/")) {
+                continue;
+            }
+            if (candidateMixinConfigs.contains(rname)) continue;
+            byte[] bytes = re.getValue();
+            if (bytes.length < 20 || bytes.length > 262_144) continue;
+            try {
+                JsonElement el = JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8));
+                if (!el.isJsonObject()) continue;
+                JsonObject obj = el.getAsJsonObject();
+                if (obj.has("package") && obj.get("package").isJsonPrimitive()
+                        && (obj.has("mixins") || obj.has("client") || obj.has("server") || obj.has("refmap"))) {
+                    candidateMixinConfigs.add(rname);
+                }
+            } catch (Exception ignored) {
+                // Not a Mixin config JSON
+            }
+        }
+
+        for (String normCfg : candidateMixinConfigs) {
+            byte[] cfgBytes = rawResources.get(normCfg);
+            if (cfgBytes == null) continue;
+            try {
+                JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
+                if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
+                    String rm = cfgObj.get("refmap").getAsString().trim();
+                    if (!rm.isEmpty()) {
+                        refmapPaths.add(rm.startsWith("/") ? rm.substring(1) : rm);
                     }
-                    String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
-                            ? cfgObj.get("package").getAsString().replace('.', '/') : "";
-                    for (String arrKey : new String[]{"mixins", "client", "server"}) {
-                        if (cfgObj.has(arrKey) && cfgObj.get(arrKey).isJsonArray()) {
-                            for (JsonElement el : cfgObj.getAsJsonArray(arrKey)) {
-                                if (el.isJsonPrimitive()) {
-                                    String rel = el.getAsString().replace('.', '/');
-                                    declaredMixinInternals.add(pkg.isEmpty() ? rel : (pkg + "/" + rel));
-                                }
+                }
+                String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
+                        ? cfgObj.get("package").getAsString().replace('.', '/') : "";
+                for (String arrKey : new String[]{"mixins", "client", "server"}) {
+                    if (cfgObj.has(arrKey) && cfgObj.get(arrKey).isJsonArray()) {
+                        for (JsonElement el : cfgObj.getAsJsonArray(arrKey)) {
+                            if (el.isJsonPrimitive()) {
+                                String rel = el.getAsString().replace('.', '/');
+                                declaredMixinInternals.add(pkg.isEmpty() ? rel : (pkg + "/" + rel));
                             }
                         }
                     }
-                } catch (Exception e) {
-                    LOGGER.warn("Failed to parse Mixin config {} in {}: {}", normCfg, srcJar.getFileName(), e.toString());
                 }
+            } catch (Exception e) {
+                LOGGER.warn("Failed to parse Mixin config {} in {}: {}", normCfg, srcJar.getFileName(), e.toString());
             }
         }
 

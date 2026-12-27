@@ -141,13 +141,27 @@ public final class PatchEngine {
                     for (MethodNode fmn : fOrig.methods) {
                         String sig = fmn.name + fmn.desc;
                         if (!vMethodSigs.contains(sig)) {
-                            vWork.methods.add(new MethodNode(Opcodes.ASM9, fmn.access, fmn.name, fmn.desc, fmn.signature, null));
+                            vWork.methods.add(cloneMethod(fmn, fmn.name));
                             addedStubSigs.add(sig);
                         }
                     }
                 }
 
-                coreModRunner.transformSrgClass(vWork);
+                // External mod METHOD coremods targeting methods already replaced/added by Forge in
+                // manifest.json will run against the real Forge ClassNode in srgForgeNodes below;
+                // skip them on unpatched vanilla bytecode so they never fail on vanilla/Forge diffs.
+                Set<String> skipExtMethodSigs = Collections.emptySet();
+                PatchManifest.ClassPatch manifestCp = manifest.classesByInter().get(mapper.mapClass(moj));
+                if (manifestCp != null && !manifestCp.methods().isEmpty()) {
+                    skipExtMethodSigs = new HashSet<>();
+                    for (PatchManifest.MethodEntry me : manifestCp.methods()) {
+                        if ("replace".equals(me.action()) || "add".equals(me.action())) {
+                            skipExtMethodSigs.add(me.srg() + me.descMoj());
+                        }
+                    }
+                }
+
+                coreModRunner.transformSrgClass(vWork, skipExtMethodSigs);
                 if (!addedStubSigs.isEmpty()) {
                     vWork.methods.removeIf(mn -> addedStubSigs.contains(mn.name + mn.desc));
                 }

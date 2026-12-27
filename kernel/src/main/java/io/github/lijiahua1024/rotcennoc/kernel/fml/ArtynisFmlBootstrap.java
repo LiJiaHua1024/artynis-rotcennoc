@@ -2,7 +2,12 @@ package io.github.lijiahua1024.rotcennoc.kernel.fml;
 
 import com.electronwill.nightconfig.core.Config;
 import cpw.mods.jarhandling.SecureJar;
+import cpw.mods.modlauncher.api.IEnvironment;
+import cpw.mods.modlauncher.api.ILaunchHandlerService;
+import cpw.mods.modlauncher.api.IModuleLayerManager;
 import cpw.mods.modlauncher.api.INameMappingService;
+import cpw.mods.modlauncher.api.TypesafeMap;
+import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
@@ -20,10 +25,12 @@ import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
 import net.minecraftforge.fml.loading.moddiscovery.ModFileParser;
 import net.minecraftforge.fml.loading.moddiscovery.ModInfo;
 import net.minecraftforge.fml.loading.moddiscovery.NightConfigWrapper;
+import net.minecraftforge.forgespi.Environment;
 import net.minecraftforge.forgespi.language.IConfigurable;
 import net.minecraftforge.forgespi.language.IModInfo;
 import net.minecraftforge.forgespi.locating.IModFile;
 import net.minecraftforge.forgespi.locating.IModProvider;
+import net.minecraftforge.forgespi.locating.ModFileFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -36,8 +43,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
@@ -50,6 +59,9 @@ public final class ArtynisFmlBootstrap {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-fml-bootstrap");
     private static volatile boolean earlyInitialized = false;
     private static volatile boolean finalized = false;
+    private static volatile boolean backgroundScanStarted = false;
+    private static volatile LoadingModList pendingScanModList;
+    private static volatile List<ModFile> pendingScanModFiles;
 
     public record EarlyFmlEnv(
             Dist dist,
@@ -89,6 +101,9 @@ public final class ArtynisFmlBootstrap {
 
         // Keep srgNameFunction null during PatchEngine coremod phase so ASMAPI.mapMethod/mapField return SRG names
         FMLLoader.initForArtynis(dist, gameDir, versionArgs, null, null);
+        if (Environment.get() == null) {
+            Environment.build(new ArtynisEnvironment(dist, gameDir));
+        }
 
         FMLPaths.loadAbsolutePaths(gameDir);
         FMLConfig.load();
@@ -188,9 +203,10 @@ public final class ArtynisFmlBootstrap {
         loadingModList.setBrokenFiles(brokenFiles != null ? brokenFiles : List.of());
         FMLLoader.setLoadingModListForArtynis(loadingModList);
 
-        BackgroundScanHandler scanHandler = new BackgroundScanHandler(orderedModFiles);
-        loadingModList.addForScanning(scanHandler);
-        FMLLoader.backgroundScanHandler = scanHandler;
+        // Defer BackgroundScanHandler thread submission until after Mixins.addConfiguration() completes
+        // in PreLaunch, preventing ConcurrentModificationException in Mixins.getUnvisitedCount().
+        pendingScanModList = loadingModList;
+        pendingScanModFiles = List.copyOf(orderedModFiles);
 
         finalized = true;
         List<String> modIds = sortedModInfos.stream().map(ModInfo::getModId).toList();
@@ -207,22 +223,37 @@ public final class ArtynisFmlBootstrap {
     ) {
         if (finalized) return;
         FMLLoader.setLoadingModListForArtynis(errorLoadingModList);
-        BackgroundScanHandler scanHandler = new BackgroundScanHandler(systemModFiles);
-        errorLoadingModList.addForScanning(scanHandler);
-        FMLLoader.backgroundScanHandler = scanHandler;
+        pendingScanModList = errorLoadingModList;
+        pendingScanModFiles = List.copyOf(systemModFiles);
         finalized = true;
         LOGGER.error("Finalized Artynis FML LoadingModList in ERROR state ({} early error(s))",
                 errorLoadingModList.getErrors().size());
     }
 
     /**
+     * Starts FML's BackgroundScanHandler strictly AFTER all external Mixin configurations and
+     * IMixinConnectors have been registered, avoiding concurrent iteration of Mixins' config map.
+     */
+    public static synchronized void startBackgroundScan() {
+        if (backgroundScanStarted || pendingScanModList == null || pendingScanModFiles == null) {
+            return;
+        }
+        BackgroundScanHandler scanHandler = new BackgroundScanHandler(pendingScanModFiles);
+        pendingScanModList.addForScanning(scanHandler);
+        FMLLoader.backgroundScanHandler = scanHandler;
+        backgroundScanStarted = true;
+    }
+
+    /**
      * Fallback initializer preserving Task 05's API when called directly without external mod discovery.
      */
     public static synchronized void initialize(SrgToIntermediaryMapper mapper, Path remappedForgeUniversalJar) {
-        if (finalized) return;
-        EarlyFmlEnv env = initEarlyEnvironment(remappedForgeUniversalJar);
-        activateRuntimeSrgMapping(mapper);
-        finalizeWithModFiles(List.of(env.mcModFile(), env.forgeModFile()), List.of());
+        if (!finalized) {
+            EarlyFmlEnv env = initEarlyEnvironment(remappedForgeUniversalJar);
+            activateRuntimeSrgMapping(mapper);
+            finalizeWithModFiles(List.of(env.mcModFile(), env.forgeModFile()), List.of());
+        }
+        startBackgroundScan();
     }
 
     private static ModFileInfo buildMinecraftModFileInfo(IModFile iModFile) {
@@ -288,6 +319,57 @@ public final class ArtynisFmlBootstrap {
         @Override
         public boolean isValid(IModFile modFile) {
             return true;
+        }
+    }
+
+    private static final class ArtynisEnvironment implements IEnvironment {
+        private final TypesafeMap properties = new TypesafeMap(IEnvironment.class);
+
+        ArtynisEnvironment(Dist dist, Path gameDir) {
+            ModFileFactory factory = ModFile::new;
+            properties.computeIfAbsent(Environment.Keys.DIST.get(), k -> dist);
+            properties.computeIfAbsent(Environment.Keys.MODFILEFACTORY.get(), k -> factory);
+            properties.computeIfAbsent(IEnvironment.Keys.GAMEDIR.get(), k -> gameDir);
+            properties.computeIfAbsent(IEnvironment.Keys.LAUNCHTARGET.get(),
+                    k -> dist == Dist.CLIENT ? "forgeclient" : "forgeserver");
+            properties.computeIfAbsent(IEnvironment.Keys.NAMING.get(), k -> "srg");
+            properties.computeIfAbsent(IEnvironment.Keys.VERSION.get(), k -> "1.20.1");
+            properties.computeIfAbsent(IEnvironment.Keys.MLSPEC_VERSION.get(), k -> "10.0");
+            properties.computeIfAbsent(IEnvironment.Keys.MLIMPL_VERSION.get(), k -> "10.0.9");
+            properties.computeIfAbsent(IEnvironment.Keys.SECURED_JARS_ENABLED.get(), k -> Boolean.TRUE);
+        }
+
+        @Override
+        public <T> Optional<T> getProperty(TypesafeMap.Key<T> key) {
+            return properties.get(key);
+        }
+
+        @Override
+        public <T> T computePropertyIfAbsent(
+                TypesafeMap.Key<T> key,
+                Function<? super TypesafeMap.Key<T>, ? extends T> valueFunction
+        ) {
+            return properties.computeIfAbsent(key, valueFunction);
+        }
+
+        @Override
+        public Optional<ILaunchPluginService> findLaunchPlugin(String name) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<ILaunchHandlerService> findLaunchHandler(String name) {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<IModuleLayerManager> findModuleLayerManager() {
+            return Optional.empty();
+        }
+
+        @Override
+        public Optional<BiFunction<INameMappingService.Domain, String, String>> findNameMapping(String targetMapping) {
+            return FMLLoader.getNameFunction(targetMapping);
         }
     }
 }

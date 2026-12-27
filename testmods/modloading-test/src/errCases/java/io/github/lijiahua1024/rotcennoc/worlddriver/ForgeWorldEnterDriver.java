@@ -87,6 +87,7 @@ public final class ForgeWorldEnterDriver {
                 initialGameTime = server.overworld().getGameTime();
                 serverStarted = true;
                 LOGGER.info("[FORGEWORLD] SERVER_READY dedicated={} initialGameTime={}", isDedicated, initialGameTime);
+                return;
             }
             if (!isDedicated && !clientEnteredWorld) {
                 return;

@@ -428,7 +428,7 @@ def classify_failure(lines: list[str], timed_out: bool, driver: dict | None) -> 
         return "BYTECODE_VERIFY_ERROR", detail
 
     # 4. Missing class / method / field / access (remapping gap, missing AT, unpatched Forge API/MC hook, or ModLauncher internal API)
-    if any(k in text for k in ("cpw.mods.modlauncher", "net.minecraftforge.fml.loading.FMLLoader", "SecureJar", "ModuleLayer", "TransformingClassLoader")):
+    if any(k in text for k in ("cpw.mods.modlauncher", "net.minecraftforge.fml.loading.FMLLoader", "net.minecraftforge.forgespi", "SecureJar", "ModuleLayer", "TransformingClassLoader")):
         if any(e in text for e in ("NoSuchMethodError", "NoSuchFieldError", "ClassNotFoundException", "NoClassDefFoundError", "NullPointerException", "ClassCastException", "IllegalStateException")):
             return "MODLAUNCHER_OR_FML_INTERNAL", detail
 
