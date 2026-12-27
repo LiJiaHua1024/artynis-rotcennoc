@@ -5,19 +5,22 @@ on:
     branches:
       - task/09
     paths:
-      - 'tools/probe_task09.py'
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/**'
       - 'tools/verify_task09_repros.py'
-      - 'testmods/fabric-d27-repro/**'
+      - 'tools/java/KernelMethodReverter.java'
+      - 'tools/probe_task09.py'
       - '.github/workflows/09-loading-fixes.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Which Task 09 job to run (probe, repros, c5-subset, all)'
+        description: 'Which Task 09 job to run (repros, probe, c5-subset, all)'
         type: choice
-        default: probe
+        default: repros
         options:
-          - probe
           - repros
+          - probe
           - c5-subset
           - all
       c5_groups:
@@ -35,7 +38,7 @@ concurrency:
 
 jobs:
   probe:
-    if: github.event_name == 'push' || inputs.mode == 'probe'
+    if: inputs.mode == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -81,8 +84,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  repro-d27-preflight:
-    if: github.event_name == 'push' || inputs.mode == 'repros'
+  repros:
+    if: github.event_name == 'push' || inputs.mode == 'repros' || inputs.mode == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -113,20 +116,20 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Verify D27 repro fails before fix (and passes on Vanilla Fabric)
+      - name: Verify Task 09 repros and single-fix reverts
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/verify_task09_repros.py --items d27 --expect-fail --out .cache/analysis/task09_d27_preflight.json
+          uv run --project tools python tools/verify_task09_repros.py --items d27 --verify-reverts --out .cache/analysis/task09_repros.json
 
-      - name: Upload D27 preflight report and logs
+      - name: Upload Task 09 repro report and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task09-d27-preflight
+          name: task09-repros
           path: |
-            .cache/analysis/task09_d27_preflight.json
-            .cache/analysis/t09_d27_*.json
+            .cache/analysis/task09_repros.json
+            .cache/analysis/t09_*.json
             .cache/logs/task09-repros/*.log
           if-no-files-found: warn
           retention-days: 7

@@ -4,6 +4,7 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -16,8 +17,15 @@ import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
+import net.minecraft.world.level.pathfinder.WalkNodeEvaluator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,6 +62,8 @@ public final class FabricD27ReproMod implements ModInitializer {
     private static final Map<String, Attribute> initAttributes = new LinkedHashMap<>();
     private static volatile boolean onInitCompleted = false;
     private static volatile boolean fluidRegistryTouchedInInit = false;
+    private static volatile String initWaterPathType = "";
+    private static volatile String initLavaPathType = "";
     private static volatile D27ReproMob spawnedMob;
     private static volatile boolean spawnAdded = false;
     private static volatile int ticksObserved = 0;
@@ -76,9 +86,6 @@ public final class FabricD27ReproMod implements ModInitializer {
             initAttributes.put(id, attr);
         }
 
-        // Also touch vanilla fluids during onInitialize (exercises IForgeFluid early path without FluidMixin)
-        fluidRegistryTouchedInInit = (Fluids.WATER != null && Fluids.LAVA != null && Fluids.EMPTY != null);
-
         REPRO_MOB = Registry.register(
                 BuiltInRegistries.ENTITY_TYPE,
                 new ResourceLocation(MOD_ID, "repro_mob"),
@@ -90,6 +97,23 @@ public final class FabricD27ReproMod implements ModInitializer {
         // On Forge-patched LivingEntity.createLivingAttributes(), Mob.createMobAttributes() reads
         // ForgeMod.SWIM_SPEED / NAMETAG_DISTANCE / ENTITY_GRAVITY / STEP_HEIGHT_ADDITION.
         FabricDefaultAttributeRegistry.register(REPRO_MOB, Mob.createMobAttributes());
+
+        // Also query fluid path types during onInitialize via vanilla WalkNodeEvaluator
+        // (exercises Forge's IForgeFluid#getBlockPathType -> Fluid#getFluidType() with FluidMixin deleted)
+        fluidRegistryTouchedInInit = (Fluids.WATER != null && Fluids.LAVA != null && Fluids.EMPTY != null);
+        BlockPathTypes waterPath = WalkNodeEvaluator.getBlockPathTypeStatic(
+                singleBlockGetter(Blocks.WATER.defaultBlockState(), Fluids.WATER.defaultFluidState()),
+                BlockPos.ZERO.mutable()
+        );
+        BlockPathTypes lavaPath = WalkNodeEvaluator.getBlockPathTypeStatic(
+                singleBlockGetter(Blocks.LAVA.defaultBlockState(), Fluids.LAVA.defaultFluidState()),
+                BlockPos.ZERO.mutable()
+        );
+        initWaterPathType = String.valueOf(waterPath);
+        initLavaPathType = String.valueOf(lavaPath);
+        LOGGER.info("[D27-REPRO] Early fluid path types in onInitialize(): water={}, lava={}",
+                initWaterPathType, initLavaPathType);
+
         onInitCompleted = true;
         LOGGER.info("[D27-REPRO] Registered mob {} and attributes successfully in onInitialize()", REPRO_MOB);
 
@@ -206,6 +230,8 @@ public final class FabricD27ReproMod implements ModInitializer {
                     + "  \"passed\": " + passed + ",\n"
                     + "  \"on_init_completed\": " + onInitCompleted + ",\n"
                     + "  \"fluid_registry_touched_in_init\": " + fluidRegistryTouchedInInit + ",\n"
+                    + "  \"init_water_path_type\": " + jsonStr(initWaterPathType) + ",\n"
+                    + "  \"init_lava_path_type\": " + jsonStr(initLavaPathType) + ",\n"
                     + "  \"spawn_added\": " + spawnAdded + ",\n"
                     + "  \"mob_alive\": " + (mob != null && mob.isAlive()) + ",\n"
                     + "  \"mob_tick_count\": " + (mob != null ? mob.tickCount : -1) + ",\n"
@@ -220,6 +246,35 @@ public final class FabricD27ReproMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("[D27-REPRO] Failed to write report to {}", OUT_PATH, e);
         }
+    }
+
+    private static BlockGetter singleBlockGetter(BlockState state, FluidState fluidState) {
+        return new BlockGetter() {
+            @Override
+            public BlockEntity getBlockEntity(BlockPos pos) {
+                return null;
+            }
+
+            @Override
+            public BlockState getBlockState(BlockPos pos) {
+                return pos.equals(BlockPos.ZERO) ? state : Blocks.AIR.defaultBlockState();
+            }
+
+            @Override
+            public FluidState getFluidState(BlockPos pos) {
+                return pos.equals(BlockPos.ZERO) ? fluidState : Fluids.EMPTY.defaultFluidState();
+            }
+
+            @Override
+            public int getHeight() {
+                return 256;
+            }
+
+            @Override
+            public int getMinBuildHeight() {
+                return 0;
+            }
+        };
     }
 
     private static String jsonStr(String s) {

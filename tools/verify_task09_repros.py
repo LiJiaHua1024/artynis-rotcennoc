@@ -1,7 +1,8 @@
 """Task 09 Repro & Revert Verifier (Items 1, 2, 4).
 
 Builds and runs the minimal Task 09 reproduction mods on Fabric + Artynis (and Vanilla Fabric
-baseline where applicable), supporting both normal verification and single-fix revert checks.
+baseline where applicable), supporting both normal verification and genuine bytecode-level
+single-fix revert checks (via tools/java/KernelMethodReverter.java).
 """
 
 from __future__ import annotations
@@ -16,11 +17,13 @@ import threading
 import time
 from pathlib import Path
 
+from dump_real_forge_classes import find_jar
 from env_utils import (
     default_low_priority,
     default_max_threads,
     gradlew_cmd,
     java17_exe,
+    javac17_exe,
     jdk17_env,
     jvm_thread_limit_args,
     run_subprocess,
@@ -31,6 +34,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
 OUT_ANALYSIS = CACHE / "analysis"
 OUT_LOGS = CACHE / "logs" / "task09-repros"
+REVERT_BUILD_DIR = CACHE / "tools-build" / "kernel-reverter"
+REVERT_JARS_DIR = CACHE / "t09-reverts"
 
 FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
 KERNEL_JAR = ROOT / "kernel" / "build" / "libs" / "artynis-rotcennoc-kernel-0.1.0.jar"
@@ -38,6 +43,43 @@ PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0
 
 D27_REPRO_DIR = ROOT / "testmods" / "fabric-d27-repro"
 D27_REPRO_JAR = D27_REPRO_DIR / "build" / "libs" / "fabric-d27-repro-0.1.0.jar"
+
+
+def ensure_reverter_compiled() -> tuple[Path, Path]:
+    asm_jar = find_jar(CACHE / "forge-client" / "libraries", "asm-9.*.jar")
+    classes_dir = REVERT_BUILD_DIR / "classes"
+    cls_file = classes_dir / "KernelMethodReverter.class"
+    src_file = ROOT / "tools" / "java" / "KernelMethodReverter.java"
+    if not cls_file.is_file() or cls_file.stat().st_mtime < src_file.stat().st_mtime:
+        if classes_dir.exists():
+            shutil.rmtree(classes_dir)
+        classes_dir.mkdir(parents=True, exist_ok=True)
+        run_subprocess(
+            [javac17_exe(), "-encoding", "UTF-8", "-cp", str(asm_jar), "-d", str(classes_dir), str(src_file)],
+            check=True,
+        )
+    return classes_dir, asm_jar
+
+
+def make_reverted_kernel_jar(tag: str, targets: list[str]) -> Path:
+    classes_dir, asm_jar = ensure_reverter_compiled()
+    REVERT_JARS_DIR.mkdir(parents=True, exist_ok=True)
+    dst = REVERT_JARS_DIR / f"kernel-reverted-{tag}.jar"
+    if dst.exists():
+        dst.unlink()
+    run_subprocess(
+        [
+            java17_exe(),
+            "-cp",
+            os.pathsep.join([str(classes_dir), str(asm_jar)]),
+            "KernelMethodReverter",
+            str(KERNEL_JAR),
+            str(dst),
+            *targets,
+        ],
+        check=True,
+    )
+    return dst
 
 
 def build_d27_repro(low_priority: bool) -> Path:
@@ -81,6 +123,7 @@ def run_fabric_server(
     run_dir: Path,
     mod_jars: list[Path],
     with_engine: bool,
+    kernel_jar_override: Path | None = None,
     extra_jvm_args: list[str],
     max_threads: int,
     timeout_s: int = 180,
@@ -92,7 +135,8 @@ def run_fabric_server(
     mods_dir.mkdir(exist_ok=True)
     shutil.copy2(FABRIC_API_JAR, mods_dir / FABRIC_API_JAR.name)
     if with_engine:
-        shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
+        kj = kernel_jar_override or KERNEL_JAR
+        shutil.copy2(kj, mods_dir / KERNEL_JAR.name)
         shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
     for mj in mod_jars:
         shutil.copy2(mj, mods_dir / mj.name)
@@ -160,12 +204,13 @@ def run_fabric_server(
 def check_d27(
     *,
     expect_engine_fail: bool,
+    verify_reverts: bool,
     max_threads: int,
     low_priority: bool,
 ) -> dict:
     jar = build_d27_repro(low_priority)
 
-    # 1. Vanilla Fabric baseline: MUST ALWAYS PASS (proves the repro mod itself is valid Fabric code)
+    # 1. Vanilla Fabric baseline: MUST ALWAYS PASS
     base_out = OUT_ANALYSIS / "t09_d27_baseline.json"
     if base_out.exists():
         base_out.unlink()
@@ -206,9 +251,54 @@ def check_d27(
             and eng_rec.get("init_forge_attr_count") == 6
             and eng_rec.get("runtime_forge_attr_count") == 6
             and bool(eng_rec.get("attribute_identity_preserved"))
+            and eng_rec.get("init_water_path_type") == "WATER"
+            and eng_rec.get("init_lava_path_type") == "LAVA"
         )
 
-    passed = base_ok and eng_ok
+    # 3. Single-fix revert check (strip preRegisterForgeBuiltInRegistries + preRegisterForgeFluidTypes)
+    revert_res: dict | None = None
+    revert_ok = True
+    if verify_reverts and not expect_engine_fail:
+        reverted_kernel = make_reverted_kernel_jar(
+            "d27",
+            [
+                "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisForgeBootstrap#preRegisterForgeBuiltInRegistries",
+                "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisForgeBootstrap#preRegisterForgeFluidTypes",
+            ],
+        )
+        rev_out = OUT_ANALYSIS / "t09_d27_reverted.json"
+        if rev_out.exists():
+            rev_out.unlink()
+        rc_r, to_r, ms_r, lines_r, log_r = run_fabric_server(
+            tag="d27_reverted_kernel",
+            run_dir=CACHE / "t09-d27-reverted",
+            mod_jars=[jar],
+            with_engine=True,
+            kernel_jar_override=reverted_kernel,
+            extra_jvm_args=[f"-Dartynis.d27.out={rev_out}"],
+            max_threads=max_threads,
+        )
+        rev_rec = json.loads(rev_out.read_text(encoding="utf-8")) if rev_out.exists() else None
+        rev_text = "\n".join(lines_r)
+        rev_hit_npe = (
+            "Registry Object not present: forge:swim_speed" in rev_text
+            or "Registry Object not present: minecraft:water" in rev_text
+        )
+        revert_ok = (not to_r) and (rc_r != 0 or not (rev_rec and rev_rec.get("passed"))) and rev_hit_npe
+        revert_res = {
+            "passed": revert_ok,
+            "exit": rc_r,
+            "elapsed_ms": ms_r,
+            "hit_expected_registry_npe": rev_hit_npe,
+            "record": rev_rec,
+            "log": str(log_r),
+        }
+        if not revert_ok:
+            print("[FAIL] D27 revert check did not fail as expected; tail:", flush=True)
+            for ln in lines_r[-50:]:
+                print("  [REV]  " + ln, flush=True)
+
+    passed = base_ok and eng_ok and revert_ok
     if not passed:
         if not base_ok:
             print("[FAIL] D27 vanilla baseline failed; tail:", flush=True)
@@ -232,6 +322,7 @@ def check_d27(
             "record": eng_rec,
             "log": str(log_e),
         },
+        "revert": revert_res,
     }
 
 
@@ -239,6 +330,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--items", default="d27", help="Comma-separated items (d27)")
     parser.add_argument("--expect-fail", action="store_true", help="Pre-fix repro mode: expect engine failure")
+    parser.add_argument("--verify-reverts", action="store_true", help="Verify reverting each single fix causes failure")
     parser.add_argument("--out", default="")
     parser.add_argument("--max-threads", type=int, default=default_max_threads())
     parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
@@ -251,6 +343,7 @@ def main() -> None:
     if "d27" in items:
         r = check_d27(
             expect_engine_fail=args.expect_fail,
+            verify_reverts=args.verify_reverts,
             max_threads=args.max_threads,
             low_priority=args.low_priority,
         )
@@ -258,7 +351,12 @@ def main() -> None:
         if not r["passed"]:
             all_passed = False
 
-    report = {"passed": all_passed, "expect_fail": args.expect_fail, "results": results}
+    report = {
+        "passed": all_passed,
+        "expect_fail": args.expect_fail,
+        "verify_reverts": args.verify_reverts,
+        "results": results,
+    }
     OUT_ANALYSIS.mkdir(parents=True, exist_ok=True)
     out_path = Path(args.out) if args.out else (OUT_ANALYSIS / "task09_repros.json")
     out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
