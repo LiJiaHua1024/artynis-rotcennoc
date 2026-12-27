@@ -112,10 +112,10 @@ public final class AccessTransformerApplier {
             // rank 1 = package-private (no flag)
         }
 
+        // Never narrow extensibility by adding ACC_FINAL onto a non-final vanilla class/member
+        // (Forge's sole +f AT is Ingredient#toNetwork, which Fabric API's CustomIngredientImpl overrides).
         if (finalDelta < 0) {
             out &= ~Opcodes.ACC_FINAL;
-        } else if (finalDelta > 0) {
-            out |= Opcodes.ACC_FINAL;
         }
         return out;
     }

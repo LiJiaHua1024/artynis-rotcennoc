@@ -21,11 +21,14 @@ JAVA_SRC = ROOT / "tools" / "java" / "ManifestGenerator.java"
 BUILD_DIR = CACHE / "tools-build" / "manifest-gen"
 
 
-def find_jar(root: Path, pattern: str) -> str:
-    hits = sorted(root.rglob(pattern))
-    if not hits:
-        raise FileNotFoundError(f"Missing jar matching {pattern} under {root}")
-    return str(hits[-1])
+def find_jar(roots: list[Path], pattern: str) -> str:
+    for root in roots:
+        if not root.exists():
+            continue
+        hits = sorted(root.rglob(pattern))
+        if hits:
+            return str(hits[-1])
+    raise FileNotFoundError(f"Missing jar matching {pattern} under {[str(r) for r in roots]}")
 
 
 def main() -> None:
@@ -37,14 +40,34 @@ def main() -> None:
     javac = javac17_exe()
     java = java17_exe()
 
-    forge_libs = CACHE / "forge-server" / "libraries"
+    search_roots = [
+        CACHE / "forge-client" / "libraries",
+        CACHE / "forge-server" / "libraries",
+        CACHE / "mc-client-libs",
+    ]
     cp_jars = [
-        find_jar(forge_libs, "asm-9.*.jar"),
-        find_jar(forge_libs, "asm-tree-9.*.jar"),
-        find_jar(forge_libs, "asm-commons-9.*.jar"),
-        find_jar(forge_libs, "asm-analysis-9.*.jar"),
-        find_jar(forge_libs, "asm-util-9.*.jar"),
-        find_jar(forge_libs, "gson-*.jar"),
+        find_jar(search_roots, "asm-9.*.jar"),
+        find_jar(search_roots, "asm-tree-9.*.jar"),
+        find_jar(search_roots, "asm-commons-9.*.jar"),
+        find_jar(search_roots, "asm-analysis-9.*.jar"),
+        find_jar(search_roots, "asm-util-9.*.jar"),
+        find_jar(search_roots, "gson-*.jar"),
+        find_jar(search_roots, "securejarhandler-*.jar"),
+        find_jar(search_roots, "modlauncher-*.jar"),
+        find_jar(search_roots, "forgespi-*.jar"),
+        find_jar(search_roots, "coremods-*.jar"),
+        find_jar(search_roots, "fmlloader-*.jar"),
+        find_jar(search_roots, "fmlcore-*.jar"),
+        find_jar(search_roots, "eventbus-*.jar"),
+        find_jar(search_roots, "mergetool-*-api.jar"),
+        find_jar(search_roots, "typetools-*.jar"),
+        find_jar(search_roots, "nashorn-core-*.jar"),
+        find_jar(search_roots, "commons-lang3-*.jar"),
+        find_jar(search_roots, "slf4j-api-*.jar"),
+        find_jar(search_roots, "log4j-api-*.jar"),
+        find_jar(search_roots, "log4j-core-*.jar"),
+        find_jar(search_roots, "logging-*.jar"),
+        find_jar(search_roots, "unsafe-*.jar"),
     ]
     cp = os.pathsep.join(cp_jars)
 

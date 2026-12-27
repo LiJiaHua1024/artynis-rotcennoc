@@ -1,8 +1,31 @@
 apply plugin: 'fabric-loom'
 
+repositories {
+    maven {
+        name = 'MinecraftForge'
+        url = 'https://maven.minecraftforge.net/'
+    }
+}
+
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
     mappings loom.officialMojangMappings()
     modImplementation "net.fabricmc:fabric-loader:${loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${fabric_api_version}"
+
+    // Forge runtime libraries are added to KnotClassLoader at runtime from .cache/forge-client/libraries/
+    compileOnly("cpw.mods:modlauncher:10.0.9") { transitive = false }
+    compileOnly("cpw.mods:securejarhandler:2.1.10") { transitive = false }
+    compileOnly("net.minecraftforge:forgespi:7.0.1") { transitive = false }
+    compileOnly("net.minecraftforge:coremods:5.2.4") { transitive = false }
+    compileOnly("net.minecraftforge:eventbus:6.2.33") { transitive = false }
+    compileOnly("net.minecraftforge:fmlcore:${minecraft_version}-${forge_version}") { transitive = false }
+    compileOnly("net.minecraftforge:fmlloader:${minecraft_version}-${forge_version}") { transitive = false }
+    compileOnly("net.minecraftforge:javafmllanguage:${minecraft_version}-${forge_version}") { transitive = false }
+    compileOnly("net.minecraftforge:mclanguage:${minecraft_version}-${forge_version}") { transitive = false }
+    compileOnly("net.minecraftforge:mergetool:1.1.5:api") { transitive = false }
+    compileOnly("org.openjdk.nashorn:nashorn-core:15.4") { transitive = false }
+    compileOnly("com.electronwill.night-config:core:3.6.4") { transitive = false }
+    compileOnly("com.electronwill.night-config:toml:3.6.4") { transitive = false }
+    compileOnly("org.apache.maven:maven-artifact:3.8.5") { transitive = false }
 }

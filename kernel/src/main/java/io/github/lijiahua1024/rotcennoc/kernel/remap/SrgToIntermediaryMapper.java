@@ -25,6 +25,9 @@ public final class SrgToIntermediaryMapper {
     private final Map<String, String> obfToMoj = new HashMap<>();
     private final Map<String, String> obfToInter = new HashMap<>();
     private final Map<String, String> mojToInter = new HashMap<>();
+    private final Map<String, String> interToMoj = new HashMap<>();
+    private final Map<String, String> uniqueSrgFieldToInter = new HashMap<>();
+    private final Map<String, String> uniqueSrgMethodToInter = new HashMap<>();
     private final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
     private final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
     private final Map<String, Map<String, String>> obfMethodToSrg = new HashMap<>();
@@ -113,7 +116,10 @@ public final class SrgToIntermediaryMapper {
     private void buildBridge() {
         for (Map.Entry<String, String> e : obfToMoj.entrySet()) {
             String inter = obfToInter.get(e.getKey());
-            if (inter != null) mojToInter.put(e.getValue(), inter);
+            if (inter != null) {
+                mojToInter.put(e.getValue(), inter);
+                interToMoj.put(inter, e.getValue());
+            }
         }
         Remapper obfToMojRemapper = new Remapper() {
             @Override public String map(String internalName) { return obfToMoj.getOrDefault(internalName, internalName); }
@@ -132,7 +138,11 @@ public final class SrgToIntermediaryMapper {
             Map<String, String> srgF = obfFieldToSrg.getOrDefault(obf, Collections.emptyMap());
             Map<String, String> dst = mojSrgFieldToInter.computeIfAbsent(moj, k -> new HashMap<>());
             for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
-                dst.put(srgF.getOrDefault(fe.getKey(), fe.getKey()), fe.getValue());
+                String srg = srgF.getOrDefault(fe.getKey(), fe.getKey());
+                dst.put(srg, fe.getValue());
+                if (srg.startsWith("f_")) {
+                    uniqueSrgFieldToInter.putIfAbsent(srg, fe.getValue());
+                }
             }
         }
         for (Map.Entry<String, Map<String, String>> ce : obfMethodToSrg.entrySet()) {
@@ -161,6 +171,9 @@ public final class SrgToIntermediaryMapper {
                 String srgName = srgM.getOrDefault(obfKey, obfName);
                 String mojDesc = obfToMojRemapper.mapMethodDesc(obfDesc);
                 dst.put(srgName + mojDesc, me.getValue());
+                if (srgName.startsWith("m_")) {
+                    uniqueSrgMethodToInter.putIfAbsent(srgName, me.getValue());
+                }
             }
         }
     }
@@ -193,10 +206,43 @@ public final class SrgToIntermediaryMapper {
         while (dollar > 0) {
             String outer = moj.substring(0, dollar);
             String mappedOuter = mojToInter.get(outer);
-            if (mappedOuter != null) return mappedOuter + moj.substring(dollar);
+            if (mappedOuter != null) {
+                String suffix = moj.substring(dollar);
+                String candidate = mappedOuter + suffix;
+                if (interToMoj.containsKey(candidate)) {
+                    return mappedOuter + "$artynisForge" + suffix;
+                }
+                return candidate;
+            }
             dollar = moj.lastIndexOf('$', dollar - 1);
         }
         return moj;
+    }
+
+    public String interToMoj(String inter) {
+        if (inter == null) return null;
+        String direct = interToMoj.get(inter);
+        if (direct != null) return direct;
+        int dollar = inter.lastIndexOf('$');
+        while (dollar > 0) {
+            String outer = inter.substring(0, dollar);
+            String mappedOuter = interToMoj.get(outer);
+            if (mappedOuter != null) return mappedOuter + inter.substring(dollar);
+            dollar = inter.lastIndexOf('$', dollar - 1);
+        }
+        return inter;
+    }
+
+    public String remapUniqueSrgField(String srgField) {
+        return uniqueSrgFieldToInter.getOrDefault(srgField, srgField);
+    }
+
+    public String remapUniqueSrgMethod(String srgMethod) {
+        return uniqueSrgMethodToInter.getOrDefault(srgMethod, srgMethod);
+    }
+
+    public Set<String> allKnownMojClasses() {
+        return Collections.unmodifiableSet(mojToInter.keySet());
     }
 
     public String mapMethodName(String mojOwner, String srgName, String mojDesc) {

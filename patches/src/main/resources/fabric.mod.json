@@ -7,6 +7,9 @@
   "authors": ["LiJiaHua1024"],
   "license": "LGPL-2.1-only",
   "environment": "*",
+  "mixins": [
+    "artynis_rotcennoc_patches.mixins.json"
+  ],
   "depends": {
     "artynis_rotcennoc": "*"
   }

@@ -11,5 +11,7 @@ public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
     public void onPreLaunch() {
         ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
         ArtynisPatchInstaller.runOptionalBytecodeVerification();
+        ArtynisPatchInstaller.runOptionalCrossRefVerification();
+        ArtynisPatchInstaller.initializeFml();
     }
 }

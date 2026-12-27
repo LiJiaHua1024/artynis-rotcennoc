@@ -1,11 +1,27 @@
 import com.google.gson.*;
+import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
+import net.minecraftforge.coremod.CoreMod;
+import net.minecraftforge.coremod.CoreModTracker;
+import net.minecraftforge.coremod.api.ASMAPI;
+import net.minecraftforge.eventbus.EventAccessTransformer;
+import net.minecraftforge.fml.common.asm.CapabilityTokenSubclass;
+import net.minecraftforge.fml.common.asm.ObjectHolderDefinalize;
+import net.minecraftforge.fml.common.asm.RuntimeEnumExtender;
+import net.minecraftforge.forgespi.coremod.ICoreModFile;
 import org.objectweb.asm.*;
 import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.*;
 import org.objectweb.asm.tree.analysis.*;
+import org.openjdk.nashorn.api.scripting.JSObject;
+import org.openjdk.nashorn.api.scripting.NashornScriptEngineFactory;
 
+import javax.script.Bindings;
+import javax.script.ScriptEngine;
 import java.io.*;
+import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
@@ -28,6 +44,8 @@ public final class ManifestGenerator {
     static final Path VANILLA_SRG_SERVER_JAR = CACHE.resolve("forge-server/libraries/net/minecraft/server/1.20.1-20230612.114412/server-1.20.1-20230612.114412-srg.jar");
     static final Path FORGE_PATCHED_JAR = CACHE.resolve("forge-client/libraries/net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-client.jar");
     static final Path FORGE_USERDEV_JAR = CACHE.resolve("downloads/forge-1.20.1-47.4.32-userdev.jar");
+    static final Path FORGE_UNIVERSAL_JAR = CACHE.resolve("downloads/forge-1.20.1-47.4.32-universal.jar");
+    static final Path EVENTBUS_JAR = CACHE.resolve("forge-client/libraries/net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar");
     static final Path MODRINTH_MANIFEST = CACHE.resolve("modrinth_top100.json");
 
     static final Path OUT_MANIFEST = ROOT.resolve("patches/manifest.json");
@@ -249,13 +267,18 @@ public final class ManifestGenerator {
             if (moj == null) return null;
             String direct = mojToInter.get(moj);
             if (direct != null) return direct;
-            // Handle Forge-added inner classes whose outer class is mapped (e.g. Util$3 -> class_156$3)
+            // Handle Forge-added inner classes whose outer class is mapped (avoid collision with existing vanilla Intermediary inner classes like Util$3/Util$4 -> class_156$3/class_156$4)
             int dollar = moj.lastIndexOf('$');
             while (dollar > 0) {
                 String outer = moj.substring(0, dollar);
                 String mappedOuter = mojToInter.get(outer);
                 if (mappedOuter != null) {
-                    return mappedOuter + moj.substring(dollar);
+                    String suffix = moj.substring(dollar);
+                    String candidate = mappedOuter + suffix;
+                    if (interToMoj.containsKey(candidate)) {
+                        return mappedOuter + "$artynisForge" + suffix;
+                    }
+                    return candidate;
                 }
                 dollar = moj.lastIndexOf('$', dollar - 1);
             }
@@ -376,6 +399,8 @@ public final class ManifestGenerator {
         final String kind; // normal, init, clinit, synthetic
         final boolean isAdded; // true -> Forge added method; false -> modified vanilla method
         final LinkedHashSet<String> hunkIds = new LinkedHashSet<>();
+        final LinkedHashSet<String> coremodIds = new LinkedHashSet<>();
+        String source = "patch"; // "patch", "coremod", "patch+coremod"
         String action; // "replace", "add", "conflict"
         int vanillaReturnCount = -1;
         int forgeReturnCount = -1;
@@ -439,10 +464,24 @@ public final class ManifestGenerator {
         final Map<String, FieldRecord> changedFields = new LinkedHashMap<>(); // srgName -> rec
         final Map<String, MethodRecord> methods = new LinkedHashMap<>(); // srgName+mojDesc -> rec
         final LinkedHashSet<String> removedVanillaMethodsForChangedFields = new LinkedHashSet<>();
+        final Map<String, WidenedMemberRecord> widenedMethods = new LinkedHashMap<>();
+        final Map<String, WidenedMemberRecord> widenedFields = new LinkedHashMap<>();
 
         ClassRecord(String moj, String inter) {
             this.moj = moj;
             this.inter = inter;
+        }
+    }
+
+    static final class WidenedMemberRecord {
+        final String srg;
+        final String inter;
+        final String descMoj;
+        final String descInter;
+        final int forgeAccess;
+
+        WidenedMemberRecord(String srg, String inter, String descMoj, String descInter, int forgeAccess) {
+            this.srg = srg; this.inter = inter; this.descMoj = descMoj; this.descInter = descInter; this.forgeAccess = forgeAccess;
         }
     }
 
@@ -626,6 +665,57 @@ public final class ManifestGenerator {
         final Map<String, ClassRecord> classes = new LinkedHashMap<>();
         final Map<String, MethodRecord> modifiedVanillaMethodsByInter = new LinkedHashMap<>();
         final List<AtRecord> accessTransformers = new ArrayList<>();
+        // D17 launch-time transforms dynamically discovered from Forge jars
+        final List<CoreModManifestRecord> coremods = new ArrayList<>();
+        final List<EnumExtenderManifestRecord> runtimeEnumExtenders = new ArrayList<>();
+        final List<ObjectHolderManifestRecord> objectHolderDefinalizes = new ArrayList<>();
+        final List<CapabilityTokenManifestRecord> capabilityTokenSubclasses = new ArrayList<>();
+        final List<String> eventAccessTransformerClasses = new ArrayList<>();
+        final List<String> eventSubclassTransformerClasses = new ArrayList<>();
+        final Map<String, ClassNode> postCoreModForgeSrgNodes = new HashMap<>();
+        final Map<String, ClassNode> postCoreModVanillaSrgNodes = new HashMap<>();
+    }
+
+    static final class CoreModTargetRecord {
+        final String moj;
+        final String inter;
+        final boolean presentInMc;
+        final LinkedHashSet<String> methods = new LinkedHashSet<>();
+        CoreModTargetRecord(String moj, String inter, boolean presentInMc) {
+            this.moj = moj; this.inter = inter; this.presentInMc = presentInMc;
+        }
+    }
+
+    static final class CoreModManifestRecord {
+        final String id;
+        final String script;
+        final List<CoreModTargetRecord> targets = new ArrayList<>();
+        CoreModManifestRecord(String id, String script) { this.id = id; this.script = script; }
+    }
+
+    static final class EnumExtenderManifestRecord {
+        final String moj;
+        final String inter;
+        final List<String> createMethods;
+        EnumExtenderManifestRecord(String moj, String inter, List<String> createMethods) {
+            this.moj = moj; this.inter = inter; this.createMethods = createMethods;
+        }
+    }
+
+    static final class ObjectHolderManifestRecord {
+        final String moj;
+        final String inter;
+        final String scope; // "vanilla" or "forge"
+        final int fieldCount;
+        ObjectHolderManifestRecord(String moj, String inter, String scope, int fieldCount) {
+            this.moj = moj; this.inter = inter; this.scope = scope; this.fieldCount = fieldCount;
+        }
+    }
+
+    static final class CapabilityTokenManifestRecord {
+        final String moj;
+        final String inter;
+        CapabilityTokenManifestRecord(String moj, String inter) { this.moj = moj; this.inter = inter; }
     }
 
     static ExtractionData extractAll(
@@ -903,18 +993,19 @@ public final class ManifestGenerator {
                             chosen.sort(Comparator.comparingInt(MethodSpan::spanSize));
                             int bestSpan = chosen.get(0).spanSize();
                             for (MethodSpan sp : chosen) {
-                                if (sp.spanSize() <= bestSpan || "<init>".equals(sp.mn.name) || "<clinit>".equals(sp.mn.name)) {
-                                    if (sp.lines.contains(ln) || sp.spanSize() == bestSpan) {
-                                        if (!vanillaNodes.containsKey(sp.mojClass)) {
-                                            // Inside Forge-added class
-                                            AddedClassRecord acr = data.addedClasses.get(sp.mojClass);
-                                            if (acr != null) {
-                                                acr.hunkIds.add(hr.id);
-                                                hr.owners.add(new HunkOwner("added_class", acr.inter, sp.mojClass));
-                                            }
-                                        } else {
-                                            matchedMethodKeys.add(sp.mojClass + "#" + sp.mn.name + sp.mn.desc);
+                                // Include ALL exact line-table matches so a 1-line lambda never shadows its enclosing method
+                                boolean keep = !exact.isEmpty() || sp.spanSize() <= bestSpan
+                                        || "<init>".equals(sp.mn.name) || "<clinit>".equals(sp.mn.name);
+                                if (keep) {
+                                    if (!vanillaNodes.containsKey(sp.mojClass)) {
+                                        // Inside Forge-added class
+                                        AddedClassRecord acr = data.addedClasses.get(sp.mojClass);
+                                        if (acr != null) {
+                                            acr.hunkIds.add(hr.id);
+                                            hr.owners.add(new HunkOwner("added_class", acr.inter, sp.mojClass));
                                         }
+                                    } else {
+                                        matchedMethodKeys.add(sp.mojClass + "#" + sp.mn.name + sp.mn.desc);
                                     }
                                 }
                             }
@@ -1248,10 +1339,139 @@ public final class ManifestGenerator {
                                     new FieldRecord(cls, crFinal.inter, ffn.name, fInterName, null, ffn.desc, fInterDesc, ffn.access, true));
                         }
                     }
+
+                    // G5: Safety net — any vanilla method whose Forge bytecode introduces a net/minecraftforge/
+                    // reference not present in vanilla MUST be included as a modified vanilla method.
+                    if (!(isAnonymousClassName(cls) && !Objects.equals(vcn.superName, fcn.superName))) {
+                        for (MethodNode fmn : fcn.methods) {
+                            if (fmn.name.startsWith("lambda$") || fmn.name.startsWith("access$")) continue;
+                            MethodNode vmn = findMethod(vcn, fmn.name, fmn.desc);
+                            if (vmn == null) continue;
+                            if (!methodIntroducesForgeRefs(vmn, fmn)) continue;
+                            String sig = fmn.name + fmn.desc;
+                            ClassRecord cr5 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                            MethodRecord mr = cr5.methods.computeIfAbsent(sig, s -> {
+                                String iName = srgToInter.mapMethodName(cls, fmn.name, fmn.desc);
+                                String iDesc = srgToInter.mapMethodDesc(fmn.desc);
+                                MethodRecord r = new MethodRecord(cls, cr5.inter, fmn.name, iName, fmn.desc, iDesc, methodKind(fmn), false);
+                                r.vanillaReturnCount = countReturnInsns(vmn);
+                                r.forgeReturnCount = countReturnInsns(fmn);
+                                return r;
+                            });
+                            data.modifiedVanillaMethodsByInter.putIfAbsent(mr.interKey(), mr);
+                        }
+
+                        // G6: Record all patch-level method and field access widenings (e.g. record canonical ctors,
+                        // protected->public methods widened directly in .java.patch rather than accesstransformer.cfg).
+                        for (MethodNode fmn : fcn.methods) {
+                            MethodNode vmn = findMethod(vcn, fmn.name, fmn.desc);
+                            if (vmn == null) continue;
+                            if (isAccessWidened(vmn.access, fmn.access)) {
+                                ClassRecord cr6 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                String iName = srgToInter.mapMethodName(cls, fmn.name, fmn.desc);
+                                String iDesc = srgToInter.mapMethodDesc(fmn.desc);
+                                cr6.widenedMethods.putIfAbsent(fmn.name + fmn.desc,
+                                        new WidenedMemberRecord(fmn.name, iName, fmn.desc, iDesc, fmn.access));
+                            }
+                        }
+                        Map<String, FieldNode> vfByNameDesc = new HashMap<>();
+                        for (FieldNode vfn : vcn.fields) vfByNameDesc.put(vfn.name + ":" + vfn.desc, vfn);
+                        for (FieldNode ffn : fcn.fields) {
+                            FieldNode vfn = vfByNameDesc.get(ffn.name + ":" + ffn.desc);
+                            if (vfn == null) continue;
+                            if (isAccessWidened(vfn.access, ffn.access)) {
+                                ClassRecord cr6 = data.classes.computeIfAbsent(cls, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                String iName = srgToInter.mapFieldName(cls, ffn.name, ffn.desc);
+                                String iDesc = srgToInter.mapDesc(ffn.desc);
+                                cr6.widenedFields.putIfAbsent(ffn.name + ":" + ffn.desc,
+                                        new WidenedMemberRecord(ffn.name, iName, ffn.desc, iDesc, ffn.access));
+                            }
+                        }
+                    }
+                }
+
+                // G4b: Cross-class synthetic helper closure within the patch family (e.g. inner class calling
+                // outer class synthetic access$100 bridge method added by Forge, like WorldSelectionList#access$100).
+                Set<String> familySet = new HashSet<>(family);
+                boolean addedCrossSynth = true;
+                while (addedCrossSynth) {
+                    addedCrossSynth = false;
+                    for (String cls : family) {
+                        ClassRecord cr = data.classes.get(cls);
+                        ClassNode fcn = forgeNodes.get(cls);
+                        if (cr == null || fcn == null || cr.methods.isEmpty()) continue;
+                        List<MethodRecord> snapshot = new ArrayList<>(cr.methods.values());
+                        for (MethodRecord mr : snapshot) {
+                            MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                            if (fmn == null || fmn.instructions == null) continue;
+                            for (AbstractInsnNode insn = fmn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                                String refOwner = null, refName = null, refDesc = null;
+                                if (insn instanceof MethodInsnNode mi && !mi.owner.equals(cls) && familySet.contains(mi.owner)) {
+                                    refOwner = mi.owner; refName = mi.name; refDesc = mi.desc;
+                                } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                                    for (Object arg : indy.bsmArgs) {
+                                        if (arg instanceof Handle h && !h.getOwner().equals(cls) && familySet.contains(h.getOwner())) {
+                                            refOwner = h.getOwner(); refName = h.getName(); refDesc = h.getDesc();
+                                            break;
+                                        }
+                                    }
+                                }
+                                if (refOwner == null) continue;
+                                ClassNode targetVcn = vanillaNodes.get(refOwner);
+                                ClassNode targetFcn = forgeNodes.get(refOwner);
+                                if (targetVcn == null || targetFcn == null) continue;
+                                if (isAnonymousClassName(refOwner) && !Objects.equals(targetVcn.superName, targetFcn.superName)) continue;
+                                if (findMethod(targetVcn, refName, refDesc) != null) continue;
+                                MethodNode targetFmn = findMethod(targetFcn, refName, refDesc);
+                                if (targetFmn == null) continue;
+                                String targetSig = refName + refDesc;
+                                ClassRecord targetCr = data.classes.computeIfAbsent(refOwner, c -> new ClassRecord(c, mappings.mapClass(c)));
+                                if (!targetCr.methods.containsKey(targetSig)) {
+                                    String iName = srgToInter.mapMethodName(refOwner, refName, refDesc);
+                                    String iDesc = srgToInter.mapMethodDesc(refDesc);
+                                    targetCr.methods.put(targetSig,
+                                            new MethodRecord(refOwner, targetCr.inter, refName, iName, refDesc, iDesc, methodKind(targetFmn), true));
+                                    addedCrossSynth = true;
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         return data;
+    }
+
+    static boolean isAccessWidened(int vanillaAccess, int forgeAccess) {
+        if ((forgeAccess & Opcodes.ACC_PUBLIC) != 0 && (vanillaAccess & Opcodes.ACC_PUBLIC) == 0) return true;
+        if ((forgeAccess & Opcodes.ACC_PROTECTED) != 0 && (vanillaAccess & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED)) == 0) return true;
+        if ((forgeAccess & (Opcodes.ACC_PUBLIC | Opcodes.ACC_PROTECTED | Opcodes.ACC_PRIVATE)) == 0
+                && (vanillaAccess & Opcodes.ACC_PRIVATE) != 0) return true;
+        if ((forgeAccess & Opcodes.ACC_FINAL) == 0 && (vanillaAccess & Opcodes.ACC_FINAL) != 0) return true;
+        return false;
+    }
+
+    static boolean methodIntroducesForgeRefs(MethodNode vmn, MethodNode fmn) {
+        if (fmn.instructions == null) return false;
+        Set<String> fRefs = collectForgeInsnRefs(fmn);
+        if (fRefs.isEmpty()) return false;
+        fRefs.removeAll(collectForgeInsnRefs(vmn));
+        return !fRefs.isEmpty();
+    }
+
+    static Set<String> collectForgeInsnRefs(MethodNode mn) {
+        Set<String> out = new HashSet<>();
+        if (mn == null || mn.instructions == null) return out;
+        for (AbstractInsnNode n = mn.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (n instanceof MethodInsnNode m && m.owner.startsWith("net/minecraftforge/")) {
+                out.add("M:" + m.owner + "#" + m.name + m.desc);
+            } else if (n instanceof FieldInsnNode f && f.owner.startsWith("net/minecraftforge/")) {
+                out.add("F:" + f.owner + "." + f.name + ":" + f.desc);
+            } else if (n instanceof TypeInsnNode t && t.desc.startsWith("net/minecraftforge/")) {
+                out.add("T:" + t.desc);
+            }
+        }
+        return out;
     }
 
     static boolean isParamRenameOnlyHunk(List<String> deleted, List<String> added) {
@@ -1273,6 +1493,24 @@ public final class ManifestGenerator {
             }
         }
         return false;
+    }
+
+    static String findReferencedMethod(MethodNode mn, Set<String> targetMojSigs) {
+        if (mn == null || mn.instructions == null || targetMojSigs.isEmpty()) return null;
+        for (AbstractInsnNode i = mn.instructions.getFirst(); i != null; i = i.getNext()) {
+            if (i instanceof MethodInsnNode mi) {
+                String key = mi.owner + "#" + mi.name + mi.desc;
+                if (targetMojSigs.contains(key)) return key;
+            } else if (i instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                for (Object arg : indy.bsmArgs) {
+                    if (arg instanceof Handle h) {
+                        String key = h.getOwner() + "#" + h.getName() + h.getDesc();
+                        if (targetMojSigs.contains(key)) return key;
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     static boolean methodReferencesAnySameClassMethod(MethodNode mn, String owner, Set<String> targetSigs) {
@@ -2253,6 +2491,7 @@ public final class ManifestGenerator {
             Map<String, MethodRecord> modMethodsByInter,
             Map<String, ClassNode> vanillaInterClasses,
             Map<String, ClassNode> forgeInterClasses,
+            Map<String, ClassNode> coreModVanillaInterClasses,
             List<OverlapRow> rows, Set<String> seenMixinKeys
     ) throws IOException {
         Map<String, byte[]> entries = new HashMap<>();
@@ -2277,13 +2516,13 @@ public final class ManifestGenerator {
                 String cfgName = el.isJsonPrimitive() ? el.getAsString()
                         : (el.isJsonObject() && el.getAsJsonObject().has("config") ? el.getAsJsonObject().get("config").getAsString() : null);
                 if (cfgName == null || !entries.containsKey(cfgName)) continue;
-                parseMixinConfig(entries, cfgName, topModSlug, isRenderMod, modMethodsByInter, vanillaInterClasses, forgeInterClasses, rows, seenMixinKeys);
+                parseMixinConfig(entries, cfgName, topModSlug, isRenderMod, modMethodsByInter, vanillaInterClasses, forgeInterClasses, coreModVanillaInterClasses, rows, seenMixinKeys);
             }
         }
         for (Map.Entry<String, byte[]> e : entries.entrySet()) {
             if (e.getKey().startsWith("META-INF/jars/") && e.getKey().endsWith(".jar")) {
                 scanModJarBytes(e.getValue(), topModSlug, isRenderMod, isFabricApiRoot, fabricApiSubModIds,
-                        modMethodsByInter, vanillaInterClasses, forgeInterClasses, rows, seenMixinKeys);
+                        modMethodsByInter, vanillaInterClasses, forgeInterClasses, coreModVanillaInterClasses, rows, seenMixinKeys);
             }
         }
     }
@@ -2292,6 +2531,7 @@ public final class ManifestGenerator {
             Map<String, byte[]> entries, String cfgName, String topModSlug, boolean isRenderMod,
             Map<String, MethodRecord> modMethodsByInter,
             Map<String, ClassNode> vanillaInterClasses, Map<String, ClassNode> forgeInterClasses,
+            Map<String, ClassNode> coreModVanillaInterClasses,
             List<OverlapRow> rows, Set<String> seenMixinKeys
     ) {
         JsonObject cfg;
@@ -2310,7 +2550,7 @@ public final class ManifestGenerator {
                 String clsInternal = (pkg.isEmpty() ? "" : pkg + "/") + el.getAsString().replace('.', '/');
                 byte[] clsBytes = entries.get(clsInternal + ".class");
                 if (clsBytes == null) continue;
-                analyzeMixinClass(clsBytes, clsInternal, refmap, topModSlug, isRenderMod, modMethodsByInter, vanillaInterClasses, forgeInterClasses, rows, seenMixinKeys);
+                analyzeMixinClass(clsBytes, clsInternal, refmap, topModSlug, isRenderMod, modMethodsByInter, vanillaInterClasses, forgeInterClasses, coreModVanillaInterClasses, rows, seenMixinKeys);
             }
         }
     }
@@ -2319,6 +2559,7 @@ public final class ManifestGenerator {
             byte[] clsBytes, String mixinClass, Refmap refmap, String topModSlug, boolean isRenderMod,
             Map<String, MethodRecord> modMethodsByInter,
             Map<String, ClassNode> vanillaInterClasses, Map<String, ClassNode> forgeInterClasses,
+            Map<String, ClassNode> coreModVanillaInterClasses,
             List<OverlapRow> rows, Set<String> seenMixinKeys
     ) {
         ClassNode cn = readClassNode(clsBytes);
@@ -2368,7 +2609,8 @@ public final class ManifestGenerator {
                 for (String targetClass : targetClasses) {
                     ClassNode vcn = vanillaInterClasses.get(targetClass);
                     ClassNode fcn = forgeInterClasses.get(targetClass);
-                    if (vcn == null || fcn == null) continue;
+                    ClassNode cmVcn = coreModVanillaInterClasses.get(targetClass);
+                    if (vcn == null || (fcn == null && cmVcn == null)) continue;
                     for (String sel : rawMethods) {
                         boolean isWildcard = "*".equals(sel) || (sel != null && sel.endsWith("*"));
                         Integer reqVal = (Integer) getAnnValue(an, "require");
@@ -2377,7 +2619,8 @@ public final class ManifestGenerator {
                             String mKey = targetClass + "#" + vmn.name + vmn.desc;
                             MethodRecord mr = modMethodsByInter.get(mKey);
                             if (mr == null) continue;
-                            MethodNode fmn = findMethod(fcn, vmn.name, vmn.desc);
+                            ClassNode effectiveTargetCn = ("coremod".equals(mr.source) && cmVcn != null) ? cmVcn : (fcn != null ? fcn : cmVcn);
+                            MethodNode fmn = findMethod(effectiveTargetCn, vmn.name, vmn.desc);
                             String dedupKey = topModSlug + "|" + mixinClass + "#" + mn.name + mn.desc + "|" + annType + "|" + mKey;
                             if (!seenMixinKeys.add(dedupKey)) continue;
 
@@ -2414,6 +2657,349 @@ public final class ManifestGenerator {
         }
     }
 
+    // ==================== STEP 1B: D17 LAUNCH-TIME TRANSFORMS (COREMODS + FML PLUGINS) ====================
+
+    static boolean methodInsnsEqual(MethodNode a, MethodNode b) {
+        List<AbstractInsnNode> al = realInsns(a.instructions);
+        List<AbstractInsnNode> bl = realInsns(b.instructions);
+        if (al.size() != bl.size()) return false;
+        for (int i = 0; i < al.size(); i++) {
+            AbstractInsnNode ia = al.get(i), ib = bl.get(i);
+            if (ia.getOpcode() != ib.getOpcode() || ia.getType() != ib.getType()) return false;
+            if (ia instanceof MethodInsnNode ma && ib instanceof MethodInsnNode mb) {
+                if (!ma.owner.equals(mb.owner) || !ma.name.equals(mb.name) || !ma.desc.equals(mb.desc) || ma.itf != mb.itf) return false;
+            } else if (ia instanceof FieldInsnNode fa && ib instanceof FieldInsnNode fb) {
+                if (!fa.owner.equals(fb.owner) || !fa.name.equals(fb.name) || !fa.desc.equals(fb.desc)) return false;
+            } else if (ia instanceof TypeInsnNode ta && ib instanceof TypeInsnNode tb) {
+                if (!ta.desc.equals(tb.desc)) return false;
+            } else if (ia instanceof LdcInsnNode la && ib instanceof LdcInsnNode lb) {
+                if (!Objects.equals(la.cst, lb.cst)) return false;
+            }
+        }
+        return true;
+    }
+
+    static List<AbstractInsnNode> realInsns(InsnList list) {
+        List<AbstractInsnNode> out = new ArrayList<>();
+        if (list == null) return out;
+        for (AbstractInsnNode n = list.getFirst(); n != null; n = n.getNext()) {
+            if (n.getOpcode() >= 0) out.add(n);
+        }
+        return out;
+    }
+
+    static ClassNode remapClassNodeWithRemapper(ClassNode srgNode, Remapper remapper) {
+        ClassNode out = new ClassNode();
+        srgNode.accept(new ClassRemapper(out, remapper));
+        return out;
+    }
+
+    @SuppressWarnings("unchecked")
+    static void extractLaunchTransforms(
+            ExtractionData data,
+            MappingIndex mappings,
+            Remapper srgToInter,
+            Map<String, byte[]> vanillaBytes,
+            Map<String, byte[]> forgeBytes
+    ) throws Exception {
+        // 1. Forge JS CoreMods directly from forge-universal.jar::META-INF/coremods.json
+        try (ZipFile uzf = new ZipFile(FORGE_UNIVERSAL_JAR.toFile())) {
+            ZipEntry cmIdx = uzf.getEntry("META-INF/coremods.json");
+            if (cmIdx == null) throw new IllegalStateException("Missing META-INF/coremods.json in " + FORGE_UNIVERSAL_JAR);
+            JsonObject idxObj = JsonParser.parseString(new String(uzf.getInputStream(cmIdx).readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+
+            Constructor<CoreMod> ctor = CoreMod.class.getDeclaredConstructor(ICoreModFile.class, ScriptEngine.class);
+            ctor.setAccessible(true);
+            Method initMethod = CoreMod.class.getDeclaredMethod("initialize");
+            initMethod.setAccessible(true);
+            Field jsField = CoreMod.class.getDeclaredField("javaScript");
+            jsField.setAccessible(true);
+
+            NashornScriptEngineFactory factory = new NashornScriptEngineFactory();
+            ClassLoader cl = ManifestGenerator.class.getClassLoader();
+
+            record CmTx(String cmId, String targetType, Set<String> mojClasses, String mName, String mDesc, String fName, CoreMod cm, JSObject fn) {}
+            Map<String, List<CmTx>> txByMoj = new LinkedHashMap<>();
+
+            for (Map.Entry<String, JsonElement> entry : idxObj.entrySet()) {
+                String cmId = entry.getKey();
+                String scriptPath = entry.getValue().getAsString();
+                ScriptEngine engine = factory.getScriptEngine(new String[]{"--language=es6"}, cl);
+                ICoreModFile cmFile = new ICoreModFile() {
+                    @Override public Reader readCoreMod() throws IOException { return readZipEntry(uzf, scriptPath); }
+                    @Override public Path getPath() { return Path.of(scriptPath); }
+                    @Override public Reader getAdditionalFile(String fn) throws IOException { return readZipEntry(uzf, fn); }
+                    @Override public String getOwnerId() { return "forge"; }
+                };
+                CoreMod coreMod = ctor.newInstance(cmFile, engine);
+                initMethod.invoke(coreMod);
+                if (coreMod.hasError()) throw new IllegalStateException("CoreMod init failed: " + cmId, coreMod.getError());
+
+                CoreModManifestRecord cmRec = new CoreModManifestRecord(cmId, scriptPath);
+                Map<String, CoreModTargetRecord> cmTargets = new LinkedHashMap<>();
+                Map<String, ? extends Bindings> jsMap = (Map<String, ? extends Bindings>) jsField.get(coreMod);
+                if (jsMap != null) {
+                    for (Map.Entry<String, ? extends Bindings> te : jsMap.entrySet()) {
+                        Bindings tb = te.getValue();
+                        Map<?, ?> tMap = (Map<?, ?>) tb.get("target");
+                        JSObject fn = (JSObject) tb.get("transformer");
+                        String tType = String.valueOf(tMap.get("type"));
+                        Set<String> classes = new LinkedHashSet<>();
+                        String mn = null, md = null, fl = null;
+                        if ("CLASS".equals(tType)) {
+                            if (tMap.containsKey("names")) {
+                                Object res = ((JSObject) tMap.get("names")).call(null, tMap);
+                                if (res instanceof Map<?, ?> rm) for (Object v : rm.values()) classes.add(String.valueOf(v).replace('.', '/'));
+                                else if (res instanceof Collection<?> col) for (Object v : col) classes.add(String.valueOf(v).replace('.', '/'));
+                            } else if (tMap.containsKey("name")) {
+                                classes.add(String.valueOf(tMap.get("name")).replace('.', '/'));
+                            }
+                        } else if ("METHOD".equals(tType)) {
+                            classes.add(String.valueOf(tMap.get("class")).replace('.', '/'));
+                            mn = ASMAPI.mapMethod(String.valueOf(tMap.get("methodName")));
+                            md = String.valueOf(tMap.get("methodDesc"));
+                        } else if ("FIELD".equals(tType)) {
+                            classes.add(String.valueOf(tMap.get("class")).replace('.', '/'));
+                            fl = ASMAPI.mapField(String.valueOf(tMap.get("fieldName")));
+                        }
+                        CmTx tx = new CmTx(cmId, tType, classes, mn, md, fl, coreMod, fn);
+                        for (String c : classes) {
+                            txByMoj.computeIfAbsent(c, k -> new ArrayList<>()).add(tx);
+                            boolean present = forgeBytes.containsKey(c) || vanillaBytes.containsKey(c);
+                            cmTargets.computeIfAbsent(c, k -> new CoreModTargetRecord(k, mappings.mapClass(k), present));
+                        }
+                    }
+                }
+                cmRec.targets.addAll(cmTargets.values());
+                data.coremods.add(cmRec);
+            }
+
+            // Execute coremods on both Forge SRG nodes and Vanilla SRG nodes (with temporary Forge getter stubs)
+            Map<String, CoreModTargetRecord> targetRecByKey = new HashMap<>();
+            for (CoreModManifestRecord cmRec : data.coremods) {
+                for (CoreModTargetRecord tr : cmRec.targets) targetRecByKey.put(cmRec.id + "|" + tr.moj, tr);
+            }
+
+            for (Map.Entry<String, List<CmTx>> e : txByMoj.entrySet()) {
+                String moj = e.getKey();
+                byte[] fb = forgeBytes.get(moj);
+                byte[] vb = vanillaBytes.get(moj);
+                if (fb == null && vb == null) continue;
+
+                // Transform Forge SRG node (or vanilla if class has no .java.patch)
+                byte[] baseForForge = fb != null ? fb : vb;
+                ClassNode fBefore = readClassNode(baseForForge);
+                ClassNode fAfter = readClassNode(baseForForge);
+                Map<String, Set<String>> changedByCmOnForge = new LinkedHashMap<>();
+                for (CmTx tx : e.getValue()) {
+                    ClassNode snapBefore = cloneClassNode(fAfter);
+                    CoreModTracker.setCoreMod(tx.cm());
+                    try {
+                        if ("CLASS".equals(tx.targetType())) tx.fn().call(null, fAfter);
+                        else if ("METHOD".equals(tx.targetType())) {
+                            for (MethodNode m : fAfter.methods) if (m.name.equals(tx.mName()) && m.desc.equals(tx.mDesc())) tx.fn().call(null, m);
+                        } else if ("FIELD".equals(tx.targetType())) {
+                            for (FieldNode f : fAfter.fields) if (f.name.equals(tx.fName())) tx.fn().call(null, f);
+                        }
+                    } finally {
+                        CoreModTracker.clearCoreMod();
+                    }
+                    Map<String, MethodNode> bMap = new HashMap<>();
+                    for (MethodNode m : snapBefore.methods) bMap.put(m.name + m.desc, m);
+                    for (MethodNode m : fAfter.methods) {
+                        String sig = m.name + m.desc;
+                        MethodNode bm = bMap.get(sig);
+                        if (bm == null || !methodInsnsEqual(bm, m)) {
+                            changedByCmOnForge.computeIfAbsent(sig, k -> new LinkedHashSet<>()).add(tx.cmId());
+                            CoreModTargetRecord tr = targetRecByKey.get(tx.cmId() + "|" + moj);
+                            if (tr != null) tr.methods.add(sig);
+                        }
+                    }
+                }
+                data.postCoreModForgeSrgNodes.put(moj, fAfter);
+
+                // Transform Vanilla SRG node (zero FernFlower noise) for pure-coremod methods
+                ClassNode vAfter = null;
+                if (vb != null) {
+                    ClassNode vWork = readClassNode(vb);
+                    Set<String> stubSigs = new HashSet<>();
+                    if (fb != null) {
+                        Map<String, FieldNode> ffMap = new HashMap<>();
+                        for (FieldNode fn : fBefore.fields) ffMap.put(fn.name, fn);
+                        for (FieldNode vfn : vWork.fields) if (ffMap.containsKey(vfn.name)) vfn.access = ffMap.get(vfn.name).access;
+                        Set<String> vSigs = new HashSet<>();
+                        for (MethodNode mn : vWork.methods) vSigs.add(mn.name + mn.desc);
+                        for (MethodNode fmn : fBefore.methods) {
+                            String sig = fmn.name + fmn.desc;
+                            if (!vSigs.contains(sig)) {
+                                vWork.methods.add(new MethodNode(Opcodes.ASM9, fmn.access, fmn.name, fmn.desc, fmn.signature, null));
+                                stubSigs.add(sig);
+                            }
+                        }
+                    }
+                    for (CmTx tx : e.getValue()) {
+                        CoreModTracker.setCoreMod(tx.cm());
+                        try {
+                            if ("CLASS".equals(tx.targetType())) tx.fn().call(null, vWork);
+                            else if ("METHOD".equals(tx.targetType())) {
+                                for (MethodNode m : vWork.methods) if (m.name.equals(tx.mName()) && m.desc.equals(tx.mDesc())) tx.fn().call(null, m);
+                            } else if ("FIELD".equals(tx.targetType())) {
+                                for (FieldNode f : vWork.fields) if (f.name.equals(tx.fName())) tx.fn().call(null, f);
+                            }
+                        } finally {
+                            CoreModTracker.clearCoreMod();
+                        }
+                    }
+                    if (!stubSigs.isEmpty()) vWork.methods.removeIf(mn -> stubSigs.contains(mn.name + mn.desc));
+                    vAfter = vWork;
+                    data.postCoreModVanillaSrgNodes.put(moj, vAfter);
+                }
+
+                // Merge every coremod-modified method into ClassRecord + modifiedVanillaMethodsByInter
+                ClassNode vOrig = vb != null ? readClassNode(vb) : null;
+                for (Map.Entry<String, Set<String>> me : changedByCmOnForge.entrySet()) {
+                    String sig = me.getKey();
+                    int p = sig.indexOf('(');
+                    String srgName = sig.substring(0, p);
+                    String mojDesc = sig.substring(p);
+                    MethodNode fmn = findMethod(fAfter, srgName, mojDesc);
+                    if (fmn == null) continue;
+                    MethodNode vmn = vOrig != null ? findMethod(vOrig, srgName, mojDesc) : null;
+
+                    ClassRecord cr = data.classes.get(moj);
+                    MethodRecord existing = cr != null ? cr.methods.get(sig) : null;
+                    if (existing != null) {
+                        existing.coremodIds.addAll(me.getValue());
+                        existing.source = "patch+coremod";
+                    } else if (vmn != null && !srgName.startsWith("lambda$") && !srgName.startsWith("access$")) {
+                        cr = data.classes.computeIfAbsent(moj, c -> new ClassRecord(c, mappings.mapClass(c)));
+                        String iName = srgToInter.mapMethodName(moj, srgName, mojDesc);
+                        String iDesc = srgToInter.mapMethodDesc(mojDesc);
+                        MethodRecord mr = new MethodRecord(moj, cr.inter, srgName, iName, mojDesc, iDesc, methodKind(fmn), false);
+                        mr.source = "coremod";
+                        mr.coremodIds.addAll(me.getValue());
+                        mr.vanillaReturnCount = countReturnInsns(vmn);
+                        MethodNode cmVmn = vAfter != null ? findMethod(vAfter, srgName, mojDesc) : fmn;
+                        mr.forgeReturnCount = countReturnInsns(cmVmn != null ? cmVmn : fmn);
+                        cr.methods.put(sig, mr);
+                        data.modifiedVanillaMethodsByInter.putIfAbsent(mr.interKey(), mr);
+                    }
+                }
+            }
+        }
+
+        // 2. RuntimeEnumExtender across all effective Forge classes
+        RuntimeEnumExtender enumExtender = new RuntimeEnumExtender();
+        Set<String> allVanillaAndForge = new TreeSet<>(vanillaBytes.keySet());
+        allVanillaAndForge.addAll(forgeBytes.keySet());
+        for (String moj : allVanillaAndForge) {
+            Type t = Type.getObjectType(moj);
+            if (enumExtender.handlesClass(t, false).isEmpty()) continue;
+            byte[] bytes = forgeBytes.getOrDefault(moj, vanillaBytes.get(moj));
+            ClassNode cn = readClassNode(bytes);
+            if ((cn.access & Opcodes.ACC_ENUM) == 0) continue;
+            int flags = enumExtender.processClassWithFlags(ILaunchPluginService.Phase.AFTER, cn, t, "classloading");
+            if (flags != 0) {
+                List<String> creates = new ArrayList<>();
+                for (MethodNode mn : cn.methods) {
+                    if ("create".equals(mn.name) && (mn.access & Opcodes.ACC_STATIC) != 0) {
+                        creates.add(mn.name + srgToInter.mapMethodDesc(mn.desc));
+                    }
+                }
+                Collections.sort(creates);
+                data.runtimeEnumExtenders.add(new EnumExtenderManifestRecord(moj, mappings.mapClass(moj), creates));
+            }
+        }
+
+        // 3. ObjectHolderDefinalize across all vanilla classes and forge-universal.jar
+        ObjectHolderDefinalize ohd = new ObjectHolderDefinalize();
+        for (String moj : new TreeSet<>(vanillaBytes.keySet())) {
+            Type t = Type.getObjectType(moj);
+            if (ohd.handlesClass(t, false).isEmpty()) continue;
+            byte[] bytes = forgeBytes.getOrDefault(moj, vanillaBytes.get(moj));
+            ClassNode cn = readClassNode(bytes);
+            int beforeFinal = countPublicStaticFinalObjFields(cn);
+            int flags = ohd.processClassWithFlags(ILaunchPluginService.Phase.AFTER, cn, t, "classloading");
+            if (flags != 0) {
+                int afterFinal = countPublicStaticFinalObjFields(cn);
+                data.objectHolderDefinalizes.add(new ObjectHolderManifestRecord(moj, mappings.mapClass(moj), "vanilla", beforeFinal - afterFinal));
+            }
+        }
+
+        // 4. CapabilityTokenSubclass, ObjectHolderDefinalize (Forge), EventAccessTransformer, EventSubclassTransformer on forge-universal.jar
+        CapabilityTokenSubclass capToken = new CapabilityTokenSubclass();
+        EventAccessTransformer eventAt = new EventAccessTransformer();
+        Map<String, byte[]> univBytes = loadClassBytes(FORGE_UNIVERSAL_JAR);
+        Map<String, String> superMap = new HashMap<>();
+        for (Map.Entry<String, byte[]> e : univBytes.entrySet()) {
+            ClassReader cr = new ClassReader(e.getValue());
+            if (cr.getSuperName() != null) superMap.put(cr.getClassName(), cr.getSuperName());
+        }
+        data.eventSubclassTransformerClasses.add("net/minecraftforge/eventbus/api/Event");
+        for (String cls : new TreeSet<>(univBytes.keySet())) {
+            byte[] raw = univBytes.get(cls);
+            Type t = Type.getObjectType(cls);
+            if (!ohd.handlesClass(t, false).isEmpty()) {
+                ClassNode cn = readClassNode(raw);
+                int bf = countPublicStaticFinalObjFields(cn);
+                if (ohd.processClassWithFlags(ILaunchPluginService.Phase.AFTER, cn, t, "classloading") != 0) {
+                    int af = countPublicStaticFinalObjFields(cn);
+                    data.objectHolderDefinalizes.add(new ObjectHolderManifestRecord(cls, mappings.mapClass(cls), "forge", Math.max(1, bf - af)));
+                }
+            }
+            if (!capToken.handlesClass(t, false).isEmpty()) {
+                ClassNode cn = readClassNode(raw);
+                if (capToken.processClassWithFlags(ILaunchPluginService.Phase.AFTER, cn, t, "classloading") != 0) {
+                    data.capabilityTokenSubclasses.add(new CapabilityTokenManifestRecord(cls, mappings.mapClass(cls)));
+                }
+            }
+            {
+                ClassNode cn = readClassNode(raw);
+                if (eventAt.transform(cn, t)) {
+                    data.eventAccessTransformerClasses.add(cls);
+                }
+            }
+            {
+                ClassReader cr = new ClassReader(raw);
+                if ((cr.getAccess() & Opcodes.ACC_INTERFACE) == 0 && isSubclassOfEvent(cr.getSuperName(), superMap)) {
+                    data.eventSubclassTransformerClasses.add(cls);
+                }
+            }
+        }
+    }
+
+    static boolean isSubclassOfEvent(String superName, Map<String, String> superMap) {
+        String cur = superName;
+        Set<String> seen = new HashSet<>();
+        while (cur != null && seen.add(cur)) {
+            if ("net/minecraftforge/eventbus/api/Event".equals(cur)) return true;
+            cur = superMap.get(cur);
+        }
+        return false;
+    }
+
+    static int countPublicStaticFinalObjFields(ClassNode cn) {
+        int c = 0;
+        int psf = Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL;
+        for (FieldNode fn : cn.fields) {
+            if ((fn.access & psf) == psf && fn.desc.startsWith("L")) c++;
+        }
+        return c;
+    }
+
+    static ClassNode cloneClassNode(ClassNode src) {
+        ClassNode copy = new ClassNode();
+        src.accept(copy);
+        return copy;
+    }
+
+    static Reader readZipEntry(ZipFile zf, String path) throws IOException {
+        String norm = path.startsWith("/") ? path.substring(1) : path;
+        ZipEntry ze = zf.getEntry(norm);
+        if (ze == null) throw new FileNotFoundException("Missing entry in jar: " + norm);
+        return new StringReader(new String(zf.getInputStream(ze).readAllBytes(), StandardCharsets.UTF_8));
+    }
+
     // ==================== MAIN ====================
 
     public static void main(String[] args) throws Exception {
@@ -2429,18 +3015,29 @@ public final class ManifestGenerator {
         Map<String, byte[]> forgeBytes = loadClassBytes(FORGE_PATCHED_JAR);
 
         ExtractionData data = extractAll(mappings, srgToInter, vanillaBytes, forgeBytes);
+        extractLaunchTransforms(data, mappings, srgToInter, vanillaBytes, forgeBytes);
 
-        // Remap all classes with modified vanilla methods for Mixin static analysis
+        // Remap all classes with modified vanilla methods (including D17 coremod targets) for Mixin static analysis
         Map<String, ClassNode> vanillaInterClasses = new HashMap<>();
         Map<String, ClassNode> forgeInterClasses = new HashMap<>();
+        Map<String, ClassNode> coreModVanillaInterClasses = new HashMap<>();
         Set<String> mojNeeded = new HashSet<>();
         for (MethodRecord mr : data.modifiedVanillaMethodsByInter.values()) mojNeeded.add(mr.mojOwner);
         for (String mojCls : mojNeeded) {
-            byte[] vb = vanillaBytes.get(mojCls), fb = forgeBytes.get(mojCls);
-            if (vb != null && fb != null) {
-                String ic = mappings.mapClass(mojCls);
-                vanillaInterClasses.put(ic, remapClassNode(vb, srgToInter));
-                forgeInterClasses.put(ic, remapClassNode(fb, srgToInter));
+            byte[] vb = vanillaBytes.get(mojCls);
+            if (vb == null) continue;
+            String ic = mappings.mapClass(mojCls);
+            vanillaInterClasses.put(ic, remapClassNode(vb, srgToInter));
+            ClassNode postCmForge = data.postCoreModForgeSrgNodes.get(mojCls);
+            if (postCmForge != null) {
+                forgeInterClasses.put(ic, remapClassNodeWithRemapper(postCmForge, srgToInter));
+            } else {
+                byte[] fb = forgeBytes.get(mojCls);
+                if (fb != null) forgeInterClasses.put(ic, remapClassNode(fb, srgToInter));
+            }
+            ClassNode postCmVanilla = data.postCoreModVanillaSrgNodes.get(mojCls);
+            if (postCmVanilla != null) {
+                coreModVanillaInterClasses.put(ic, remapClassNodeWithRemapper(postCmVanilla, srgToInter));
             }
         }
 
@@ -2455,14 +3052,14 @@ public final class ManifestGenerator {
                 CACHE.resolve("downloads")
         );
         scanModJarBytes(Files.readAllBytes(fapiPath), "fabric-api", false, true, fabricApiSubModIds,
-                data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, overlapRows, seenMixinKeys);
+                data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, coreModVanillaInterClasses, overlapRows, seenMixinKeys);
 
         for (JsonElement el : modManifest.getAsJsonArray("top_mods")) {
             JsonObject m = el.getAsJsonObject();
             Path p = resolveCachedModPath(m.get("local_path").getAsString(), CACHE.resolve("mods"));
             if (!Files.exists(p)) continue;
             scanModJarBytes(Files.readAllBytes(p), m.get("slug").getAsString(), m.get("is_render_mod").getAsBoolean(), false,
-                    fabricApiSubModIds, data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, overlapRows, seenMixinKeys);
+                    fabricApiSubModIds, data.modifiedVanillaMethodsByInter, vanillaInterClasses, forgeInterClasses, coreModVanillaInterClasses, overlapRows, seenMixinKeys);
         }
 
         // Build conflicts map
@@ -2534,15 +3131,47 @@ public final class ManifestGenerator {
             ce.active = anyNonRender;
         }
 
-        // 4a) Field-type-change coupling check (same-class and cross-class, fixed-point):
-        boolean fieldCoupledMore = true;
-        while (fieldCoupledMore) {
-            fieldCoupledMore = false;
+        // Cache ClassNodes for coupling passes (4a-4e)
+        Map<String, ClassNode> vanillaNodeCache = new HashMap<>();
+        Map<String, ClassNode> forgeNodeCache = new HashMap<>();
+        for (ClassRecord cr : data.classes.values()) {
+            byte[] vb = vanillaBytes.get(cr.moj);
+            if (vb != null) vanillaNodeCache.put(cr.moj, readClassNode(vb));
+            byte[] fb = forgeBytes.get(cr.moj);
+            if (fb != null) forgeNodeCache.put(cr.moj, readClassNode(fb));
+        }
+
+        // Collect all modified vanilla methods whose ACC_STATIC changed between vanilla and Forge
+        Map<String, MethodRecord> staticChangedMethods = new LinkedHashMap<>();
+        Map<String, Boolean> staticChangedIsPrivate = new HashMap<>();
+        for (ClassRecord cr : data.classes.values()) {
+            ClassNode vcn = vanillaNodeCache.get(cr.moj);
+            ClassNode fcn = forgeNodeCache.get(cr.moj);
+            if (vcn == null || fcn == null) continue;
+            for (MethodRecord mr : cr.methods.values()) {
+                if (mr.isAdded) continue;
+                MethodNode vmn = findMethod(vcn, mr.srgName, mr.mojDesc);
+                MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                if (vmn != null && fmn != null
+                        && ((vmn.access & Opcodes.ACC_STATIC) != (fmn.access & Opcodes.ACC_STATIC))) {
+                    String mojKey = cr.moj + "#" + mr.srgName + mr.mojDesc;
+                    staticChangedMethods.put(mojKey, mr);
+                    staticChangedIsPrivate.put(mojKey, (vmn.access & Opcodes.ACC_PRIVATE) != 0);
+                }
+            }
+        }
+
+        // Fixed-point coupling across 4a (changed fields), 4b (cross-class conflicting added methods),
+        // 4c (anonymous val$ fields), and 4d (ACC_STATIC modifier changes)
+        boolean anyCoupled = true;
+        while (anyCoupled) {
+            anyCoupled = false;
+
+            // 4a) Field-type-change coupling check (same-class and cross-class)
             for (ClassRecord cr : data.classes.values()) {
                 if (cr.changedFields.isEmpty()) continue;
-                byte[] vb = vanillaBytes.get(cr.moj);
-                if (vb == null) continue;
-                ClassNode vcn = readClassNode(vb);
+                ClassNode vcn = vanillaNodeCache.get(cr.moj);
+                if (vcn == null) continue;
                 boolean classHasConflictingChangedField = cr.changedFields.values().stream().anyMatch(f -> "conflict".equals(f.action));
                 for (FieldRecord fr : cr.changedFields.values()) {
                     if ("conflict".equals(fr.action)) continue;
@@ -2564,9 +3193,8 @@ public final class ManifestGenerator {
                         couplingReason = "Co-occurs in " + cr.moj + " with another conflicting changed_field sharing superseded vanilla ctor/method";
                     } else {
                         for (ClassRecord otherCr : data.classes.values()) {
-                            byte[] ovb = vanillaBytes.get(otherCr.moj);
-                            if (ovb == null) continue;
-                            ClassNode ovcn = readClassNode(ovb);
+                            ClassNode ovcn = vanillaNodeCache.get(otherCr.moj);
+                            if (ovcn == null) continue;
                             for (MethodRecord mr : otherCr.methods.values()) {
                                 if (mr.isAdded) continue;
                                 ConflictEntry ce = conflicts.get(mr.interKey());
@@ -2584,12 +3212,10 @@ public final class ManifestGenerator {
 
                     if (couplingReason != null) {
                         fr.action = "conflict";
-                        fieldCoupledMore = true;
+                        anyCoupled = true;
                         for (ClassRecord otherCr : data.classes.values()) {
-                            byte[] ovb = vanillaBytes.get(otherCr.moj);
-                            byte[] ofb = forgeBytes.get(otherCr.moj);
-                            ClassNode ovcn = ovb != null ? readClassNode(ovb) : null;
-                            ClassNode ofcn = ofb != null ? readClassNode(ofb) : null;
+                            ClassNode ovcn = vanillaNodeCache.get(otherCr.moj);
+                            ClassNode ofcn = forgeNodeCache.get(otherCr.moj);
                             for (MethodRecord mr : otherCr.methods.values()) {
                                 boolean coupled = false;
                                 if (!mr.isAdded && ovcn != null) {
@@ -2618,67 +3244,144 @@ public final class ManifestGenerator {
                     }
                 }
             }
-        }
 
-        // 4b) Added-method collision coupling check: if a Forge-added method (e.g. TagFile.remove) is marked conflict,
-        // couple any method in the same class whose Forge bytecode directly references that skipped added method
-        // (or references a constructor/method that calls it, fixed-point loop), so no broken call remains.
-        boolean coupledMore = true;
-        while (coupledMore) {
-            coupledMore = false;
+            // 4b) Cross-class added-method collision coupling check: if ANY Forge-added method (e.g.
+            // PotionBrewing$Mix.<init>(4) or TagFile.remove) is marked conflict and skipped, couple ANY
+            // method in ANY class whose Forge bytecode calls that skipped added method so no NoSuchMethodError remains.
+            Set<String> skippedAddedGlobal = new LinkedHashSet<>();
             for (ClassRecord cr : data.classes.values()) {
-                byte[] fb = forgeBytes.get(cr.moj);
-                if (fb == null) continue;
-                ClassNode fcn = readClassNode(fb);
-                Set<String> skippedAddedSigs = new HashSet<>();
                 for (MethodRecord mr : cr.methods.values()) {
                     ConflictEntry ce = conflicts.get(mr.interKey());
                     if (mr.isAdded && ce != null && ce.active) {
-                        skippedAddedSigs.add(mr.srgName + mr.mojDesc);
-                    }
-                }
-                if (skippedAddedSigs.isEmpty()) continue;
-                for (MethodRecord mr : cr.methods.values()) {
-                    ConflictEntry existingCe = conflicts.get(mr.interKey());
-                    if (existingCe != null && existingCe.active) continue;
-                    MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
-                    if (fmn != null && methodReferencesAnySameClassMethod(fmn, cr.moj, skippedAddedSigs)) {
-                        ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
-                                k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
-                        ce.sources.add(new ConflictSource(
-                                "artynis:method_coupling", false, "method_coupling", "ADDED_METHOD_REF",
-                                cr.moj, "References conflicting Forge-added method in " + cr.moj + ": " + skippedAddedSigs
-                        ));
-                        ce.renderOnly = false;
-                        ce.active = true;
-                        coupledMore = true;
+                        skippedAddedGlobal.add(cr.moj + "#" + mr.srgName + mr.mojDesc);
                     }
                 }
             }
-        }
+            if (!skippedAddedGlobal.isEmpty()) {
+                for (ClassRecord otherCr : data.classes.values()) {
+                    ClassNode fcn = forgeNodeCache.get(otherCr.moj);
+                    if (fcn == null) continue;
+                    for (MethodRecord mr : otherCr.methods.values()) {
+                        ConflictEntry existingCe = conflicts.get(mr.interKey());
+                        if (existingCe != null && existingCe.active) continue;
+                        MethodNode fmn = findMethod(fcn, mr.srgName, mr.mojDesc);
+                        String hit = findReferencedMethod(fmn, skippedAddedGlobal);
+                        if (hit != null) {
+                            ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                                    k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
+                            ce.sources.add(new ConflictSource(
+                                    "artynis:method_coupling", false, "method_coupling", "ADDED_METHOD_REF",
+                                    hit, "References conflicting Forge-added method " + hit
+                            ));
+                            ce.renderOnly = false;
+                            ce.active = true;
+                            anyCoupled = true;
+                        }
+                    }
+                }
+            }
 
-        // 4c) Anonymous-class val$ coupling check: if an anonymous class had methods pulled into conflict
-        // (e.g. ShaderInstance$1.method_34233), also couple its <init> so vanilla <init> stays matched with vanilla fields.
-        for (ClassRecord cr : data.classes.values()) {
-            if (!isAnonymousClassName(cr.moj)) continue;
-            boolean anyActiveConflict = cr.methods.values().stream()
-                    .anyMatch(mr -> { ConflictEntry ce = conflicts.get(mr.interKey()); return ce != null && ce.active; });
-            if (!anyActiveConflict) continue;
-            boolean hasValField = cr.addedFields.values().stream().anyMatch(f -> f.srgName.startsWith("val$"));
-            if (!hasValField) continue;
-            for (MethodRecord mr : cr.methods.values()) {
-                ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
-                        k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
-                if (ce.sources.stream().noneMatch(s -> "anon_val_coupling".equals(s.source))) {
+            // 4c) Anonymous-class val$ coupling check
+            for (ClassRecord cr : data.classes.values()) {
+                if (!isAnonymousClassName(cr.moj)) continue;
+                boolean anyActiveConflict = cr.methods.values().stream()
+                        .anyMatch(mr -> { ConflictEntry ce = conflicts.get(mr.interKey()); return ce != null && ce.active; });
+                if (!anyActiveConflict) continue;
+                boolean hasValField = cr.addedFields.values().stream().anyMatch(f -> f.srgName.startsWith("val$"));
+                if (!hasValField) continue;
+                for (MethodRecord mr : cr.methods.values()) {
+                    ConflictEntry existingCe = conflicts.get(mr.interKey());
+                    if (existingCe != null && existingCe.active) continue;
+                    ConflictEntry ce = conflicts.computeIfAbsent(mr.interKey(),
+                            k -> new ConflictEntry(mr.mojOwner, mr.interOwner, mr.srgName, mr.interName, mr.mojDesc, mr.interDesc));
                     ce.sources.add(new ConflictSource(
                             "artynis:anon_val_coupling", false, "anon_val_coupling", "ANON_VAL_FIELD",
                             cr.moj, "Anonymous class shares captured val$ fields with conflicting method"
                     ));
+                    ce.renderOnly = false;
+                    ce.active = true;
+                    anyCoupled = true;
                 }
-                ce.renderOnly = false;
-                ce.active = true;
+            }
+
+            // 4d) ACC_STATIC modifier-change coupling check (e.g. AbstractFurnaceBlockEntity.canBurn/burn changed
+            // static->instance in Forge while conflicting serverTick stays vanilla and invokes them with INVOKESTATIC).
+            for (Map.Entry<String, MethodRecord> se : staticChangedMethods.entrySet()) {
+                String targetMojKey = se.getKey();
+                MethodRecord targetMr = se.getValue();
+                Set<String> singleTarget = Set.of(targetMojKey);
+                ConflictEntry targetCe = conflicts.get(targetMr.interKey());
+                boolean targetActiveConflict = targetCe != null && targetCe.active;
+
+                if (!targetActiveConflict) {
+                    boolean isPriv = staticChangedIsPrivate.getOrDefault(targetMojKey, false);
+                    String topPrefix = targetMr.mojOwner.contains("$")
+                            ? targetMr.mojOwner.substring(0, targetMr.mojOwner.indexOf('$')) : targetMr.mojOwner;
+                    Collection<String> candidateCallers = isPriv
+                            ? vanillaBytes.keySet().stream().filter(c -> c.equals(topPrefix) || c.startsWith(topPrefix + "$")).toList()
+                            : vanillaBytes.keySet();
+                    String keptVanillaCaller = null;
+                    for (String callerCls : candidateCallers) {
+                        ClassNode cvcn = vanillaNodeCache.computeIfAbsent(callerCls, c -> readClassNode(vanillaBytes.get(c)));
+                        if (cvcn == null) continue;
+                        ClassRecord callerCr = data.classes.get(callerCls);
+                        for (MethodNode cvmn : cvcn.methods) {
+                            MethodRecord callerMr = callerCr != null ? callerCr.methods.get(cvmn.name + cvmn.desc) : null;
+                            boolean callerKeptVanilla = (callerMr == null);
+                            if (!callerKeptVanilla) {
+                                ConflictEntry callerCe = conflicts.get(callerMr.interKey());
+                                callerKeptVanilla = (callerCe != null && callerCe.active);
+                            }
+                            if (!callerKeptVanilla) continue;
+                            if (findReferencedMethod(cvmn, singleTarget) != null) {
+                                keptVanillaCaller = callerCls + "#" + cvmn.name + cvmn.desc;
+                                break;
+                            }
+                        }
+                        if (keptVanillaCaller != null) break;
+                    }
+                    if (keptVanillaCaller != null) {
+                        ConflictEntry ce = conflicts.computeIfAbsent(targetMr.interKey(),
+                                k -> new ConflictEntry(targetMr.mojOwner, targetMr.interOwner, targetMr.srgName, targetMr.interName, targetMr.mojDesc, targetMr.interDesc));
+                        ce.sources.add(new ConflictSource(
+                                "artynis:static_modifier_coupling", false, "static_modifier_coupling", "ACC_STATIC",
+                                keptVanillaCaller,
+                                "Forge changed ACC_STATIC on " + targetMojKey + " while kept-vanilla caller " + keptVanillaCaller + " invokes it with vanilla staticness"
+                        ));
+                        ce.renderOnly = false;
+                        ce.active = true;
+                        anyCoupled = true;
+                    }
+                } else {
+                    // Reverse check: target stays vanilla staticness, so any replace/add method invoking it with Forge staticness must also be conflict
+                    for (ClassRecord callerCr : data.classes.values()) {
+                        ClassNode cfcn = forgeNodeCache.get(callerCr.moj);
+                        if (cfcn == null) continue;
+                        for (MethodRecord callerMr : callerCr.methods.values()) {
+                            ConflictEntry cCe = conflicts.get(callerMr.interKey());
+                            if (cCe != null && cCe.active) continue;
+                            MethodNode cfmn = findMethod(cfcn, callerMr.srgName, callerMr.mojDesc);
+                            if (findReferencedMethod(cfmn, singleTarget) != null) {
+                                ConflictEntry ce = conflicts.computeIfAbsent(callerMr.interKey(),
+                                        k -> new ConflictEntry(callerMr.mojOwner, callerMr.interOwner, callerMr.srgName, callerMr.interName, callerMr.mojDesc, callerMr.interDesc));
+                                ce.sources.add(new ConflictSource(
+                                        "artynis:static_modifier_coupling", false, "static_modifier_coupling", "ACC_STATIC",
+                                        targetMojKey,
+                                        "Calls " + targetMojKey + " with Forge ACC_STATIC while target keeps vanilla ACC_STATIC due to conflict"
+                                ));
+                                ce.renderOnly = false;
+                                ce.active = true;
+                                anyCoupled = true;
+                            }
+                        }
+                    }
+                }
             }
         }
+
+        // Note: Do NOT delete vanilla private synthetic lambdas calling superseded_vanilla_methods
+        // (e.g. LootDataManager#method_51195): Fabric API's fabric-resource-conditions-api-v1:LootManagerMixin
+        // injects into method_51195, and patches/ LootDataTypeMixin restores a delegating 2-arg LootDataType#method_51204.
 
         // Apply active conflict actions onto manifest methods
         int replaceMethods = 0, addMethods = 0, conflictMethods = 0;
@@ -2725,6 +3428,12 @@ public final class ManifestGenerator {
         summary.addProperty("conflict_methods", conflictMethods);
         summary.addProperty("added_methods", addMethods);
         summary.addProperty("access_transformers", data.accessTransformers.size());
+        summary.addProperty("coremod_scripts", data.coremods.size());
+        summary.addProperty("runtime_enum_extender_classes", data.runtimeEnumExtenders.size());
+        summary.addProperty("object_holder_definalize_classes", data.objectHolderDefinalizes.size());
+        summary.addProperty("capability_token_subclass_classes", data.capabilityTokenSubclasses.size());
+        summary.addProperty("event_access_transformer_classes", data.eventAccessTransformerClasses.size());
+        summary.addProperty("event_subclass_transformer_classes", data.eventSubclassTransformerClasses.size());
         manifestRoot.add("summary", summary);
 
         JsonArray addedClsArr = new JsonArray();
@@ -2835,7 +3544,13 @@ public final class ManifestGenerator {
                     mo.addProperty("desc_moj", mr.mojDesc);
                     mo.addProperty("desc_inter", mr.interDesc);
                     mo.addProperty("kind", mr.kind);
+                    mo.addProperty("source", mr.source);
                     mo.addProperty("action", mr.action);
+                    if (!mr.coremodIds.isEmpty()) {
+                        JsonArray cids = new JsonArray();
+                        mr.coremodIds.forEach(cids::add);
+                        mo.add("coremod_ids", cids);
+                    }
                     if (!mr.isAdded) {
                         mo.addProperty("vanilla_returns", mr.vanillaReturnCount);
                         mo.addProperty("forge_returns", mr.forgeReturnCount);
@@ -2846,6 +3561,40 @@ public final class ManifestGenerator {
                     ma.add(mo);
                 }
                 co.add("methods", ma);
+            }
+
+            if (!cr.widenedMethods.isEmpty()) {
+                JsonArray wma = new JsonArray();
+                List<WidenedMemberRecord> wlist = new ArrayList<>(cr.widenedMethods.values());
+                wlist.sort(Comparator.comparing((WidenedMemberRecord w) -> w.srg).thenComparing(w -> w.descMoj));
+                for (WidenedMemberRecord wm : wlist) {
+                    JsonObject wo = new JsonObject();
+                    wo.addProperty("srg", wm.srg);
+                    wo.addProperty("inter", wm.inter);
+                    wo.addProperty("desc_moj", wm.descMoj);
+                    wo.addProperty("desc_inter", wm.descInter);
+                    wo.addProperty("forge_access", wm.forgeAccess);
+                    wo.addProperty("action", "replace");
+                    wma.add(wo);
+                }
+                co.add("widened_methods", wma);
+            }
+
+            if (!cr.widenedFields.isEmpty()) {
+                JsonArray wfa = new JsonArray();
+                List<WidenedMemberRecord> wlist = new ArrayList<>(cr.widenedFields.values());
+                wlist.sort(Comparator.comparing((WidenedMemberRecord w) -> w.srg).thenComparing(w -> w.descMoj));
+                for (WidenedMemberRecord wf : wlist) {
+                    JsonObject wo = new JsonObject();
+                    wo.addProperty("srg", wf.srg);
+                    wo.addProperty("inter", wf.inter);
+                    wo.addProperty("desc_moj", wf.descMoj);
+                    wo.addProperty("desc_inter", wf.descInter);
+                    wo.addProperty("forge_access", wf.forgeAccess);
+                    wo.addProperty("action", "replace");
+                    wfa.add(wo);
+                }
+                co.add("widened_fields", wfa);
             }
             classesArr.add(co);
         }
@@ -2871,6 +3620,77 @@ public final class ManifestGenerator {
             atArr.add(ao);
         }
         manifestRoot.add("access_transformers", atArr);
+
+        // D17 launch-time transforms section
+        JsonObject ltObj = new JsonObject();
+        JsonArray cmArr = new JsonArray();
+        for (CoreModManifestRecord cm : data.coremods) {
+            JsonObject cmo = new JsonObject();
+            cmo.addProperty("id", cm.id);
+            cmo.addProperty("script", cm.script);
+            cmo.addProperty("action", "replace");
+            JsonArray tArr = new JsonArray();
+            for (CoreModTargetRecord tr : cm.targets) {
+                JsonObject to = new JsonObject();
+                to.addProperty("moj", tr.moj);
+                to.addProperty("inter", tr.inter);
+                to.addProperty("present_in_mc", tr.presentInMc);
+                JsonArray mArr = new JsonArray();
+                tr.methods.forEach(mArr::add);
+                to.add("methods", mArr);
+                tArr.add(to);
+            }
+            cmo.add("targets", tArr);
+            cmArr.add(cmo);
+        }
+        ltObj.add("coremods", cmArr);
+
+        JsonArray enumArr = new JsonArray();
+        for (EnumExtenderManifestRecord er : data.runtimeEnumExtenders) {
+            JsonObject eo = new JsonObject();
+            eo.addProperty("moj", er.moj);
+            eo.addProperty("inter", er.inter);
+            JsonArray cma = new JsonArray();
+            er.createMethods.forEach(cma::add);
+            eo.add("create_methods", cma);
+            eo.addProperty("action", "replace");
+            enumArr.add(eo);
+        }
+        ltObj.add("runtime_enum_extender", enumArr);
+
+        JsonArray ohArr = new JsonArray();
+        for (ObjectHolderManifestRecord oh : data.objectHolderDefinalizes) {
+            JsonObject oho = new JsonObject();
+            oho.addProperty("moj", oh.moj);
+            oho.addProperty("inter", oh.inter);
+            oho.addProperty("scope", oh.scope);
+            oho.addProperty("field_count", oh.fieldCount);
+            oho.addProperty("action", "replace");
+            ohArr.add(oho);
+        }
+        ltObj.add("object_holder_definalize", ohArr);
+
+        JsonArray capArr = new JsonArray();
+        for (CapabilityTokenManifestRecord ct : data.capabilityTokenSubclasses) {
+            JsonObject cto = new JsonObject();
+            cto.addProperty("moj", ct.moj);
+            cto.addProperty("inter", ct.inter);
+            cto.addProperty("action", "replace");
+            capArr.add(cto);
+        }
+        ltObj.add("capability_token_subclass", capArr);
+
+        JsonObject ebObj = new JsonObject();
+        JsonArray eatArr = new JsonArray();
+        data.eventAccessTransformerClasses.forEach(eatArr::add);
+        ebObj.add("event_access_transformer", eatArr);
+        JsonArray estArr = new JsonArray();
+        data.eventSubclassTransformerClasses.forEach(estArr::add);
+        ebObj.add("event_subclass_transformer", estArr);
+        ebObj.addProperty("action", "replace");
+        ltObj.add("event_bus_transforms", ebObj);
+
+        manifestRoot.add("launch_transforms", ltObj);
 
         JsonArray hunksArr = new JsonArray();
         for (HunkRecord hr : data.hunks) {

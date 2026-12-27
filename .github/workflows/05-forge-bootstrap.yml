@@ -1,0 +1,96 @@
+name: Task 05 Forge Bootstrap
+
+on:
+  push:
+    branches:
+      - task/05
+  workflow_dispatch:
+    inputs:
+      criteria:
+        description: 'Comma-separated Task 05 criteria subset (1..5)'
+        type: string
+        default: '1,2,3,4,5'
+
+concurrency:
+  group: task05-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify-task05:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore full MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Run Task 05 Criteria 1-5 end-to-end via one command
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/verify_task05.py \
+            --criteria "${{ inputs.criteria || '1,2,3,4,5' }}" \
+            --top100-parallel 2
+
+      - name: Upload Task 05 verification reports and logs (text/JSON only, no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task05-verification-reports
+          path: |
+            .cache/analysis/task05_summary.json
+            .cache/probe/task05_summary.txt
+            .cache/analysis/bytecode_verify.json
+            .cache/analysis/forge_class_diff_*.json
+            .cache/probe/forge_class_diff_*.txt
+            .cache/analysis/crossref_classification.json
+            .cache/probe/crossref_verify_*.txt
+            .cache/analysis/worldrun_report*.json
+            .cache/probe/worldrun_report*.txt
+            .cache/analysis/forge_parity_report*.json
+            .cache/probe/forge_parity_report*.txt
+            .cache/analysis/fabric_api_audit_summary.json
+            .cache/analysis/top100_audit_results.json
+            .cache/logs/**/*.log
+          retention-days: 7

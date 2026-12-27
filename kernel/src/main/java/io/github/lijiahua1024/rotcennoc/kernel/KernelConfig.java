@@ -37,6 +37,11 @@ public final class KernelConfig {
                 cacheDir().resolve("forge-client/libraries/net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-client.jar"));
     }
 
+    public static Path forgeServerJar() {
+        return resolveProp("artynis.forge.server.jar",
+                cacheDir().resolve("forge-server/libraries/net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-server.jar"));
+    }
+
     public static Path forgeUniversalJar() {
         return resolveProp("artynis.forge.universal.jar",
                 cacheDir().resolve("downloads/forge-1.20.1-47.4.32-universal.jar"));
@@ -90,6 +95,22 @@ public final class KernelConfig {
 
     public static boolean exitAfterBytecodeVerify() {
         return Boolean.parseBoolean(System.getProperty("artynis.verify.bytecode.exit", "false"));
+    }
+
+    public static String preMixinDumpOutput() {
+        return System.getProperty("artynis.dump.premixin.out", "");
+    }
+
+    public static boolean exitAfterPreMixinDump() {
+        return Boolean.parseBoolean(System.getProperty("artynis.dump.premixin.exit", "false"));
+    }
+
+    public static String crossRefVerifyOutput() {
+        return System.getProperty("artynis.verify.crossref.out", "");
+    }
+
+    public static boolean exitAfterCrossRefVerify() {
+        return Boolean.parseBoolean(System.getProperty("artynis.verify.crossref.exit", "false"));
     }
 
     private static Path resolveProp(String prop, Path fallback) {

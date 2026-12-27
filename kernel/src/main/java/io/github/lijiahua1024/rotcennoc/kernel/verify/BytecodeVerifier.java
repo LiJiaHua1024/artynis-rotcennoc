@@ -82,12 +82,11 @@ public final class BytecodeVerifier {
             // 1b. Instruction-level equality check for every "replace" method
             PatchManifest.ClassPatch cp = manifest.classesByInter().get(interName);
             if (cp != null) {
-                ClassNode forgeCn = engine.getRemappedForgeClass(interName);
                 for (PatchManifest.MethodEntry me : cp.methods()) {
                     if (!"replace".equals(me.action())) continue;
                     replaceChecked++;
                     MethodNode actualMn = PatchEngine.findMethod(actualCn, me.inter(), me.descInter());
-                    MethodNode forgeMn = PatchEngine.findMethod(forgeCn, me.inter(), me.descInter());
+                    MethodNode forgeMn = engine.getExpectedMethodNode(interName, me.inter(), me.descInter(), me.source());
                     if (actualMn == null || forgeMn == null) {
                         insnMismatches.add(interName + "#" + me.inter() + me.descInter() + ": missing method node");
                         continue;
@@ -266,7 +265,8 @@ public final class BytecodeVerifier {
         if (Objects.equals(actualName, expectedName)) return true;
         if (owner.equals(refOwner) && actualName.startsWith(PatchEngine.LAMBDA_PREFIX)) {
             String stripped = actualName.substring(PatchEngine.LAMBDA_PREFIX.length());
-            return stripped.equals(expectedName) && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$"));
+            return stripped.equals(expectedName)
+                    && (expectedName.startsWith("lambda$") || expectedName.startsWith("access$") || expectedName.startsWith("method_"));
         }
         return false;
     }
