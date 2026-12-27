@@ -33,6 +33,7 @@ public final class WorldRunDriverMod implements ModInitializer, ClientModInitial
     private static final int TARGET_TICKS = Integer.getInteger("artynis.worldrun.ticks", 1200);
     private static final String WORLD_NAME = System.getProperty("artynis.worldrun.worldName", "artynis_test_world");
     private static final long MIN_INITIAL_GAME_TIME = Long.getLong("artynis.worldrun.minInitialGameTime", 0L);
+    private static final int DISMISS_NON_TITLE_AFTER_TICKS = Integer.getInteger("artynis.worldrun.dismissNonTitleAfterTicks", 0);
     private static final String OUT_PATH = System.getProperty("artynis.worldrun.out", "");
 
     private static volatile Properties MAPPINGS;
@@ -51,6 +52,7 @@ public final class WorldRunDriverMod implements ModInitializer, ClientModInitial
     private static volatile boolean clientEnteredWorld = false;
     private static volatile int clientTicksInWorld = 0;
     private static volatile int clientTitleWaitTicks = 0;
+    private static volatile int clientNonTitleWaitTicks = 0;
     private static volatile String lastScreenClass = "<none>";
     private static volatile boolean clientDisconnectRequested = false;
     private static volatile boolean levelDatExists = false;
@@ -216,6 +218,16 @@ public final class WorldRunDriverMod implements ModInitializer, ClientModInitial
                         final Object titleScreen = screen;
                         LOGGER.info("[WORLDRUN] CLIENT_TITLE_READY mode={} worldName={}", MODE, WORLD_NAME);
                         ((Executor) mc).execute(() -> launchClientWorld(mc, titleScreen));
+                    }
+                } else if (DISMISS_NON_TITLE_AFTER_TICKS > 0 && overlay == null && screen != null && "create".equals(MODE)) {
+                    clientNonTitleWaitTicks++;
+                    if (clientNonTitleWaitTicks >= DISMISS_NON_TITLE_AFTER_TICKS) {
+                        clientTitleReached = true;
+                        clientLaunchRequested = true;
+                        final Object curScreen = screen;
+                        LOGGER.info("[WORLDRUN] CLIENT_FALLBACK_SCREEN_READY screen={} afterTicks={} worldName={}",
+                                screenName, clientNonTitleWaitTicks, WORLD_NAME);
+                        ((Executor) mc).execute(() -> launchClientWorld(mc, curScreen));
                     }
                 }
                 return;

@@ -59,10 +59,51 @@ tasks.register('embeddedLibJar', Jar) {
 }
 
 def srgMappingFiles = files(minecraft.dependency.toSrgFile)
+def unpackedSrgFile = layout.buildDirectory.file('tmp/mixin/toSrg.tsrg')
+
+def unpackSrgForMixin = tasks.register('unpackSrgForMixin') {
+    inputs.files(srgMappingFiles)
+    outputs.file(unpackedSrgFile)
+    doLast {
+        File src = srgMappingFiles.singleFile
+        File dst = unpackedSrgFile.get().asFile
+        dst.parentFile.mkdirs()
+        InputStream rawIn = new FileInputStream(src)
+        InputStream inStream = src.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(rawIn) : rawIn
+        inStream.withCloseable { ins ->
+            def reader = new BufferedReader(new InputStreamReader(ins, java.nio.charset.StandardCharsets.UTF_8))
+            dst.withWriter('UTF-8') { w ->
+                String line
+                while ((line = reader.readLine()) != null) {
+                    if (line.isEmpty() || line.startsWith('#') || line.startsWith('tsrg2') || line.startsWith('\t\t')) {
+                        continue
+                    }
+                    if (line.startsWith('\t')) {
+                        String trimmed = line.substring(1).trim()
+                        if (trimmed.isEmpty() || trimmed == 'static') continue
+                        String[] p = trimmed.split(' ')
+                        if (p.length >= 3 && p[1].startsWith('(')) {
+                            w.write('\t' + p[0] + ' ' + p[1] + ' ' + p[2] + '\n')
+                        } else if (p.length >= 3 && (p[1].startsWith('L') || p[1].startsWith('[') || p[1].length() == 1)) {
+                            w.write('\t' + p[0] + ' ' + p[2] + '\n')
+                        } else if (p.length >= 2) {
+                            w.write('\t' + p[0] + ' ' + p[1] + '\n')
+                        }
+                    } else {
+                        String[] p = line.trim().split(' ')
+                        if (p.length >= 2) {
+                            w.write(p[0] + ' ' + p[1] + '\n')
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
 
 tasks.named('compileJava', JavaCompile) {
-    dependsOn tasks.named('compileEmbeddedLibJava')
-    inputs.files(srgMappingFiles)
+    dependsOn tasks.named('compileEmbeddedLibJava'), unpackSrgForMixin
+    inputs.file(unpackedSrgFile)
     outputs.file(mixinRefmapFile)
     options.compilerArgumentProviders.add(new CommandLineArgumentProvider() {
         @Override
@@ -71,7 +112,7 @@ tasks.named('compileJava', JavaCompile) {
             outFile.parentFile.mkdirs()
             return [
                     '-AmappingTypes=tsrg',
-                    "-AreobfTsrgFile=${srgMappingFiles.singleFile.absolutePath}",
+                    "-AreobfTsrgFile=${unpackedSrgFile.get().asFile.absolutePath}",
                     "-AoutRefMapFile=${outFile.absolutePath}",
                     '-AdefaultObfuscationEnv=searge'
             ]
@@ -138,6 +179,7 @@ def errJarSpecs = [
         [name: 'errConflictMixin',  base: 'err-conflict-mixin',   resDir: 'conflict_mixin',   classes: ['**/ErrConflictMixinMod.class', '**/ConflictMethodTargetMixin.class'], mixinCfg: 'err_conflict_mixin.mixins.json'],
         [name: 'clientOnlyTest',    base: 'test-client-only',     resDir: 'client_only',      classes: ['**/ClientOnlyTestMod.class'],      mixinCfg: null],
         [name: 'dualLoaderTest',    base: 'test-dual-loader',     resDir: 'dual_loader',      classes: ['**/DualLoaderTestMod.class'],      mixinCfg: null],
+        [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
 ]
 
 def extraAssembleDeps = []

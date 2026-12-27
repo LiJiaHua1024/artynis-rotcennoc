@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_world_driver"
+version="0.1.0"
+displayName="Artynis Forge World Driver"
+description='''Symmetric world-entry driver for real-mod testing.'''
