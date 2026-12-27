@@ -1228,7 +1228,7 @@ public final class ForgePackageCollisionMerger {
                 }
             } else if (insn instanceof TableSwitchInsnNode ts) {
                 sb.append(ts.min).append("..").append(ts.max).append('L').append(labels.getOrDefault(ts.dflt, -1));
-                for (LabelNode l : ts.labels) sb.append(',','L').append(labels.getOrDefault(l, -1));
+                for (LabelNode l : ts.labels) sb.append(",L").append(labels.getOrDefault(l, -1));
             } else if (insn instanceof LookupSwitchInsnNode ls) {
                 sb.append('L').append(labels.getOrDefault(ls.dflt, -1));
                 for (int i = 0; i < ls.keys.size(); i++) {
