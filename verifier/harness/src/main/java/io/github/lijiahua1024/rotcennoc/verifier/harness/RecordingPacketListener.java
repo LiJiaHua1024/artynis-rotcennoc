@@ -4,10 +4,12 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
 import net.minecraft.network.Connection;
+import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.PacketSendListener;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundBundlePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundCustomPayloadPacket;
 import net.minecraft.server.MinecraftServer;
@@ -74,9 +76,10 @@ public final class RecordingPacketListener extends ServerGamePacketListenerImpl 
             if (!recordAllPackets && !(packet instanceof ClientboundCustomPayloadPacket)) {
                 return;
             }
+            String packetId = resolvePacketIdentifier(packet);
             JsonObject data = new JsonObject();
             data.addProperty("direction", "S2C");
-            data.addProperty("class", packet.getClass().getName());
+            data.addProperty("packetId", packetId);
             if (packet instanceof ClientboundCustomPayloadPacket custom) {
                 data.addProperty("channelId", custom.getIdentifier().toString());
                 if (TestNetwork.CHANNEL_ID.equals(custom.getIdentifier())) {
@@ -95,7 +98,21 @@ public final class RecordingPacketListener extends ServerGamePacketListenerImpl 
                 data.addProperty("slot", slotPkt.getSlot());
                 data.add("item", NbtJson.itemStack(slotPkt.getItem()));
             }
-            context.recordPacket(packet.getClass().getSimpleName(), data);
+            context.recordPacket(packetId, data);
+        }
+
+        private static String resolvePacketIdentifier(Packet<?> packet) {
+            ConnectionProtocol protocol = ConnectionProtocol.getProtocolForPacket(packet);
+            if (protocol != null && protocol != ConnectionProtocol.HANDSHAKING) {
+                int id = protocol.getPacketId(PacketFlow.CLIENTBOUND, packet);
+                if (id >= 0) {
+                    return protocol.name() + ":S2C:" + id;
+                }
+            }
+            if (packet instanceof ClientboundBundlePacket) {
+                return "PLAY:S2C:BUNDLE";
+            }
+            return "CUSTOM:" + packet.getClass().getName();
         }
     }
 }
