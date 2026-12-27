@@ -236,6 +236,7 @@ public final class ClientScenarios {
             DeferredRegister.create(ForgeRegistries.ITEMS, VerifierHarnessMod.MOD_ID);
 
     private static volatile AtomicBoolean activeDestroyEffectsFlag;
+    private static volatile AtomicBoolean activeHitEffectsFlag;
     private static volatile BiConsumer<ItemDisplayContext, Integer> activeCustomRendererHook;
     private static volatile Model activeCustomDyeArmorModel;
     private static volatile Model activeCustomPlainArmorModel;
@@ -248,6 +249,16 @@ public final class ClientScenarios {
                         @Override
                         public boolean addDestroyEffects(BlockState state, Level level, BlockPos pos, ParticleEngine manager) {
                             AtomicBoolean flag = activeDestroyEffectsFlag;
+                            if (flag != null) {
+                                flag.set(true);
+                                return true;
+                            }
+                            return false;
+                        }
+
+                        @Override
+                        public boolean addHitEffects(BlockState state, Level level, HitResult target, ParticleEngine manager) {
+                            AtomicBoolean flag = activeHitEffectsFlag;
                             if (flag != null) {
                                 flag.set(true);
                                 return true;
@@ -1323,6 +1334,9 @@ public final class ClientScenarios {
             JsonObject dItem = new JsonObject();
             dItem.addProperty("case", "generated_item_custom_sprites");
             dItem.addProperty("bakedNonNull", itemBaked != null);
+            dItem.addProperty("isGui3d", itemBaked != null && itemBaked.isGui3d());
+            dItem.addProperty("usesBlockLight", itemBaked != null && itemBaked.usesBlockLight());
+            dItem.addProperty("useAmbientOcclusion", itemBaked != null && itemBaked.useAmbientOcclusion());
             dItem.addProperty("defaultGetterCalls", defaultCalls.get());
             dItem.addProperty("customGetterCalled", customCalls.get() > 0);
             dItem.addProperty("particleSprite", itemBaked != null
@@ -1337,6 +1351,9 @@ public final class ClientScenarios {
             JsonObject dBlock = new JsonObject();
             dBlock.addProperty("case", "block_model_custom_sprites");
             dBlock.addProperty("bakedNonNull", blockBaked != null);
+            dBlock.addProperty("isGui3d", blockBaked != null && blockBaked.isGui3d());
+            dBlock.addProperty("usesBlockLight", blockBaked != null && blockBaked.usesBlockLight());
+            dBlock.addProperty("useAmbientOcclusion", blockBaked != null && blockBaked.useAmbientOcclusion());
             dBlock.addProperty("defaultGetterCalls", defaultCalls.get());
             dBlock.addProperty("customGetterCalled", customCalls.get() > 0);
             dBlock.addProperty("particleSprite", blockBaked != null
@@ -1350,6 +1367,9 @@ public final class ClientScenarios {
             JsonObject d2 = new JsonObject();
             d2.addProperty("case", "two_arg_default_sprites");
             d2.addProperty("bakedNonNull", twoArgBaked != null);
+            d2.addProperty("isGui3d", twoArgBaked != null && twoArgBaked.isGui3d());
+            d2.addProperty("usesBlockLight", twoArgBaked != null && twoArgBaked.usesBlockLight());
+            d2.addProperty("useAmbientOcclusion", twoArgBaked != null && twoArgBaked.useAmbientOcclusion());
             d2.addProperty("defaultGetterCalled", defaultCalls.get() > 0);
             d2.addProperty("getModelTextureGetterNonNull", baker.getModelTextureGetter() != null);
             d2.addProperty("particleSprite", twoArgBaked != null
@@ -1455,14 +1475,24 @@ public final class ClientScenarios {
             dRender.addProperty("noRenderParticleRendered", noRenderRendered.get());
             ctx.recordRenderHook("ParticleEngine.renderCustomAndCull", dRender);
 
-            // 3. destroy() (m_107355_) with IClientBlockExtensions.addDestroyEffects cancel
+            // 3. destroy() (m_107355_) & addBlockHitEffects() with IClientBlockExtensions cancel
             pe.setLevel(mc.level);
             AtomicBoolean addDestroyCalled = new AtomicBoolean(false);
             activeDestroyEffectsFlag = addDestroyCalled;
-            pe.destroy(testPos, CANCEL_EFFECTS_BLOCK.get().defaultBlockState());
+            BlockState cancelBlockState = CANCEL_EFFECTS_BLOCK.get().defaultBlockState();
+            pe.destroy(testPos, cancelBlockState);
             activeDestroyEffectsFlag = null;
             pe.tick();
             int countAfterCanceledDestroy = Integer.parseInt(pe.countParticles());
+
+            pe.setLevel(mc.level);
+            mc.level.setBlock(testPos, cancelBlockState, 3);
+            AtomicBoolean addHitCalled = new AtomicBoolean(false);
+            activeHitEffectsFlag = addHitCalled;
+            pe.addBlockHitEffects(testPos, new BlockHitResult(Vec3.atCenterOf(testPos), Direction.UP, testPos, false));
+            activeHitEffectsFlag = null;
+            pe.tick();
+            int countAfterCanceledHit = Integer.parseInt(pe.countParticles());
 
             // 4. destroy() + addBlockHitEffects() + crack() on registered TestMod.TEST_ENTITY_BLOCK
             pe.setLevel(mc.level);
@@ -1482,11 +1512,14 @@ public final class ClientScenarios {
             JsonObject dExt = new JsonObject();
             dExt.addProperty("addDestroyEffectsCalled", addDestroyCalled.get());
             dExt.addProperty("countAfterCanceledDestroy", countAfterCanceledDestroy);
+            dExt.addProperty("addHitEffectsCalled", addHitCalled.get());
+            dExt.addProperty("countAfterCanceledHit", countAfterCanceledHit);
             dExt.addProperty("destroyUsedUpdateSprite", destroyUsedModelData);
             dExt.addProperty("crackUsedUpdateSprite", crackUsedModelData);
             ctx.recordRenderHook("ParticleEngine.blockEffects", dExt);
         } finally {
             activeDestroyEffectsFlag = null;
+            activeHitEffectsFlag = null;
             activeParticleIconObserver = null;
             pe.setLevel(mc.level);
             mc.level.setBlock(testPos, prevBlock, 3);
@@ -1840,8 +1873,10 @@ public final class ClientScenarios {
         final String[] mode = {"normal"};
         final AtomicReference<CountDownLatch> srcLatch = new AtomicReference<>();
         final AtomicReference<String> srcFiredLoc = new AtomicReference<>("");
+        final AtomicBoolean srcChannelPlaying = new AtomicBoolean(false);
         final AtomicReference<CountDownLatch> streamLatch = new AtomicReference<>();
         final AtomicReference<String> streamFiredLoc = new AtomicReference<>("");
+        final AtomicBoolean streamChannelPlaying = new AtomicBoolean(false);
         final AtomicBoolean canceledSrcLeaked = new AtomicBoolean(false);
 
         TestSoundInstance replacementSound = new TestSoundInstance(
@@ -1866,6 +1901,7 @@ public final class ClientScenarios {
                 canceledSrcLeaked.set(true);
             }
             srcFiredLoc.set(loc);
+            srcChannelPlaying.set(ev.getChannel() != null && ev.getChannel().playing());
             CountDownLatch l = srcLatch.get();
             if (l != null) {
                 l.countDown();
@@ -1873,6 +1909,7 @@ public final class ClientScenarios {
         };
         Consumer<PlayStreamingSourceEvent> onStream = ev -> {
             streamFiredLoc.set(ev.getSound().getLocation().toString());
+            streamChannelPlaying.set(ev.getChannel() != null && ev.getChannel().playing());
             CountDownLatch l = streamLatch.get();
             if (l != null) {
                 l.countDown();
@@ -1885,10 +1922,11 @@ public final class ClientScenarios {
         try {
             SoundManager sm = mc.getSoundManager();
 
-            // 1. Normal non-streaming sound -> PlaySoundEvent + PlaySoundSourceEvent
+            // 1. Normal non-streaming sound -> PlaySoundEvent + PlaySoundSourceEvent + Channel.playing()
             mode[0] = "normal";
             CountDownLatch l1 = new CountDownLatch(1);
             srcFiredLoc.set("");
+            srcChannelPlaying.set(false);
             srcLatch.set(l1);
             TestSoundInstance s1 = new TestSoundInstance(
                     new ResourceLocation("rotcennoc_verifier", "normal_sound"), "minecraft:dig/stone1", false, null);
@@ -1899,12 +1937,14 @@ public final class ClientScenarios {
             d1.addProperty("case", "normal");
             d1.addProperty("sourceEventFired", ok1);
             d1.addProperty("sourceLoc", srcFiredLoc.get());
+            d1.addProperty("channelPlaying", srcChannelPlaying.get());
             ctx.recordSound("PlaySoundSourceEvent", d1);
 
             // 2. Replace sound in PlaySoundEvent -> replacement sound plays in PlaySoundSourceEvent
             mode[0] = "replace";
             CountDownLatch l2 = new CountDownLatch(1);
             srcFiredLoc.set("");
+            srcChannelPlaying.set(false);
             srcLatch.set(l2);
             TestSoundInstance s2 = new TestSoundInstance(
                     new ResourceLocation("rotcennoc_verifier", "orig_to_replace"), "minecraft:dig/stone1", false, null);
@@ -1915,6 +1955,7 @@ public final class ClientScenarios {
             d2.addProperty("case", "replace");
             d2.addProperty("sourceEventFired", ok2);
             d2.addProperty("sourceLoc", srcFiredLoc.get());
+            d2.addProperty("channelPlaying", srcChannelPlaying.get());
             ctx.recordSound("PlaySoundSourceEvent", d2);
 
             // 3. Cancel sound in PlaySoundEvent -> PlaySoundSourceEvent must NOT fire (FIFO barrier via sentinel)
@@ -1936,11 +1977,12 @@ public final class ClientScenarios {
             d3.addProperty("canceledSoundSourceLeaked", canceledSrcLeaked.get());
             ctx.recordSound("PlaySoundSourceEvent", d3);
 
-            // 4. Streaming sound -> SoundInstance.getStream(...) + PlayStreamingSourceEvent
+            // 4. Streaming sound -> SoundInstance.getStream(...) + PlayStreamingSourceEvent + Channel.playing()
             mode[0] = "streaming";
             AtomicBoolean customStreamCalled = new AtomicBoolean(false);
             CountDownLatch l4 = new CountDownLatch(1);
             streamFiredLoc.set("");
+            streamChannelPlaying.set(false);
             streamLatch.set(l4);
             TestSoundInstance s4 = new TestSoundInstance(
                     new ResourceLocation("rotcennoc_verifier", "stream_sound"), "minecraft:dig/stone1", true, customStreamCalled);
@@ -1952,6 +1994,7 @@ public final class ClientScenarios {
             d4.addProperty("customGetStreamCalled", customStreamCalled.get());
             d4.addProperty("streamingSourceEventFired", ok4);
             d4.addProperty("streamLoc", streamFiredLoc.get());
+            d4.addProperty("channelPlaying", streamChannelPlaying.get());
             ctx.recordSound("PlayStreamingSourceEvent", d4);
         } finally {
             srcLatch.set(null);
