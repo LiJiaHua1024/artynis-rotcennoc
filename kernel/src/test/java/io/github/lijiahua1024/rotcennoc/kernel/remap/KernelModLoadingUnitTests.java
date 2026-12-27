@@ -1,0 +1,298 @@
+package io.github.lijiahua1024.rotcennoc.kernel.remap;
+
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class KernelModLoadingUnitTests {
+
+    private static SrgToIntermediaryMapper createSyntheticMapper(Path tempDir) throws IOException {
+        Path mojMap = tempDir.resolve("mojang.txt");
+        Files.writeString(mojMap, """
+                net.minecraft.world.entity.LivingEntity -> aab:
+                net.minecraft.world.damagesource.DamageSource -> aac:
+                net.minecraft.world.item.ItemStack -> aad:
+                net.minecraft.world.level.block.Block -> aae:
+                """, StandardCharsets.UTF_8);
+
+        Path mcpZip = tempDir.resolve("mcp.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mcpZip))) {
+            zos.putNextEntry(new ZipEntry("config/joined.tsrg"));
+            zos.write("""
+                    tsrg2 left right id
+                    aab aab
+                    \ta f_20898_ 0
+                    \tb (Laac;F)V m_6475_ 0
+                    \tc (Laac;F)Z m_6469_ 0
+                    aad aad
+                    \tx f_41589_ 0
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        Path interJar = tempDir.resolve("intermediary.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(interJar))) {
+            zos.putNextEntry(new ZipEntry("mappings/mappings.tiny"));
+            zos.write("""
+                    tiny\t2\t0\tofficial\tintermediary
+                    c\taab\tnet/minecraft/class_1309
+                    \tf\tF\ta\tfield_6253
+                    \tm\t(Laac;F)V\tb\tmethod_6074
+                    \tm\t(Laac;F)Z\tc\tmethod_5643
+                    c\taac\tnet/minecraft/class_1282
+                    c\taad\tnet/minecraft/class_1799
+                    \tf\tI\tx\tfield_8031
+                    c\taae\tnet/minecraft/class_2248
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
+        mapper.load(mojMap, mcpZip, interJar);
+        return mapper;
+    }
+
+    @Test
+    void testAccessTransformerParserAndWildcards(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        String cfg = """
+                # sample mod AT
+                public-f net.minecraft.world.entity.LivingEntity f_20898_ # lastHurt
+                public net.minecraft.world.entity.LivingEntity m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V
+                public net.minecraft.world.item.ItemStack *
+                protected net.minecraft.world.level.block.Block *()
+                """;
+        List<PatchManifest.AccessTransformerEntry> entries =
+                AccessTransformerParser.parse(cfg, "testmod", mapper, remapper);
+        assertEquals(4, entries.size());
+
+        assertEquals("net/minecraft/class_1309", entries.get(0).interClass());
+        assertEquals("field", entries.get(0).memberKind());
+        assertEquals("field_6253", entries.get(0).interMember());
+        assertEquals("public-f", entries.get(0).modifier());
+
+        assertEquals("method", entries.get(1).memberKind());
+        assertEquals("method_6074", entries.get(1).interMember());
+        assertEquals("(Lnet/minecraft/class_1282;F)V", entries.get(1).descInter());
+
+        assertEquals("field", entries.get(2).memberKind());
+        assertEquals("*", entries.get(2).interMember());
+
+        assertEquals("method", entries.get(3).memberKind());
+        assertEquals("*", entries.get(3).interMember());
+
+        // Apply wildcard field AT to synthetic ClassNode
+        ClassNode cn = new ClassNode();
+        cn.name = "net/minecraft/class_1799";
+        cn.access = Opcodes.ACC_PUBLIC;
+        cn.fields.add(new FieldNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL, "field_8031", "I", null, null));
+        cn.fields.add(new FieldNode(Opcodes.ACC_PRIVATE, "other", "Z", null, null));
+        assertTrue(AccessTransformerApplier.apply(cn, List.of(entries.get(2))));
+        for (FieldNode fn : cn.fields) {
+            assertTrue((fn.access & Opcodes.ACC_PUBLIC) != 0);
+        }
+    }
+
+    @Test
+    void testMixinRefmapAndAnnotationRemapping(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        String rawRefmap = """
+                {
+                  "mappings": {
+                    "com/example/MyMixin": {
+                      "actuallyHurt": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+                      "lastHurt": "f_20898_:F"
+                    }
+                  },
+                  "data": {
+                    "searge": {
+                      "com/example/MyMixin": {
+                        "actuallyHurt": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+                        "lastHurt": "f_20898_:F",
+                        "hurtCall": "Lnet/minecraft/world/entity/LivingEntity;m_6469_(Lnet/minecraft/world/damagesource/DamageSource;F)Z"
+                      }
+                    }
+                  }
+                }
+                """;
+        MixinRemapper.RemappedRefmap out = mr.remapRefmapJson(
+                rawRefmap,
+                Map.of("com/example/MyMixin", List.of("net/minecraft/world/entity/LivingEntity"))
+        );
+        JsonObject parsed = JsonParser.parseString(out.jsonText()).getAsJsonObject();
+        JsonObject namedInter = parsed.getAsJsonObject("data")
+                .getAsJsonObject("named:intermediary")
+                .getAsJsonObject("com/example/MyMixin");
+        assertEquals("Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V",
+                namedInter.get("actuallyHurt").getAsString());
+        assertEquals("field_6253:F", namedInter.get("lastHurt").getAsString());
+        assertEquals("Lnet/minecraft/class_1309;method_5643(Lnet/minecraft/class_1282;F)Z",
+                namedInter.get("hurtCall").getAsString());
+
+        // Cross-mod method target with remap=false and MC parameter type descriptor
+        assertEquals("computeScore(Lnet/minecraft/class_1799;)I",
+                mr.remapTargetString("computeScore(Lnet/minecraft/world/item/ItemStack;)I", List.of("com/other/Target")));
+        // NEW constructor target
+        assertEquals("(Lnet/minecraft/class_2248;)Lnet/minecraft/class_1799;",
+                mr.remapTargetString("(Lnet/minecraft/world/level/block/Block;)Lnet/minecraft/world/item/ItemStack;", List.of()));
+        // Bare SRG method & field
+        assertEquals("method_6074", mr.remapTargetString("m_6475_", List.of("net/minecraft/world/entity/LivingEntity")));
+        assertEquals("field_6253", mr.remapTargetString("f_20898_", List.of("net/minecraft/world/entity/LivingEntity")));
+
+        // Build synthetic Mixin class with un-refmapped @Shadow f_20898_ and remap=false @Inject
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "com/example/UnrefmappedMixin", null, "java/lang/Object", null);
+        AnnotationVisitor ma = cw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor valArr = ma.visitArray("value");
+        valArr.visit(null, Type.getType("Lnet/minecraft/world/entity/LivingEntity;"));
+        valArr.visitEnd();
+        ma.visitEnd();
+
+        FieldVisitor fv = cw.visitField(Opcodes.ACC_PRIVATE, "f_20898_", "F", null, null);
+        fv.visitAnnotation("Lorg/spongepowered/asm/mixin/Shadow;", false).visitEnd();
+        fv.visitEnd();
+
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PRIVATE, "onHurt", "(Lnet/minecraft/world/damagesource/DamageSource;F)V", null, null);
+        AnnotationVisitor inj = mv.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", false);
+        AnnotationVisitor mArr = inj.visitArray("method");
+        mArr.visit(null, "m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V");
+        mArr.visitEnd();
+        inj.visit("remap", Boolean.FALSE);
+        inj.visitEnd();
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, "com/example/UnrefmappedMixin", "f_20898_", "F");
+        mv.visitInsn(Opcodes.POP);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(1, 3);
+        mv.visitEnd();
+        cw.visitEnd();
+
+        ClassNode rawNode = new ClassNode();
+        new ClassReader(cw.toByteArray()).accept(rawNode, 0);
+        List<String> origTargets = MixinRemapper.extractOriginalMixinTargets(rawNode);
+        assertEquals(List.of("net/minecraft/world/entity/LivingEntity"), origTargets);
+
+        ClassNode remapped = mapper.remapClassToNode(cw.toByteArray(), remapper);
+        assertTrue(mr.remapMixinClass(remapped, origTargets, Map.of(), Set.of(), false));
+
+        assertEquals("field_6253", remapped.fields.get(0).name);
+        FieldInsnNode fin = null;
+        for (var insn = remapped.methods.get(0).instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof FieldInsnNode f) fin = f;
+        }
+        assertNotNull(fin);
+        assertEquals("field_6253", fin.name);
+        @SuppressWarnings("unchecked")
+        List<Object> injVals = remapped.methods.get(0).invisibleAnnotations.get(0).values;
+        @SuppressWarnings("unchecked")
+        List<String> remappedMethods = (List<String>) injVals.get(1);
+        assertEquals(List.of("method_6074(Lnet/minecraft/class_1282;F)V"), remappedMethods);
+    }
+
+    @Test
+    void testStringAndReflectionRewriting(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+        ArtynisReflectionBridge.init(mapper);
+
+        assertEquals("net.minecraft.class_1309", ArtynisReflectionBridge.remapClassName("net.minecraft.world.entity.LivingEntity"));
+        assertEquals("net.minecraft.class_1309", ArtynisReflectionBridge.remapClassName("net.minecraft.class_1309"));
+        assertEquals("field_6253", ArtynisReflectionBridge.remapFieldName(null, "f_20898_"));
+        assertEquals("method_6074", ArtynisReflectionBridge.remapMethodNameSimple("m_6475_"));
+
+        ClassNode cn = new ClassNode();
+        cn.version = Opcodes.V17;
+        cn.name = "com/example/Reflector";
+        cn.superName = "java/lang/Object";
+        MethodNode mn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "probe", "()V", null, null);
+        mn.instructions.add(new LdcInsnNode("net.minecraft.world.entity.LivingEntity"));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/Class", "forName", "(Ljava/lang/String;)Ljava/lang/Class;", false));
+        mn.instructions.add(new LdcInsnNode("f_20898_"));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getDeclaredField", "(Ljava/lang/String;)Ljava/lang/reflect/Field;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.RETURN));
+        cn.methods.add(mn);
+
+        int strs = ForgeModRemapper.remapLdcStrings(cn, mapper, remapper, false);
+        int refls = ForgeModRemapper.rewriteReflectionCalls(cn);
+        assertEquals(2, strs);
+        assertEquals(2, refls);
+
+        List<String> ldcStrings = new ArrayList<>();
+        List<String> bridgeCalls = new ArrayList<>();
+        for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof LdcInsnNode l && l.cst instanceof String s) ldcStrings.add(s);
+            if (insn instanceof MethodInsnNode m && m.owner.endsWith("ArtynisReflectionBridge")) bridgeCalls.add(m.name);
+        }
+        assertEquals(List.of("net.minecraft.class_1309", "field_6253"), ldcStrings);
+        assertEquals(List.of("remapClassName", "remapFieldName"), bridgeCalls);
+    }
+
+    @Test
+    void testMixinErrorClassificationConflictVsOther() {
+        Set<String> activeConflicts = Set.of(
+                "net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z"
+        );
+
+        var conflictCls = ArtynisMixinErrorHandler.classifyFailure(
+                "net.minecraft.class_3225",
+                "@Inject target INVOKE not found in net/minecraft/class_3225::method_14266(Lnet/minecraft/class_2338;)Z",
+                activeConflicts
+        );
+        assertEquals(ArtynisMixinErrorHandler.CATEGORY_CONFLICT_METHOD, conflictCls.category());
+        assertEquals("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z", conflictCls.matchedConflict());
+
+        var otherCls = ArtynisMixinErrorHandler.classifyFailure(
+                "net.minecraft.class_1309",
+                "Could not locate target method 'nonExistentMethod()V' in net/minecraft/class_1309",
+                activeConflicts
+        );
+        assertEquals(ArtynisMixinErrorHandler.CATEGORY_OTHER, otherCls.category());
+        assertEquals("", otherCls.matchedConflict());
+
+        var missingTargetClass = ArtynisMixinErrorHandler.classifyFailure(
+                "net.minecraft.DoesNotExist",
+                "Target class 'net.minecraft.DoesNotExist' could not be found",
+                activeConflicts
+        );
+        assertEquals(ArtynisMixinErrorHandler.CATEGORY_OTHER, missingTargetClass.category());
+    }
+}

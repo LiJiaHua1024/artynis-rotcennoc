@@ -1,0 +1,585 @@
+package io.github.lijiahua1024.rotcennoc.kernel.remap;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URI;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.security.CodeSource;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.jar.Attributes;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.jar.Manifest;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Remaps external Forge mod jars and Jar-in-Jar library jars from SRG/Mojang to Fabric Intermediary,
+ * including LDC string literals, runtime reflection call sites, Mixin refmaps and annotations,
+ * per-mod Access Transformers targeting mod classes, and D17 FML/EventBus transforms
+ * (CapabilityTokenSubclass, ObjectHolderDefinalize, EventAccessTransformer, EventSubclassTransformer,
+ * RuntimeEnumExtender).
+ *
+ * Results are cached on disk keyed by SHA-256 of the source jar, our kernel fingerprint/version,
+ * and the active dependency/AT context so any change to the jar or our kernel automatically invalidates
+ * and regenerates the cached jar.
+ */
+public final class ForgeModRemapper {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v1-47.4.32";
+
+    private static final String REFLECTION_BRIDGE_INTERNAL =
+            "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
+    private static final Pattern SRG_FIELD_RE = Pattern.compile("^f_\\d+_$");
+    private static final Pattern SRG_METHOD_RE = Pattern.compile("^m_\\d+_$");
+
+    private static volatile String cachedKernelFingerprint;
+
+    public record RemapSummary(
+            Path remappedJarPath,
+            boolean cacheHit,
+            int classCount,
+            int remappedStrings,
+            int rewrittenReflectionCalls,
+            int remappedRefmaps,
+            int remappedMixinClasses
+    ) {}
+
+    private ForgeModRemapper() {}
+
+    /**
+     * Collects superName mappings from a jar (such as remapped forge-universal and external mod jars)
+     * so EventSubclassApplier can detect custom mod Event subclasses at arbitrary inheritance depth.
+     */
+    public static void collectSuperMapFromJar(
+            Path jarPath,
+            SrgToIntermediaryMapper mapper,
+            Map<String, String> superMap,
+            Map<String, SafeClassWriter.Meta> metas
+    ) throws IOException {
+        if (jarPath == null || !Files.isRegularFile(jarPath)) return;
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory() || !ze.getName().endsWith(".class")) continue;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    ClassReader cr = new ClassReader(is);
+                    String rawName = cr.getClassName();
+                    String name = mapper != null ? mapper.mapClass(rawName) : rawName;
+                    String rawSuper = cr.getSuperName();
+                    String mappedSuper = (rawSuper != null && mapper != null) ? mapper.mapClass(rawSuper) : rawSuper;
+                    if (mappedSuper != null) {
+                        superMap.putIfAbsent(name, mappedSuper);
+                    }
+                    if (metas != null) {
+                        metas.putIfAbsent(name, new SafeClassWriter.Meta(
+                                mappedSuper, (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Computes a stable fingerprint of our kernel artifact (version + SHA-256 of kernel jar/classes)
+     * so updating our kernel invalidates all cached remapped mod jars.
+     */
+    public static String kernelFingerprint() {
+        String existing = cachedKernelFingerprint;
+        if (existing != null) return existing;
+        String fp = MOD_REMAP_SCHEMA_VERSION;
+        try {
+            CodeSource cs = ForgeModRemapper.class.getProtectionDomain() != null
+                    ? ForgeModRemapper.class.getProtectionDomain().getCodeSource() : null;
+            URL loc = cs != null ? cs.getLocation() : null;
+            if (loc != null) {
+                URI uri = loc.toURI();
+                if ("file".equalsIgnoreCase(uri.getScheme())) {
+                    Path p = Path.of(uri);
+                    if (Files.isRegularFile(p)) {
+                        fp = MOD_REMAP_SCHEMA_VERSION + "|" + ForgeModDiscoverer.sha256File(p).substring(0, 16);
+                    } else if (Files.isDirectory(p)) {
+                        Path selfCls = p.resolve(ForgeModRemapper.class.getName().replace('.', '/') + ".class");
+                        if (Files.isRegularFile(selfCls)) {
+                            fp = MOD_REMAP_SCHEMA_VERSION + "|dir-" + Files.getLastModifiedTime(selfCls).toMillis();
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("Could not hash kernel CodeSource for mod cache key; using schema version only: {}", t.toString());
+        }
+        cachedKernelFingerprint = fp;
+        return fp;
+    }
+
+    public static RemapSummary remapJar(
+            Path srcJar,
+            String srcSha256,
+            List<String> declaredMixinConfigs,
+            String contextDigest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            FmlBytecodeTransforms fml,
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
+            ClassLoader hierarchyLoader
+    ) throws IOException {
+        Path outDir = KernelConfig.remappedCacheDir().resolve("mods");
+        Files.createDirectories(outDir);
+
+        String safeName = srcJar.getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
+        String hashPrefix = srcSha256.substring(0, Math.min(16, srcSha256.length()));
+        Path outJar = outDir.resolve(hashPrefix + "-" + safeName);
+        Path stampFile = outDir.resolve(hashPrefix + "-" + safeName + ".stamp");
+        String expectedStamp = kernelFingerprint() + "|" + srcSha256 + "|" + (contextDigest != null ? contextDigest : "");
+
+        if (Files.isRegularFile(outJar) && Files.isRegularFile(stampFile)
+                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
+            LOGGER.debug("Mod remap cache HIT for {} -> {}", srcJar.getFileName(), outJar.getFileName());
+            return new RemapSummary(outJar, true, 0, 0, 0, 0, 0);
+        }
+
+        long t0 = System.currentTimeMillis();
+
+        // Pass 0: read all raw zip entries (stripping JAR signatures, sanitizing MANIFEST.MF)
+        Map<String, byte[]> rawClasses = new LinkedHashMap<>();
+        Map<String, byte[]> rawResources = new LinkedHashMap<>();
+        Set<String> refmapPaths = new LinkedHashSet<>();
+        Set<String> declaredMixinInternals = new LinkedHashSet<>();
+
+        try (ZipFile zf = new ZipFile(srcJar.toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String name = ze.getName();
+                if (isSignatureFile(name)) continue;
+                byte[] raw;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    raw = is.readAllBytes();
+                }
+                if (name.endsWith(".class")) {
+                    rawClasses.put(name.substring(0, name.length() - 6), raw);
+                } else {
+                    if ("META-INF/MANIFEST.MF".equals(name)) {
+                        raw = sanitizeManifest(raw);
+                    }
+                    rawResources.putIfAbsent(name, raw);
+                }
+            }
+        }
+
+        // Parse declared Mixin config JSONs to locate refmap files & mixin class names
+        if (declaredMixinConfigs != null) {
+            for (String cfgPath : declaredMixinConfigs) {
+                String normCfg = cfgPath.startsWith("/") ? cfgPath.substring(1) : cfgPath;
+                byte[] cfgBytes = rawResources.get(normCfg);
+                if (cfgBytes == null) continue;
+                try {
+                    JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
+                    if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
+                        String rm = cfgObj.get("refmap").getAsString().trim();
+                        if (!rm.isEmpty()) {
+                            refmapPaths.add(rm.startsWith("/") ? rm.substring(1) : rm);
+                        }
+                    }
+                    String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
+                            ? cfgObj.get("package").getAsString().replace('.', '/') : "";
+                    for (String arrKey : new String[]{"mixins", "client", "server"}) {
+                        if (cfgObj.has(arrKey) && cfgObj.get(arrKey).isJsonArray()) {
+                            for (JsonElement el : cfgObj.getAsJsonArray(arrKey)) {
+                                if (el.isJsonPrimitive()) {
+                                    String rel = el.getAsString().replace('.', '/');
+                                    declaredMixinInternals.add(pkg.isEmpty() ? rel : (pkg + "/" + rel));
+                                }
+                            }
+                        }
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("Failed to parse Mixin config {} in {}: {}", normCfg, srcJar.getFileName(), e.toString());
+                }
+            }
+        }
+
+        // Pass 1: inspect raw SRG ClassNodes for original @Mixin target classes and original method descriptors
+        Map<String, List<String>> originalMixinTargets = new HashMap<>();
+        Map<String, Map<String, String>> originalMethodMojDescsByClass = new HashMap<>();
+        for (Map.Entry<String, byte[]> ce : rawClasses.entrySet()) {
+            String origInternal = ce.getKey();
+            ClassNode rawNode = new ClassNode();
+            new ClassReader(ce.getValue()).accept(rawNode, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            if (declaredMixinInternals.contains(origInternal) || MixinRemapper.isMixinClass(rawNode)) {
+                declaredMixinInternals.add(origInternal);
+                List<String> targets = MixinRemapper.extractOriginalMixinTargets(rawNode);
+                originalMixinTargets.put(origInternal, targets);
+                Map<String, String> descMap = new HashMap<>();
+                if (rawNode.methods != null) {
+                    for (MethodNode mn : rawNode.methods) {
+                        String interDesc = remapper.mapMethodDesc(mn.desc);
+                        descMap.put(mn.name + interDesc, mn.desc);
+                    }
+                }
+                originalMethodMojDescsByClass.put(origInternal, descMap);
+            }
+        }
+
+        // Pass 2: remap all refmap JSON files from searge -> named:intermediary
+        MixinRemapper mixinRemapper = new MixinRemapper(mapper, remapper);
+        Map<String, Set<String>> combinedRefmapKeys = new HashMap<>();
+        int remappedRefmaps = 0;
+        for (String rmPath : refmapPaths) {
+            byte[] rmBytes = rawResources.get(rmPath);
+            if (rmBytes == null) continue;
+            String rawJson = new String(rmBytes, StandardCharsets.UTF_8);
+            MixinRemapper.RemappedRefmap rr = mixinRemapper.remapRefmapJson(rawJson, originalMixinTargets);
+            rawResources.put(rmPath, rr.jsonText().getBytes(StandardCharsets.UTF_8));
+            for (Map.Entry<String, Set<String>> ke : rr.keysByMixinInternal().entrySet()) {
+                combinedRefmapKeys.computeIfAbsent(ke.getKey(), k -> new HashSet<>()).addAll(ke.getValue());
+            }
+            remappedRefmaps++;
+        }
+        boolean hasRefmap = remappedRefmaps > 0;
+
+        // Pass 3: ASM remap all classes + string literal remapping + reflection call rewriting + Mixin annotation remapping
+        record RemappedClassEntry(
+                String origInternal,
+                ClassNode node,
+                boolean isMixin,
+                boolean needsComputeMaxs,
+                boolean needsComputeFrames
+        ) {}
+
+        List<RemappedClassEntry> remappedEntries = new ArrayList<>(rawClasses.size());
+        Map<String, String> localSuperMap = new HashMap<>(sharedSuperMap);
+        Map<String, SafeClassWriter.Meta> localMetas = new HashMap<>(sharedMetas);
+        int totalRemappedStrings = 0;
+        int totalReflectionRewrites = 0;
+        int totalMixinClasses = 0;
+
+        for (Map.Entry<String, byte[]> ce : rawClasses.entrySet()) {
+            String origInternal = ce.getKey();
+            ClassNode cn = mapper.remapClassToNode(ce.getValue(), remapper);
+            boolean isMixin = declaredMixinInternals.contains(origInternal) || MixinRemapper.isMixinClass(cn);
+            boolean needsMaxs = false;
+            boolean needsFrames = false;
+
+            // Remap LDC string literals (Mojang class names, unique SRG names, MC descriptors)
+            int strCount = remapLdcStrings(cn, mapper, remapper, isMixin);
+            totalRemappedStrings += strCount;
+
+            // Rewrite direct Java reflection calls (Class.forName / getDeclaredField / getDeclaredMethod / MethodHandles.Lookup)
+            int reflCount = rewriteReflectionCalls(cn);
+            if (reflCount > 0) {
+                totalReflectionRewrites += reflCount;
+                needsMaxs = true;
+            }
+
+            // Remap Mixin annotations and un-refmapped @Shadow/@Overwrite members
+            if (isMixin) {
+                totalMixinClasses++;
+                List<String> owners = originalMixinTargets.getOrDefault(origInternal, List.of());
+                Map<String, String> origDescs = originalMethodMojDescsByClass.get(origInternal);
+                Set<String> rfKeys = combinedRefmapKeys.getOrDefault(cn.name, Collections.emptySet());
+                mixinRemapper.remapMixinClass(cn, owners, origDescs, rfKeys, hasRefmap);
+            }
+
+            // Apply any Access Transformer rules targeting this mod class
+            if (modClassAts != null) {
+                List<PatchManifest.AccessTransformerEntry> ats = modClassAts.get(cn.name);
+                if (ats != null && !ats.isEmpty()) {
+                    AccessTransformerApplier.apply(cn, ats);
+                }
+            }
+
+            if (cn.superName != null) {
+                localSuperMap.put(cn.name, cn.superName);
+            }
+            localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+            remappedEntries.add(new RemappedClassEntry(origInternal, cn, isMixin, needsMaxs, needsFrames));
+        }
+
+        // Pass 4: apply D17 FML/EventBus transforms on mod classes and write jar atomically
+        SafeClassWriter.MetaSource metaSource = SafeClassWriter.fromMetaMapAndClassLoader(localMetas, hierarchyLoader);
+        int capTokens = 0, objHolders = 0, eventAts = 0, eventSubs = 0, extEnums = 0;
+
+        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
+            for (RemappedClassEntry entry : remappedEntries) {
+                ClassNode cn = entry.node();
+                boolean needsFrames = entry.needsComputeFrames();
+                boolean needsMaxs = entry.needsComputeMaxs();
+
+                if (!entry.isMixin()) {
+                    if (fml.applyCapabilityTokenSubclass(cn)) {
+                        capTokens++;
+                        needsFrames = true;
+                    }
+                    if (fml.applyObjectHolderDefinalize(cn, entry.origInternal())) {
+                        objHolders++;
+                    }
+                    if (fml.applyEventAccessTransformer(cn)) {
+                        eventAts++;
+                    }
+                    if (fml.applyEventSubclassTransform(cn, localSuperMap)) {
+                        eventSubs++;
+                        needsFrames = true;
+                    }
+                    if (fml.applyRuntimeEnumExtender(cn)) {
+                        extEnums++;
+                        needsFrames = true;
+                    }
+                }
+
+                ClassWriter cw;
+                if (needsFrames) {
+                    cw = new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, metaSource);
+                } else if (needsMaxs) {
+                    cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+                } else {
+                    cw = new ClassWriter(0);
+                }
+                cn.accept(cw);
+                jos.putNextEntry(new JarEntry(cn.name + ".class"));
+                jos.write(cw.toByteArray());
+                jos.closeEntry();
+            }
+
+            for (Map.Entry<String, byte[]> re : rawResources.entrySet()) {
+                jos.putNextEntry(new JarEntry(re.getKey()));
+                jos.write(re.getValue());
+                jos.closeEntry();
+            }
+        }
+
+        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
+        Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+        LOGGER.info("Remapped mod jar {} ({} classes, {} strings, {} reflCalls, {} refmaps, {} mixins, D17: cap={} oh={} eat={} esub={} enum={}) in {}ms -> {}",
+                srcJar.getFileName(), remappedEntries.size(), totalRemappedStrings, totalReflectionRewrites,
+                remappedRefmaps, totalMixinClasses, capTokens, objHolders, eventAts, eventSubs, extEnums,
+                System.currentTimeMillis() - t0, outJar.getFileName());
+
+        return new RemapSummary(
+                outJar, false, remappedEntries.size(), totalRemappedStrings,
+                totalReflectionRewrites, remappedRefmaps, totalMixinClasses
+        );
+    }
+
+    /**
+     * Remaps string LDC constants representing exact Mojang Minecraft class names (dotted or slash),
+     * unique SRG field/method identifiers (f_<digits>_ / m_<digits>_), and JVM descriptors referencing
+     * known Minecraft classes.
+     */
+    static int remapLdcStrings(ClassNode cn, SrgToIntermediaryMapper mapper, Remapper remapper, boolean isMixin) {
+        if (cn.methods == null) return 0;
+        int count = 0;
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (!(insn instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String s) || s.isEmpty()) {
+                    continue;
+                }
+                String remapped = remapLiteralString(s, mapper, remapper, isMixin);
+                if (!remapped.equals(s)) {
+                    ldc.cst = remapped;
+                    count++;
+                }
+            }
+        }
+        return count;
+    }
+
+    static String remapLiteralString(String s, SrgToIntermediaryMapper mapper, Remapper remapper, boolean isMixin) {
+        if (SRG_FIELD_RE.matcher(s).matches() && mapper.isUniqueSrgField(s)) {
+            return mapper.remapUniqueSrgField(s);
+        }
+        if (SRG_METHOD_RE.matcher(s).matches() && mapper.isUniqueSrgMethod(s)) {
+            return mapper.remapUniqueSrgMethod(s);
+        }
+        if (s.startsWith("net.minecraft.") || s.startsWith("com.mojang.")) {
+            String internal = s.replace('.', '/');
+            if (mapper.isKnownMojClassOrInner(internal)) {
+                String mapped = mapper.mapClass(internal);
+                if (!mapped.equals(internal)) {
+                    return mapped.replace('/', '.');
+                }
+            }
+        } else if (!isMixin && (s.startsWith("net/minecraft/") || s.startsWith("com/mojang/"))) {
+            if (mapper.isKnownMojClassOrInner(s)) {
+                return mapper.mapClass(s);
+            }
+        } else if ((s.startsWith("Lnet/minecraft/") || s.startsWith("Lcom/mojang/")) && s.endsWith(";") && s.indexOf(';') == s.length() - 1) {
+            String internal = s.substring(1, s.length() - 1);
+            if (mapper.isKnownMojClassOrInner(internal)) {
+                return "L" + mapper.mapClass(internal) + ";";
+            }
+        } else if (s.startsWith("(") && s.contains(")") && (s.contains("Lnet/minecraft/") || s.contains("Lcom/mojang/"))) {
+            try {
+                return remapper.mapMethodDesc(s);
+            } catch (IllegalArgumentException ignored) {
+                return s;
+            }
+        }
+        return s;
+    }
+
+    /**
+     * Inserts ArtynisReflectionBridge name-translation calls right before standard Java reflection
+     * lookups while keeping the original @CallerSensitive invocation intact in the caller class.
+     */
+    static int rewriteReflectionCalls(ClassNode cn) {
+        if (cn.methods == null) return 0;
+        int rewrites = 0;
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (!(insn instanceof MethodInsnNode min)) continue;
+
+                if (min.getOpcode() == Opcodes.INVOKESTATIC && "java/lang/Class".equals(min.owner) && "forName".equals(min.name)) {
+                    if ("(Ljava/lang/String;)Ljava/lang/Class;".equals(min.desc)) {
+                        mn.instructions.insertBefore(min, new MethodInsnNode(
+                                Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapClassName", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                        rewrites++;
+                    } else if ("(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;".equals(min.desc)) {
+                        min.owner = REFLECTION_BRIDGE_INTERNAL;
+                        min.name = "forName";
+                        rewrites++;
+                    }
+                } else if (min.getOpcode() == Opcodes.INVOKEVIRTUAL && "java/lang/Class".equals(min.owner)) {
+                    if (("getDeclaredField".equals(min.name) || "getField".equals(min.name))
+                            && "(Ljava/lang/String;)Ljava/lang/reflect/Field;".equals(min.desc)) {
+                        InsnList patch = new InsnList();
+                        patch.add(new InsnNode(Opcodes.DUP2));
+                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapFieldName", "(Ljava/lang/Class;Ljava/lang/String;)Ljava/lang/String;", false));
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        patch.add(new InsnNode(Opcodes.POP));
+                        mn.instructions.insertBefore(min, patch);
+                        rewrites++;
+                    } else if (("getDeclaredMethod".equals(min.name) || "getMethod".equals(min.name))
+                            && "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;".equals(min.desc)) {
+                        InsnList patch = new InsnList();
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapMethodNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        mn.instructions.insertBefore(min, patch);
+                        rewrites++;
+                    }
+                } else if (min.getOpcode() == Opcodes.INVOKEVIRTUAL
+                        && "java/lang/invoke/MethodHandles$Lookup".equals(min.owner)) {
+                    if (("findVirtual".equals(min.name) || "findStatic".equals(min.name))
+                            && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(min.desc)) {
+                        InsnList patch = new InsnList();
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapMethodNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        mn.instructions.insertBefore(min, patch);
+                        rewrites++;
+                    } else if (("findGetter".equals(min.name) || "findSetter".equals(min.name)
+                            || "findStaticGetter".equals(min.name) || "findStaticSetter".equals(min.name))
+                            && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;".equals(min.desc)) {
+                        InsnList patch = new InsnList();
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapFieldNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        mn.instructions.insertBefore(min, patch);
+                        rewrites++;
+                    } else if (("findVarHandle".equals(min.name) || "findStaticVarHandle".equals(min.name))
+                            && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/VarHandle;".equals(min.desc)) {
+                        InsnList patch = new InsnList();
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                                "remapFieldNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                        patch.add(new InsnNode(Opcodes.SWAP));
+                        mn.instructions.insertBefore(min, patch);
+                        rewrites++;
+                    }
+                }
+            }
+        }
+        return rewrites;
+    }
+
+    private static boolean isSignatureFile(String name) {
+        if (!name.startsWith("META-INF/")) return false;
+        String upper = name.toUpperCase(Locale.ROOT);
+        return upper.endsWith(".SF") || upper.endsWith(".DSA") || upper.endsWith(".RSA") || upper.endsWith(".EC");
+    }
+
+    private static byte[] sanitizeManifest(byte[] raw) throws IOException {
+        Manifest src = new Manifest(new ByteArrayInputStream(raw));
+        Manifest dst = new Manifest();
+        copyManifestAttributes(src.getMainAttributes(), dst.getMainAttributes());
+        if (dst.getMainAttributes().getValue(Attributes.Name.MANIFEST_VERSION) == null) {
+            dst.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        }
+        for (Map.Entry<String, Attributes> e : src.getEntries().entrySet()) {
+            Attributes clean = new Attributes();
+            copyManifestAttributes(e.getValue(), clean);
+            if (!clean.isEmpty()) {
+                dst.getEntries().put(e.getKey(), clean);
+            }
+        }
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        dst.write(baos);
+        return baos.toByteArray();
+    }
+
+    private static void copyManifestAttributes(Attributes src, Attributes dst) {
+        for (Map.Entry<Object, Object> e : src.entrySet()) {
+            String key = e.getKey().toString();
+            String upper = key.toUpperCase(Locale.ROOT);
+            if (upper.endsWith("-DIGEST") || upper.contains("-DIGEST-") || upper.equals("MAGIC") || upper.equals("SEALED")) {
+                continue;
+            }
+            dst.put(e.getKey(), e.getValue());
+        }
+    }
+}

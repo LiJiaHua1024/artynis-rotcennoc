@@ -68,6 +68,10 @@ public class FMLLoader {
         loadingModList = list;
     }
 
+    public static void setSrgNameFunctionForArtynis(BiFunction<INameMappingService.Domain, String, String> srgToIntermediary) {
+        srgNameFunction = srgToIntermediary;
+    }
+
     public static ICoreModProvider getCoreModProvider() {
         return coreModProvider;
     }

@@ -10,6 +10,7 @@ public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
+        ArtynisPatchInstaller.registerExternalModMixins();
         ArtynisPatchInstaller.runOptionalBytecodeVerification();
         ArtynisPatchInstaller.runOptionalCrossRefVerification();
         ArtynisPatchInstaller.initializeFml();

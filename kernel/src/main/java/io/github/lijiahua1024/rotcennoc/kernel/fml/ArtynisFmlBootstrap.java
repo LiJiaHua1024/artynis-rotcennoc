@@ -7,6 +7,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.loading.EarlyLoadingException;
 import net.minecraftforge.fml.loading.FMLConfig;
 import net.minecraftforge.fml.loading.FMLLoader;
 import net.minecraftforge.fml.loading.FMLPaths;
@@ -19,7 +20,6 @@ import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
 import net.minecraftforge.fml.loading.moddiscovery.ModFileParser;
 import net.minecraftforge.fml.loading.moddiscovery.ModInfo;
 import net.minecraftforge.fml.loading.moddiscovery.NightConfigWrapper;
-import net.minecraftforge.forgespi.coremod.ICoreModProvider;
 import net.minecraftforge.forgespi.language.IConfigurable;
 import net.minecraftforge.forgespi.language.IModInfo;
 import net.minecraftforge.forgespi.locating.IModFile;
@@ -42,17 +42,36 @@ import java.util.stream.Stream;
 
 /**
  * Bootstraps FML's loading state (FMLLoader, FMLPaths, FMLConfig, ImmediateWindowHandler,
- * LanguageLoadingProvider, LoadingModList with [minecraft, forge], and BackgroundScanHandler)
- * during Fabric PreLaunch BEFORE FMLEnvironment or Minecraft Bootstrap is initialized.
+ * LanguageLoadingProvider, LoadingModList with [minecraft, forge, ...externalMods], and
+ * BackgroundScanHandler) during early startup BEFORE Mixin prepares external mod configs or
+ * Minecraft Bootstrap initializes.
  */
 public final class ArtynisFmlBootstrap {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-fml-bootstrap");
-    private static volatile boolean initialized = false;
+    private static volatile boolean earlyInitialized = false;
+    private static volatile boolean finalized = false;
+
+    public record EarlyFmlEnv(
+            Dist dist,
+            Path gameDir,
+            LanguageLoadingProvider languageProvider,
+            ModFile mcModFile,
+            ModFile forgeModFile
+    ) {}
+
+    private static volatile EarlyFmlEnv cachedEarlyEnv;
 
     private ArtynisFmlBootstrap() {}
 
-    public static synchronized void initialize(SrgToIntermediaryMapper mapper, Path remappedForgeUniversalJar) {
-        if (initialized) return;
+    /**
+     * Stage 1 (before PatchEngine / ForgeCoreModRunner):
+     * Initializes FMLLoader statics with srgNameFunction=null so Forge and external mod JS coremods
+     * receive SRG names via ASMAPI.mapMethod/mapField while transforming SRG ClassNodes.
+     */
+    public static synchronized EarlyFmlEnv initEarlyEnvironment(Path remappedForgeUniversalJar) {
+        if (earlyInitialized && cachedEarlyEnv != null) {
+            return cachedEarlyEnv;
+        }
         long t0 = System.currentTimeMillis();
 
         Dist dist = FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT
@@ -68,32 +87,16 @@ public final class ArtynisFmlBootstrap {
         versionArgs.put("forgeGroup", "net.minecraftforge");
         versionArgs.put("launchTarget", dist == Dist.CLIENT ? "forgeclient" : "forgeserver");
 
-        BiFunction<INameMappingService.Domain, String, String> srgToInter = (domain, name) -> {
-            if (name == null || mapper == null) return name;
-            return switch (domain) {
-                case FIELD -> mapper.remapUniqueSrgField(name);
-                case METHOD -> mapper.remapUniqueSrgMethod(name);
-                case CLASS -> mapper.mapClass(name.replace('.', '/')).replace('/', '.');
-            };
-        };
+        // Keep srgNameFunction null during PatchEngine coremod phase so ASMAPI.mapMethod/mapField return SRG names
+        FMLLoader.initForArtynis(dist, gameDir, versionArgs, null, null);
 
-        // Coremods are already applied pre-Mixin by ForgeCoreModEngine in PatchEngine; instantiating
-        // Forge's CoreModProvider would touch ModLauncher's Launcher.INSTANCE.blackboard().
-        ICoreModProvider coreModProvider = null;
-
-        // 1. Initialize FMLLoader statics BEFORE anything references FMLEnvironment or VersionInfo
-        FMLLoader.initForArtynis(dist, gameDir, versionArgs, coreModProvider, srgToInter);
-
-        // 2. Initialize FML paths, config, and no-early-window handler
         FMLPaths.loadAbsolutePaths(gameDir);
         FMLConfig.load();
         ImmediateWindowHandler.load(FMLLoader.launcherHandlerName(), new String[0]);
 
-        // 3. Discover IModLanguageProvider implementations (javafml, lowcodefml, minecraft)
         LanguageLoadingProvider languageProvider = new LanguageLoadingProvider();
         FMLLoader.setLanguageLoadingProviderForArtynis(languageProvider);
 
-        // 4. Construct ModFiles for built-in [minecraft, forge]
         List<Path> mcPaths = FabricLoader.getInstance()
                 .getModContainer("minecraft")
                 .orElseThrow(() -> new IllegalStateException("FabricLoader missing minecraft mod container"))
@@ -126,27 +129,100 @@ public final class ArtynisFmlBootstrap {
         mcModFile.identifyLanguage();
         forgeModFile.identifyLanguage();
 
-        List<ModFile> modFiles = List.of(mcModFile, forgeModFile);
+        cachedEarlyEnv = new EarlyFmlEnv(dist, gameDir, languageProvider, mcModFile, forgeModFile);
+        earlyInitialized = true;
+        LOGGER.info("Initialized early FML environment in {}ms (dist={}, versionInfo={})",
+                System.currentTimeMillis() - t0, dist, FMLLoader.versionInfo());
+        return cachedEarlyEnv;
+    }
+
+    /**
+     * Activates runtime SRG -> Intermediary name translation on FMLLoader for ObfuscationReflectionHelper
+     * once PatchEngine has finished running SRG coremods.
+     */
+    public static void activateRuntimeSrgMapping(SrgToIntermediaryMapper mapper) {
+        BiFunction<INameMappingService.Domain, String, String> srgToInter = (domain, name) -> {
+            if (name == null || mapper == null) return name;
+            return switch (domain) {
+                case FIELD -> mapper.remapUniqueSrgField(name);
+                case METHOD -> mapper.remapUniqueSrgMethod(name);
+                case CLASS -> mapper.mapClass(name.replace('.', '/')).replace('/', '.');
+            };
+        };
+        FMLLoader.setSrgNameFunctionForArtynis(srgToInter);
+    }
+
+    /**
+     * Constructs a final runtime ModFile backed by a remapped external Forge mod jar.
+     */
+    public static ModFile createRemappedExternalModFile(Path remappedJar, String moduleHint, boolean embedded) {
+        SecureJar sj = ZipSecureJar.from(remappedJar, moduleHint);
+        ModFile mf = new ModFile(
+                sj,
+                new ArtynisModProvider(embedded ? "artynis_jij" : "artynis_mods", true),
+                ModFileParser::modsTomlParser
+        );
+        if (!mf.identifyMods()) {
+            throw new IllegalStateException("Failed to identify remapped Forge ModFile: " + remappedJar);
+        }
+        mf.identifyLanguage();
+        return mf;
+    }
+
+    /**
+     * Stage 2 (normal path): publishes the final topologically sorted LoadingModList backed by
+     * remapped jars and starts BackgroundScanHandler across all mod files.
+     */
+    public static synchronized void finalizeWithModFiles(
+            List<ModFile> orderedModFiles,
+            List<IModFile> brokenFiles
+    ) {
+        if (finalized) return;
         List<ModInfo> sortedModInfos = new ArrayList<>();
-        for (ModFile mf : modFiles) {
+        for (ModFile mf : orderedModFiles) {
             for (IModInfo info : mf.getModInfos()) {
                 sortedModInfos.add((ModInfo) info);
             }
         }
-
-        LoadingModList loadingModList = LoadingModList.of(modFiles, sortedModInfos, null);
-        loadingModList.setBrokenFiles(List.of());
+        LoadingModList loadingModList = LoadingModList.of(orderedModFiles, sortedModInfos, null);
+        loadingModList.setBrokenFiles(brokenFiles != null ? brokenFiles : List.of());
         FMLLoader.setLoadingModListForArtynis(loadingModList);
 
-        // 5. Kick off BackgroundScanHandler so @Mod("forge") and @Mod.EventBusSubscriber classes are scanned
-        BackgroundScanHandler scanHandler = new BackgroundScanHandler(modFiles);
+        BackgroundScanHandler scanHandler = new BackgroundScanHandler(orderedModFiles);
         loadingModList.addForScanning(scanHandler);
         FMLLoader.backgroundScanHandler = scanHandler;
 
-        initialized = true;
+        finalized = true;
         List<String> modIds = sortedModInfos.stream().map(ModInfo::getModId).toList();
-        LOGGER.info("Initialized Artynis FML bootstrap in {}ms (dist={}, versionInfo={}, mods={})",
-                System.currentTimeMillis() - t0, dist, FMLLoader.versionInfo(), modIds);
+        LOGGER.info("Finalized Artynis FML LoadingModList (dist={}, mods={})", FMLLoader.getDist(), modIds);
+    }
+
+    /**
+     * Stage 2 (discovery/dependency error path): publishes the error LoadingModList produced by
+     * Forge's ModSorter so ServerModLoader / ClientModLoader reports the exact Forge failure.
+     */
+    public static synchronized void finalizeWithErrorList(
+            LoadingModList errorLoadingModList,
+            List<ModFile> systemModFiles
+    ) {
+        if (finalized) return;
+        FMLLoader.setLoadingModListForArtynis(errorLoadingModList);
+        BackgroundScanHandler scanHandler = new BackgroundScanHandler(systemModFiles);
+        errorLoadingModList.addForScanning(scanHandler);
+        FMLLoader.backgroundScanHandler = scanHandler;
+        finalized = true;
+        LOGGER.error("Finalized Artynis FML LoadingModList in ERROR state ({} early error(s))",
+                errorLoadingModList.getErrors().size());
+    }
+
+    /**
+     * Fallback initializer preserving Task 05's API when called directly without external mod discovery.
+     */
+    public static synchronized void initialize(SrgToIntermediaryMapper mapper, Path remappedForgeUniversalJar) {
+        if (finalized) return;
+        EarlyFmlEnv env = initEarlyEnvironment(remappedForgeUniversalJar);
+        activateRuntimeSrgMapping(mapper);
+        finalizeWithModFiles(List.of(env.mcModFile(), env.forgeModFile()), List.of());
     }
 
     private static ModFileInfo buildMinecraftModFileInfo(IModFile iModFile) {

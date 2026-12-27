@@ -28,4 +28,20 @@ dependencies {
     compileOnly("com.electronwill.night-config:core:3.6.4") { transitive = false }
     compileOnly("com.electronwill.night-config:toml:3.6.4") { transitive = false }
     compileOnly("org.apache.maven:maven-artifact:3.8.5") { transitive = false }
+
+    testImplementation platform('org.junit:junit-bom:5.10.2')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    testImplementation("cpw.mods:modlauncher:10.0.9") { transitive = false }
+    testImplementation("cpw.mods:securejarhandler:2.1.10") { transitive = false }
+    testImplementation("net.minecraftforge:forgespi:7.0.1") { transitive = false }
+    testImplementation("net.minecraftforge:coremods:5.2.4") { transitive = false }
+    testImplementation("net.minecraftforge:eventbus:6.2.33") { transitive = false }
+    testImplementation("net.minecraftforge:fmlcore:${minecraft_version}-${forge_version}") { transitive = false }
+    testImplementation("net.minecraftforge:fmlloader:${minecraft_version}-${forge_version}") { transitive = false }
+    testImplementation("net.minecraftforge:javafmllanguage:${minecraft_version}-${forge_version}") { transitive = false }
+    testImplementation("net.minecraftforge:mclanguage:${minecraft_version}-${forge_version}") { transitive = false }
+    testImplementation("com.electronwill.night-config:core:3.6.4") { transitive = false }
+    testImplementation("com.electronwill.night-config:toml:3.6.4") { transitive = false }
+    testImplementation("org.apache.maven:maven-artifact:3.8.5") { transitive = false }
 }

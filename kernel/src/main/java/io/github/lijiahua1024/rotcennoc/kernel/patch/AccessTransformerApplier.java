@@ -40,8 +40,9 @@ public final class AccessTransformerApplier {
                     }
                 }
             } else if ("field".equals(kind)) {
+                boolean wildcard = "*".equals(at.interMember());
                 for (FieldNode fn : cn.fields) {
-                    if (fn.name.equals(at.interMember())) {
+                    if (wildcard || fn.name.equals(at.interMember())) {
                         int next = transformAccess(fn.access, at.modifier());
                         if (next != fn.access) {
                             fn.access = next;
@@ -50,8 +51,12 @@ public final class AccessTransformerApplier {
                     }
                 }
             } else if ("method".equals(kind)) {
+                boolean wildcard = "*".equals(at.interMember());
                 for (MethodNode mn : cn.methods) {
-                    if (mn.name.equals(at.interMember()) && mn.desc.equals(at.descInter())) {
+                    boolean matches = wildcard
+                            ? !"<clinit>".equals(mn.name)
+                            : (mn.name.equals(at.interMember()) && mn.desc.equals(at.descInter()));
+                    if (matches) {
                         boolean wasPrivate = (mn.access & Opcodes.ACC_PRIVATE) != 0;
                         boolean isStatic = (mn.access & Opcodes.ACC_STATIC) != 0;
                         int next = transformAccess(mn.access, at.modifier());

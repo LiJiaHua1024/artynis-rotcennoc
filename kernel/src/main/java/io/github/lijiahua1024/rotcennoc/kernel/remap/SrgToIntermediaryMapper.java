@@ -241,6 +241,42 @@ public final class SrgToIntermediaryMapper {
         return uniqueSrgMethodToInter.getOrDefault(srgMethod, srgMethod);
     }
 
+    public boolean isUniqueSrgField(String name) {
+        return name != null && uniqueSrgFieldToInter.containsKey(name);
+    }
+
+    public boolean isUniqueSrgMethod(String name) {
+        return name != null && uniqueSrgMethodToInter.containsKey(name);
+    }
+
+    public boolean isKnownMojClassOrInner(String mojInternal) {
+        if (mojInternal == null) return false;
+        if (mojToInter.containsKey(mojInternal)) return true;
+        int dollar = mojInternal.lastIndexOf('$');
+        while (dollar > 0) {
+            if (mojToInter.containsKey(mojInternal.substring(0, dollar))) return true;
+            dollar = mojInternal.lastIndexOf('$', dollar - 1);
+        }
+        return false;
+    }
+
+    public String mapFieldNameWithFallback(String mojOwner, String srgName) {
+        if (mojOwner != null) {
+            String mapped = mapFieldName(mojOwner, srgName);
+            if (!mapped.equals(srgName)) return mapped;
+        }
+        return remapUniqueSrgField(srgName);
+    }
+
+    public String mapMethodNameWithFallback(String mojOwner, String srgName, String mojDesc) {
+        if ("<init>".equals(srgName) || "<clinit>".equals(srgName)) return srgName;
+        if (mojOwner != null && mojDesc != null) {
+            String mapped = mapMethodName(mojOwner, srgName, mojDesc);
+            if (!mapped.equals(srgName)) return mapped;
+        }
+        return remapUniqueSrgMethod(srgName);
+    }
+
     public Set<String> allKnownMojClasses() {
         return Collections.unmodifiableSet(mojToInter.keySet());
     }
@@ -352,6 +388,9 @@ public final class SrgToIntermediaryMapper {
                         if (retType.getSort() == Type.OBJECT) {
                             String samOwner = retType.getInternalName();
                             mappedName = SrgToIntermediaryMapper.this.mapMethodName(samOwner, name, samMethodType.getDescriptor());
+                            if (mappedName.equals(name) && bsmArgs.length >= 3 && bsmArgs[2] instanceof Type instType) {
+                                mappedName = SrgToIntermediaryMapper.this.mapMethodName(samOwner, name, instType.getDescriptor());
+                            }
                         }
                     }
                     Object[] mappedArgs = new Object[bsmArgs.length];
