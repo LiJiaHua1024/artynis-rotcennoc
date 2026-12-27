@@ -2231,9 +2231,9 @@ public final class VerifierSuiteMain {
         runClientBaseline(false);
         List<ForgeMutator.MutationSpec> reverts = ForgeMutator.loadCatalog(verifierDir.resolve("client-mutations.json"));
         List<String> ids = List.of(
-                "CP05_c01_onKeyInput",
+                "CP01_c01_onScreenKeyReleasedPre",
                 "CP25_c06_bg_top_line_hardcoded",
-                "CP32_c07_targeted_entity_tags",
+                "CP33_c08_onBlockColorsInit",
                 "CP45_c11_handleCameraTransforms"
         );
         List<ForgeMutator.MutationSpec> four = new ArrayList<>();

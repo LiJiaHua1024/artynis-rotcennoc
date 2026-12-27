@@ -405,8 +405,8 @@
     "targetJar": "client",
     "className": "net/minecraft/client/resources/model/ModelBakery",
     "description": "Flips the guiLight3d flag from false to true when baking generated item models so all Forge model events fire identically while flat generated items bake with wrong 3D GUI shading.",
-    "expectedCatchable": true,
-    "unobservableReason": null,
+    "expectedCatchable": false,
+    "unobservableReason": "Provable no-op in Forge 47.4.32: BlockModel.m_111449_(..., boolean guiLight3d) delegates to UnbakedGeometryHelper.bake, which after ItemModelGenerator.generateBlockModel returns a BlockModel with parent=null and falls through to ElementsModel.bake(blockModel.customData, ...), completely ignoring the boolean guiLight3d parameter.",
     "edits": [
       {
         "type": "replace",
