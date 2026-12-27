@@ -8,6 +8,7 @@ single-fix revert checks (via tools/java/KernelMethodReverter.java).
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -15,6 +16,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 from dump_real_forge_classes import find_jar
@@ -43,6 +45,28 @@ PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0
 
 D27_REPRO_DIR = ROOT / "testmods" / "fabric-d27-repro"
 D27_REPRO_JAR = D27_REPRO_DIR / "build" / "libs" / "fabric-d27-repro-0.1.0.jar"
+
+D28_REPRO_DIR = ROOT / "testmods" / "fabric-d28-repro"
+D28_REPRO_JAR = D28_REPRO_DIR / "build" / "libs" / "fabric-d28-repro-0.1.0.jar"
+FCAP_JAR = CACHE / "mods" / "032_forge-config-api-port.jar"
+TESTMOD_JAR = ROOT / "testmods" / "build" / "libs" / "rotcennoc-testmod-0.1.0.jar"
+MODLOAD_TEST_JAR = ROOT / "testmods" / "modloading-test" / "build" / "libs" / "rotcennoc-modloading-test-0.1.0.jar"
+
+
+def ensure_fcap_jar() -> Path:
+    if FCAP_JAR.is_file():
+        return FCAP_JAR
+    lock = json.loads((ROOT / "tools" / "top100_lock.json").read_text(encoding="utf-8"))
+    entry = next(m for m in lock["mods"] if m["slug"] == "forge-config-api-port")
+    FCAP_JAR.parent.mkdir(parents=True, exist_ok=True)
+    req = urllib.request.Request(entry["download_url"], headers={"User-Agent": "artynis-rotcennoc/0.1"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        data = resp.read()
+    sha1 = hashlib.sha1(data).hexdigest()
+    if sha1 != entry["sha1"]:
+        raise RuntimeError(f"FCAP sha1 mismatch: got {sha1}, expected {entry['sha1']}")
+    FCAP_JAR.write_bytes(data)
+    return FCAP_JAR
 
 
 def ensure_reverter_compiled() -> tuple[Path, Path]:
@@ -82,19 +106,39 @@ def make_reverted_kernel_jar(tag: str, targets: list[str]) -> Path:
     return dst
 
 
-def build_d27_repro(low_priority: bool) -> Path:
+def build_fabric_repro(project_dir: Path, expected_jar: Path, low_priority: bool) -> Path:
     env = jdk17_env()
     rw = gradlew_cmd(ROOT)
     run_subprocess(
-        [*rw, "-p", str(D27_REPRO_DIR), "--no-daemon", "build"],
+        [*rw, "-p", str(project_dir), "--no-daemon", "build"],
         cwd=ROOT,
         env=env,
         check=True,
         low_priority=low_priority,
     )
-    if not D27_REPRO_JAR.is_file():
-        raise FileNotFoundError(f"Expected D27 repro jar missing: {D27_REPRO_JAR}")
-    return D27_REPRO_JAR
+    if not expected_jar.is_file():
+        raise FileNotFoundError(f"Expected repro jar missing: {expected_jar}")
+    return expected_jar
+
+
+def ensure_forge_testmods_built(low_priority: bool) -> tuple[Path, Path]:
+    if TESTMOD_JAR.is_file() and MODLOAD_TEST_JAR.is_file():
+        return TESTMOD_JAR, MODLOAD_TEST_JAR
+    env = jdk17_env()
+    tw = gradlew_cmd(ROOT / "testmods")
+    if not TESTMOD_JAR.is_file():
+        run_subprocess([*tw, "--no-daemon", "build"], cwd=ROOT / "testmods", env=env, check=True, low_priority=low_priority)
+    if not MODLOAD_TEST_JAR.is_file():
+        run_subprocess(
+            [*tw, "-p", str(ROOT / "testmods" / "modloading-test"), "--no-daemon", "assemble"],
+            cwd=ROOT / "testmods" / "modloading-test",
+            env=env,
+            check=True,
+            low_priority=low_priority,
+        )
+    if not TESTMOD_JAR.is_file() or not MODLOAD_TEST_JAR.is_file():
+        raise FileNotFoundError(f"Missing Forge testmod jars: {TESTMOD_JAR}, {MODLOAD_TEST_JAR}")
+    return TESTMOD_JAR, MODLOAD_TEST_JAR
 
 
 def write_server_files(run_dir: Path) -> None:
@@ -208,7 +252,7 @@ def check_d27(
     max_threads: int,
     low_priority: bool,
 ) -> dict:
-    jar = build_d27_repro(low_priority)
+    jar = build_fabric_repro(D27_REPRO_DIR, D27_REPRO_JAR, low_priority)
 
     # 1. Vanilla Fabric baseline: MUST ALWAYS PASS
     base_out = OUT_ANALYSIS / "t09_d27_baseline.json"
@@ -326,9 +370,151 @@ def check_d27(
     }
 
 
+def check_d28(
+    *,
+    expect_engine_fail: bool,
+    verify_reverts: bool,
+    max_threads: int,
+    low_priority: bool,
+) -> dict:
+    fcap_jar = ensure_fcap_jar()
+    d28_jar = build_fabric_repro(D28_REPRO_DIR, D28_REPRO_JAR, low_priority)
+    testmod_jar, modload_jar = ensure_forge_testmods_built(low_priority)
+
+    # 1. Vanilla Fabric + FCAP baseline: MUST ALWAYS PASS
+    base_out = OUT_ANALYSIS / "t09_d28_baseline.json"
+    if base_out.exists():
+        base_out.unlink()
+    rc_b, to_b, ms_b, lines_b, log_b = run_fabric_server(
+        tag="d28_vanilla_fabric",
+        run_dir=CACHE / "t09-d28-baseline",
+        mod_jars=[fcap_jar, d28_jar],
+        with_engine=False,
+        extra_jvm_args=[f"-Dartynis.d28.out={base_out}"],
+        max_threads=max_threads,
+    )
+    base_rec = json.loads(base_out.read_text(encoding="utf-8")) if base_out.exists() else None
+    base_ok = (not to_b) and rc_b == 0 and bool(base_rec and base_rec.get("passed"))
+
+    # 2. Fabric + Artynis + FCAP + Fabric D28 repro + Forge modloading-test simultaneously
+    eng_out = OUT_ANALYSIS / "t09_d28_engine.json"
+    forge_out = OUT_ANALYSIS / "t09_d28_forge_modloading.json"
+    for p in (eng_out, forge_out):
+        if p.exists():
+            p.unlink()
+    rc_e, to_e, ms_e, lines_e, log_e = run_fabric_server(
+        tag="d28_fabric_artynis",
+        run_dir=CACHE / "t09-d28-engine",
+        mod_jars=[fcap_jar, d28_jar, testmod_jar, modload_jar],
+        with_engine=True,
+        extra_jvm_args=[
+            f"-Dartynis.d28.out={eng_out}",
+            f"-Dartynis.modloading.out={forge_out}",
+        ],
+        max_threads=max_threads,
+    )
+    eng_rec = json.loads(eng_out.read_text(encoding="utf-8")) if eng_out.exists() else None
+    forge_rec = json.loads(forge_out.read_text(encoding="utf-8")) if forge_out.exists() else None
+    eng_text = "\n".join(lines_e)
+    hit_collision_error = (
+        "NoSuchMethodError" in eng_text
+        and "net.minecraftforge.fml.config.ModConfig" in eng_text
+    ) or "FORGE_API_SHADOWED" in eng_text
+
+    forge_cfg_ok = bool(
+        forge_rec
+        and (forge_rec.get("common") or {}).get("lifecycle", {}).get("configLoadedEventFired") is True
+        and (forge_rec.get("common") or {}).get("lifecycle", {}).get("configMultiplier") == 42
+    )
+    if expect_engine_fail:
+        eng_ok = (not to_e) and (not (eng_rec and eng_rec.get("passed")) or not forge_cfg_ok) and hit_collision_error
+    else:
+        eng_ok = (
+            not to_e
+            and rc_e == 0
+            and bool(eng_rec and eng_rec.get("passed"))
+            and forge_cfg_ok
+            and "FORGE_API_SHADOWED" not in eng_text
+        )
+
+    # 3. Single-fix revert check (strip ForgePackageCollisionMerger#merge)
+    revert_res: dict | None = None
+    revert_ok = True
+    if verify_reverts and not expect_engine_fail:
+        reverted_kernel = make_reverted_kernel_jar(
+            "d28",
+            ["io/github/lijiahua1024/rotcennoc/kernel/patch/ForgePackageCollisionMerger#merge"],
+        )
+        rev_out = OUT_ANALYSIS / "t09_d28_reverted.json"
+        rev_forge_out = OUT_ANALYSIS / "t09_d28_reverted_forge.json"
+        for p in (rev_out, rev_forge_out):
+            if p.exists():
+                p.unlink()
+        rc_r, to_r, ms_r, lines_r, log_r = run_fabric_server(
+            tag="d28_reverted_kernel",
+            run_dir=CACHE / "t09-d28-reverted",
+            mod_jars=[fcap_jar, d28_jar, testmod_jar, modload_jar],
+            with_engine=True,
+            kernel_jar_override=reverted_kernel,
+            extra_jvm_args=[
+                f"-Dartynis.d28.out={rev_out}",
+                f"-Dartynis.modloading.out={rev_forge_out}",
+            ],
+            max_threads=max_threads,
+        )
+        rev_rec = json.loads(rev_out.read_text(encoding="utf-8")) if rev_out.exists() else None
+        rev_forge_rec = json.loads(rev_forge_out.read_text(encoding="utf-8")) if rev_forge_out.exists() else None
+        rev_text = "\n".join(lines_r)
+        rev_hit_collision = (
+            "NoSuchMethodError" in rev_text and "net.minecraftforge.fml.config.ModConfig" in rev_text
+        )
+        revert_ok = (not to_r) and (not rev_forge_rec) and rev_hit_collision
+        revert_res = {
+            "passed": revert_ok,
+            "exit": rc_r,
+            "elapsed_ms": ms_r,
+            "hit_modconfig_nosuchmethod": rev_hit_collision,
+            "fabric_record": rev_rec,
+            "forge_record": rev_forge_rec,
+            "log": str(log_r),
+        }
+        if not revert_ok:
+            print("[FAIL] D28 revert check did not fail as expected; tail:", flush=True)
+            for ln in lines_r[-60:]:
+                print("  [REV]  " + ln, flush=True)
+
+    passed = base_ok and eng_ok and revert_ok
+    if not passed:
+        if not base_ok:
+            print("[FAIL] D28 vanilla baseline failed; tail:", flush=True)
+            for ln in lines_b[-60:]:
+                print("  [BASE] " + ln, flush=True)
+        if not eng_ok:
+            print(f"[FAIL] D28 engine check failed (expect_engine_fail={expect_engine_fail}, forge_cfg_ok={forge_cfg_ok}); tail:", flush=True)
+            for ln in lines_e[-80:]:
+                print("  [ENG]  " + ln, flush=True)
+
+    return {
+        "item": "d28_forge_package_collision",
+        "expect_engine_fail": expect_engine_fail,
+        "passed": passed,
+        "baseline": {"passed": base_ok, "exit": rc_b, "elapsed_ms": ms_b, "record": base_rec, "log": str(log_b)},
+        "engine": {
+            "passed": eng_ok,
+            "exit": rc_e,
+            "elapsed_ms": ms_e,
+            "forge_cfg_ok": forge_cfg_ok,
+            "fabric_record": eng_rec,
+            "forge_lifecycle": (forge_rec or {}).get("common", {}).get("lifecycle"),
+            "log": str(log_e),
+        },
+        "revert": revert_res,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--items", default="d27", help="Comma-separated items (d27)")
+    parser.add_argument("--items", default="d27,d28", help="Comma-separated items (d27,d28)")
     parser.add_argument("--expect-fail", action="store_true", help="Pre-fix repro mode: expect engine failure")
     parser.add_argument("--verify-reverts", action="store_true", help="Verify reverting each single fix causes failure")
     parser.add_argument("--out", default="")
@@ -348,6 +534,17 @@ def main() -> None:
             low_priority=args.low_priority,
         )
         results["d27"] = r
+        if not r["passed"]:
+            all_passed = False
+
+    if "d28" in items:
+        r = check_d28(
+            expect_engine_fail=args.expect_fail,
+            verify_reverts=args.verify_reverts,
+            max_threads=args.max_threads,
+            low_priority=args.low_priority,
+        )
+        results["d28"] = r
         if not r["passed"]:
             all_passed = False
 

@@ -1,10 +1,12 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.ForgeCoreModRunner;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.ForgePackageCollisionMerger;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchEngine;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
@@ -94,14 +96,21 @@ public final class ArtynisPatchInstaller {
             ArtynisReflectionBridge.init(mapper);
 
             FabricLauncher launcher = FabricLauncherBase.getLauncher();
-            detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
+            Map<String, byte[]> preExistingFabricForgeClasses =
+                    ForgePackageCollisionMerger.collectPreExistingFabricForgeClasses(launcher.getTargetClassLoader());
+            ArtynisCollisionDispatch.registerForgeCodeSourceForClass(ArtynisPatchInstaller.class);
 
             // 1. Add EventBus (with EventSubclassTransformer on Event) + Forge base runtime libs FIRST
+            List<Path> forgeOriginalJars = new ArrayList<>();
             Path transformedEventBus = ForgeApiRemapper.prepareEventBusJar(launcher.getTargetClassLoader());
             launcher.addToClassPath(transformedEventBus);
+            ArtynisCollisionDispatch.registerForgeCodeSource(transformedEventBus);
+            forgeOriginalJars.add(transformedEventBus);
             List<Path> baseLibs = ForgeApiRemapper.collectBaseRuntimeLibs();
             for (Path lib : baseLibs) {
                 launcher.addToClassPath(lib);
+                ArtynisCollisionDispatch.registerForgeCodeSource(lib);
+                forgeOriginalJars.add(lib);
             }
 
             // 2. Remap & D17-transform Forge universal jar + Forge-added MC classes and inject onto classpath
@@ -109,12 +118,40 @@ public final class ArtynisPatchInstaller {
             ForgeApiRemapper.PreparedClasspath prepared = ForgeApiRemapper.prepare(
                     mapper, baseRemapper, manifest, launcher.getTargetClassLoader());
             launcher.addToClassPath(prepared.remappedForgeUniversal());
+            ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedForgeUniversal());
+            forgeOriginalJars.add(prepared.remappedForgeUniversal());
             launcher.addToClassPath(prepared.remappedAddedMcClasses());
+            ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedAddedMcClasses());
             if (launcher.getEnvironmentType() == EnvType.SERVER && prepared.remappedServerExtraMcClasses() != null) {
                 launcher.addToClassPath(prepared.remappedServerExtraMcClasses());
+                ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedServerExtraMcClasses());
             }
             LOGGER.info("[{}] Added transformed EventBus, {} Forge runtime libs, remapped Forge API, and added MC classes to classpath",
                     trigger, baseLibs.size());
+
+            // 2.5. D28: Structurally merge any colliding net.minecraftforge.* classes from Fabric mods
+            //      into GameTransformer.patchedClasses BEFORE initEarlyEnvironment loads Dist/EventBus/FML.
+            GameTransformer transformer = FabricLoaderImpl.INSTANCE.getGameProvider().getEntrypointTransformer();
+            Field patchedField = GameTransformer.class.getDeclaredField("patchedClasses");
+            patchedField.setAccessible(true);
+            if (!preExistingFabricForgeClasses.isEmpty()) {
+                Map<String, byte[]> mergedColliding = ForgePackageCollisionMerger.merge(
+                        preExistingFabricForgeClasses, forgeOriginalJars, launcher.getTargetClassLoader()
+                );
+                if (mergedColliding != null && !mergedColliding.isEmpty()) {
+                    Map<String, byte[]> currentPatched = (Map<String, byte[]>) patchedField.get(transformer);
+                    Map<String, byte[]> withD28 = currentPatched != null ? new HashMap<>(currentPatched) : new HashMap<>();
+                    Set<String> d28Internal = new HashSet<>();
+                    for (Map.Entry<String, byte[]> e : mergedColliding.entrySet()) {
+                        withD28.put(e.getKey(), e.getValue());
+                        d28Internal.add(e.getKey().replace('.', '/'));
+                    }
+                    patchedField.set(transformer, withD28);
+                    evictStaleClassInfo(d28Internal);
+                } else {
+                    detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
+                }
+            }
 
             // 3. Initialize early FML environment (srgNameFunction kept null while SRG coremods run)
             //    and discover + validate external Forge mods & Jar-in-Jar via Forge's ModSorter.
@@ -165,9 +202,6 @@ public final class ArtynisPatchInstaller {
             // 5. Build PatchEngine (Forge + external mod JS coremods + ATs + FML launch plugins)
             //    and transform target vanilla/Forge classes into GameTransformer.patchedClasses.
             PatchEngine engine = new PatchEngine(manifest, mapper, baseRemapper, extraAtsByInterClass, extraCoreMods);
-            GameTransformer transformer = FabricLoaderImpl.INSTANCE.getGameProvider().getEntrypointTransformer();
-            Field patchedField = GameTransformer.class.getDeclaredField("patchedClasses");
-            patchedField.setAccessible(true);
             Map<String, byte[]> existing = (Map<String, byte[]>) patchedField.get(transformer);
             Map<String, byte[]> merged = existing != null ? new HashMap<>(existing) : new HashMap<>();
             LOGGER.info("[{}] Fabric Loader pre-existing GameTransformer.patchedClasses ({}): {}",
@@ -264,6 +298,7 @@ public final class ArtynisPatchInstaller {
                             extraAtsByInterClass, launcher.getTargetClassLoader()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
+                    ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
                     for (String mc : lib.mixinConfigs()) {
                         mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
                     }
@@ -284,6 +319,7 @@ public final class ArtynisPatchInstaller {
                             extraAtsByInterClass, launcher.getTargetClassLoader()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
+                    ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
                     ModFile remappedModFile = ArtynisFmlBootstrap.createRemappedExternalModFile(
                             sum.remappedJarPath(), mod.primaryModId(), mod.embedded()
                     );
