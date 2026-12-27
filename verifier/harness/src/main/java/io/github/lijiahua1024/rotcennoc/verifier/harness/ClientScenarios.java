@@ -1292,7 +1292,7 @@ public final class ClientScenarios {
     // =========================================================================
     private static void runC10ParticleEngine(Minecraft mc, ClientScenarioContext ctx) {
         ParticleEngine pe = mc.particleEngine;
-        pe.clearParticles();
+        pe.setLevel(mc.level);
         BlockPos testPos = new BlockPos(2, -60, 2);
         BlockState prevBlock = mc.level.getBlockState(testPos);
 
@@ -1305,7 +1305,7 @@ public final class ClientScenarios {
             ctx.recordReturn("ParticleEngine.createParticle", dMake);
 
             // 2. Custom ParticleRenderType + Frustum culling with Particle.shouldCull()
-            pe.clearParticles();
+            pe.setLevel(mc.level);
             AtomicInteger customTypeBegins = new AtomicInteger(0);
             AtomicInteger customTypeEnds = new AtomicInteger(0);
             ParticleRenderType customType = new ParticleRenderType() {
@@ -1349,7 +1349,7 @@ public final class ClientScenarios {
             ctx.recordRenderHook("ParticleEngine.renderCustomAndCull", dRender);
 
             // 3. destroy() (m_107355_) with IClientBlockExtensions.addDestroyEffects cancel
-            pe.clearParticles();
+            pe.setLevel(mc.level);
             AtomicBoolean addDestroyCalled = new AtomicBoolean(false);
             Block cancelEffectsBlock = new Block(BlockBehaviour.Properties.copy(Blocks.STONE)) {
                 @Override
@@ -1368,7 +1368,7 @@ public final class ClientScenarios {
             int countAfterCanceledDestroy = Integer.parseInt(pe.countParticles());
 
             // 4. destroy() + addBlockHitEffects() + crack() on registered TestMod.TEST_ENTITY_BLOCK
-            pe.clearParticles();
+            pe.setLevel(mc.level);
             List<String> destroySprites = new ArrayList<>();
             activeParticleIconObserver = destroySprites::add;
             BlockState entityBlockState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
@@ -1390,7 +1390,7 @@ public final class ClientScenarios {
             ctx.recordRenderHook("ParticleEngine.blockEffects", dExt);
         } finally {
             activeParticleIconObserver = null;
-            pe.clearParticles();
+            pe.setLevel(mc.level);
             mc.level.setBlock(testPos, prevBlock, 3);
         }
     }
