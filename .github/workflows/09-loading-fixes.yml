@@ -11,17 +11,17 @@ on:
       - 'tools/verify_task09_repros.py'
       - 'tools/java/KernelMethodReverter.java'
       - 'tools/java/Item4ReproVerifier.java'
-      - 'tools/probe_task09.py'
       - '.github/workflows/09-loading-fixes.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Which Task 09 job to run (repros, probe, c5-subset, all)'
+        description: 'Which Task 09 job to run (repros, probe, probe-followup, c5-subset, all)'
         type: choice
         default: repros
         options:
           - repros
           - probe
+          - probe-followup
           - c5-subset
           - all
       c5_groups:
@@ -39,7 +39,7 @@ concurrency:
 
 jobs:
   probe:
-    if: inputs.mode == 'probe'
+    if: inputs.mode == 'probe' || inputs.mode == 'probe-followup'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -73,8 +73,13 @@ jobs:
 
       - name: Setup cache and run Task 09 probe
         run: |
-          uv run --project tools python tools/setup_cache.py
-          uv run --project tools python tools/probe_task09.py
+          if [ "${{ inputs.mode }}" = "probe-followup" ]; then
+            uv run --project tools python tools/setup_cache.py --skip-mods
+            uv run --project tools python tools/probe_task09.py --followup
+          else
+            uv run --project tools python tools/setup_cache.py
+            uv run --project tools python tools/probe_task09.py
+          fi
 
       - name: Upload Task 09 probe outputs (text/JSON only, no jars)
         if: always()

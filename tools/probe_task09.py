@@ -6,12 +6,14 @@ and dumps exact ground-truth facts to .cache/probe-task09/ without modifying any
 
 from __future__ import annotations
 
+import argparse
 import io
 import json
 import os
 import re
 import subprocess
 import tempfile
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -479,18 +481,223 @@ def probe_item6_packets() -> None:
     (OUT / "item6_packets.txt").write_text("\n".join(parts), encoding="utf-8")
 
 
+def probe_followup() -> None:
+    # 1. Bootstrap.bootStrap bytecode in Forge
+    boot_out: list[str] = []
+    boot_out.append("==================== FORGE SRG Bootstrap ====================")
+    boot_out.append(run_javap([FORGE_CLIENT_JAR], ["net.minecraft.server.Bootstrap"], ["-p", "-c"]))
+    (OUT / "followup_bootstrap.txt").write_text("\n".join(boot_out), encoding="utf-8")
+
+    # 2. Moonlight FireBlockMixin + refmap + Forge FireBlock
+    ml_out: list[str] = []
+    ml_out.append(extract_userdev_patches(["patches/net/minecraft/world/level/block/FireBlock.java.patch"]))
+    ml_out.append("==================== VANILLA SRG FireBlock ====================")
+    ml_out.append(run_javap([VANILLA_SRG_CLIENT_JAR], ["net.minecraft.world.level.block.FireBlock"], ["-p", "-s"]))
+    ml_out.append("==================== FORGE SRG FireBlock ====================")
+    ml_out.append(run_javap([FORGE_CLIENT_JAR], ["net.minecraft.world.level.block.FireBlock"], ["-p", "-s"]))
+    ml_out.append("==================== FORGE SRG FireBlock tryCatchFire bytecode ====================")
+    ml_out.append(_filter_methods_from_javap(
+        run_javap([FORGE_CLIENT_JAR], ["net.minecraft.world.level.block.FireBlock"], ["-p", "-c"]),
+        ("tryCatchFire", "m_221150_"),
+    ))
+    try:
+        req = urllib.request.Request(
+            "https://api.modrinth.com/v2/project/twkfQtEc/version?loaders=%5B%22forge%22%5D&game_versions=%5B%221.20.1%22%5D",
+            headers={"User-Agent": "artynis-rotcennoc-probe/0.1"},
+        )
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            versions = json.loads(resp.read().decode("utf-8"))
+        file_url = None
+        for v in versions:
+            for f in v.get("files", []):
+                if f.get("primary") or f.get("filename", "").endswith(".jar"):
+                    file_url = f["url"]
+                    break
+            if file_url:
+                break
+        if file_url:
+            with tempfile.TemporaryDirectory() as td:
+                ml_jar = Path(td) / "moonlight.jar"
+                req2 = urllib.request.Request(file_url, headers={"User-Agent": "artynis-rotcennoc-probe/0.1"})
+                with urllib.request.urlopen(req2, timeout=60) as resp2:
+                    ml_jar.write_bytes(resp2.read())
+                with zipfile.ZipFile(ml_jar, "r") as zf:
+                    for name in sorted(zf.namelist()):
+                        if name.endswith(".json") and ("mixin" in name.lower() or "refmap" in name.lower()):
+                            raw = zf.read(name).decode("utf-8", errors="replace")
+                            if "refmap" in name.lower():
+                                ml_out.append(f"==================== {name} (FireBlock/tryCatchFire/reloadResources entries) ====================")
+                                obj = json.loads(raw)
+                                for sec_name, sec in (("mappings", obj.get("mappings", {})), ("data.searge", obj.get("data", {}).get("searge", {}))):
+                                    for k, v in sec.items():
+                                        if "FireBlock" in k or "MinecraftServer" in k:
+                                            ml_out.append(f"  [{sec_name}] {k}: {json.dumps(v, indent=2)}")
+                            else:
+                                ml_out.append(f"==================== {name} ====================")
+                                ml_out.append(raw)
+                    fb_classes = [
+                        n[:-6].replace("/", ".")
+                        for n in sorted(zf.namelist())
+                        if n.endswith(".class") and "FireBlock" in n
+                    ]
+                    if fb_classes:
+                        ml_out.append("==================== Moonlight FireBlockMixin javap -v -p ====================")
+                        ml_out.append(run_javap([ml_jar], fb_classes, ["-v", "-p"]))
+    except Exception as exc:
+        ml_out.append(f"ERROR fetching moonlight: {exc!r}")
+    (OUT / "followup_moonlight_fireblock.txt").write_text("\n".join(ml_out), encoding="utf-8")
+
+    # 3. Exhaustive scan of IForge* vs Fabric API* default-method collisions on all MC classes
+    coll_out: list[str] = []
+    manifest = json.loads((ROOT / "patches" / "manifest.json").read_text(encoding="utf-8"))
+    # Map Mojang -> Intermediary class names from manifest + mappings.tiny
+    # Collect all Forge-added interfaces on MC classes from manifest AND FORGE_CLIENT_JAR
+    mc_forge_ifaces: dict[str, set[str]] = {}
+    moj_to_inter: dict[str, str] = {}
+    for cls_entry in manifest.get("classes", []):
+        moj = cls_entry["moj"]
+        inter = cls_entry["inter"]
+        moj_to_inter[moj] = inter
+        for iface in cls_entry.get("added_interfaces", []):
+            mc_forge_ifaces.setdefault(inter, set()).add(iface)
+
+    # Also build full moj->inter class map from joined.tsrg + mappings.tiny
+    obf_to_moj: dict[str, str] = {}
+    with zipfile.ZipFile(MCP_ZIP, "r") as zf:
+        for ln in zf.read("config/joined.tsrg").decode("utf-8", errors="replace").splitlines():
+            if ln and not ln.startswith("\t") and not ln.startswith("tsrg2"):
+                parts = ln.split()
+                if len(parts) >= 2:
+                    obf_to_moj[parts[0]] = parts[1]
+    with zipfile.ZipFile(INTERMEDIARY_JAR, "r") as zf:
+        for ln in zf.read("mappings/mappings.tiny").decode("utf-8", errors="replace").splitlines():
+            if ln.startswith("c\t"):
+                parts = ln.split("\t")
+                if len(parts) >= 3:
+                    moj = obf_to_moj.get(parts[1])
+                    if moj:
+                        moj_to_inter[moj] = parts[2]
+    inter_to_moj = {v: k for k, v in moj_to_inter.items()}
+
+    # Find fabric-api jar in downloads
+    fapi_jars = sorted(DOWNLOADS.glob("fabric-api-*.jar"))
+    mc_fabric_ifaces: dict[str, set[str]] = {}
+    fabric_iface_jars: list[Path] = []
+    with tempfile.TemporaryDirectory() as td:
+        td_path = Path(td)
+        for fapi in fapi_jars:
+            with zipfile.ZipFile(fapi, "r") as zf:
+                sub_jars: list[tuple[str, bytes]] = [(fapi.name, fapi.read_bytes())]
+                for n in sorted(zf.namelist()):
+                    if n.startswith("META-INF/jars/") and n.endswith(".jar"):
+                        sub_jars.append((Path(n).name, zf.read(n)))
+            for idx, (sname, sbytes) in enumerate(sub_jars):
+                sp = td_path / f"{idx}_{sname}"
+                sp.write_bytes(sbytes)
+                fabric_iface_jars.append(sp)
+                with zipfile.ZipFile(sp, "r") as szf:
+                    if "fabric.mod.json" in szf.namelist():
+                        fmj = json.loads(szf.read("fabric.mod.json").decode("utf-8", errors="replace"))
+                        inj = fmj.get("custom", {}).get("loom:injected_interfaces", {})
+                        for target_cls, ifaces in inj.items():
+                            for iface in ifaces:
+                                mc_fabric_ifaces.setdefault(target_cls, set()).add(iface)
+
+        # Also inspect Mixin classes in fabric-api for @Mixin targets implementing net/fabricmc interfaces
+        coll_out.append(f"MC classes with Forge added_interfaces: {len(mc_forge_ifaces)}")
+        coll_out.append(f"MC classes with Fabric loom:injected_interfaces: {len(mc_fabric_ifaces)}")
+        overlap_classes = sorted(set(mc_forge_ifaces) & set(mc_fabric_ifaces))
+        coll_out.append(f"MC classes having BOTH Forge & Fabric interfaces: {len(overlap_classes)}")
+
+        def extract_default_methods(jars: list[Path], iface_internal: str, remap_desc_moj: bool) -> dict[str, str]:
+            out_m: dict[str, str] = {}
+            txt = run_javap(jars, [iface_internal.replace("/", ".")], ["-p", "-s"])
+            lines = txt.splitlines()
+            i = 0
+            while i < len(lines):
+                ln = lines[i].strip()
+                if ln.startswith("public default ") and "(" in ln:
+                    decl = ln[:-1].strip()
+                    desc = ""
+                    if i + 1 < len(lines) and lines[i + 1].strip().startswith("descriptor:"):
+                        desc = lines[i + 1].strip().split("descriptor:", 1)[1].strip()
+                        i += 1
+                    head = decl.split("(", 1)[0].strip()
+                    mname = head.split()[-1]
+                    if remap_desc_moj:
+                        desc = re.sub(
+                            r"L([^;]+);",
+                            lambda m: f"L{moj_to_inter.get(m.group(1), m.group(1))};",
+                            desc,
+                        )
+                    out_m[f"{mname}{desc}"] = f"{iface_internal}#{mname}{desc}"
+                i += 1
+            return out_m
+
+        forge_all_jars = [UNIVERSAL_JAR, FORGE_CLIENT_JAR]
+        for inter_cls in overlap_classes:
+            f_ifaces = sorted(mc_forge_ifaces[inter_cls])
+            b_ifaces = sorted(mc_fabric_ifaces[inter_cls])
+            coll_out.append(f"\n=== {inter_cls} ({inter_to_moj.get(inter_cls, '?')}) ===")
+            coll_out.append(f"  Forge ifaces : {f_ifaces}")
+            coll_out.append(f"  Fabric ifaces: {b_ifaces}")
+            f_defs: dict[str, str] = {}
+            for fi in f_ifaces:
+                f_defs.update(extract_default_methods(forge_all_jars, fi, True))
+            b_defs: dict[str, str] = {}
+            for bi in b_ifaces:
+                b_defs.update(extract_default_methods(fabric_iface_jars, bi, False))
+            common = sorted(set(f_defs) & set(b_defs))
+            if common:
+                coll_out.append(f"  !!! CONFLICTING DEFAULT METHODS ({len(common)}) !!!")
+                for sig in common:
+                    coll_out.append(f"    COLLISION: {f_defs[sig]}  <-->  {b_defs[sig]}")
+            else:
+                # Also check same-name different-desc just in case
+                f_names = {k.split("(")[0] for k in f_defs}
+                b_names = {k.split("(")[0] for k in b_defs}
+                same_name = sorted(f_names & b_names)
+                coll_out.append(f"  No exact-desc collisions (same-name methods: {same_name})")
+    (OUT / "followup_default_method_collisions.txt").write_text("\n".join(coll_out), encoding="utf-8")
+
+    # 4. Find where "Invalid path : " is logged in Forge / Vanilla jars
+    inv_out: list[str] = []
+    for jp in [UNIVERSAL_JAR, FORGE_CLIENT_JAR, VANILLA_SRG_CLIENT_JAR, *sorted(FORGE_LIBS.rglob("*.jar"))]:
+        if not jp.exists():
+            continue
+        try:
+            with zipfile.ZipFile(jp, "r") as zf:
+                for n in zf.namelist():
+                    if not n.endswith(".class"):
+                        continue
+                    raw = zf.read(n)
+                    if b"Invalid path " in raw or b"Invalid path:" in raw:
+                        inv_out.append(f"HIT: {jp.name}!{n}")
+                        inv_out.append(run_javap([jp], [n[:-6].replace("/", ".")], ["-p", "-c"]))
+        except Exception:
+            pass
+    (OUT / "followup_invalid_path.txt").write_text("\n".join(inv_out), encoding="utf-8")
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--followup", action="store_true", help="Run only the followup diagnostic probe")
+    args = parser.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    print("[probe09] Running Item 1 (D27) probe...", flush=True)
-    probe_item1_d27()
-    print("[probe09] Running Item 2 (D28) probe...", flush=True)
-    probe_item2_d28()
-    print("[probe09] Running Item 3 (Window.<init>) probe...", flush=True)
-    probe_item3_window()
-    print("[probe09] Running Item 4 (4 gaps) probe...", flush=True)
-    probe_item4_gaps()
-    print("[probe09] Running Item 6 (ConnectionProtocol) probe...", flush=True)
-    probe_item6_packets()
+    if args.followup:
+        print("[probe09] Running followup diagnostic probe...", flush=True)
+        probe_followup()
+    else:
+        print("[probe09] Running Item 1 (D27) probe...", flush=True)
+        probe_item1_d27()
+        print("[probe09] Running Item 2 (D28) probe...", flush=True)
+        probe_item2_d28()
+        print("[probe09] Running Item 3 (Window.<init>) probe...", flush=True)
+        probe_item3_window()
+        print("[probe09] Running Item 4 (4 gaps) probe...", flush=True)
+        probe_item4_gaps()
+        print("[probe09] Running Item 6 (ConnectionProtocol) probe...", flush=True)
+        probe_item6_packets()
 
     print(f"[probe09] Done. Outputs in {OUT}:", flush=True)
     for p in sorted(OUT.iterdir()):
