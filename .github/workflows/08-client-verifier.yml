@@ -1,0 +1,91 @@
+name: Task 08 Client Verifier
+
+on:
+  push:
+    branches:
+      - task/08
+    paths:
+      - 'verifier/**'
+      - '.github/workflows/08-client-verifier.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Task 08 verification suite to run'
+        type: choice
+        default: probe
+        options:
+          - probe
+
+concurrency:
+  group: task08-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  client-probe-and-analysis:
+    if: github.event_name == 'push' || inputs.mode == 'probe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build verifier, agent jar, and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Setup Forge 47.4.32 client/server and verifier harness mod
+        run: ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-setup"
+
+      - name: Analyze all 535 client-only Forge patch hunks with real client javac + ASM
+        run: |
+          mkdir -p task08-probe
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="analyze-client-hunks --threads 4 --out task08-probe/client-hunk-analysis.json --dump-patches task08-probe/client-patches-dump.txt"
+
+      - name: Run real Forge 47.4.32 client probe under Xvfb + Mesa llvmpipe
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-probe --out task08-probe/client-probe-report.json"
+
+      - name: Upload probe reports, screenshots, client patch dump, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-probe-reports
+          path: |
+            task08-probe/client-probe-report.json
+            task08-probe/client-hunk-analysis.json
+            task08-probe/client-patches-dump.txt
+            verifier/.cache/probe-client/out/*.png
+            verifier/.cache/probe-client/run/*.log
+          if-no-files-found: warn
+          retention-days: 7

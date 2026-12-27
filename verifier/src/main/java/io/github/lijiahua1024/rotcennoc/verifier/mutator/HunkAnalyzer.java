@@ -788,4 +788,464 @@ public final class HunkAnalyzer {
         if (reason.contains("no executable method body difference")) return "no_bytecode_diff";
         return "other:" + reason;
     }
+
+    // ==================== Full 535 client-only hunk analysis (Task 08) ====================
+
+    public record ClientHunkDetail(
+            String id,
+            String className,
+            String pkg,
+            int hunkIndex,
+            boolean compiledClean,
+            String swapBucket,      // HOT_SWAPPABLE, MUST_RESTART, SOURCE_ONLY
+            String swapReason,
+            String checkMode,       // DATA_CHECKABLE, SCREENSHOT_REQUIRED, UNVERIFIABLE
+            String checkRule,
+            String addedPreview
+    ) {
+    }
+
+    public record ClientHunkAnalysisReport(
+            int totalForgeHunks,
+            int serverHunks,
+            int clientOnlyHunks,
+            int clientPatchFiles,
+            int compiledClientClasses,
+            int uncompiledClientClasses,
+            Map<String, Integer> swapCounts,
+            Map<String, Integer> mustRestartByReason,
+            Map<String, Integer> checkModeCounts,
+            Map<String, Integer> checkRuleCounts,
+            Map<String, Integer> byPackageCounts,
+            long elapsedMs,
+            List<ClientHunkDetail> hunks
+    ) {
+    }
+
+    /**
+     * Evaluates all 535 client-only Forge 47.4.32 patch hunks using the full client classpath
+     * ({@link ForgeMutator#forClient}) and {@code forgeClientJar}, classifying each hunk by both:
+     *   1. Real bytecode-verified JVMTI hot-swap eligibility ({@code HOT_SWAPPABLE}, {@code MUST_RESTART}, {@code SOURCE_ONLY})
+     *   2. Client verifier checkability ({@code DATA_CHECKABLE}, {@code SCREENSHOT_REQUIRED}, {@code UNVERIFIABLE})
+     *
+     * Optionally writes a human-readable dump of all client patch texts to {@code patchDumpOut}.
+     */
+    public static ClientHunkAnalysisReport analyzeClientHunks(
+            ForgeEnvSetup env, int requestedThreads, java.nio.file.Path patchDumpOut
+    ) throws Exception {
+        long t0 = System.nanoTime();
+        Set<String> serverClasses = new HashSet<>();
+        try (ZipFile zf = new ZipFile(env.vanillaSrgServerJar().toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName();
+                if (n.endsWith(".class")) {
+                    serverClasses.add(n.substring(0, n.length() - 6));
+                }
+            }
+        }
+
+        record ClientHunkRaw(int hunkIndex, List<String> deleted, List<String> added, String unifiedText) {
+        }
+        record ClientClassTask(String className, String patchText, String patchedSource,
+                               List<ClientHunkRaw> rawHunks, List<HunkEntry> staticEntries) {
+        }
+
+        int totalForgeHunks = 0;
+        int serverHunks = 0;
+        List<ClientClassTask> clientTasks = new ArrayList<>(250);
+        Set<String> clientTopLevels = new HashSet<>();
+        StringBuilder dumpBuf = patchDumpOut != null ? new StringBuilder(1 << 20) : null;
+
+        try (ZipFile ud = new ZipFile(env.userdevJar().toFile());
+             ZipFile patched = new ZipFile(env.patchedSourcesJar().toFile())) {
+            List<String> patchNames = new ArrayList<>();
+            Enumeration<? extends ZipEntry> en = ud.entries();
+            while (en.hasMoreElements()) {
+                String n = en.nextElement().getName();
+                if (n.startsWith("patches/") && n.endsWith(".java.patch")) {
+                    patchNames.add(n);
+                }
+            }
+            patchNames.sort(String::compareTo);
+
+            for (String patchName : patchNames) {
+                String className = patchName.substring("patches/".length(), patchName.length() - ".java.patch".length());
+                boolean inServer = serverClasses.contains(className);
+                String patchText = readText(ud, patchName);
+                String normPatch = patchText == null ? "" : patchText.replace("\r\n", "\n");
+                List<String> plines = Arrays.asList(normPatch.split("\n", -1));
+
+                List<ClientHunkRaw> rawHunks = new ArrayList<>();
+                int idx = 0;
+                int hunkNo = 0;
+                while (idx < plines.size()) {
+                    Matcher m = HUNK_HEADER.matcher(plines.get(idx));
+                    if (!m.find()) {
+                        idx++;
+                        continue;
+                    }
+                    hunkNo++;
+                    StringBuilder hb = new StringBuilder(plines.get(idx)).append('\n');
+                    idx++;
+                    List<String> added = new ArrayList<>();
+                    List<String> deleted = new ArrayList<>();
+                    while (idx < plines.size()
+                            && !plines.get(idx).startsWith("@@ ")
+                            && !plines.get(idx).startsWith("--- ")) {
+                        String l = plines.get(idx);
+                        hb.append(l).append('\n');
+                        if (l.startsWith("+")) {
+                            added.add(l.substring(1));
+                        } else if (l.startsWith("-")) {
+                            deleted.add(l.substring(1));
+                        }
+                        idx++;
+                    }
+                    rawHunks.add(new ClientHunkRaw(hunkNo, deleted, added, hb.toString()));
+                }
+                totalForgeHunks += hunkNo;
+                if (inServer) {
+                    serverHunks += hunkNo;
+                    continue;
+                }
+
+                clientTopLevels.add(className);
+                String patchedSource = readText(patched, className + ".java");
+                String normSrc = patchedSource == null ? "" : patchedSource.replace("\r\n", "\n");
+                List<String> sourceLines = normSrc.isEmpty() ? List.of() : Arrays.asList(normSrc.split("\n", -1));
+                int[] braceDepths = computeLineBraceDepths(sourceLines);
+                boolean[] inStaticInit = computeStaticInitMask(sourceLines, braceDepths);
+
+                // Compute static fallback entries for this client class
+                List<HunkEntry> staticEntries = new ArrayList<>();
+                idx = 0;
+                int sno = 0;
+                while (idx < plines.size()) {
+                    Matcher m = HUNK_HEADER.matcher(plines.get(idx));
+                    if (!m.find()) {
+                        idx++;
+                        continue;
+                    }
+                    sno++;
+                    int newStart = Integer.parseInt(m.group(3));
+                    idx++;
+                    List<String> added = new ArrayList<>();
+                    List<String> deleted = new ArrayList<>();
+                    List<Integer> changedNewLines = new ArrayList<>();
+                    int curNewLine = newStart;
+                    while (idx < plines.size()
+                            && !plines.get(idx).startsWith("@@ ")
+                            && !plines.get(idx).startsWith("--- ")) {
+                        String l = plines.get(idx);
+                        if (l.startsWith("+")) {
+                            added.add(l.substring(1));
+                            changedNewLines.add(curNewLine++);
+                        } else if (l.startsWith("-")) {
+                            deleted.add(l.substring(1));
+                            changedNewLines.add(curNewLine);
+                        } else if (l.startsWith(" ")) {
+                            curNewLine++;
+                        }
+                        idx++;
+                    }
+                    staticEntries.add(classifyHunk(
+                            patchName + "#" + sno, className, sno, false,
+                            deleted, added, changedNewLines, sourceLines, braceDepths, inStaticInit));
+                }
+
+                clientTasks.add(new ClientClassTask(className, normPatch, normSrc, rawHunks, staticEntries));
+                if (dumpBuf != null) {
+                    dumpBuf.append("=== ").append(className).append(" (").append(hunkNo).append(" hunks) ===\n");
+                    dumpBuf.append(normPatch).append('\n');
+                }
+            }
+        }
+
+        if (patchDumpOut != null && dumpBuf != null) {
+            if (patchDumpOut.getParent() != null) {
+                java.nio.file.Files.createDirectories(patchDumpOut.getParent());
+            }
+            java.nio.file.Files.writeString(patchDumpOut, dumpBuf.toString(), StandardCharsets.UTF_8);
+        }
+
+        // Load original compiled bytecode from forgeClientJar
+        Map<String, Map<String, byte[]>> origClassesByTopLevel = new HashMap<>();
+        try (ZipFile cliJar = new ZipFile(env.forgeClientJar().toFile())) {
+            Enumeration<? extends ZipEntry> en = cliJar.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                String n = ze.getName();
+                if (!n.endsWith(".class")) continue;
+                String internal = n.substring(0, n.length() - 6);
+                int dollar = internal.indexOf('$');
+                String top = dollar >= 0 ? internal.substring(0, dollar) : internal;
+                if (clientTopLevels.contains(top)) {
+                    try (InputStream is = cliJar.getInputStream(ze)) {
+                        origClassesByTopLevel.computeIfAbsent(top, k -> new LinkedHashMap<>())
+                                .put(internal, is.readAllBytes());
+                    }
+                }
+            }
+        }
+
+        int threads = Math.max(1, Math.min(requestedThreads > 0 ? requestedThreads : Runtime.getRuntime().availableProcessors(), 4));
+        ForgeMutator clientMutator = ForgeMutator.forClient(env);
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<List<ClientHunkDetail>>> futures = new ArrayList<>(clientTasks.size());
+        int[] compiledCounters = new int[2]; // [0]=compiled, [1]=uncompiled
+
+        for (ClientClassTask task : clientTasks) {
+            Map<String, byte[]> origForClass = origClassesByTopLevel.getOrDefault(task.className(), Map.of());
+            futures.add(pool.submit(() -> {
+                PatchClassTask pt = new PatchClassTask(
+                        task.className(), false, task.patchText(), task.patchedSource(),
+                        task.rawHunks().size(), task.staticEntries());
+                ClassEvalOutcome eval = evaluateClassHunks(clientMutator, pt, origForClass);
+                synchronized (compiledCounters) {
+                    if (eval.cleanCompiled()) compiledCounters[0]++;
+                    else compiledCounters[1]++;
+                }
+                String pkg = packageOf(task.className());
+                List<ClientHunkDetail> list = new ArrayList<>(task.rawHunks().size());
+                for (int i = 0; i < task.rawHunks().size(); i++) {
+                    ClientHunkRaw raw = task.rawHunks().get(i);
+                    BytecodeHunkResult bhr = eval.results().get(i);
+                    String[] check = classifyClientCheckability(
+                            task.className(), pkg, bhr.bucket(), raw.deleted(), raw.added());
+                    String preview = summarizeLines(raw.added(), raw.deleted());
+                    list.add(new ClientHunkDetail(
+                            "patches/" + task.className() + ".java.patch#" + raw.hunkIndex(),
+                            task.className(),
+                            pkg,
+                            raw.hunkIndex(),
+                            eval.cleanCompiled(),
+                            bhr.bucket(),
+                            bhr.reason(),
+                            check[0],
+                            check[1],
+                            preview
+                    ));
+                }
+                return list;
+            }));
+        }
+
+        List<ClientHunkDetail> allDetails = new ArrayList<>(600);
+        try {
+            for (Future<List<ClientHunkDetail>> f : futures) {
+                allDetails.addAll(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Map<String, Integer> swapCounts = new TreeMap<>();
+        Map<String, Integer> mustRestartReasons = new TreeMap<>();
+        Map<String, Integer> checkModeCounts = new TreeMap<>();
+        Map<String, Integer> checkRuleCounts = new TreeMap<>();
+        Map<String, Integer> byPkg = new TreeMap<>();
+        for (ClientHunkDetail d : allDetails) {
+            swapCounts.merge(d.swapBucket(), 1, Integer::sum);
+            if ("MUST_RESTART".equals(d.swapBucket())) {
+                mustRestartReasons.merge(d.swapReason(), 1, Integer::sum);
+            }
+            checkModeCounts.merge(d.checkMode(), 1, Integer::sum);
+            checkRuleCounts.merge(d.checkMode() + ":" + d.checkRule(), 1, Integer::sum);
+            byPkg.merge(d.pkg(), 1, Integer::sum);
+        }
+
+        long elapsedMs = (System.nanoTime() - t0) / 1_000_000L;
+        return new ClientHunkAnalysisReport(
+                totalForgeHunks,
+                serverHunks,
+                allDetails.size(),
+                clientTasks.size(),
+                compiledCounters[0],
+                compiledCounters[1],
+                swapCounts,
+                mustRestartReasons,
+                checkModeCounts,
+                checkRuleCounts,
+                byPkg,
+                elapsedMs,
+                allDetails
+        );
+    }
+
+    private static String packageOf(String internalClassName) {
+        int slash = internalClassName.lastIndexOf('/');
+        return slash < 0 ? "" : internalClassName.substring(0, slash).replace('/', '.');
+    }
+
+    private static String summarizeLines(List<String> added, List<String> deleted) {
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (String l : added) {
+            String t = l.strip();
+            if (t.isEmpty() || t.startsWith("//") || t.startsWith("*") || t.startsWith("import ")) continue;
+            if (count > 0) sb.append(" | ");
+            sb.append('+').append(t);
+            if (++count >= 3 || sb.length() > 180) break;
+        }
+        if (count == 0) {
+            for (String l : deleted) {
+                String t = l.strip();
+                if (t.isEmpty() || t.startsWith("//") || t.startsWith("*")) continue;
+                if (count > 0) sb.append(" | ");
+                sb.append('-').append(t);
+                if (++count >= 2 || sb.length() > 140) break;
+            }
+        }
+        String res = sb.toString();
+        return res.length() > 220 ? res.substring(0, 217) + "..." : res;
+    }
+
+    /**
+     * Classifies a single client-only Forge hunk into DATA_CHECKABLE, SCREENSHOT_REQUIRED, or UNVERIFIABLE
+     * with an explicit rule tag so every count can be audited line-by-line.
+     */
+    private static String[] classifyClientCheckability(
+            String className, String pkg, String swapBucket, List<String> deleted, List<String> added
+    ) {
+        if ("SOURCE_ONLY".equals(swapBucket)) {
+            return new String[]{"UNVERIFIABLE", "source_only_no_bytecode_diff"};
+        }
+        String joined = String.join("\n", added) + "\n" + String.join("\n", deleted);
+
+        // 1. Online services / OS-native peripherals / early splash / crash report / JVM entrypoint
+        if (className.startsWith("com/mojang/realmsclient/")) {
+            return new String[]{"UNVERIFIABLE", "realms_online_service"};
+        }
+        if (className.equals("net/minecraft/client/main/Main")
+                || className.equals("net/minecraft/client/User")
+                || className.equals("com/mojang/blaze3d/platform/Window")
+                || className.equals("com/mojang/blaze3d/platform/NativeImage")
+                || className.equals("com/mojang/blaze3d/platform/ScreenManager")
+                || className.equals("com/mojang/blaze3d/platform/MacosUtil")
+                || className.equals("com/mojang/blaze3d/platform/ClipboardManager")
+                || className.contains("LanServer")
+                || className.contains("Telemetry")
+                || className.contains("SocialInteractions")) {
+            return new String[]{"UNVERIFIABLE", "os_window_auth_or_external_service"};
+        }
+        if (joined.contains("ImmediateWindowHandler")
+                || joined.contains("CrashReport")
+                || joined.contains("ClientModLoader.completeModLoading")
+                || joined.contains("ClientModLoader.begin")) {
+            return new String[]{"UNVERIFIABLE", "early_bootstrap_or_crash_path"};
+        }
+
+        // 2. Explicit Forge event posting or client hook returning inspectable state / registry / input / network
+        boolean hasEventOrDataHook =
+                joined.contains("EVENT_BUS.post")
+                || joined.contains("ForgeHooksClient.on")
+                || joined.contains("ForgeHooksClient.fire")
+                || joined.contains("ForgeHooksClient.gather")
+                || joined.contains("ForgeHooksClient.handle")
+                || joined.contains("ForgeHooksClient.should")
+                || joined.contains("ForgeHooksClient.is")
+                || joined.contains("ForgeHooksClient.get")
+                || joined.contains("ForgeHooksClient.register")
+                || joined.contains("ForgeHooksClient.load")
+                || joined.contains("ForgeHooksClient.init")
+                || joined.contains("ForgeHooksClient.create")
+                || joined.contains("ClientHooks.")
+                || joined.contains("NetworkHooks.")
+                || joined.contains("ForgeEventFactory.")
+                || joined.contains("KeyModifier")
+                || joined.contains("KeyConflictContext")
+                || joined.contains("IForgeKeyMapping")
+                || joined.contains("IForgeBakedModel")
+                || joined.contains("IClientItemExtensions")
+                || joined.contains("IClientBlockExtensions")
+                || joined.contains("IClientFluidTypeExtensions")
+                || joined.contains("IClientMobEffectExtensions")
+                || joined.contains("ForgeRegistries")
+                || joined.contains("ModelData")
+                || joined.contains("onDataPacket")
+                || joined.contains("getArmorTexture")
+                || joined.contains("getArmorModel");
+
+        // Purely pixel / OpenGL / shader / vertex-color / blend / fog / light / screen-fill rendering changes
+        boolean isRenderingClass =
+                className.startsWith("com/mojang/blaze3d/")
+                || className.startsWith("net/minecraft/client/renderer/")
+                || className.equals("net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil")
+                || className.equals("net/minecraft/client/gui/Gui")
+                || className.equals("net/minecraft/client/gui/Font")
+                || className.equals("net/minecraft/client/gui/GuiGraphics")
+                || className.equals("net/minecraft/client/particle/TerrainParticle")
+                || className.equals("net/minecraft/client/particle/Particle");
+
+        boolean hasVisualDrawOps =
+                joined.contains("RenderSystem.")
+                || joined.contains("GlStateManager.")
+                || joined.contains("GL11.")
+                || joined.contains("GL30.")
+                || joined.contains("EXTFramebuffer")
+                || joined.contains("stencilEnabled")
+                || joined.contains("fillGradient")
+                || joined.contains("renderTooltipBackground")
+                || joined.contains("blit(")
+                || joined.contains("vertex(")
+                || joined.contains("putBulkData")
+                || joined.contains("m_85995_") // putBulkData / vertex color
+                || joined.contains("setShaderColor")
+                || joined.contains("blendFunc")
+                || joined.contains("RenderType")
+                || joined.contains("ShaderInstance")
+                || joined.contains("LightTexture")
+                || joined.contains("FogRenderer")
+                || joined.contains("getOverlayCoords")
+                || joined.contains("color(")
+                || joined.contains("lastBrightness");
+
+        // Distinguish pixel-only rendering changes from data/event-observable hooks
+        if (isRenderingClass && hasVisualDrawOps && !hasEventOrDataHook) {
+            return new String[]{"SCREENSHOT_REQUIRED", "pixel_gl_color_or_shader_output"};
+        }
+        if (className.startsWith("com/mojang/blaze3d/pipeline/")
+                || className.startsWith("com/mojang/blaze3d/vertex/")
+                || className.equals("com/mojang/blaze3d/platform/GlStateManager")
+                || className.equals("net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil")
+                || className.equals("net/minecraft/client/renderer/FogRenderer")
+                || className.equals("net/minecraft/client/renderer/LightTexture")) {
+            if (!hasEventOrDataHook) {
+                return new String[]{"SCREENSHOT_REQUIRED", "render_pipeline_or_color_blend"};
+            }
+        }
+
+        // Everything else in client UI/input/HUD/models/particles/sound/network/entity/extensions/colors/events
+        if (hasEventOrDataHook) {
+            return new String[]{"DATA_CHECKABLE", "forge_event_or_client_hook"};
+        }
+        if (className.startsWith("net/minecraft/client/gui/")
+                || className.startsWith("net/minecraft/client/KeyMapping")
+                || className.startsWith("net/minecraft/client/KeyboardHandler")
+                || className.startsWith("net/minecraft/client/MouseHandler")
+                || className.startsWith("net/minecraft/client/Options")) {
+            return new String[]{"DATA_CHECKABLE", "gui_input_or_options_state"};
+        }
+        if (className.startsWith("net/minecraft/client/resources/")
+                || className.startsWith("net/minecraft/client/color/")
+                || className.startsWith("net/minecraft/client/sounds/")
+                || className.startsWith("net/minecraft/client/particle/")
+                || className.startsWith("net/minecraft/client/multiplayer/")
+                || className.startsWith("net/minecraft/client/player/")
+                || className.startsWith("net/minecraft/client/searchtree/")
+                || className.startsWith("net/minecraft/client/Minecraft")) {
+            return new String[]{"DATA_CHECKABLE", "client_state_registry_or_network"};
+        }
+        if (isRenderingClass) {
+            // Remaining rendering-class changes (model baking / sprite / render-layer / entity render plumbing)
+            if (className.contains("/model/") || className.contains("/texture/") || className.contains("Model")
+                    || className.contains("Atlas") || className.contains("Sprite") || className.contains("BlockColors")
+                    || className.contains("ItemProperties")) {
+                return new String[]{"DATA_CHECKABLE", "model_texture_or_render_registry"};
+            }
+            return new String[]{"SCREENSHOT_REQUIRED", "renderer_visual_behavior"};
+        }
+        return new String[]{"DATA_CHECKABLE", "client_general_logic"};
+    }
 }

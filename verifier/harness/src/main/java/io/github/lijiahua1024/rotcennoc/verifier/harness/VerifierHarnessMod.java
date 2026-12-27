@@ -20,9 +20,11 @@ import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.loading.FMLEnvironment;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -66,6 +68,12 @@ public final class VerifierHarnessMod {
     public VerifierHarnessMod() {
         TraceLogAppender.install();
         MinecraftForge.EVENT_BUS.addListener(this::onServerTick);
+        if (FMLEnvironment.dist == Dist.CLIENT) {
+            String clientOut = System.getProperty("rotcennoc.verifier.client.out");
+            if (clientOut != null && !clientOut.isBlank()) {
+                ClientHarnessBootstrap.init();
+            }
+        }
     }
 
     private void onServerTick(TickEvent.ServerTickEvent event) {

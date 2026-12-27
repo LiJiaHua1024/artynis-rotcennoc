@@ -8,6 +8,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.HunkAnalyzer;
+import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeClientRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -69,6 +70,7 @@ public final class VerifierSuiteMain {
     private final Path rulesFile;
     private ForgeEnvSetup env;
     private ForgeServerRunner runner;
+    private ForgeClientRunner clientRunner;
     private final ForgeServerRunner.RunOptions runOptions;
     private Path baselineDirOverride;
 
@@ -96,6 +98,13 @@ public final class VerifierSuiteMain {
             this.runner = new ForgeServerRunner(env(), runOptions);
         }
         return this.runner;
+    }
+
+    private ForgeClientRunner clientRunner() {
+        if (this.clientRunner == null) {
+            this.clientRunner = new ForgeClientRunner(env(), runOptions);
+        }
+        return this.clientRunner;
     }
 
     public void setBaselineDirOverride(Path baselineDirOverride) {
@@ -140,7 +149,8 @@ public final class VerifierSuiteMain {
                         "limit", "runs", "count", "seed", "ids",
                         "id", "spec", "class", "class-file", "target-jar", "mode",
                         "idle-timeout", "shuffle-seed", "restart", "fast",
-                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads" -> true;
+                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads",
+                        "dump-patches" -> true;
                 default -> false;
             };
         }
@@ -376,6 +386,15 @@ public final class VerifierSuiteMain {
                 yield suite.runSwapStress(swaps, outPath);
             }
             case "revert-fault-test" -> suite.runRevertFaultTest(outPath);
+            case "client-setup" -> {
+                suite.runClientSetup();
+                yield true;
+            }
+            case "client-probe" -> suite.runClientProbe(outPath);
+            case "analyze-client-hunks" -> {
+                Path dumpPath = cli.opt("dump-patches", null) != null ? Path.of(cli.opt("dump-patches", null)) : null;
+                yield suite.runAnalyzeClientHunks(cli.optInt("threads", 0), outPath, dumpPath);
+            }
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -440,6 +459,64 @@ public final class VerifierSuiteMain {
         env().ensureForgeServerInstalled();
         env().ensureModsBuilt();
         System.out.println("[Setup] Forge 47.4.32 server & verifier mods ready.");
+    }
+
+    public void runClientSetup() throws IOException, InterruptedException {
+        env().ensureForgeServerInstalled();
+        env().ensureForgeClientInstalled();
+        env().ensureModsBuilt();
+        System.out.println("[ClientSetup] Forge 47.4.32 client, MC client libs/natives/assets & verifier mods ready.");
+    }
+
+    public boolean runClientProbe(Path outPath) throws Exception {
+        runClientSetup();
+        Path workDir = env().cacheDir().resolve("probe-client").resolve("run");
+        Path probeOut = env().cacheDir().resolve("probe-client").resolve("out");
+        List<String> extra = List.of(
+                "-Drotcennoc.verifier.client.probe.forgeClientJar=" + env().forgeClientJar().toAbsolutePath()
+        );
+        ForgeClientRunner.ClientRunResult res = clientRunner().runWithAgent(
+                workDir, probeOut, DEFAULT_SEED, "forge-client-probe", "probe", List.of("all"), extra);
+        Path reportFile = probeOut.resolve("client-probe-report.json");
+        if (res.exitCode() != 0 || !Files.exists(reportFile)) {
+            System.err.println("[ClientProbe] Failed: exit=" + res.exitCode() + ", wallMs=" + res.wallMs()
+                    + ", log=" + res.logFile());
+            if (Files.exists(res.logFile())) {
+                String logText = Files.readString(res.logFile(), StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 6000)));
+            }
+            return false;
+        }
+        String text = Files.readString(reportFile, StandardCharsets.UTF_8);
+        System.out.println("=== CLIENT VERIFIER PROBE REPORT (wall=" + res.wallMs() + "ms) ===");
+        System.out.println(text);
+        if (outPath != null) {
+            Path abs = outPath.toAbsolutePath().normalize();
+            if (abs.getParent() != null) {
+                Files.createDirectories(abs.getParent());
+            }
+            Files.writeString(abs, text, StandardCharsets.UTF_8);
+        }
+        JsonObject obj = com.google.gson.JsonParser.parseString(text).getAsJsonObject();
+        return obj.has("passed") && obj.get("passed").getAsBoolean();
+    }
+
+    public boolean runAnalyzeClientHunks(int threads, Path outPath, Path dumpPath) throws Exception {
+        runClientSetup();
+        HunkAnalyzer.ClientHunkAnalysisReport rep = HunkAnalyzer.analyzeClientHunks(env(), threads, dumpPath);
+        System.out.printf(Locale.ROOT,
+                "[ClientHunks] total=%d server=%d clientOnly=%d (files=%d, compiled=%d, uncompiled=%d) elapsed=%dms%n",
+                rep.totalForgeHunks(), rep.serverHunks(), rep.clientOnlyHunks(), rep.clientPatchFiles(),
+                rep.compiledClientClasses(), rep.uncompiledClientClasses(), rep.elapsedMs());
+        System.out.println("  swapCounts:          " + rep.swapCounts());
+        System.out.println("  mustRestartByReason: " + rep.mustRestartByReason());
+        System.out.println("  checkModeCounts:     " + rep.checkModeCounts());
+        System.out.println("  checkRuleCounts:     " + rep.checkRuleCounts());
+        System.out.println("  byPackageCounts:     " + rep.byPackageCounts());
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.totalForgeHunks() == 1938 && rep.clientOnlyHunks() == 535;
     }
 
     public Path baselineDir() {
