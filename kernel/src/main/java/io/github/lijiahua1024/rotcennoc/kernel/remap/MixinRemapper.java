@@ -171,8 +171,9 @@ public final class MixinRemapper {
     }
 
     /**
-     * Remaps annotations (@Mixin targets, @Inject/@Redirect/@Modify*/@Accessor/@Invoker/@At/@Slice)
-     * and un-refmapped @Shadow/@Overwrite members inside an already ASM-remapped Mixin ClassNode.
+     * Remaps annotations (@Mixin targets, @Inject, @Redirect, @ModifyArg/Variable/Constant,
+     * @Accessor, @Invoker, @At, @Slice) and un-refmapped @Shadow/@Overwrite members inside
+     * an already ASM-remapped Mixin ClassNode.
      */
     public boolean remapMixinClass(
             ClassNode remappedNode,
