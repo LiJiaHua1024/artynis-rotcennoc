@@ -250,7 +250,7 @@ public final class ForgeModDiscoverer {
                 boolean validMods;
                 try {
                     validMods = mf.identifyMods();
-                } catch (InvalidModFileException | ModFileLoadingException ex) {
+                } catch (ModFileLoadingException ex) {
                     LOGGER.error("Invalid Forge mod file {}: {}", mf.getFileName(), ex.getMessage());
                     brokenFiles.add(mf);
                     continue;

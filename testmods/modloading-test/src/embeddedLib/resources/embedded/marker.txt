@@ -1,0 +1,1 @@
+embedded-jar-v1.2.3-ok

@@ -1,0 +1,15 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_err_missing_dep"
+version="0.1.0"
+displayName="Missing Dep Test"
+
+[[dependencies.artynis_err_missing_dep]]
+modId="artynis_nonexistent_dep"
+mandatory=true
+versionRange="[1.0.0,)"
+ordering="NONE"
+side="BOTH"

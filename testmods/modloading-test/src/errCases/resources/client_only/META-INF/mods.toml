@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+clientSideOnly=true
+
+[[mods]]
+modId="artynis_client_only_test"
+version="0.1.0"
+displayName="Client Only Test"
