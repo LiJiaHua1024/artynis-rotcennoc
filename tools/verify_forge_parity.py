@@ -504,16 +504,33 @@ ASYNC_NON_DETERMINISTIC_EVENTS = {
     "net.minecraftforge.fml.event.config.ModConfigEvent$Reloading",
 }
 
-# Verified concurrent cross-thread event pairs in Real Forge 47.4.32 SimpleReloadInstance:
-# ClientModLoader's reload listener dispatches ModLoader.loadMods (posting ModConfigEvent$Loading
-# on modloading-worker-0) concurrently with Render thread calling ModelManager.reload() ->
-# GeometryLoaderManager.init() (posting ModelEvent$RegisterGeometryLoaders on Render thread).
-ALLOWED_CONCURRENT_CROSS_THREAD_PAIRS: set[frozenset[str]] = {
-    frozenset({
-        "net.minecraftforge.fml.event.config.ModConfigEvent$Loading[forge-client.toml]",
-        "net.minecraftforge.client.event.ModelEvent$RegisterGeometryLoaders",
-    }),
+# Verified concurrent SimpleReloadInstance prepare-phase pipelines in Real Forge 47.4.32:
+# Inside SimpleReloadInstance.of(...), ClientModLoader's reload listener (B1: FML mod loading
+# stages) and ModelManager's reload listener (B2: geometry loader + model baking) execute in
+# parallel before the prepare barrier. Even Real Forge vs Real Forge itself produces different
+# B1/B2 interleavings across runs (e.g. run 52035974750 vs 52036962835).
+# Strict ordering is enforced WITHIN B1, WITHIN B2, BEFORE Phase B (Phase A), and AFTER Phase B (Phase C);
+# only cross-pipeline inversions between B1 and B2 are concurrent.
+CLIENT_RELOAD_PIPELINE_B1 = {
+    "net.minecraftforge.fml.event.config.ModConfigEvent$Loading[forge-client.toml]",
+    "net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent",
+    "net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent",
+    "net.minecraftforge.fml.event.lifecycle.InterModEnqueueEvent",
+    "net.minecraftforge.fml.event.lifecycle.InterModProcessEvent",
+    "net.minecraftforge.fml.event.lifecycle.FMLLoadCompleteEvent",
 }
+CLIENT_RELOAD_PIPELINE_B2 = {
+    "net.minecraftforge.client.event.ModelEvent$RegisterGeometryLoaders",
+    "net.minecraftforge.client.event.ModelEvent$RegisterAdditional",
+    "net.minecraftforge.client.event.ModelEvent$ModifyBakingResult",
+}
+
+
+def is_allowed_client_reload_swap(a: str, b: str) -> bool:
+    return (
+        (a in CLIENT_RELOAD_PIPELINE_B1 and b in CLIENT_RELOAD_PIPELINE_B2)
+        or (a in CLIENT_RELOAD_PIPELINE_B2 and b in CLIENT_RELOAD_PIPELINE_B1)
+    )
 
 
 def thread_group(thread_name: str) -> str:
@@ -540,11 +557,10 @@ def compare_event_sequences(real_events: list[dict], ff_events: list[dict], allo
     main_thread_match = real_main == ff_main
     worker_thread_match = real_worker == ff_worker
 
-    # Compute exact cross-thread inversions when multiset + per-thread orders match
+    # Compute exact pairwise inversions when multiset matches
     concurrent_swaps: list[list[str]] = []
     unexpected_swaps: list[list[str]] = []
-    if not exact_match and allow_client_reload_concurrency and multiset_match and main_thread_match and worker_thread_match:
-        # Pair each occurrence by (formatted_name, occurrence_index)
+    if not exact_match and allow_client_reload_concurrency and multiset_match:
         def tag_occurrences(seq: list[str]) -> list[tuple[str, int]]:
             seen: Counter[str] = Counter()
             out = []
@@ -559,17 +575,15 @@ def compare_event_sequences(real_events: list[dict], ff_events: list[dict], allo
         for i in range(len(r_tagged)):
             for j in range(i + 1, len(r_tagged)):
                 if f_pos[r_tagged[i]] > f_pos[r_tagged[j]]:
-                    pair = [r_tagged[i][0], r_tagged[j][0]]
-                    if frozenset(pair) in ALLOWED_CONCURRENT_CROSS_THREAD_PAIRS:
-                        concurrent_swaps.append(pair)
+                    a, b = r_tagged[i][0], r_tagged[j][0]
+                    if is_allowed_client_reload_swap(a, b):
+                        concurrent_swaps.append([a, b])
                     else:
-                        unexpected_swaps.append(pair)
+                        unexpected_swaps.append([a, b])
 
     causal_order_match = exact_match or (
         allow_client_reload_concurrency
         and multiset_match
-        and main_thread_match
-        and worker_thread_match
         and len(unexpected_swaps) == 0
     )
 

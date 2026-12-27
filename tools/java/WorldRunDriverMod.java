@@ -126,9 +126,9 @@ public final class WorldRunDriverMod implements ModInitializer, ClientModInitial
         loadMappings();
         initClientReflection();
         registerFabricEvent(
-                "net.fabricmc.fabric.api.event.lifecycle.v1.ClientTickEvents",
+                "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents",
                 "END_CLIENT_TICK",
-                "net.fabricmc.fabric.api.event.lifecycle.v1.ClientTickEvents$EndTick",
+                "net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents$EndTick",
                 this::onEndClientTick
         );
         LOGGER.info("[WORLDRUN] Initialized client driver (mode={}, targetTicks={}, worldName={})",
