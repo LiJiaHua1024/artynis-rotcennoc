@@ -50,6 +50,7 @@ import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -67,12 +68,13 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v3-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v4-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
     private static final Pattern SRG_FIELD_RE = Pattern.compile("^f_\\d+_$");
     private static final Pattern SRG_METHOD_RE = Pattern.compile("^m_\\d+_$");
+    private static final Pattern MULTI_RELEASE_PREFIX_RE = Pattern.compile("^(META-INF/versions/(\\d+)/)(.+)$");
 
     private static volatile String cachedKernelFingerprint;
 
@@ -103,7 +105,10 @@ public final class ForgeModRemapper {
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
-                if (ze.isDirectory() || !ze.getName().endsWith(".class")) continue;
+                String entryName = ze.getName();
+                if (ze.isDirectory() || !entryName.endsWith(".class") || entryName.startsWith("META-INF/versions/")) {
+                    continue;
+                }
                 try (InputStream is = zf.getInputStream(ze)) {
                     ClassReader cr = new ClassReader(is);
                     String rawName = cr.getClassName();
@@ -169,6 +174,26 @@ public final class ForgeModRemapper {
             Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
             ClassLoader hierarchyLoader
     ) throws IOException {
+        return remapJar(
+                srcJar, srcSha256, declaredMixinConfigs, contextDigest, mapper, remapper,
+                fml, sharedSuperMap, sharedMetas, modClassAts, hierarchyLoader, null
+        );
+    }
+
+    public static RemapSummary remapJar(
+            Path srcJar,
+            String srcSha256,
+            List<String> declaredMixinConfigs,
+            String contextDigest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            FmlBytecodeTransforms fml,
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
+            ClassLoader hierarchyLoader,
+            SyntheticLambdaResolver lambdaResolver
+    ) throws IOException {
         Path outDir = KernelConfig.remappedCacheDir().resolve("mods");
         Files.createDirectories(outDir);
 
@@ -204,7 +229,12 @@ public final class ForgeModRemapper {
                     raw = is.readAllBytes();
                 }
                 if (name.endsWith(".class")) {
-                    rawClasses.put(name.substring(0, name.length() - 6), raw);
+                    int mrVer = extractMultiReleaseVersion(name);
+                    if (mrVer > Runtime.version().feature()) {
+                        rawResources.putIfAbsent(name, raw);
+                    } else {
+                        rawClasses.putIfAbsent(name.substring(0, name.length() - 6), raw);
+                    }
                 } else {
                     if ("META-INF/MANIFEST.MF".equals(name)) {
                         raw = sanitizeManifest(raw);
@@ -275,13 +305,16 @@ public final class ForgeModRemapper {
         Map<String, List<String>> originalMixinTargets = new HashMap<>();
         Map<String, Map<String, String>> originalMethodMojDescsByClass = new HashMap<>();
         for (Map.Entry<String, byte[]> ce : rawClasses.entrySet()) {
-            String origInternal = ce.getKey();
+            String origEntryKey = ce.getKey();
+            String mrPrefix = extractMultiReleasePrefix(origEntryKey);
+            String baseInternal = (mrPrefix != null && !mrPrefix.isEmpty())
+                    ? origEntryKey.substring(mrPrefix.length()) : origEntryKey;
             ClassNode rawNode = new ClassNode();
             new ClassReader(ce.getValue()).accept(rawNode, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
-            if (declaredMixinInternals.contains(origInternal) || MixinRemapper.isMixinClass(rawNode)) {
-                declaredMixinInternals.add(origInternal);
+            if (declaredMixinInternals.contains(baseInternal) || MixinRemapper.isMixinClass(rawNode)) {
+                declaredMixinInternals.add(baseInternal);
                 List<String> targets = MixinRemapper.extractOriginalMixinTargets(rawNode);
-                originalMixinTargets.put(origInternal, targets);
+                originalMixinTargets.putIfAbsent(baseInternal, targets);
                 Map<String, String> descMap = new HashMap<>();
                 if (rawNode.methods != null) {
                     for (MethodNode mn : rawNode.methods) {
@@ -289,12 +322,12 @@ public final class ForgeModRemapper {
                         descMap.put(mn.name + interDesc, mn.desc);
                     }
                 }
-                originalMethodMojDescsByClass.put(origInternal, descMap);
+                originalMethodMojDescsByClass.putIfAbsent(baseInternal, descMap);
             }
         }
 
         // Pass 2: remap all refmap JSON files from searge -> named:intermediary
-        MixinRemapper mixinRemapper = new MixinRemapper(mapper, remapper);
+        MixinRemapper mixinRemapper = new MixinRemapper(mapper, remapper, lambdaResolver);
         Map<String, Set<String>> combinedRefmapKeys = new HashMap<>();
         int remappedRefmaps = 0;
         for (String rmPath : refmapPaths) {
@@ -328,9 +361,12 @@ public final class ForgeModRemapper {
         int totalMixinClasses = 0;
 
         for (Map.Entry<String, byte[]> ce : rawClasses.entrySet()) {
-            String origInternal = ce.getKey();
+            String origEntryKey = ce.getKey();
+            String mrPrefix = extractMultiReleasePrefix(origEntryKey);
+            boolean isMultiReleaseEntry = mrPrefix != null && !mrPrefix.isEmpty();
+            String baseInternal = isMultiReleaseEntry ? origEntryKey.substring(mrPrefix.length()) : origEntryKey;
             ClassNode cn = mapper.remapClassToNode(ce.getValue(), remapper);
-            boolean isMixin = declaredMixinInternals.contains(origInternal) || MixinRemapper.isMixinClass(cn);
+            boolean isMixin = declaredMixinInternals.contains(baseInternal) || MixinRemapper.isMixinClass(cn);
             boolean needsMaxs = false;
             boolean needsFrames = false;
 
@@ -348,8 +384,8 @@ public final class ForgeModRemapper {
             // Remap Mixin annotations and un-refmapped @Shadow/@Overwrite members
             if (isMixin) {
                 totalMixinClasses++;
-                List<String> owners = originalMixinTargets.getOrDefault(origInternal, List.of());
-                Map<String, String> origDescs = originalMethodMojDescsByClass.get(origInternal);
+                List<String> owners = originalMixinTargets.getOrDefault(baseInternal, List.of());
+                Map<String, String> origDescs = originalMethodMojDescsByClass.get(baseInternal);
                 Set<String> rfKeys = combinedRefmapKeys.getOrDefault(cn.name, Collections.emptySet());
                 mixinRemapper.remapMixinClass(cn, owners, origDescs, rfKeys, hasRefmap);
             }
@@ -362,11 +398,18 @@ public final class ForgeModRemapper {
                 }
             }
 
-            if (cn.superName != null) {
-                localSuperMap.put(cn.name, cn.superName);
+            if (!isMultiReleaseEntry) {
+                if (cn.superName != null) {
+                    localSuperMap.put(cn.name, cn.superName);
+                }
+                localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+            } else {
+                if (cn.superName != null) {
+                    localSuperMap.putIfAbsent(cn.name, cn.superName);
+                }
+                localMetas.putIfAbsent(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
             }
-            localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
-            remappedEntries.add(new RemappedClassEntry(origInternal, cn, isMixin, needsMaxs, needsFrames));
+            remappedEntries.add(new RemappedClassEntry(origEntryKey, cn, isMixin, needsMaxs, needsFrames));
         }
 
         // Pass 4: apply D17 FML/EventBus transforms on mod classes and write jar atomically
@@ -380,7 +423,7 @@ public final class ForgeModRemapper {
                 boolean needsFrames = entry.needsComputeFrames();
                 boolean needsMaxs = entry.needsComputeMaxs();
 
-                if (!entry.isMixin()) {
+                if (!entry.isMixin() && !"module-info".equals(cn.name)) {
                     if (fml.applyCapabilityTokenSubclass(cn)) {
                         capTokens++;
                         needsFrames = true;
@@ -410,7 +453,8 @@ public final class ForgeModRemapper {
                     cw = new ClassWriter(0);
                 }
                 cn.accept(cw);
-                jos.putNextEntry(new JarEntry(cn.name + ".class"));
+                String outEntryPath = resolveRemappedEntryPath(entry.origInternal(), cn.name);
+                jos.putNextEntry(new JarEntry(outEntryPath));
                 jos.write(cw.toByteArray());
                 jos.closeEntry();
             }
@@ -572,6 +616,30 @@ public final class ForgeModRemapper {
             }
         }
         return rewrites;
+    }
+
+    static String resolveRemappedEntryPath(String origEntryKey, String remappedInternalName) {
+        String prefix = extractMultiReleasePrefix(origEntryKey);
+        if (prefix != null && !prefix.isEmpty()) {
+            return prefix + remappedInternalName + ".class";
+        }
+        return remappedInternalName + ".class";
+    }
+
+    static String extractMultiReleasePrefix(String entryPath) {
+        if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
+            return "";
+        }
+        Matcher m = MULTI_RELEASE_PREFIX_RE.matcher(entryPath);
+        return m.matches() ? m.group(1) : "";
+    }
+
+    static int extractMultiReleaseVersion(String entryPath) {
+        if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
+            return -1;
+        }
+        Matcher m = MULTI_RELEASE_PREFIX_RE.matcher(entryPath);
+        return m.matches() ? Integer.parseInt(m.group(2)) : -1;
     }
 
     private static boolean isSignatureFile(String name) {

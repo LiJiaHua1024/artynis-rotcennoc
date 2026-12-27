@@ -10,6 +10,7 @@ on:
       - 'testmods/**'
       - 'tools/verify_task09_repros.py'
       - 'tools/java/KernelMethodReverter.java'
+      - 'tools/java/Item4ReproVerifier.java'
       - 'tools/probe_task09.py'
       - '.github/workflows/09-loading-fixes.yml'
   workflow_dispatch:
@@ -123,7 +124,7 @@ jobs:
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/verify_task09_repros.py --items d27,d28 --verify-reverts --out .cache/analysis/task09_repros.json
+          uv run --project tools python tools/verify_task09_repros.py --items d27,d28,item4 --verify-reverts --out .cache/analysis/task09_repros.json
 
       - name: Upload Task 09 repro report and logs
         if: always()

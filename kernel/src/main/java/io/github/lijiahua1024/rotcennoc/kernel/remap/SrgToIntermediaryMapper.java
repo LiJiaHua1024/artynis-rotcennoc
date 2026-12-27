@@ -176,6 +176,29 @@ public final class SrgToIntermediaryMapper {
                 }
             }
         }
+        populateUnobfuscatedSrgFallbacks();
+    }
+
+    private void populateUnobfuscatedSrgFallbacks() {
+        for (Map<String, String> fields : obfFieldToSrg.values()) {
+            for (Map.Entry<String, String> fe : fields.entrySet()) {
+                String srg = fe.getValue();
+                if (srg.startsWith("f_")) {
+                    uniqueSrgFieldToInter.putIfAbsent(srg, fe.getKey());
+                }
+            }
+        }
+        for (Map<String, String> methods : obfMethodToSrg.values()) {
+            for (Map.Entry<String, String> me : methods.entrySet()) {
+                String srg = me.getValue();
+                if (srg.startsWith("m_")) {
+                    String obfKey = me.getKey();
+                    int paren = obfKey.indexOf('(');
+                    String obfName = paren >= 0 ? obfKey.substring(0, paren) : obfKey;
+                    uniqueSrgMethodToInter.putIfAbsent(srg, obfName);
+                }
+            }
+        }
     }
 
     public void loadHierarchy(Path jarPath) throws IOException {
@@ -183,7 +206,8 @@ public final class SrgToIntermediaryMapper {
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
-                if (!ze.getName().endsWith(".class")) continue;
+                String entryName = ze.getName();
+                if (!entryName.endsWith(".class") || entryName.startsWith("META-INF/versions/")) continue;
                 try (InputStream is = zf.getInputStream(ze)) {
                     ClassReader cr = new ClassReader(is);
                     List<String> ps = mojParents.computeIfAbsent(cr.getClassName(), k -> new ArrayList<>());
@@ -274,7 +298,55 @@ public final class SrgToIntermediaryMapper {
             String mapped = mapMethodName(mojOwner, srgName, mojDesc);
             if (!mapped.equals(srgName)) return mapped;
         }
+        if (mojOwner != null) {
+            String mapped = mapMethodNameBySrgOnly(mojOwner, srgName);
+            if (mapped != null && !mapped.equals(srgName)) return mapped;
+        }
         return remapUniqueSrgMethod(srgName);
+    }
+
+    /**
+     * Resolves a bare SRG method name (without descriptor) along {@code mojOwner}'s full
+     * superclass and parent-interface hierarchy, checking Intermediary mappings first and
+     * unobfuscated official/SRG entries second (e.g. {@code m_6299_ -> getBuffer},
+     * {@code m_6411_ -> accept}).
+     */
+    public String mapMethodNameBySrgOnly(String mojOwner, String srgName) {
+        if (mojOwner == null || srgName == null || "<init>".equals(srgName) || "<clinit>".equals(srgName)) {
+            return srgName;
+        }
+        String prefix = srgName + "(";
+        Deque<String> q = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgMethodToInter.get(cur);
+            if (m != null) {
+                for (Map.Entry<String, String> e : m.entrySet()) {
+                    if (e.getKey().startsWith(prefix)) return e.getValue();
+                }
+            }
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        q.clear();
+        seen.clear();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgMethodToObf.get(cur);
+            if (m != null) {
+                for (Map.Entry<String, String> e : m.entrySet()) {
+                    if (e.getKey().startsWith(prefix)) return e.getValue();
+                }
+            }
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        return srgName;
     }
 
     public Set<String> allKnownMojClasses() {

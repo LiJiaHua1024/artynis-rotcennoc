@@ -14,6 +14,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.ArtynisReflectionBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeApiRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
+import io.github.lijiahua1024.rotcennoc.kernel.remap.SyntheticLambdaResolver;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
 import net.fabricmc.api.EnvType;
@@ -283,6 +284,20 @@ public final class ArtynisPatchInstaller {
                 }
 
                 FmlBytecodeTransforms modFml = new FmlBytecodeTransforms();
+                SyntheticLambdaResolver lambdaResolver = SyntheticLambdaResolver.forRuntime(
+                        mapper,
+                        baseRemapper,
+                        KernelConfig.forgeClientJar(),
+                        merged,
+                        dot -> {
+                            try {
+                                return launcher.getClassByteArray(dot, false);
+                            } catch (IOException e) {
+                                LOGGER.debug("Could not read Intermediary bytes for {} during lambda resolution: {}", dot, e.toString());
+                                return null;
+                            }
+                        }
+                );
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinDecls = new ArrayList<>();
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinConnectors = new ArrayList<>();
 
@@ -296,7 +311,7 @@ public final class ArtynisPatchInstaller {
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             lib.originalJarPath(), lib.jarSha256(), lib.mixinConfigs(), contextDigest,
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
-                            extraAtsByInterClass, launcher.getTargetClassLoader()
+                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
@@ -317,7 +332,7 @@ public final class ArtynisPatchInstaller {
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             mod.originalJarPath(), mod.jarSha256(), mod.mixinConfigs(), contextDigest,
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
-                            extraAtsByInterClass, launcher.getTargetClassLoader()
+                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());

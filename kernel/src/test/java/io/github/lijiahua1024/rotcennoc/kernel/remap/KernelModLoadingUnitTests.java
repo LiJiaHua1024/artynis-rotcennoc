@@ -14,6 +14,7 @@ import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -499,13 +500,100 @@ class KernelModLoadingUnitTests {
     void testForgeSyntheticLambdaTargetResolution(@TempDir Path tempDir) throws IOException {
         SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
         Remapper remapper = mapper.createRemapper();
-        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        // Case A: PatchEngine-replaced method copied lambda under artynis$forge$lambda$...
+        ClassNode livingInter = new ClassNode();
+        livingInter.version = Opcodes.V17;
+        livingInter.name = "net/minecraft/class_1309";
+        livingInter.superName = "java/lang/Object";
+        livingInter.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "artynis$forge$lambda$actuallyHurt$0",
+                "(Lnet/minecraft/class_1282;)V",
+                null, null
+        ));
+
+        // Case B: Unpatched vanilla method stays Intermediary (method_6074 -> method_99901),
+        // while Forge SRG compiled the same lambda as lambda$reloadLike$25.
+        Handle lmf = new Handle(
+                Opcodes.H_INVOKESTATIC,
+                "java/lang/invoke/LambdaMetafactory",
+                "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
+                false
+        );
+
+        ClassNode itemForgeSrg = new ClassNode();
+        itemForgeSrg.version = Opcodes.V17;
+        itemForgeSrg.name = "net/minecraft/world/entity/LivingEntity";
+        itemForgeSrg.superName = "java/lang/Object";
+        MethodNode srgEnclosing = new MethodNode(
+                Opcodes.ACC_PUBLIC, "m_6469_", "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", null, null
+        );
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InvokeDynamicInsnNode(
+                "accept",
+                "(Lnet/minecraft/world/entity/LivingEntity;)Ljava/util/function/Consumer;",
+                lmf,
+                Type.getMethodType("(Ljava/lang/Object;)V"),
+                new Handle(Opcodes.H_INVOKESPECIAL, "net/minecraft/world/entity/LivingEntity",
+                        "lambda$hurt$25", "(Lnet/minecraft/world/item/ItemStack;)V", false),
+                Type.getMethodType("(Lnet/minecraft/world/item/ItemStack;)V")
+        ));
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.IRETURN));
+        itemForgeSrg.methods.add(srgEnclosing);
+        itemForgeSrg.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "lambda$hurt$25", "(Lnet/minecraft/world/item/ItemStack;)V", null, null
+        ));
+
+        MethodNode interEnclosing = new MethodNode(
+                Opcodes.ACC_PUBLIC, "method_5643", "(Lnet/minecraft/class_1282;F)Z", null, null
+        );
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InvokeDynamicInsnNode(
+                "accept",
+                "(Lnet/minecraft/class_1309;)Ljava/util/function/Consumer;",
+                lmf,
+                Type.getMethodType("(Ljava/lang/Object;)V"),
+                new Handle(Opcodes.H_INVOKESPECIAL, "net/minecraft/class_1309",
+                        "method_99901", "(Lnet/minecraft/class_1799;)V", false),
+                Type.getMethodType("(Lnet/minecraft/class_1799;)V")
+        ));
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.IRETURN));
+        livingInter.methods.add(interEnclosing);
+        livingInter.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "method_99901", "(Lnet/minecraft/class_1799;)V", null, null
+        ));
+
+        SyntheticLambdaResolver resolver = new SyntheticLambdaResolver(
+                mapper,
+                remapper,
+                moj -> "net/minecraft/world/entity/LivingEntity".equals(moj) ? itemForgeSrg : null,
+                inter -> "net/minecraft/class_1309".equals(inter) ? livingInter : null
+        );
+        MixinRemapper mr = new MixinRemapper(mapper, remapper, resolver);
 
         assertEquals(
                 "artynis$forge$lambda$actuallyHurt$0(Lnet/minecraft/class_1282;)V",
                 mr.remapTargetString(
                         "lambda$actuallyHurt$0(Lnet/minecraft/world/damagesource/DamageSource;)V",
                         List.of("net/minecraft/world/entity/LivingEntity")
+                )
+        );
+        assertEquals(
+                "method_99901",
+                mr.remapTargetString(
+                        "lambda$hurt$25",
+                        List.of("net/minecraft/world/entity/LivingEntity")
+                )
+        );
+        assertEquals(
+                "Lnet/minecraft/class_1309;method_99901(Lnet/minecraft/class_1799;)V",
+                mr.remapTargetString(
+                        "Lnet/minecraft/world/entity/LivingEntity;lambda$hurt$25(Lnet/minecraft/world/item/ItemStack;)V",
+                        List.of()
                 )
         );
     }

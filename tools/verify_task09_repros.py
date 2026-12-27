@@ -37,6 +37,7 @@ CACHE = ROOT / ".cache"
 OUT_ANALYSIS = CACHE / "analysis"
 OUT_LOGS = CACHE / "logs" / "task09-repros"
 REVERT_BUILD_DIR = CACHE / "tools-build" / "kernel-reverter"
+ITEM4_BUILD_DIR = CACHE / "tools-build" / "item4-repro-verifier"
 REVERT_JARS_DIR = CACHE / "t09-reverts"
 
 FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
@@ -513,9 +514,124 @@ def check_d28(
     }
 
 
+def collect_item4_dep_jars() -> list[str]:
+    jars: list[str] = []
+    lib_root = CACHE / "forge-client" / "libraries"
+    for p in sorted(lib_root.rglob("*.jar")):
+        name = p.name
+        if name.startswith("client-1.20.1-") or name.startswith("forge-1.20.1-"):
+            continue
+        jars.append(str(p))
+    return jars
+
+
+def ensure_item4_verifier_compiled(dep_jars: list[str]) -> Path:
+    classes_dir = ITEM4_BUILD_DIR / "classes"
+    cls_file = classes_dir / "Item4ReproVerifier.class"
+    src_file = ROOT / "tools" / "java" / "Item4ReproVerifier.java"
+    if not cls_file.is_file() or cls_file.stat().st_mtime < src_file.stat().st_mtime:
+        if classes_dir.exists():
+            shutil.rmtree(classes_dir)
+        classes_dir.mkdir(parents=True, exist_ok=True)
+        cp = os.pathsep.join([str(KERNEL_JAR), *dep_jars])
+        run_subprocess(
+            [javac17_exe(), "-encoding", "UTF-8", "-cp", cp, "-d", str(classes_dir), str(src_file)],
+            check=True,
+        )
+    return classes_dir
+
+
+def run_item4_case(classes_dir: Path, kernel_jar: Path, dep_jars: list[str], case_id: str) -> tuple[int, str]:
+    cp = os.pathsep.join([str(classes_dir), str(kernel_jar), *dep_jars])
+    proc = run_subprocess(
+        [java17_exe(), "-cp", cp, "Item4ReproVerifier", case_id, str(CACHE)],
+        cwd=ROOT,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
+    out = proc.stdout.decode("utf-8", errors="replace")
+    return proc.returncode, out
+
+
+def check_item4(*, verify_reverts: bool) -> dict:
+    dep_jars = collect_item4_dep_jars()
+    classes_dir = ensure_item4_verifier_compiled(dep_jars)
+
+    cases = [
+        (
+            "4a",
+            "multirelease_jar",
+            ["io/github/lijiahua1024/rotcennoc/kernel/remap/ForgeModRemapper#extractMultiReleasePrefix"],
+        ),
+        (
+            "4b",
+            "norefmap_parent_interface_srg",
+            [
+                "io/github/lijiahua1024/rotcennoc/kernel/remap/SrgToIntermediaryMapper#mapMethodNameBySrgOnly",
+                "io/github/lijiahua1024/rotcennoc/kernel/remap/SrgToIntermediaryMapper#populateUnobfuscatedSrgFallbacks",
+            ],
+        ),
+        (
+            "4c",
+            "mixin_target_whitespace",
+            ["io/github/lijiahua1024/rotcennoc/kernel/remap/MixinRemapper#normalizeTargetWhitespace"],
+        ),
+        (
+            "4d",
+            "forge_synthetic_lambda",
+            ["io/github/lijiahua1024/rotcennoc/kernel/remap/SyntheticLambdaResolver#resolve"],
+        ),
+    ]
+
+    case_results: dict[str, dict] = {}
+    all_ok = True
+    for cid, label, revert_targets in cases:
+        rc_fix, out_fix = run_item4_case(classes_dir, KERNEL_JAR, dep_jars, cid)
+        fix_ok = rc_fix == 0 and f"PASS: {cid}" in out_fix
+        print(f"[t09-repro] item4_{cid}_{label:28s} fixed_ok={fix_ok} exit={rc_fix}", flush=True)
+        if not fix_ok:
+            print(out_fix, flush=True)
+
+        rev_res: dict | None = None
+        rev_ok = True
+        if verify_reverts:
+            rev_jar = make_reverted_kernel_jar(f"item4_{cid}", revert_targets)
+            rc_rev, out_rev = run_item4_case(classes_dir, rev_jar, dep_jars, cid)
+            rev_ok = rc_rev != 0
+            print(f"[t09-repro] item4_{cid}_revert{' ' * 22} revert_failed_as_expected={rev_ok} exit={rc_rev}", flush=True)
+            if not rev_ok:
+                print(out_rev, flush=True)
+            rev_res = {
+                "passed": rev_ok,
+                "exit": rc_rev,
+                "targets": revert_targets,
+                "output_tail": out_rev.strip().splitlines()[-8:],
+            }
+
+        c_ok = fix_ok and rev_ok
+        if not c_ok:
+            all_ok = False
+        case_results[cid] = {
+            "label": label,
+            "passed": c_ok,
+            "fixed": {
+                "passed": fix_ok,
+                "exit": rc_fix,
+                "output": out_fix.strip().splitlines(),
+            },
+            "revert": rev_res,
+        }
+
+    return {
+        "item": "item4_four_modloading_gaps",
+        "passed": all_ok,
+        "cases": case_results,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--items", default="d27,d28", help="Comma-separated items (d27,d28)")
+    parser.add_argument("--items", default="d27,d28,item4", help="Comma-separated items (d27,d28,item4)")
     parser.add_argument("--expect-fail", action="store_true", help="Pre-fix repro mode: expect engine failure")
     parser.add_argument("--verify-reverts", action="store_true", help="Verify reverting each single fix causes failure")
     parser.add_argument("--out", default="")
@@ -546,6 +662,12 @@ def main() -> None:
             low_priority=args.low_priority,
         )
         results["d28"] = r
+        if not r["passed"]:
+            all_passed = False
+
+    if "item4" in items:
+        r = check_item4(verify_reverts=args.verify_reverts)
+        results["item4"] = r
         if not r["passed"]:
             all_passed = False
 
