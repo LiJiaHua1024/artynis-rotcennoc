@@ -268,8 +268,8 @@ public final class ForgeModRemapper {
                         && (obj.has("mixins") || obj.has("client") || obj.has("server") || obj.has("refmap"))) {
                     candidateMixinConfigs.add(rname);
                 }
-            } catch (Exception ignored) {
-                // Not a Mixin config JSON
+            } catch (Exception e) {
+                LOGGER.debug("Skipping non-Mixin JSON candidate {} in {}: {}", rname, srcJar.getFileName(), e.toString());
             }
         }
 
@@ -530,7 +530,8 @@ public final class ForgeModRemapper {
         } else if (s.startsWith("(") && s.contains(")") && (s.contains("Lnet/minecraft/") || s.contains("Lcom/mojang/"))) {
             try {
                 return remapper.mapMethodDesc(s);
-            } catch (IllegalArgumentException ignored) {
+            } catch (IllegalArgumentException e) {
+                LOGGER.debug("Ignoring non-descriptor string literal '{}': {}", s, e.toString());
                 return s;
             }
         }

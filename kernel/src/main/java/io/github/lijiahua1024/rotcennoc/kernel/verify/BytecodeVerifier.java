@@ -376,10 +376,14 @@ public final class BytecodeVerifier {
             String res = internalName + ".class";
             try (InputStream is = cl.getResourceAsStream(res)) {
                 if (is != null) return is.readAllBytes();
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                LOGGER.debug("Failed to load {} from classloader {}: {}", res, cl, e.toString());
+            }
             try (InputStream is = ClassLoader.getSystemResourceAsStream(res)) {
                 if (is != null) return is.readAllBytes();
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                LOGGER.debug("Failed to load {} from system classloader: {}", res, e.toString());
+            }
             return null;
         }
 

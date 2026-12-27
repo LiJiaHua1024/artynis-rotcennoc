@@ -3,6 +3,8 @@ package io.github.lijiahua1024.rotcennoc.kernel.patch;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -14,6 +16,7 @@ import java.util.*;
  * Class.forName / static initializers on game classes.
  */
 public final class SafeClassWriter extends ClassWriter {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-safe-classwriter");
     public record Meta(String superName, boolean isInterface) {}
 
     private final MetaSource metaSource;
@@ -74,11 +77,15 @@ public final class SafeClassWriter extends ClassWriter {
         if (cl != null) {
             try (InputStream is = cl.getResourceAsStream(res)) {
                 if (is != null) return is.readAllBytes();
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                LOGGER.debug("Failed to read {} from classloader {}: {}", res, cl, e.toString());
+            }
         }
         try (InputStream is = ClassLoader.getSystemResourceAsStream(res)) {
             if (is != null) return is.readAllBytes();
-        } catch (IOException ignored) {}
+        } catch (IOException e) {
+            LOGGER.debug("Failed to read {} from system classloader: {}", res, e.toString());
+        }
         return null;
     }
 

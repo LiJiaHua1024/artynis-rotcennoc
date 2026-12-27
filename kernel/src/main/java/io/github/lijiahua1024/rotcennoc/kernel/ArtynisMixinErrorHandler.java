@@ -179,7 +179,8 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         while (cur != null) {
             try {
                 return cur.getDeclaredField(name);
-            } catch (NoSuchFieldException ignored) {
+            } catch (NoSuchFieldException e) {
+                LOGGER.debug("Field {} not declared on {}, walking superclass: {}", name, cur.getName(), e.toString());
                 cur = cur.getSuperclass();
             }
         }
@@ -298,7 +299,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     return c.getConfig();
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            LOGGER.debug("Failed to inspect Mixins.getConfigs() for {}: {}", cfgName, t.toString());
+        }
         return null;
     }
 
@@ -315,7 +318,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         pkg = obj.get("package").getAsString();
                     }
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                LOGGER.debug("Failed to read mixin package from config {}: {}", cfgName, t.toString());
+            }
         }
         if (pkg != null && !pkg.isEmpty()) {
             String prefix = pkg.endsWith(".") ? pkg : (pkg + ".");
@@ -350,7 +355,8 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             new ClassReader(is).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             Map<String, String> refmapEntries = loadRefmapForMixin(cfgName, mixinInternal, cl);
             return classifyFromMixinClassNode(targetClassName, cn, callbackName, callbackDesc, refmapEntries, conflicts);
-        } catch (Throwable ignored) {
+        } catch (Throwable t) {
+            LOGGER.debug("Failed to inspect mixin bytecode for {}: {}", mixinFullClass, t.toString());
             return null;
         }
     }
@@ -462,7 +468,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     return out;
                 }
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            LOGGER.debug("Failed to load refmap for {} ({}): {}", mixinInternal, cfgName, t.toString());
+        }
         return Collections.emptyMap();
     }
 
@@ -584,7 +592,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             try {
                 Object dec = config.getDecoration(key);
                 if (dec != null) return String.valueOf(dec);
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                LOGGER.debug("Failed to read Mixin config decoration '{}' on {}: {}", key, config.getName(), t.toString());
+            }
         }
         return config.getName();
     }
@@ -606,7 +616,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                 if (targets != null && !targets.isEmpty()) {
                     return targets.get(0).replace('/', '.');
                 }
-            } catch (Throwable ignored) {}
+            } catch (Throwable t) {
+                LOGGER.debug("Failed to query mixin target classes for {}: {}", mixin.getClassName(), t.toString());
+            }
         }
         return "";
     }

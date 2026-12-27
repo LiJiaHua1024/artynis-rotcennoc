@@ -55,6 +55,7 @@ public final class ArtynisPatchInstaller {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-installer");
 
     private static volatile boolean installed = false;
+    private static volatile Throwable installFailure = null;
     private static volatile boolean externalMixinsRegistered = false;
     private static PatchEngine installedEngine;
     private static SrgToIntermediaryMapper installedMapper;
@@ -69,6 +70,12 @@ public final class ArtynisPatchInstaller {
     @SuppressWarnings("unchecked")
     public static synchronized void installOnce(String trigger) {
         if (installed) return;
+        if (installFailure != null) {
+            throw new RuntimeException(
+                    "ArtynisPatchInstaller already failed on an earlier attempt (trigger=" + trigger + ")",
+                    installFailure
+            );
+        }
         if (!KernelConfig.isEnabled()) {
             LOGGER.info("Artynis Rotcennoc disabled via -Dartynis.enabled=false (trigger={})", trigger);
             installed = true;
@@ -216,7 +223,9 @@ public final class ArtynisPatchInstaller {
                 try {
                     byte[] fromLauncher = launcher.getClassByteArray(dot, false);
                     if (fromLauncher != null) return fromLauncher;
-                } catch (IOException ignored) {}
+                } catch (IOException e) {
+                    LOGGER.debug("Launcher getClassByteArray failed for {}: {}", dot, e.toString());
+                }
                 return SafeClassWriter.fromMapAndClassLoader(null, launcher.getTargetClassLoader()).findClassBytes(internalName);
             };
 
@@ -366,6 +375,7 @@ public final class ArtynisPatchInstaller {
 
             runOptionalPreMixinDump(launcher, mapper, manifest, merged, prepared.remappedAddedMcClasses());
         } catch (Throwable t) {
+            installFailure = t;
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
         }
     }
