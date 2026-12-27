@@ -333,6 +333,16 @@ class KernelModLoadingUnitTests {
         mixinCn.methods.add(cb);
 
         Set<String> conflicts = Set.of("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z");
+
+        // Ensure Sponge Mixin InjectionError callback name is NOT misidentified as a target method
+        var textOnly = ArtynisMixinErrorHandler.classifyFailure(
+                "net.minecraft.class_3225",
+                "Critical injection failure: Callback method artynis$conflictTarget(Lnet/minecraft/class_2338;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V in err_conflict_mixin.mixins.json:ConflictMethodTargetMixin from mod artynis_err_conflict_mixin failed injection check, (0/1) succeeded.",
+                conflicts
+        );
+        assertEquals(ArtynisMixinErrorHandler.CATEGORY_OTHER, textOnly.category());
+        assertEquals("", textOnly.targetMethodHint());
+
         var cls = ArtynisMixinErrorHandler.classifyFromMixinClassNode(
                 "net.minecraft.class_3225", mixinCn,
                 "artynis$conflictTarget",

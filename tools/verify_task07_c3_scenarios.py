@@ -288,7 +288,7 @@ def run_verifier_on_reverted_forge(reverted_server_jar: Path, trace_dir: Path, m
             f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}",
             "nogui",
         ]
-        rc, to, _ms, lines, _log = run_proc(tag, cmd, run_dir, OUT_LOGS / f"{tag}.log", 240)
+        rc, to, _ms, lines = run_proc(tag, cmd, run_dir, OUT_LOGS / f"{tag}.log", 240)
         if to or rc != 0:
             for ln in lines[-60:]:
                 print("  " + ln, flush=True)

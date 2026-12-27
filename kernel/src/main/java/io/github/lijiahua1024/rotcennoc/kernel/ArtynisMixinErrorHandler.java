@@ -49,13 +49,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Pattern CLASS_COLON_METHOD_RE =
             Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
     private static final Pattern TARGET_METHOD_QUOTE_RE =
-            Pattern.compile("(?:target|method|@Shadow method|@Invoker)\\s+'?([a-zA-Z0-9_$<>]+(?:\\([^)]*\\)[^\\s\\],;'\"]*)?)'?");
+            Pattern.compile("(?:target method|target|@Shadow method|@Overwrite method|@Invoker|@Accessor)\\s+'?([a-zA-Z0-9_$<>]+(?:\\([^)]*\\)[^\\s\\],;'\"]*)?)'?");
     private static final Pattern TARGET_CLASS_NOT_FOUND_RE =
             Pattern.compile("Target class '([^']+)'");
     private static final Pattern IN_CONFIG_MIXIN_RE =
             Pattern.compile("\\bin\\s+([^\\s:\\]]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+([A-Za-z0-9_.-]+))?");
     private static final Pattern CALLBACK_METHOD_RE =
-            Pattern.compile("(?:Callback method|handler method|Redirect method|Modify\\w+ method|method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)");
+            Pattern.compile("(?:Callback method|Argument modifier method|Arguments modifier method|Variable modifier method|Constant modifier method|Redirector|Redirect method|handler method|Modify\\w+ method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)");
 
     private static final Set<String> INJECTOR_ANNOTATION_DESCS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
@@ -271,11 +271,11 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String exName = root != null ? root.getClass().getName() : th.getClass().getName();
 
         FailureClassification cls = classifyFailure(targetCls, msg, activeConflictMethods);
-        if (CATEGORY_OTHER.equals(cls.category()) && cls.targetMethodHint().isEmpty() && !"<unknown-mixin>".equals(mixinFullClass)) {
+        if (CATEGORY_OTHER.equals(cls.category()) && !"<unknown-mixin>".equals(mixinFullClass)) {
             FailureClassification inspected = classifyFromMixinBytecode(
                     targetCls, mixinFullClass, cfgName, msg, cl, activeConflictMethods
             );
-            if (inspected != null) {
+            if (inspected != null && (CATEGORY_CONFLICT_METHOD.equals(inspected.category()) || cls.targetMethodHint().isEmpty())) {
                 cls = inspected;
             }
         }
@@ -304,24 +304,25 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
 
     private static String resolveFullMixinClass(IMixinConfig cfg, String cfgName, String mixinShort, ClassLoader cl) {
         if (mixinShort == null || mixinShort.startsWith("<")) return "<unknown-mixin>";
-        if (mixinShort.contains(".")) return mixinShort;
+        String pkg = null;
         if (cfg != null && cfg.getMixinPackage() != null && !cfg.getMixinPackage().isEmpty()) {
-            String pkg = cfg.getMixinPackage();
-            if (!pkg.endsWith(".")) pkg += ".";
-            return pkg + mixinShort;
-        }
-        if (cl != null && cfgName != null && !cfgName.startsWith("<")) {
+            pkg = cfg.getMixinPackage();
+        } else if (cl != null && cfgName != null && !cfgName.startsWith("<")) {
             try (InputStream is = cl.getResourceAsStream(cfgName)) {
                 if (is != null) {
                     JsonObject obj = JsonParser.parseString(new String(is.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
                     if (obj.has("package") && obj.get("package").isJsonPrimitive()) {
-                        String pkg = obj.get("package").getAsString();
-                        if (!pkg.isEmpty()) {
-                            return (pkg.endsWith(".") ? pkg : pkg + ".") + mixinShort;
-                        }
+                        pkg = obj.get("package").getAsString();
                     }
                 }
             } catch (Throwable ignored) {}
+        }
+        if (pkg != null && !pkg.isEmpty()) {
+            String prefix = pkg.endsWith(".") ? pkg : (pkg + ".");
+            if (mixinShort.startsWith(prefix)) {
+                return mixinShort;
+            }
+            return prefix + mixinShort;
         }
         return mixinShort;
     }
@@ -489,6 +490,14 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String exName = th != null ? th.getClass().getName() : "<none>";
 
         FailureClassification cls = classifyFailure(targetCls, msg, activeConflictMethods);
+        if (CATEGORY_OTHER.equals(cls.category()) && !"<unknown-mixin>".equals(mixinCls)) {
+            FailureClassification inspected = classifyFromMixinBytecode(
+                    targetCls, mixinCls, cfgName, msg, ArtynisMixinErrorHandler.class.getClassLoader(), activeConflictMethods
+            );
+            if (inspected != null && (CATEGORY_CONFLICT_METHOD.equals(inspected.category()) || cls.targetMethodHint().isEmpty())) {
+                cls = inspected;
+            }
+        }
 
         RECORDED.add(new MixinFailureRecord(
                 phase, cls.category(), cls.matchedConflict(), modId, cfgName, mixinCls,
