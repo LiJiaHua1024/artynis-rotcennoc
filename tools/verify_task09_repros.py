@@ -57,7 +57,7 @@ def ensure_fcap_jar() -> Path:
     if FCAP_JAR.is_file():
         return FCAP_JAR
     lock = json.loads((ROOT / "tools" / "top100_lock.json").read_text(encoding="utf-8"))
-    entry = next(m for m in lock["mods"] if m["slug"] == "forge-config-api-port")
+    entry = next(m for m in lock["top_mods"] if m["slug"] == "forge-config-api-port")
     FCAP_JAR.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(entry["download_url"], headers={"User-Agent": "artynis-rotcennoc/0.1"})
     with urllib.request.urlopen(req, timeout=60) as resp:
@@ -409,6 +409,7 @@ def check_d28(
         with_engine=True,
         extra_jvm_args=[
             f"-Dartynis.d28.out={eng_out}",
+            "-Dartynis.d28.ticks=6",
             f"-Dartynis.modloading.out={forge_out}",
         ],
         max_threads=max_threads,
