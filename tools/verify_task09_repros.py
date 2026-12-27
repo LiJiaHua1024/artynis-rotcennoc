@@ -1,0 +1,272 @@
+"""Task 09 Repro & Revert Verifier (Items 1, 2, 4).
+
+Builds and runs the minimal Task 09 reproduction mods on Fabric + Artynis (and Vanilla Fabric
+baseline where applicable), supporting both normal verification and single-fix revert checks.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    gradlew_cmd,
+    java17_exe,
+    jdk17_env,
+    jvm_thread_limit_args,
+    run_subprocess,
+)
+from verify_fabric_api import get_fabric_classpath
+
+ROOT = Path(__file__).resolve().parent.parent
+CACHE = ROOT / ".cache"
+OUT_ANALYSIS = CACHE / "analysis"
+OUT_LOGS = CACHE / "logs" / "task09-repros"
+
+FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
+KERNEL_JAR = ROOT / "kernel" / "build" / "libs" / "artynis-rotcennoc-kernel-0.1.0.jar"
+PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0.1.0.jar"
+
+D27_REPRO_DIR = ROOT / "testmods" / "fabric-d27-repro"
+D27_REPRO_JAR = D27_REPRO_DIR / "build" / "libs" / "fabric-d27-repro-0.1.0.jar"
+
+
+def build_d27_repro(low_priority: bool) -> Path:
+    env = jdk17_env()
+    rw = gradlew_cmd(ROOT)
+    run_subprocess(
+        [*rw, "-p", str(D27_REPRO_DIR), "--no-daemon", "build"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        low_priority=low_priority,
+    )
+    if not D27_REPRO_JAR.is_file():
+        raise FileNotFoundError(f"Expected D27 repro jar missing: {D27_REPRO_JAR}")
+    return D27_REPRO_JAR
+
+
+def write_server_files(run_dir: Path) -> None:
+    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    (run_dir / "server.properties").write_text(
+        "\n".join([
+            "online-mode=false",
+            "server-port=0",
+            "level-name=world",
+            "level-type=minecraft\\:flat",
+            "level-seed=20261227",
+            "difficulty=peaceful",
+            "spawn-protection=0",
+            "max-tick-time=-1",
+            "enable-status=false",
+            "view-distance=4",
+            "simulation-distance=4",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+
+def run_fabric_server(
+    *,
+    tag: str,
+    run_dir: Path,
+    mod_jars: list[Path],
+    with_engine: bool,
+    extra_jvm_args: list[str],
+    max_threads: int,
+    timeout_s: int = 180,
+) -> tuple[int, bool, int, list[str], Path]:
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    mods_dir = run_dir / "mods"
+    mods_dir.mkdir(exist_ok=True)
+    shutil.copy2(FABRIC_API_JAR, mods_dir / FABRIC_API_JAR.name)
+    if with_engine:
+        shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
+        shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
+    for mj in mod_jars:
+        shutil.copy2(mj, mods_dir / mj.name)
+    write_server_files(run_dir)
+
+    cp_entries, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(),
+        "-Xmx2G",
+        *jvm_thread_limit_args(max_threads),
+    ]
+    if with_engine:
+        cmd.extend([
+            f"-Dartynis.cache.dir={CACHE}",
+            f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+            f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        ])
+    cmd.extend(extra_jvm_args)
+    cmd.extend([
+        "-cp", os.pathsep.join(cp_entries),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer",
+        "nogui",
+    ])
+
+    OUT_LOGS.mkdir(parents=True, exist_ok=True)
+    log_file = OUT_LOGS / f"{tag}.log"
+    lines: list[str] = []
+    t0 = time.monotonic()
+
+    proc = subprocess.Popen(
+        cmd,
+        cwd=run_dir,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        bufsize=1,
+    )
+
+    def reader() -> None:
+        assert proc.stdout is not None
+        with log_file.open("w", encoding="utf-8", errors="replace") as lf:
+            for raw in proc.stdout:
+                lf.write(raw)
+                lf.flush()
+                lines.append(raw.rstrip("\r\n"))
+
+    th = threading.Thread(target=reader, daemon=True)
+    th.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        proc.kill()
+        proc.wait(timeout=15)
+    th.join(timeout=10)
+    elapsed_ms = int((time.monotonic() - t0) * 1000)
+    print(f"[t09-repro] {tag:30s} exit={proc.returncode} timeout={timed_out} elapsed={elapsed_ms}ms", flush=True)
+    return proc.returncode, timed_out, elapsed_ms, lines, log_file
+
+
+def check_d27(
+    *,
+    expect_engine_fail: bool,
+    max_threads: int,
+    low_priority: bool,
+) -> dict:
+    jar = build_d27_repro(low_priority)
+
+    # 1. Vanilla Fabric baseline: MUST ALWAYS PASS (proves the repro mod itself is valid Fabric code)
+    base_out = OUT_ANALYSIS / "t09_d27_baseline.json"
+    if base_out.exists():
+        base_out.unlink()
+    rc_b, to_b, ms_b, lines_b, log_b = run_fabric_server(
+        tag="d27_vanilla_fabric",
+        run_dir=CACHE / "t09-d27-baseline",
+        mod_jars=[jar],
+        with_engine=False,
+        extra_jvm_args=[f"-Dartynis.d27.out={base_out}"],
+        max_threads=max_threads,
+    )
+    base_rec = json.loads(base_out.read_text(encoding="utf-8")) if base_out.exists() else None
+    base_ok = (not to_b) and rc_b == 0 and bool(base_rec and base_rec.get("passed"))
+
+    # 2. Fabric + Artynis engine
+    eng_out = OUT_ANALYSIS / "t09_d27_engine.json"
+    if eng_out.exists():
+        eng_out.unlink()
+    rc_e, to_e, ms_e, lines_e, log_e = run_fabric_server(
+        tag="d27_fabric_artynis",
+        run_dir=CACHE / "t09-d27-engine",
+        mod_jars=[jar],
+        with_engine=True,
+        extra_jvm_args=[f"-Dartynis.d27.out={eng_out}"],
+        max_threads=max_threads,
+    )
+    eng_rec = json.loads(eng_out.read_text(encoding="utf-8")) if eng_out.exists() else None
+    eng_text = "\n".join(lines_e)
+    hit_swim_speed_npe = "Registry Object not present: forge:swim_speed" in eng_text
+
+    if expect_engine_fail:
+        eng_ok = (not to_e) and (rc_e != 0 or not (eng_rec and eng_rec.get("passed"))) and hit_swim_speed_npe
+    else:
+        eng_ok = (
+            not to_e
+            and rc_e == 0
+            and bool(eng_rec and eng_rec.get("passed"))
+            and eng_rec.get("init_forge_attr_count") == 6
+            and eng_rec.get("runtime_forge_attr_count") == 6
+            and bool(eng_rec.get("attribute_identity_preserved"))
+        )
+
+    passed = base_ok and eng_ok
+    if not passed:
+        if not base_ok:
+            print("[FAIL] D27 vanilla baseline failed; tail:", flush=True)
+            for ln in lines_b[-50:]:
+                print("  [BASE] " + ln, flush=True)
+        if not eng_ok:
+            print(f"[FAIL] D27 engine check failed (expect_engine_fail={expect_engine_fail}); tail:", flush=True)
+            for ln in lines_e[-60:]:
+                print("  [ENG]  " + ln, flush=True)
+
+    return {
+        "item": "d27_early_forge_registries",
+        "expect_engine_fail": expect_engine_fail,
+        "passed": passed,
+        "baseline": {"passed": base_ok, "exit": rc_b, "elapsed_ms": ms_b, "record": base_rec, "log": str(log_b)},
+        "engine": {
+            "passed": eng_ok,
+            "exit": rc_e,
+            "elapsed_ms": ms_e,
+            "hit_swim_speed_npe": hit_swim_speed_npe,
+            "record": eng_rec,
+            "log": str(log_e),
+        },
+    }
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--items", default="d27", help="Comma-separated items (d27)")
+    parser.add_argument("--expect-fail", action="store_true", help="Pre-fix repro mode: expect engine failure")
+    parser.add_argument("--out", default="")
+    parser.add_argument("--max-threads", type=int, default=default_max_threads())
+    parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    args = parser.parse_args()
+
+    items = [x.strip() for x in args.items.split(",") if x.strip()]
+    results: dict[str, dict] = {}
+    all_passed = True
+
+    if "d27" in items:
+        r = check_d27(
+            expect_engine_fail=args.expect_fail,
+            max_threads=args.max_threads,
+            low_priority=args.low_priority,
+        )
+        results["d27"] = r
+        if not r["passed"]:
+            all_passed = False
+
+    report = {"passed": all_passed, "expect_fail": args.expect_fail, "results": results}
+    OUT_ANALYSIS.mkdir(parents=True, exist_ok=True)
+    out_path = Path(args.out) if args.out else (OUT_ANALYSIS / "task09_repros.json")
+    out_path.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"\n[t09-repro] passed={all_passed} -> {out_path}", flush=True)
+    print(json.dumps(report, indent=2, ensure_ascii=False), flush=True)
+    if not all_passed:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

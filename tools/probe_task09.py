@@ -112,6 +112,15 @@ def probe_item1_d27() -> None:
     ]
     (OUT / "d27_forge_registries_javap.txt").write_text(run_javap(jars, classes, ["-p", "-c"]), encoding="utf-8")
 
+    extra_d27 = [
+        "net.minecraftforge.registries.ForgeDeferredRegistriesSetup",
+        "net.minecraftforge.registries.RegistryManager",
+        "net.minecraftforge.registries.ForgeRegistry",
+        "net.minecraftforge.registries.NewRegistryEvent",
+        "net.minecraftforge.registries.RegisterEvent",
+    ]
+    (OUT / "d27_extra_registries_javap.txt").write_text(run_javap(jars, extra_d27, ["-p", "-c"]), encoding="utf-8")
+
 
 def parse_javap_signature_summary(javap_ps: str) -> dict:
     """Parses `javap -p -s` output for a single class into header, fields, and methods."""
@@ -324,6 +333,31 @@ def probe_item2_d28() -> None:
     (OUT / "d28_fabric_loader_classloading.txt").write_text(
         run_javap([fl_jar], fl_classes, ["-p", "-c"]), encoding="utf-8"
     )
+
+    # 4. Dump all fuzs/* classes in 032_forge-config-api-port.jar + CreativeCore's net/minecraftforge/* classes
+    fcap_jar = MODS_DIR / "032_forge-config-api-port.jar"
+    if fcap_jar.exists():
+        with zipfile.ZipFile(fcap_jar, "r") as zf:
+            fuzs_classes = sorted(
+                n[:-6].replace("/", ".")
+                for n in zf.namelist()
+                if n.startswith("fuzs/") and n.endswith(".class")
+            )
+        (OUT / "d28_fcap_fuzs_javap.txt").write_text(
+            run_javap([fcap_jar], fuzs_classes, ["-p", "-c"]), encoding="utf-8"
+        )
+
+    cc_jar = MODS_DIR / "042_creativecore.jar"
+    if cc_jar.exists():
+        with zipfile.ZipFile(cc_jar, "r") as zf:
+            cc_forge_classes = sorted(
+                n[:-6].replace("/", ".")
+                for n in zf.namelist()
+                if n.startswith("net/minecraftforge/") and n.endswith(".class")
+            )
+        (OUT / "d28_creativecore_javap.txt").write_text(
+            run_javap([cc_jar], cc_forge_classes, ["-p", "-c"]), encoding="utf-8"
+        )
 
 
 def probe_item3_window() -> None:

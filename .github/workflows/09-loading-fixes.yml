@@ -6,6 +6,8 @@ on:
       - task/09
     paths:
       - 'tools/probe_task09.py'
+      - 'tools/verify_task09_repros.py'
+      - 'testmods/fabric-d27-repro/**'
       - '.github/workflows/09-loading-fixes.yml'
   workflow_dispatch:
     inputs:
@@ -76,6 +78,56 @@ jobs:
         with:
           name: task09-probe-outputs
           path: .cache/probe-task09/*
+          if-no-files-found: warn
+          retention-days: 7
+
+  repro-d27-preflight:
+    if: github.event_name == 'push' || inputs.mode == 'repros'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Verify D27 repro fails before fix (and passes on Vanilla Fabric)
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/verify_task09_repros.py --items d27 --expect-fail --out .cache/analysis/task09_d27_preflight.json
+
+      - name: Upload D27 preflight report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task09-d27-preflight
+          path: |
+            .cache/analysis/task09_d27_preflight.json
+            .cache/analysis/t09_d27_*.json
+            .cache/logs/task09-repros/*.log
           if-no-files-found: warn
           retention-days: 7
 
