@@ -144,10 +144,14 @@ import net.minecraftforge.client.model.data.ModelProperty;
 import net.minecraftforge.client.settings.IKeyConflictContext;
 import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
+import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fluids.FluidType;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
@@ -224,6 +228,76 @@ public final class ClientScenarios {
     private static volatile Consumer<JsonObject> activeTooltipComponentObserver;
     private static volatile Font activeTooltipExpectedCustomFont;
 
+    // Client-verifier-only DeferredRegisters (registered ONLY inside registerModBusListeners on Dist.CLIENT
+    // when -Drotcennoc.verifier.client.out is set; NEVER registered on dedicated servers!)
+    private static final DeferredRegister<Block> CLIENT_BLOCKS =
+            DeferredRegister.create(ForgeRegistries.BLOCKS, VerifierHarnessMod.MOD_ID);
+    private static final DeferredRegister<Item> CLIENT_ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, VerifierHarnessMod.MOD_ID);
+
+    private static volatile AtomicBoolean activeDestroyEffectsFlag;
+    private static volatile BiConsumer<ItemDisplayContext, Integer> activeCustomRendererHook;
+    private static volatile Model activeCustomDyeArmorModel;
+    private static volatile Model activeCustomPlainArmorModel;
+
+    private static final RegistryObject<Block> CANCEL_EFFECTS_BLOCK = CLIENT_BLOCKS.register("cancel_effects_block",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.STONE)) {
+                @Override
+                public void initializeClient(Consumer<IClientBlockExtensions> consumer) {
+                    consumer.accept(new IClientBlockExtensions() {
+                        @Override
+                        public boolean addDestroyEffects(BlockState state, Level level, BlockPos pos, ParticleEngine manager) {
+                            AtomicBoolean flag = activeDestroyEffectsFlag;
+                            if (flag != null) {
+                                flag.set(true);
+                                return true;
+                            }
+                            return false;
+                        }
+                    });
+                }
+            });
+
+    private static final RegistryObject<Item> CUSTOM_RENDERER_ITEM = CLIENT_ITEMS.register("custom_renderer_item",
+            () -> new Item(new Item.Properties()) {
+                @Override
+                public void initializeClient(Consumer<IClientItemExtensions> consumer) {
+                    consumer.accept(new IClientItemExtensions() {
+                        private BlockEntityWithoutLevelRenderer bewlr;
+
+                        @Override
+                        public BlockEntityWithoutLevelRenderer getCustomRenderer() {
+                            if (bewlr == null) {
+                                Minecraft mc = Minecraft.getInstance();
+                                bewlr = new BlockEntityWithoutLevelRenderer(
+                                        mc.getBlockEntityRenderDispatcher(), mc.getEntityModels()) {
+                                    @Override
+                                    public void renderByItem(ItemStack stack, ItemDisplayContext dispCtx, PoseStack ps,
+                                                             MultiBufferSource buf, int packedLight, int packedOverlay) {
+                                        BiConsumer<ItemDisplayContext, Integer> hook = activeCustomRendererHook;
+                                        if (hook != null) {
+                                            hook.accept(dispCtx, packedLight);
+                                        }
+                                    }
+                                };
+                            }
+                            return bewlr;
+                        }
+                    });
+                }
+            });
+
+    private static final RegistryObject<ArmorItem> CUSTOM_DYE_ARMOR = CLIENT_ITEMS.register("custom_dye_armor",
+            CustomDyeableArmorItem::new);
+
+    private static final RegistryObject<ArmorItem> CUSTOM_PLAIN_ARMOR = CLIENT_ITEMS.register("custom_plain_armor",
+            CustomPlainArmorItem::new);
+
+    @FunctionalInterface
+    private interface BiConsumer<A, B> {
+        void accept(A a, B b);
+    }
+
     private ClientScenarios() {
     }
 
@@ -232,6 +306,8 @@ public final class ClientScenarios {
      * {@code -Drotcennoc.verifier.client.out} are set (never loaded on dedicated servers).
      */
     public static void registerModBusListeners(IEventBus modBus) {
+        CLIENT_BLOCKS.register(modBus);
+        CLIENT_ITEMS.register(modBus);
         modBus.addListener((RegisterColorHandlersEvent.Block ev) -> {
             blockColorsEventCount.incrementAndGet();
             ev.register((state, level, pos, tintIndex) -> 0x112233 + tintIndex * 0x010101,
@@ -1351,19 +1427,9 @@ public final class ClientScenarios {
             // 3. destroy() (m_107355_) with IClientBlockExtensions.addDestroyEffects cancel
             pe.setLevel(mc.level);
             AtomicBoolean addDestroyCalled = new AtomicBoolean(false);
-            Block cancelEffectsBlock = new Block(BlockBehaviour.Properties.copy(Blocks.STONE)) {
-                @Override
-                public void initializeClient(Consumer<IClientBlockExtensions> consumer) {
-                    consumer.accept(new IClientBlockExtensions() {
-                        @Override
-                        public boolean addDestroyEffects(BlockState state, Level level, BlockPos pos, ParticleEngine manager) {
-                            addDestroyCalled.set(true);
-                            return true; // cancel vanilla terrain destroy particles
-                        }
-                    });
-                }
-            };
-            pe.destroy(testPos, cancelEffectsBlock.defaultBlockState());
+            activeDestroyEffectsFlag = addDestroyCalled;
+            pe.destroy(testPos, CANCEL_EFFECTS_BLOCK.get().defaultBlockState());
+            activeDestroyEffectsFlag = null;
             pe.tick();
             int countAfterCanceledDestroy = Integer.parseInt(pe.countParticles());
 
@@ -1389,6 +1455,7 @@ public final class ClientScenarios {
             dExt.addProperty("crackUsedUpdateSprite", crackUsedModelData);
             ctx.recordRenderHook("ParticleEngine.blockEffects", dExt);
         } finally {
+            activeDestroyEffectsFlag = null;
             activeParticleIconObserver = null;
             pe.setLevel(mc.level);
             mc.level.setBlock(testPos, prevBlock, 3);
@@ -1488,31 +1555,18 @@ public final class ClientScenarios {
         // 2. Custom IClientItemExtensions.getCustomRenderer().renderByItem(...) when isCustomRenderer() == true
         AtomicBoolean customRendererCalled = new AtomicBoolean(false);
         AtomicReference<String> customCtx = new AtomicReference<>("");
-        Item customRenderedItem = new Item(new Item.Properties()) {
-            @Override
-            public void initializeClient(Consumer<IClientItemExtensions> consumer) {
-                consumer.accept(new IClientItemExtensions() {
-                    private final BlockEntityWithoutLevelRenderer bewlr =
-                            new BlockEntityWithoutLevelRenderer(mc.getBlockEntityRenderDispatcher(), mc.getEntityModels()) {
-                                @Override
-                                public void renderByItem(ItemStack stack, ItemDisplayContext dispCtx, PoseStack ps,
-                                                         MultiBufferSource buf, int packedLight, int packedOverlay) {
-                                    customRendererCalled.set(true);
-                                    customCtx.set(dispCtx.name() + ":light=" + packedLight);
-                                }
-                            };
-
-                    @Override
-                    public BlockEntityWithoutLevelRenderer getCustomRenderer() {
-                        return bewlr;
-                    }
-                });
-            }
+        activeCustomRendererHook = (dispCtx, light) -> {
+            customRendererCalled.set(true);
+            customCtx.set(dispCtx.name() + ":light=" + light);
         };
-        BakedModel customFlagModel = new CustomRendererFlagModel(stone);
-        RecordingMultiBufferSource buf2 = new RecordingMultiBufferSource();
-        mc.getItemRenderer().render(new ItemStack(customRenderedItem), ItemDisplayContext.FIXED, false,
-                new PoseStack(), buf2, 15728880, OverlayTexture.NO_OVERLAY, customFlagModel);
+        try {
+            BakedModel customFlagModel = new CustomRendererFlagModel(stone);
+            RecordingMultiBufferSource buf2 = new RecordingMultiBufferSource();
+            mc.getItemRenderer().render(new ItemStack(CUSTOM_RENDERER_ITEM.get()), ItemDisplayContext.FIXED, false,
+                    new PoseStack(), buf2, 15728880, OverlayTexture.NO_OVERLAY, customFlagModel);
+        } finally {
+            activeCustomRendererHook = null;
+        }
 
         JsonObject d2 = new JsonObject();
         d2.addProperty("customRendererCalled", customRendererCalled.get());
@@ -1636,29 +1690,32 @@ public final class ClientScenarios {
         RecordingArmorModel customDyeModel = new RecordingArmorModel("dye", dyeModelCalls);
         RecordingArmorModel customPlainModel = new RecordingArmorModel("plain", plainModelCalls);
 
-        // ArmorItem implementing DyeableLeatherItem (NOT subclass of DyeableArmorItem!)
-        ArmorItem customDyeChest = new CustomDyeableArmorItem(customDyeModel);
-        ArmorItem customPlainHelmet = new CustomPlainArmorItem(customPlainModel);
+        activeCustomDyeArmorModel = customDyeModel;
+        activeCustomPlainArmorModel = customPlainModel;
+        try {
+            ArmorStand stand = new ArmorStand(mc.level, 0.5, -60.0, 0.5);
+            ItemStack chestStack = new ItemStack(CUSTOM_DYE_ARMOR.get());
+            chestStack.enchant(Enchantments.UNBREAKING, 1); // triggers renderGlint(..., model)
+            RegistryAccess reg = mc.level.registryAccess();
+            Holder<TrimMaterial> trimMat = reg.registryOrThrow(Registries.TRIM_MATERIAL).getHolderOrThrow(TrimMaterials.GOLD);
+            Holder<TrimPattern> trimPat = reg.registryOrThrow(Registries.TRIM_PATTERN).getHolderOrThrow(TrimPatterns.COAST);
+            ArmorTrim.setTrim(reg, chestStack, new ArmorTrim(trimMat, trimPat)); // triggers renderTrim(..., model)
 
-        ArmorStand stand = new ArmorStand(mc.level, 0.5, -60.0, 0.5);
-        ItemStack chestStack = new ItemStack(customDyeChest);
-        chestStack.enchant(Enchantments.UNBREAKING, 1); // triggers renderGlint(..., model)
-        RegistryAccess reg = mc.level.registryAccess();
-        Holder<TrimMaterial> trimMat = reg.registryOrThrow(Registries.TRIM_MATERIAL).getHolderOrThrow(TrimMaterials.GOLD);
-        Holder<TrimPattern> trimPat = reg.registryOrThrow(Registries.TRIM_PATTERN).getHolderOrThrow(TrimPatterns.COAST);
-        ArmorTrim.setTrim(reg, chestStack, new ArmorTrim(trimMat, trimPat)); // triggers renderTrim(..., model)
+            stand.setItemSlot(EquipmentSlot.CHEST, chestStack);
+            stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(CUSTOM_PLAIN_ARMOR.get()));
 
-        stand.setItemSlot(EquipmentSlot.CHEST, chestStack);
-        stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(customPlainHelmet));
+            RecordingMultiBufferSource buf = new RecordingMultiBufferSource();
+            layer.render(new PoseStack(), buf, 15728880, stand, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
 
-        RecordingMultiBufferSource buf = new RecordingMultiBufferSource();
-        layer.render(new PoseStack(), buf, 15728880, stand, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
-
-        JsonObject d = new JsonObject();
-        d.add("dyeCustomModelCalls", toJsonArray(dyeModelCalls));
-        d.add("plainCustomModelCalls", toJsonArray(plainModelCalls));
-        d.add("renderTypes", toJsonArray(buf.renderTypeNames));
-        ctx.recordRenderHook("HumanoidArmorLayer.render", d);
+            JsonObject d = new JsonObject();
+            d.add("dyeCustomModelCalls", toJsonArray(dyeModelCalls));
+            d.add("plainCustomModelCalls", toJsonArray(plainModelCalls));
+            d.add("renderTypes", toJsonArray(buf.renderTypeNames));
+            ctx.recordRenderHook("HumanoidArmorLayer.render", d);
+        } finally {
+            activeCustomDyeArmorModel = null;
+            activeCustomPlainArmorModel = null;
+        }
     }
 
     private static final class RecordingArmorModel extends Model {
@@ -1679,11 +1736,8 @@ public final class ClientScenarios {
     }
 
     private static final class CustomDyeableArmorItem extends ArmorItem implements DyeableLeatherItem {
-        private final Model customModel;
-
-        CustomDyeableArmorItem(Model customModel) {
+        CustomDyeableArmorItem() {
             super(ArmorMaterials.IRON, ArmorItem.Type.CHESTPLATE, new Item.Properties());
-            this.customModel = customModel;
         }
 
         @Override
@@ -1702,18 +1756,16 @@ public final class ClientScenarios {
                 @Override
                 public @NotNull Model getGenericArmorModel(LivingEntity entity, ItemStack stack,
                                                            EquipmentSlot slot, HumanoidModel<?> original) {
-                    return customModel;
+                    Model m = activeCustomDyeArmorModel;
+                    return m != null ? m : original;
                 }
             });
         }
     }
 
     private static final class CustomPlainArmorItem extends ArmorItem {
-        private final Model customModel;
-
-        CustomPlainArmorItem(Model customModel) {
+        CustomPlainArmorItem() {
             super(ArmorMaterials.IRON, ArmorItem.Type.HELMET, new Item.Properties());
-            this.customModel = customModel;
         }
 
         @Override
@@ -1727,7 +1779,8 @@ public final class ClientScenarios {
                 @Override
                 public @NotNull Model getGenericArmorModel(LivingEntity entity, ItemStack stack,
                                                            EquipmentSlot slot, HumanoidModel<?> original) {
-                    return customModel;
+                    Model m = activeCustomPlainArmorModel;
+                    return m != null ? m : original;
                 }
             });
         }
@@ -2030,7 +2083,11 @@ public final class ClientScenarios {
                 }
 
                 // Step 2: Programmatic world exit -> re-enter (observes LoggingOut / Unload / Load / LoggingIn)
-                onLogout = ev -> lifecycleEvents.add("LoggingOut");
+                onLogout = ev -> {
+                    if (ev.getPlayer() != null) {
+                        lifecycleEvents.add("LoggingOut");
+                    }
+                };
                 onLogin = ev -> lifecycleEvents.add("LoggingIn");
                 onLevelUnload = ev -> {
                     if (ev.getLevel() instanceof ClientLevel) {
@@ -2205,7 +2262,7 @@ public final class ClientScenarios {
             mode[0] = "water_uncanceled";
             cancelOverlay[0] = false;
             mc.level.setBlock(eyePos, Blocks.WATER.defaultBlockState(), 3);
-            setPlayerEyeInWater(mc.player, true);
+            setPlayerEyeInWater(mc.player, fluidField, true);
             renderScreenEffectOffscreen(mc, target ->
                     ctx.recordScreenshot("screen_effect_water_uncanceled", target, "c15_water_uncanceled"));
 
@@ -2213,7 +2270,7 @@ public final class ClientScenarios {
             cancelOverlay[0] = true;
             renderScreenEffectOffscreen(mc, target ->
                     ctx.recordScreenshot("screen_effect_water_canceled", target, "c15_water_canceled"));
-            setPlayerEyeInWater(mc.player, false);
+            setPlayerEyeInWater(mc.player, fluidField, false);
             mc.level.setBlock(eyePos, Blocks.AIR.defaultBlockState(), 3);
 
             // 4. Custom non-water FluidType overlay (IClientFluidTypeExtensions.renderOverlay)
@@ -2264,13 +2321,14 @@ public final class ClientScenarios {
             mc.level.setBlock(eyePos, origEyeBlock, 3);
             mc.level.setBlock(abovePos, origAboveBlock, 3);
             fluidField.set(mc.player, origEyeFluid);
-            setPlayerEyeInWater(mc.player, false);
+            setPlayerEyeInWater(mc.player, fluidField, false);
         }
     }
 
     @SuppressWarnings("unchecked")
-    private static void setPlayerEyeInWater(Entity player, boolean inWater) throws Exception {
-        // Entity.fluidOnEyes is the sole Set<TagKey<Fluid>> field on Entity (works in both Mojmap and SRG)
+    private static void setPlayerEyeInWater(Entity player, Field fluidField, boolean inWater) throws Exception {
+        // Forge 1.20.1 patches Entity.isEyeInFluid(FluidTags.WATER) to check forgeFluidTypeOnEyes == ForgeMod.WATER_TYPE
+        fluidField.set(player, inWater ? ForgeMod.WATER_TYPE.get() : ForgeMod.EMPTY_TYPE.get());
         for (Field f : Entity.class.getDeclaredFields()) {
             if (Set.class.isAssignableFrom(f.getType())
                     && f.getGenericType().getTypeName().contains("TagKey")) {
@@ -2281,13 +2339,12 @@ public final class ClientScenarios {
                 } else {
                     mutable.remove(net.minecraft.tags.FluidTags.WATER);
                 }
-                if (player.isEyeInFluid(net.minecraft.tags.FluidTags.WATER) != inWater) {
-                    throw new IllegalStateException("Failed to toggle Entity.fluidOnEyes to " + inWater);
-                }
-                return;
+                break;
             }
         }
-        throw new IllegalStateException("Could not locate Entity.fluidOnEyes Set<TagKey<Fluid>> field");
+        if (player.isEyeInFluid(net.minecraft.tags.FluidTags.WATER) != inWater) {
+            throw new IllegalStateException("Failed to toggle Entity.isEyeInFluid(WATER) to " + inWater);
+        }
     }
 
     // =========================================================================
@@ -2378,7 +2435,7 @@ public final class ClientScenarios {
 
         @Override
         public VertexConsumer getBuffer(RenderType rt) {
-            renderTypeNames.add(rt.toString());
+            renderTypeNames.add(normalizeRenderType(rt));
             return new VertexConsumer() {
                 @Override public VertexConsumer vertex(double x, double y, double z) { return this; }
                 @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
@@ -2390,6 +2447,29 @@ public final class ClientScenarios {
                 @Override public void defaultColor(int r, int g, int b, int a) { }
                 @Override public void unsetDefaultColor() { }
             };
+        }
+
+        private static String normalizeRenderType(RenderType rt) {
+            String raw = rt.toString();
+            String typeName = raw;
+            if (raw.startsWith("RenderType[")) {
+                int colon = raw.indexOf(':', 11);
+                int end = raw.indexOf(']', 11);
+                int cut = (colon > 0 && (end < 0 || colon < end)) ? colon : end;
+                if (cut > 11) {
+                    typeName = raw.substring(11, cut);
+                }
+            }
+            String texture = "";
+            int texStart = raw.indexOf("texture[Optional[");
+            if (texStart >= 0) {
+                int valStart = texStart + "texture[Optional[".length();
+                int valEnd = raw.indexOf(']', valStart);
+                if (valEnd > valStart) {
+                    texture = raw.substring(valStart, valEnd);
+                }
+            }
+            return texture.isEmpty() ? typeName : typeName + "|" + texture;
         }
     }
 }

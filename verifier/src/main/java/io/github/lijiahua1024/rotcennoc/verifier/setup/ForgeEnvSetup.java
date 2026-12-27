@@ -610,17 +610,26 @@ public final class ForgeEnvSetup {
     }
 
     private static boolean isEssentialAssetKey(String key) {
-        return key.equals("minecraft/sounds.json")
-                || key.equals("minecraft/lang/en_us.json")
-                || key.startsWith("icons/")
-                || key.startsWith("minecraft/sounds/random/click")
-                || key.startsWith("minecraft/sounds/random/pop")
-                || key.startsWith("minecraft/sounds/random/levelup")
-                || key.startsWith("minecraft/sounds/ui/button/")
-                || key.startsWith("minecraft/sounds/dig/stone")
-                || key.startsWith("minecraft/sounds/step/stone")
-                || key.startsWith("minecraft/sounds/mob/pig/say")
-                || key.startsWith("minecraft/sounds/note/harp");
+        if (key.startsWith("minecraft/sounds/")) {
+            return key.startsWith("minecraft/sounds/random/click")
+                    || key.startsWith("minecraft/sounds/random/pop")
+                    || key.startsWith("minecraft/sounds/random/levelup")
+                    || key.startsWith("minecraft/sounds/ui/button/")
+                    || key.startsWith("minecraft/sounds/dig/stone")
+                    || key.startsWith("minecraft/sounds/step/stone")
+                    || key.startsWith("minecraft/sounds/mob/pig/say")
+                    || key.startsWith("minecraft/sounds/note/harp");
+        }
+        if (key.startsWith("minecraft/lang/")) {
+            return key.equals("minecraft/lang/en_us.json");
+        }
+        if (key.startsWith("realms/")) {
+            return false;
+        }
+        // Keep all other lightweight vanilla assets (sounds.json, icons, fonts/unifont,
+        // built-in resourcepacks high_contrast & programmer_art, textures/panorama, pack.mcmeta)
+        // so resource pack reloads and TitleScreen transitions emit zero missing-asset errors.
+        return true;
     }
 
     private static boolean ruleAllowsCurrentOs(JsonArray rules) {

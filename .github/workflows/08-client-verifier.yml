@@ -49,8 +49,9 @@ jobs:
             ~/.gradle/caches/minecraftforge
             testmods/.gradle/mavenizer
             verifier/harness/.gradle/mavenizer
-          key: task08-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
             task08-mc-cache-v1-${{ runner.os }}-
             task06-mc-cache-v1-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
@@ -118,8 +119,9 @@ jobs:
             ~/.gradle/caches/minecraftforge
             testmods/.gradle/mavenizer
             verifier/harness/.gradle/mavenizer
-          key: task08-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
             task08-mc-cache-v1-${{ runner.os }}-
             task06-mc-cache-v1-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
@@ -194,8 +196,9 @@ jobs:
             ~/.gradle/caches/minecraftforge
             testmods/.gradle/mavenizer
             verifier/harness/.gradle/mavenizer
-          key: task08-mc-cache-v1-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
             task08-mc-cache-v1-${{ runner.os }}-
             task06-mc-cache-v1-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
