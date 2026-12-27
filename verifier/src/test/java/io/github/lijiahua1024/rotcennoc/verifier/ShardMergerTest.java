@@ -113,6 +113,39 @@ class ShardMergerTest {
         assertTrue(rep.errors().stream().anyMatch(e -> e.contains("was NOT caught")));
     }
 
+    @Test
+    void clientDeterminismMergeAggregatesScreenshotMetricsAndRejectsMissingShard(@TempDir Path dir) throws Exception {
+        for (int s = 1; s <= 2; s++) {
+            ShardMerger.ShardSpec spec = new ShardMerger.ShardSpec(s, 2);
+            List<Integer> assigned = spec.select(List.of(1, 2, 3, 4));
+            List<ShardMerger.ClientDeterminismRunOutcome> outcomes = new ArrayList<>();
+            for (int r : assigned) {
+                ScreenshotComparator.ImageDiff img = new ScreenshotComparator.ImageDiff(
+                        "c06_tooltip_render_color", "tooltip_gradient_custom", "screenshots/c06.png",
+                        160, 120, 19200, 0, 0.0, 0, 0.0, true, "");
+                ScreenshotComparator.DirectoryDiffReport sr = new ScreenshotComparator.DirectoryDiffReport(
+                        1, 1, 0, 0.0, 0.0, true, List.of(img));
+                outcomes.add(new ShardMerger.ClientDeterminismRunOutcome(
+                        r, true, 0, 25000L, 20000.0, 3000.0, 2000.0,
+                        Map.of("c06_tooltip_render_color", 45.0), sr, ""));
+            }
+            ShardMerger.writeClientDeterminismShard(dir.resolve(spec.fileName()),
+                    new ShardMerger.ClientDeterminismShardFile(1, s, 2, 4, assigned, outcomes));
+        }
+
+        ShardMerger.MergedClientDeterminismReport ok = ShardMerger.mergeClientDeterminism(dir, 2, 4);
+        assertTrue(ok.passed(), () -> "Unexpected errors: " + ok.errors());
+        assertEquals(4, ok.zeroDiffRuns());
+        assertEquals(4, ok.screenshotSummary().totalComparisons());
+        assertEquals(4, ok.screenshotSummary().exactMatches());
+        assertEquals(0, ok.screenshotSummary().maxChannelDiff());
+
+        Files.delete(dir.resolve("shard-2-of-2.json"));
+        ShardMerger.MergedClientDeterminismReport missing = ShardMerger.mergeClientDeterminism(dir, 2, 4);
+        assertFalse(missing.passed());
+        assertTrue(missing.errors().stream().anyMatch(e -> e.contains("Missing client determinism shard file")));
+    }
+
     private static List<ForgeMutator.MutationSpec> sampleSpecs() {
         return List.of(
                 new ForgeMutator.MutationSpec("M1_catch", "s01", "patch_revert", "server", "A", "d1", true, null, List.of()),

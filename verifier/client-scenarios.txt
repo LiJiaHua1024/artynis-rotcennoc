@@ -1,0 +1,16 @@
+# First-batch client-side scenarios across 15 distinct Minecraft packages (14 active client conflicts)
+c01_keyboard_input
+c02_container_mouse_click
+c03_keybinds_screen
+c04_screen_init
+c05_tooltip_events
+c06_tooltip_render_color
+c07_hud_debug_overlay
+c08_block_colors
+c09_model_bakery_bake
+c10_particle_engine
+c11_item_renderer
+c12_armor_layer
+c13_sound_engine
+c14_client_network
+c15_screen_effect_renderer

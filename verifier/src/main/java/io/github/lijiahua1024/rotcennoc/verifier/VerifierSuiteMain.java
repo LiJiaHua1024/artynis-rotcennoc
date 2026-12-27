@@ -68,6 +68,8 @@ public final class VerifierSuiteMain {
     private final Path verifierDir;
     private final Path scenariosFile;
     private final Path rulesFile;
+    private final Path clientScenariosFile;
+    private final Path clientRulesFile;
     private ForgeEnvSetup env;
     private ForgeServerRunner runner;
     private ForgeClientRunner clientRunner;
@@ -83,6 +85,8 @@ public final class VerifierSuiteMain {
         this.verifierDir = this.repoRoot.resolve("verifier");
         this.scenariosFile = this.verifierDir.resolve("scenarios.txt");
         this.rulesFile = this.verifierDir.resolve("rules.json");
+        this.clientScenariosFile = this.verifierDir.resolve("client-scenarios.txt");
+        this.clientRulesFile = this.verifierDir.resolve("client-rules.json");
         this.runOptions = runOptions != null ? runOptions : ForgeServerRunner.RunOptions.defaults();
     }
 
@@ -395,6 +399,54 @@ public final class VerifierSuiteMain {
                 Path dumpPath = cli.opt("dump-patches", null) != null ? Path.of(cli.opt("dump-patches", null)) : null;
                 yield suite.runAnalyzeClientHunks(cli.optInt("threads", 0), outPath, dumpPath);
             }
+            case "client-baseline" -> {
+                if (outPath != null) {
+                    suite.setBaselineDirOverride(outPath);
+                }
+                suite.runClientBaseline(true);
+                yield true;
+            }
+            case "client-determinism" -> {
+                int runs = cli.options.containsKey("runs")
+                        ? cli.optInt("runs", 20)
+                        : Integer.parseInt(cli.pos(0, "20"));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                if (shard == null && runs > 1) {
+                    requireExplicitLocalFull(allowLocalFull, "client-determinism (" + runs + " runs)",
+                            "Pass --runs 1 or --shard 1/4 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientDeterminismShard(runs, parallel, shard, outPath);
+                }
+                yield suite.runClientDeterminismSingle(runs, parallel, outPath);
+            }
+            case "client-merge-determinism" -> {
+                Path shardsDir = Path.of(requireOpt(cli, "shards-dir"));
+                int expectedShards = Integer.parseInt(requireOpt(cli, "expected-shards"));
+                int expectedRuns = Integer.parseInt(requireOpt(cli, "expected-runs"));
+                ShardMerger.MergedClientDeterminismReport merged =
+                        ShardMerger.mergeClientDeterminism(shardsDir, expectedShards, expectedRuns);
+                if (outPath != null) {
+                    writeJson(outPath, merged);
+                }
+                printClientDeterminismMerge(merged);
+                yield merged.passed();
+            }
+            case "client-random-trace-check" -> {
+                int count = cli.options.containsKey("count")
+                        ? cli.optInt("count", 100)
+                        : Integer.parseInt(cli.pos(0, "100"));
+                long seed = cli.options.containsKey("seed")
+                        ? Long.parseLong(cli.opt("seed", Long.toString(DEFAULT_SEED)))
+                        : Long.parseLong(cli.pos(1, Long.toString(DEFAULT_SEED)));
+                RandomCheckReport rep = suite.runClientRandomTraceCheck(count, seed);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -517,6 +569,188 @@ public final class VerifierSuiteMain {
             writeJson(outPath, rep);
         }
         return rep.totalForgeHunks() == 1938 && rep.clientOnlyHunks() == 535;
+    }
+
+    public Path clientBaselineDir() {
+        return baselineDirOverride != null ? baselineDirOverride : env().cacheDir().resolve("client-baseline-traces");
+    }
+
+    private List<String> readClientScenarioList() throws IOException {
+        return Files.readAllLines(clientScenariosFile, StandardCharsets.UTF_8).stream()
+                .map(String::strip)
+                .filter(s -> !s.isEmpty() && !s.startsWith("#"))
+                .toList();
+    }
+
+    public ForgeClientRunner.ClientRunResult runClientBaseline(boolean force)
+            throws IOException, InterruptedException {
+        runClientSetup();
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+        if (!force && allTracesExist(baseTraces, scenarios)) {
+            System.out.println("[ClientBaseline] Reusing existing client baseline at " + baseTraces);
+            return null;
+        }
+        Path workDir = env().cacheDir().resolve("runs-client").resolve("baseline");
+        System.out.println("[ClientBaseline] Running clean Forge 47.4.32 client baseline (" + scenarios.size() + " scenarios)...");
+        ForgeClientRunner.ClientRunResult res = clientRunner().run(
+                workDir, baseTraces, DEFAULT_SEED, "forge-client", "main", scenarios, null, null, null);
+        if (res.exitCode() != 0) {
+            if (Files.exists(res.logFile())) {
+                String logText = Files.readString(res.logFile(), StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 6000)));
+            }
+            throw new IllegalStateException("Client baseline Forge run failed: exit=" + res.exitCode()
+                    + " log=" + res.logFile());
+        }
+        for (String s : scenarios) {
+            try {
+                Trace t = TraceReader.read(baseTraces.resolve(s + ".jsonl"));
+                if (t.status() != Trace.Status.COMPLETED || t.entries().isEmpty()) {
+                    throw new IllegalStateException("Client baseline scenario " + s + " unusable: status="
+                            + t.status() + " entries=" + t.entries().size() + " error=" + t.error());
+                }
+            } catch (TraceFormatException e) {
+                throw new IllegalStateException("Client baseline scenario " + s + " malformed: " + e.getMessage(), e);
+            }
+        }
+        System.out.printf(Locale.ROOT,
+                "[ClientBaseline] Done: wall=%dms (startup=%.0fms, scenarios=%.0fms, shutdown=%.0fms) scenarios=%s%n",
+                res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(), res.scenarioMs());
+        return res;
+    }
+
+    public boolean runClientDeterminismShard(int totalRuns, int parallel, ShardMerger.ShardSpec shard, Path outPath)
+            throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+
+        List<Integer> allRuns = new ArrayList<>();
+        for (int i = 1; i <= totalRuns; i++) {
+            allRuns.add(i);
+        }
+        List<Integer> assigned = shard.select(allRuns);
+        System.out.printf(Locale.ROOT,
+                "[ClientDeterminism shard %d/%d] Running %d/%d client runs (parallel=%d): %s%n",
+                shard.index(), shard.total(), assigned.size(), totalRuns, threads, assigned);
+
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes =
+                executeClientDeterminismRuns(assigned, threads, scenarios, baseTraces);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve("client-determinism").resolve(shard.fileName());
+        ShardMerger.writeClientDeterminismShard(target,
+                new ShardMerger.ClientDeterminismShardFile(1, shard.index(), shard.total(), totalRuns, assigned, outcomes));
+        System.out.println("[ClientDeterminism shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return outcomes.stream().allMatch(r -> r.passed() && r.exitCode() == 0);
+    }
+
+    public boolean runClientDeterminismSingle(int runs, int parallel, Path outPath) throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(baselineDirOverride == null);
+        List<String> scenarios = readClientScenarioList();
+        Path baseTraces = clientBaselineDir();
+        List<Integer> runIndices = new ArrayList<>();
+        for (int i = 1; i <= runs; i++) {
+            runIndices.add(i);
+        }
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes =
+                executeClientDeterminismRuns(runIndices, threads, scenarios, baseTraces);
+        Path tmpDir = env().cacheDir().resolve("shards").resolve("client-determinism-local");
+        ForgeServerRunner.deleteTree(tmpDir);
+        ShardMerger.writeClientDeterminismShard(tmpDir.resolve(ShardMerger.shardFileName(1, 1)),
+                new ShardMerger.ClientDeterminismShardFile(1, 1, 1, runs, runIndices, outcomes));
+        ShardMerger.MergedClientDeterminismReport merged = ShardMerger.mergeClientDeterminism(tmpDir, 1, runs);
+        if (outPath != null) {
+            writeJson(outPath, merged);
+        }
+        printClientDeterminismMerge(merged);
+        return merged.passed();
+    }
+
+    private List<ShardMerger.ClientDeterminismRunOutcome> executeClientDeterminismRuns(
+            List<Integer> runIndices, int threads, List<String> scenarios, Path baseTraces) throws Exception {
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<ShardMerger.ClientDeterminismRunOutcome>> futures = new ArrayList<>();
+        for (int runIdx : runIndices) {
+            futures.add(pool.submit(() -> {
+                Path work = env().cacheDir().resolve("runs-client").resolve("det-" + runIdx);
+                Path traces = env().cacheDir().resolve("traces-client-det").resolve("run-" + runIdx);
+                ForgeClientRunner.ClientRunResult res = clientRunner().run(
+                        work, traces, DEFAULT_SEED, "forge-client", "main", scenarios, null, null, null);
+                List<Verdict> verdicts = CompareMain.run(clientScenariosFile, baseTraces, res.traceDir(), clientRulesFile);
+                int code = CompareMain.exitCode(verdicts);
+                ScreenshotComparator.DirectoryDiffReport shots =
+                        ScreenshotComparator.compareTraceDirectories(scenarios, baseTraces, res.traceDir());
+                if (code == 0 && res.exitCode() == 0 && shots.allExact()) {
+                    System.out.printf(Locale.ROOT,
+                            "[ClientDeterminism] Run %02d: PASS (0 diffs, screenshots=%d/%d exact maxChDiff=%d, wall=%dms)%n",
+                            runIdx, shots.exactMatches(), shots.totalScreenshots(), shots.maxChannelDiff(), res.wallMs());
+                    return new ShardMerger.ClientDeterminismRunOutcome(
+                            runIdx, true, code, res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(),
+                            res.scenarioMs(), shots, "");
+                } else {
+                    StringBuilder sb = new StringBuilder("Run " + runIdx + " procExit=" + res.exitCode()
+                            + " cmpExit=" + code + " shotsExact=" + shots.exactMatches() + "/" + shots.totalScreenshots()
+                            + " maxChDiff=" + shots.maxChannelDiff() + ":");
+                    for (Verdict v : verdicts) {
+                        if (v.outcome() != Verdict.Outcome.PASS) {
+                            sb.append(" ").append(v.scenario()).append("[").append(v.cause()).append("]=")
+                                    .append(v.detail().replace('\n', ' '));
+                        }
+                    }
+                    String msg = sb.toString();
+                    System.out.println("[ClientDeterminism] Run " + runIdx + ": FAIL - " + msg);
+                    return new ShardMerger.ClientDeterminismRunOutcome(
+                            runIdx, false, code != 0 ? code : (res.exitCode() != 0 ? res.exitCode() : 1),
+                            res.wallMs(), res.startupMs(), res.scenariosMs(), res.shutdownMs(),
+                            res.scenarioMs(), shots, msg);
+                }
+            }));
+        }
+        List<ShardMerger.ClientDeterminismRunOutcome> outcomes = new ArrayList<>();
+        try {
+            for (Future<ShardMerger.ClientDeterminismRunOutcome> f : futures) {
+                outcomes.add(f.get());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        return outcomes;
+    }
+
+    private static void printClientDeterminismMerge(ShardMerger.MergedClientDeterminismReport r) {
+        System.out.printf(Locale.ROOT,
+                "[ClientMergeDeterminism] shards=%d/%d runs=%d/%d zeroDiff=%d/%d meanWall=%.0fms (startup=%.0fms scens=%.0fms) passed=%s%n",
+                r.foundShards(), r.expectedShards(), r.completedRuns(), r.expectedRuns(),
+                r.zeroDiffRuns(), r.expectedRuns(), r.meanWallMs(), r.meanStartupMs(), r.meanScenariosMs(), r.passed());
+        if (r.screenshotSummary() != null) {
+            ShardMerger.ScreenshotAggregate sa = r.screenshotSummary();
+            System.out.printf(Locale.ROOT,
+                    "[ClientMergeDeterminism] Screenshots: %d/%d exact, maxChannelDiff=%d, maxPixelDiffRatio=%.6f, maxMeanAbsError=%.6f%n",
+                    sa.exactMatches(), sa.totalComparisons(), sa.maxChannelDiff(),
+                    sa.maxPixelDiffRatio(), sa.maxMeanAbsChannelError());
+            sa.perShotMaxChannelDiff().forEach((k, v) -> System.out.printf(Locale.ROOT,
+                    "  [Shot] %-48s maxChDiff=%d maxMeanAbsErr=%.6f%n",
+                    k, v, sa.perShotMaxMeanAbsError().getOrDefault(k, 0.0)));
+        }
+        if (r.meanScenarioMs() != null) {
+            r.meanScenarioMs().forEach((s, mean) -> System.out.printf(Locale.ROOT,
+                    "  [Scen] %-32s mean=%7.2fms  max=%7.2fms%n",
+                    s, mean, r.maxScenarioMs().getOrDefault(s, 0.0)));
+        }
+        for (String err : r.errors()) {
+            System.out.println("  [FAIL] " + err);
+        }
+    }
+
+    public RandomCheckReport runClientRandomTraceCheck(int count, long seed) throws Exception {
+        if (baselineDirOverride == null || !allTracesExist(clientBaselineDir(), readClientScenarioList())) {
+            runClientBaseline(false);
+        }
+        return runRandomTraceCheckFor(readClientScenarioList(), clientBaselineDir(), clientRulesFile, count, seed);
     }
 
     public Path baselineDir() {
@@ -886,12 +1120,16 @@ public final class VerifierSuiteMain {
         if (baselineDirOverride == null || !allTracesExist(baselineDir(), readScenarioList())) {
             runBaseline(false);
         }
-        List<String> scenarios = readScenarioList();
-        List<Rule> rules = Rule.load(rulesFile);
+        return runRandomTraceCheckFor(readScenarioList(), baselineDir(), rulesFile, count, seed);
+    }
+
+    private RandomCheckReport runRandomTraceCheckFor(
+            List<String> scenarios, Path baseDir, Path rulesPath, int count, long seed) throws Exception {
+        List<Rule> rules = Rule.load(rulesPath);
         List<Trace> realTraces = new ArrayList<>();
         List<Path> tracePaths = new ArrayList<>();
         for (String s : scenarios) {
-            Path p = baselineDir().resolve(s + ".jsonl");
+            Path p = baseDir.resolve(s + ".jsonl");
             realTraces.add(TraceReader.read(p));
             tracePaths.add(p);
         }

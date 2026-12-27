@@ -17,12 +17,11 @@ import net.minecraft.client.gui.screens.GenericDirtMessageScreen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.particle.ParticleEngine;
+import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.client.sounds.SoundEngine;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
-import net.minecraft.client.resources.sounds.SimpleSoundInstance;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -33,6 +32,7 @@ import net.minecraft.world.level.levelgen.presets.WorldPresets;
 import net.minecraftforge.client.event.sound.PlaySoundEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.joml.Matrix4f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -59,15 +59,38 @@ import java.util.zip.ZipFile;
 public final class ClientHarnessBootstrap {
     private static final Logger LOGGER = LoggerFactory.getLogger("rotcennoc_client_verifier");
     private static final String PROBE_WORLD = "rotcennoc_client_probe_world";
+    private static final String VERIFIER_WORLD = "rotcennoc_client_verifier_world";
 
     private static volatile boolean initialized = false;
-    private static boolean titleReady = false;
-    private static int titleWaitTicks = 0;
-    private static boolean worldCreateIssued = false;
-    private static boolean worldEntered = false;
-    private static int worldTicks = 0;
     private static boolean finished = false;
+
+    // Probe phase state
+    private static boolean probeTitleReady = false;
+    private static int probeTitleWaitTicks = 0;
+    private static boolean probeWorldCreateIssued = false;
+    private static boolean probeWorldEntered = false;
+    private static int probeWorldTicks = 0;
     private static JsonObject probeReport;
+
+    // Main scenario execution state machine
+    private enum MainState {
+        WAIT_TITLE,
+        WAIT_WORLD_ENTER,
+        SETTLE_WORLD,
+        RUN_SCENARIOS,
+        DONE
+    }
+
+    private static MainState mainState = MainState.WAIT_TITLE;
+    private static int mainWaitTicks = 0;
+    private static List<String> requestedScenarios = List.of();
+    private static int currentScenarioIdx = 0;
+    private static ClientScenarios.ScenarioTask activeTask = null;
+    private static ClientScenarioContext activeCtx = null;
+    private static long activeScenarioStartNano = 0L;
+    private static long allScenariosStartEpoch = 0L;
+    private static long allScenariosStartNano = 0L;
+    private static JsonObject perScenarioMs = new JsonObject();
 
     private ClientHarnessBootstrap() {
     }
@@ -77,6 +100,8 @@ public final class ClientHarnessBootstrap {
             return;
         }
         initialized = true;
+        ClientVerifierNetwork.init();
+        ClientScenarios.registerModBusListeners(FMLJavaModLoadingContext.get().getModEventBus());
         MinecraftForge.EVENT_BUS.addListener(ClientHarnessBootstrap::onClientTick);
         LOGGER.info("ClientHarnessBootstrap registered (phase={})",
                 System.getProperty("rotcennoc.verifier.client.phase", "main"));
@@ -87,54 +112,181 @@ public final class ClientHarnessBootstrap {
             return;
         }
         String phase = System.getProperty("rotcennoc.verifier.client.phase", "main");
-        if (!"probe".equals(phase)) {
-            return;
+        if ("probe".equals(phase)) {
+            tickProbe();
+        } else if ("main".equals(phase)) {
+            tickMain();
         }
+    }
+
+    // =========================================================================
+    // Main phase: runs all requested client scenarios deterministically
+    // =========================================================================
+    private static void tickMain() {
+        Minecraft mc = Minecraft.getInstance();
+        Path outDir = Path.of(System.getProperty("rotcennoc.verifier.client.out"));
+        String side = System.getProperty("rotcennoc.verifier.client.side", "forge-client");
+        long seed = Long.parseLong(System.getProperty("rotcennoc.verifier.client.seed", "20261226"));
+
+        try {
+            switch (mainState) {
+                case WAIT_TITLE -> {
+                    if (mc.getOverlay() == null && mc.screen instanceof TitleScreen) {
+                        mainWaitTicks++;
+                        if (mainWaitTicks >= 2) {
+                            Files.createDirectories(outDir);
+                            String csv = System.getProperty("rotcennoc.verifier.client.scenarios", "all");
+                            requestedScenarios = "all".equalsIgnoreCase(csv.strip())
+                                    ? ClientScenarios.ALL
+                                    : Arrays.stream(csv.split(",")).map(String::strip)
+                                            .filter(s -> !s.isEmpty()).toList();
+                            mainState = MainState.WAIT_WORLD_ENTER;
+                            mainWaitTicks = 0;
+                            launchFlatWorld(mc, VERIFIER_WORLD, seed);
+                        }
+                    }
+                }
+                case WAIT_WORLD_ENTER -> {
+                    if (mc.level != null && mc.player != null && mc.getConnection() != null && mc.screen == null) {
+                        ClientScenarios.stabilizeWorldAndPlayer(mc);
+                        mainState = MainState.SETTLE_WORLD;
+                        mainWaitTicks = 0;
+                    }
+                }
+                case SETTLE_WORLD -> {
+                    mainWaitTicks++;
+                    if (mainWaitTicks >= 10) {
+                        ClientScenarios.stabilizeWorldAndPlayer(mc);
+                        allScenariosStartEpoch = System.currentTimeMillis();
+                        allScenariosStartNano = System.nanoTime();
+                        currentScenarioIdx = 0;
+                        perScenarioMs = new JsonObject();
+                        mainState = MainState.RUN_SCENARIOS;
+                    }
+                }
+                case RUN_SCENARIOS -> {
+                    if (currentScenarioIdx >= requestedScenarios.size()) {
+                        writeMainTimings(outDir);
+                        mainState = MainState.DONE;
+                        finished = true;
+                        TraceLogAppender.unbind();
+                        disconnectAndStop(mc);
+                        return;
+                    }
+                    String scenName = requestedScenarios.get(currentScenarioIdx);
+                    if (activeTask == null) {
+                        activeScenarioStartNano = System.nanoTime();
+                        activeCtx = ClientScenarioContext.openTrace(mc, outDir, scenName, seed, side);
+                        activeTask = ClientScenarios.createTask(scenName, VERIFIER_WORLD);
+                        TraceLogAppender.bind(activeCtx);
+                    }
+                    boolean done;
+                    try {
+                        done = activeTask.tick(mc, activeCtx);
+                    } catch (Throwable t) {
+                        LOGGER.error("Client scenario {} crashed", scenName, t);
+                        try {
+                            activeTask.cleanup(mc);
+                        } catch (Throwable ignored) {
+                        }
+                        TraceLogAppender.unbind();
+                        try {
+                            activeCtx.crash(t);
+                            activeCtx.close();
+                        } catch (Throwable ignored) {
+                        }
+                        double ms = (System.nanoTime() - activeScenarioStartNano) / 1_000_000.0;
+                        perScenarioMs.addProperty(scenName, ms);
+                        activeTask = null;
+                        activeCtx = null;
+                        currentScenarioIdx++;
+                        return;
+                    }
+
+                    if (done) {
+                        try {
+                            activeTask.cleanup(mc);
+                        } catch (Throwable ignored) {
+                        }
+                        TraceLogAppender.unbind();
+                        activeCtx.complete();
+                        activeCtx.close();
+                        double ms = (System.nanoTime() - activeScenarioStartNano) / 1_000_000.0;
+                        perScenarioMs.addProperty(scenName, ms);
+                        activeTask = null;
+                        activeCtx = null;
+                        currentScenarioIdx++;
+                    }
+                }
+                case DONE -> {
+                }
+            }
+        } catch (Throwable t) {
+            finished = true;
+            LOGGER.error("Client verifier harness top-level failure", t);
+            TraceLogAppender.unbind();
+            if (activeTask != null) {
+                try {
+                    activeTask.cleanup(mc);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (activeCtx != null) {
+                try {
+                    activeCtx.crash(t);
+                    activeCtx.close();
+                } catch (Throwable ignored) {
+                }
+            }
+            disconnectAndStop(mc);
+        }
+    }
+
+    private static void writeMainTimings(Path outDir) throws Exception {
+        long endEpoch = System.currentTimeMillis();
+        double totalMs = (System.nanoTime() - allScenariosStartNano) / 1_000_000.0;
+        JsonObject timings = new JsonObject();
+        timings.addProperty("phase", "main");
+        timings.addProperty("scenarioCount", requestedScenarios.size());
+        timings.addProperty("scenariosStartEpochMs", allScenariosStartEpoch);
+        timings.addProperty("scenariosEndEpochMs", endEpoch);
+        timings.addProperty("totalScenariosMs", totalMs);
+        timings.add("scenariosMs", perScenarioMs);
+        Files.writeString(outDir.resolve("client-timings-main.json"),
+                new GsonBuilder().setPrettyPrinting().create().toJson(timings), StandardCharsets.UTF_8);
+    }
+
+    // =========================================================================
+    // Probe phase: Stage 1 environment / agent / renderer verification
+    // =========================================================================
+    private static void tickProbe() {
         Minecraft mc = Minecraft.getInstance();
         Path outDir = Path.of(System.getProperty("rotcennoc.verifier.client.out"));
         long seed = Long.parseLong(System.getProperty("rotcennoc.verifier.client.seed", "20261226"));
 
         try {
-            if (!titleReady) {
+            if (!probeTitleReady) {
                 if (mc.getOverlay() == null && mc.screen instanceof TitleScreen) {
-                    titleWaitTicks++;
-                    if (titleWaitTicks >= 2) {
-                        titleReady = true;
+                    probeTitleWaitTicks++;
+                    if (probeTitleWaitTicks >= 2) {
+                        probeTitleReady = true;
                         probeReport = new JsonObject();
                         Files.createDirectories(outDir);
                         runTitlePhaseProbes(mc, outDir, probeReport);
-                        worldCreateIssued = true;
+                        probeWorldCreateIssued = true;
                         launchFlatWorld(mc, PROBE_WORLD, seed);
                     }
                 }
                 return;
             }
 
-            if (worldCreateIssued && mc.level != null && mc.player != null) {
-                if (!worldEntered) {
-                    worldEntered = true;
-                    mc.player.setPos(0.5, -60.0, 0.5);
-                    mc.player.setYRot(0.0f);
-                    mc.player.setXRot(15.0f);
-                    mc.player.yRotO = 0.0f;
-                    mc.player.xRotO = 15.0f;
-                    if (mc.getSingleplayerServer() != null) {
-                        mc.getSingleplayerServer().execute(() -> {
-                            var srv = mc.getSingleplayerServer();
-                            if (srv != null) {
-                                var lvl = srv.overworld();
-                                var rules = srv.getGameRules();
-                                rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, srv);
-                                rules.getRule(GameRules.RULE_DAYLIGHT).set(false, srv);
-                                rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(false, srv);
-                                rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, srv);
-                                lvl.setDayTime(6000L);
-                            }
-                        });
-                    }
+            if (probeWorldCreateIssued && mc.level != null && mc.player != null) {
+                if (!probeWorldEntered) {
+                    probeWorldEntered = true;
+                    ClientScenarios.stabilizeWorldAndPlayer(mc);
                 }
-                worldTicks++;
-                if (worldTicks >= 20) {
+                probeWorldTicks++;
+                if (probeWorldTicks >= 20) {
                     finished = true;
                     captureWorldProbe(mc, outDir, probeReport);
                     boolean allOk = probeReport.get("agentOk").getAsBoolean()
@@ -172,7 +324,6 @@ public final class ClientHarnessBootstrap {
         report.addProperty("guiScale", mc.getWindow().getGuiScale());
         report.addProperty("glRenderer", RenderSystem.getApiDescription());
 
-        // 1. Agent + ModLauncher ClassTransformer + JVMTI redefine probe on 5 client classes
         boolean agentOk = false;
         JsonObject agentObj = new JsonObject();
         try {
@@ -234,7 +385,6 @@ public final class ClientHarnessBootstrap {
             }
             agentObj.add("transformParity", parity);
 
-            // Redefine + restore + verify on KeyboardHandler & TooltipRenderUtil
             boolean allRedef = true;
             JsonObject redefObj = new JsonObject();
             for (String internal : List.of(
@@ -259,7 +409,6 @@ public final class ClientHarnessBootstrap {
         report.addProperty("agentOk", agentOk);
         report.add("agent", agentObj);
 
-        // 2. Deterministic offscreen TextureTarget software rendering (2 back-to-back renders of TooltipRenderUtil)
         JsonObject render1 = renderTooltipOffscreen(mc, outDir.resolve("probe-tooltip-1.png"));
         JsonObject render2 = renderTooltipOffscreen(mc, outDir.resolve("probe-tooltip-2.png"));
         boolean det = render1.get("sha256").getAsString().equals(render2.get("sha256").getAsString())
@@ -268,7 +417,6 @@ public final class ClientHarnessBootstrap {
         report.add("offscreenRender1", render1);
         report.add("offscreenRender2", render2);
 
-        // 3. SoundEngine + PlaySoundEvent probe
         AtomicInteger playCount = new AtomicInteger(0);
         String[] lastSoundName = new String[]{""};
         java.util.function.Consumer<PlaySoundEvent> soundListener = ev -> {
@@ -317,7 +465,7 @@ public final class ClientHarnessBootstrap {
 
             try (NativeImage img = Screenshot.takeScreenshot(target)) {
                 img.writeToFile(pngOut);
-                return summarizeImage(img);
+                return summarizeProbeImage(img);
             }
         } finally {
             target.destroyBuffers();
@@ -328,15 +476,15 @@ public final class ClientHarnessBootstrap {
     private static void captureWorldProbe(Minecraft mc, Path outDir, JsonObject report) throws Exception {
         try (NativeImage img = Screenshot.takeScreenshot(mc.getMainRenderTarget())) {
             img.writeToFile(outDir.resolve("probe-world.png"));
-            JsonObject summary = summarizeImage(img);
+            JsonObject summary = summarizeProbeImage(img);
             report.add("worldRender", summary);
             report.addProperty("worldRenderNonBlank", summary.get("distinctColors").getAsInt() >= 2);
-            report.addProperty("worldTicks", worldTicks);
+            report.addProperty("worldTicks", probeWorldTicks);
             report.addProperty("playerY", mc.player != null ? mc.player.getY() : -999.0);
         }
     }
 
-    private static JsonObject summarizeImage(NativeImage img) throws Exception {
+    private static JsonObject summarizeProbeImage(NativeImage img) throws Exception {
         int w = img.getWidth();
         int h = img.getHeight();
         MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -386,7 +534,7 @@ public final class ClientHarnessBootstrap {
         return out;
     }
 
-    private static void launchFlatWorld(Minecraft mc, String worldName, long seed) {
+    static void launchFlatWorld(Minecraft mc, String worldName, long seed) {
         LevelSettings settings = new LevelSettings(
                 worldName, GameType.CREATIVE, false, Difficulty.PEACEFUL,
                 true, new GameRules(), WorldDataConfiguration.DEFAULT);

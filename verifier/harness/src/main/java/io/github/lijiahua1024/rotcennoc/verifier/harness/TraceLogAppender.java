@@ -16,8 +16,13 @@ import org.apache.logging.log4j.core.config.Property;
  * and writes it directly into the scenario trace on the thread's channel.
  */
 public final class TraceLogAppender extends AbstractAppender {
+    @FunctionalInterface
+    public interface LogTraceSink {
+        void recordLog(String levelName, JsonObject data);
+    }
+
     private static volatile TraceLogAppender instance;
-    private static volatile ScenarioContext activeContext;
+    private static volatile LogTraceSink activeContext;
     private static final ThreadLocal<Boolean> REENTRANT = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     private TraceLogAppender() {
@@ -39,7 +44,7 @@ public final class TraceLogAppender extends AbstractAppender {
         instance = appender;
     }
 
-    public static void bind(ScenarioContext context) {
+    public static void bind(LogTraceSink context) {
         activeContext = context;
     }
 
@@ -55,7 +60,7 @@ public final class TraceLogAppender extends AbstractAppender {
         if (!event.getLevel().isMoreSpecificThan(Level.WARN)) {
             return;
         }
-        ScenarioContext ctx = activeContext;
+        LogTraceSink ctx = activeContext;
         if (ctx == null) {
             return;
         }

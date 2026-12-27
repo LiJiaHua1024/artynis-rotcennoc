@@ -19,7 +19,7 @@ import java.util.List;
  * Active recording context for one scenario execution.
  * Routes server-thread calls onto channel "server" and non-server-thread calls onto "network"/"async".
  */
-public final class ScenarioContext implements AutoCloseable {
+public final class ScenarioContext implements AutoCloseable, TraceLogAppender.LogTraceSink {
     private static final Gson GSON = new GsonBuilder().serializeNulls().disableHtmlEscaping().create();
 
     private final MinecraftServer server;
