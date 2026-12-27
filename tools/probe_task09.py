@@ -559,7 +559,8 @@ def probe_followup() -> None:
         inter = cls_entry["inter"]
         moj_to_inter[moj] = inter
         for iface in cls_entry.get("added_interfaces", []):
-            mc_forge_ifaces.setdefault(inter, set()).add(iface)
+            iface_name = iface["inter"] if isinstance(iface, dict) else iface
+            mc_forge_ifaces.setdefault(inter, set()).add(iface_name)
 
     # Also build full moj->inter class map from joined.tsrg + mappings.tiny
     obf_to_moj: dict[str, str] = {}
