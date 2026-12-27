@@ -743,7 +743,15 @@ public final class ClientScenarios {
             String keyAfterShiftRelease = targetKey.getKey().getName();
             String modAfterShiftRelease = targetKey.getKeyModifier().name();
 
-            // 3) Bind SHIFT + G, then press ESCAPE to clear both key and modifier
+            // 3) Press LEFT_SHIFT then press H without releasing -> Forge binds SHIFT + H via setKeyModifierAndCode(null, KEY_H)
+            screen.selectedKey = targetKey;
+            screen.keyPressed(GLFW.GLFW_KEY_LEFT_SHIFT, 0, 0);
+            screen.keyPressed(GLFW.GLFW_KEY_H, 0, 0);
+            String keyAfterShiftH = targetKey.getKey().getName();
+            String modAfterShiftH = targetKey.getKeyModifier().name();
+            boolean clearedAfterShiftH = (screen.selectedKey == null);
+
+            // 4) Bind SHIFT + G, then press ESCAPE to clear both key and modifier
             targetKey.setKeyModifierAndCode(KeyModifier.SHIFT, InputConstants.Type.KEYSYM.getOrCreate(GLFW.GLFW_KEY_G));
             screen.selectedKey = targetKey;
             screen.keyPressed(GLFW.GLFW_KEY_ESCAPE, 0, 0);
@@ -753,6 +761,9 @@ public final class ClientScenarios {
             chord.addProperty("clearedOnShiftRelease", clearedOnShiftRelease);
             chord.addProperty("keyAfterShiftRelease", keyAfterShiftRelease);
             chord.addProperty("modAfterShiftRelease", modAfterShiftRelease);
+            chord.addProperty("keyAfterShiftH", keyAfterShiftH);
+            chord.addProperty("modAfterShiftH", modAfterShiftH);
+            chord.addProperty("clearedAfterShiftH", clearedAfterShiftH);
             chord.addProperty("keyAfterEscape", targetKey.getKey().getName());
             chord.addProperty("modAfterEscape", targetKey.getKeyModifier().name());
             chord.addProperty("selectedAfterEscapeNull", screen.selectedKey == null);
@@ -1402,11 +1413,14 @@ public final class ClientScenarios {
             };
             AtomicBoolean culledRendered = new AtomicBoolean(false);
             AtomicBoolean unculledRendered = new AtomicBoolean(false);
+            AtomicBoolean noRenderRendered = new AtomicBoolean(false);
             // Position both particles far behind camera at z=+500 (outside frustum)
             TestCullParticle pCulled = new TestCullParticle(mc.level, 0.0, 0.0, 500.0, true, customType, culledRendered);
             TestCullParticle pUnculled = new TestCullParticle(mc.level, 0.0, 0.0, 500.0, false, customType, unculledRendered);
+            TestCullParticle pNoRender = new TestCullParticle(mc.level, 0.0, 0.0, -5.0, false, ParticleRenderType.NO_RENDER, noRenderRendered);
             pe.add(pCulled);
             pe.add(pUnculled);
+            pe.add(pNoRender);
             pe.tick(); // moves particles from particlesToAdd into particles map
 
             Matrix4f proj = new Matrix4f().setPerspective((float) Math.toRadians(70.0), 1.0f, 0.05f, 100.0f);
@@ -1422,6 +1436,7 @@ public final class ClientScenarios {
             dRender.addProperty("customTypeEnds", customTypeEnds.get());
             dRender.addProperty("culledParticleRendered", culledRendered.get());
             dRender.addProperty("unculledParticleRendered", unculledRendered.get());
+            dRender.addProperty("noRenderParticleRendered", noRenderRendered.get());
             ctx.recordRenderHook("ParticleEngine.renderCustomAndCull", dRender);
 
             // 3. destroy() (m_107355_) with IClientBlockExtensions.addDestroyEffects cancel
@@ -1682,13 +1697,24 @@ public final class ClientScenarios {
                 return new ResourceLocation("minecraft", "textures/entity/armorstand/wood.png");
             }
         };
-        HumanoidArmorLayer<ArmorStand, HumanoidModel<ArmorStand>, HumanoidModel<ArmorStand>> layer =
-                new HumanoidArmorLayer<>(parent, inner, outer, mc.getModelManager());
-
         List<String> dyeModelCalls = new ArrayList<>();
         List<String> plainModelCalls = new ArrayList<>();
+        List<String> trimLegsModelCalls = new ArrayList<>();
         RecordingArmorModel customDyeModel = new RecordingArmorModel("dye", dyeModelCalls);
         RecordingArmorModel customPlainModel = new RecordingArmorModel("plain", plainModelCalls);
+        RecordingArmorModel customTrimLegsModel = new RecordingArmorModel("trim_legs", trimLegsModelCalls);
+
+        HumanoidArmorLayer<ArmorStand, HumanoidModel<ArmorStand>, HumanoidModel<ArmorStand>> layer =
+                new HumanoidArmorLayer<>(parent, inner, outer, mc.getModelManager()) {
+                    @Override
+                    protected Model getArmorModelHook(ArmorStand entity, ItemStack itemStack, EquipmentSlot slot,
+                                                      HumanoidModel<ArmorStand> model) {
+                        if (itemStack.is(Items.DIAMOND_LEGGINGS)) {
+                            return customTrimLegsModel;
+                        }
+                        return super.getArmorModelHook(entity, itemStack, slot, model);
+                    }
+                };
 
         activeCustomDyeArmorModel = customDyeModel;
         activeCustomPlainArmorModel = customPlainModel;
@@ -1696,13 +1722,17 @@ public final class ClientScenarios {
             ArmorStand stand = new ArmorStand(mc.level, 0.5, -60.0, 0.5);
             ItemStack chestStack = new ItemStack(CUSTOM_DYE_ARMOR.get());
             chestStack.enchant(Enchantments.UNBREAKING, 1); // triggers renderGlint(..., model)
+
+            // Vanilla DIAMOND_LEGGINGS is in #minecraft:trimmable_armor so ArmorTrim.getTrim succeeds -> triggers renderTrim(..., model)
+            ItemStack legsStack = new ItemStack(Items.DIAMOND_LEGGINGS);
             RegistryAccess reg = mc.level.registryAccess();
             Holder<TrimMaterial> trimMat = reg.registryOrThrow(Registries.TRIM_MATERIAL).getHolderOrThrow(TrimMaterials.GOLD);
             Holder<TrimPattern> trimPat = reg.registryOrThrow(Registries.TRIM_PATTERN).getHolderOrThrow(TrimPatterns.COAST);
-            ArmorTrim.setTrim(reg, chestStack, new ArmorTrim(trimMat, trimPat)); // triggers renderTrim(..., model)
+            ArmorTrim.setTrim(reg, legsStack, new ArmorTrim(trimMat, trimPat));
 
             stand.setItemSlot(EquipmentSlot.CHEST, chestStack);
             stand.setItemSlot(EquipmentSlot.HEAD, new ItemStack(CUSTOM_PLAIN_ARMOR.get()));
+            stand.setItemSlot(EquipmentSlot.LEGS, legsStack);
 
             RecordingMultiBufferSource buf = new RecordingMultiBufferSource();
             layer.render(new PoseStack(), buf, 15728880, stand, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f);
@@ -1710,6 +1740,7 @@ public final class ClientScenarios {
             JsonObject d = new JsonObject();
             d.add("dyeCustomModelCalls", toJsonArray(dyeModelCalls));
             d.add("plainCustomModelCalls", toJsonArray(plainModelCalls));
+            d.add("trimLegsCustomModelCalls", toJsonArray(trimLegsModelCalls));
             d.add("renderTypes", toJsonArray(buf.renderTypeNames));
             ctx.recordRenderHook("HumanoidArmorLayer.render", d);
         } finally {

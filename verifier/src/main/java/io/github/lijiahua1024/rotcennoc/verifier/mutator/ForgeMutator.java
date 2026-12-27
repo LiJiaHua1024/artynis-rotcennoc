@@ -190,11 +190,33 @@ public final class ForgeMutator {
             throw new IllegalStateException("Compiled output missing " + mainClassEntry + " for " + spec.id());
         }
 
-        byte[] originalMainBytes = loadBaseMainClassBytes(spec.className(), spec.resolvedTargetJar());
-        if (originalMainBytes != null && Arrays.equals(originalMainBytes, compiled.get(mainClassEntry))) {
-            throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for " + mainClassEntry);
+        if (!anyCompiledClassDiffersFromBase(spec.resolvedTargetJar(), compiled)) {
+            throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for all classes of " + spec.className());
         }
         return new CompiledClasses(spec.className(), spec.resolvedTargetJar(), compiled, extractEditMs, javacMs);
+    }
+
+    private boolean anyCompiledClassDiffersFromBase(String targetJar, Map<String, byte[]> compiled) throws IOException {
+        boolean isUniversal = "universal".equals(targetJar);
+        boolean isClient = "client".equals(targetJar) || (clientSide && !isUniversal);
+        Path baseJar = isUniversal
+                ? (clientSide ? env.forgeClientUniversalJar() : env.forgeUniversalJar())
+                : (isClient ? env.forgeClientJar() : env.forgeServerJar());
+        try (ZipFile zf = new ZipFile(baseJar.toFile())) {
+            for (Map.Entry<String, byte[]> e : compiled.entrySet()) {
+                ZipEntry ze = zf.getEntry(e.getKey());
+                if (ze == null) {
+                    return true;
+                }
+                try (InputStream is = zf.getInputStream(ze)) {
+                    byte[] orig = is.readAllBytes();
+                    if (!Arrays.equals(orig, e.getValue())) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     /**

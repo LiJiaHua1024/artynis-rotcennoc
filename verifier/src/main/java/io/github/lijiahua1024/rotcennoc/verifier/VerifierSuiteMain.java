@@ -447,6 +447,48 @@ public final class VerifierSuiteMain {
                 }
                 yield rep.passed;
             }
+            case "client-patch-reverts" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("client-mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "client-patch-reverts (full catalog)",
+                            "Pass --shard 1/6 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientMutationShard("client-patch-reverts", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runClientMutationCatalog("client-patch-reverts", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
+            case "client-adversarial" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("client-adversarial-mutations.json").toString()));
+                int parallel = cli.options.containsKey("parallel")
+                        ? cli.optInt("parallel", 1)
+                        : Integer.parseInt(cli.pos(1, "1"));
+                int limit = cli.optInt("limit", 0);
+                if (shard == null && limit <= 0) {
+                    requireExplicitLocalFull(allowLocalFull, "client-adversarial (full catalog)",
+                            "Pass --shard 1/4 or --limit 1 for a small local check.");
+                }
+                if (shard != null) {
+                    yield suite.runClientMutationShard("client-adversarial", catalog, parallel, shard, outPath);
+                }
+                CatalogReport rep = suite.runClientMutationCatalog("client-adversarial", catalog, parallel, limit);
+                if (outPath != null) {
+                    writeJson(outPath, rep);
+                }
+                yield rep.passed;
+            }
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -751,6 +793,167 @@ public final class VerifierSuiteMain {
             runClientBaseline(false);
         }
         return runRandomTraceCheckFor(readClientScenarioList(), clientBaselineDir(), clientRulesFile, count, seed);
+    }
+
+    public boolean runClientMutationShard(String label, Path catalogFile, int parallel,
+                                          ShardMerger.ShardSpec shard, Path outPath) throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> assignedSpecs = shard.select(allSpecs);
+        List<String> assignedIds = assignedSpecs.stream().map(ForgeMutator.MutationSpec::id).toList();
+
+        System.out.printf(Locale.ROOT,
+                "[%s shard %d/%d] Running %d/%d client mutations from %s (parallel=%d)...%n",
+                label, shard.index(), shard.total(), assignedSpecs.size(), allSpecs.size(),
+                catalogFile.getFileName(), threads);
+
+        CatalogReport rep = executeClientMutationList(label, assignedSpecs, threads);
+        Path target = outPath != null
+                ? outPath
+                : env().cacheDir().resolve("shards").resolve(label).resolve(shard.fileName());
+        ShardMerger.writeMutationShard(target,
+                new ShardMerger.MutationShardFile(1, label, shard.index(), shard.total(), allSpecs.size(), assignedIds, rep.outcomes()));
+        System.out.println("[" + label + " shard " + shard.index() + "/" + shard.total() + "] Wrote " + target);
+        return rep.passed();
+    }
+
+    public CatalogReport runClientMutationCatalog(String label, Path catalogFile, int parallel, int limit)
+            throws Exception {
+        int threads = clampParallel(parallel);
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> specs = ForgeMutator.loadCatalog(catalogFile);
+        if (limit > 0 && limit < specs.size()) {
+            specs = specs.subList(0, limit);
+        }
+        System.out.printf(Locale.ROOT, "[%s] Running %d client mutations from %s (parallel=%d)...%n",
+                label, specs.size(), catalogFile.getFileName(), threads);
+        return executeClientMutationList(label, specs, threads);
+    }
+
+    private static final Set<String> SLOW_CLIENT_SCENARIOS = Set.of(
+            "c09_model_bakery_bake",
+            "c14_client_network"
+    );
+
+    private CatalogReport executeClientMutationList(String label, List<ForgeMutator.MutationSpec> specs, int threads)
+            throws Exception {
+        long t0 = System.nanoTime();
+        ForgeMutator mutator = ForgeMutator.forClient(env());
+        List<String> allScenarios = readClientScenarioList();
+
+        ExecutorService pool = Executors.newFixedThreadPool(threads);
+        List<Future<MutationOutcome>> futures = new ArrayList<>();
+        for (ForgeMutator.MutationSpec spec : specs) {
+            Callable<MutationOutcome> task = () -> executeSingleClientMutation(label, mutator, spec, allScenarios);
+            futures.add(pool.submit(task));
+        }
+
+        List<MutationOutcome> outcomes = new ArrayList<>();
+        try {
+            for (Future<MutationOutcome> f : futures) {
+                MutationOutcome mo = f.get();
+                outcomes.add(mo);
+                System.out.printf(Locale.ROOT, "[%s] %-38s %-28s -> %-7s [%-13s] ok=%s%n",
+                        label, mo.id(), mo.scenario(), mo.outcome(), mo.cause(), mo.ok());
+            }
+        } finally {
+            pool.shutdownNow();
+        }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        int catchable = 0;
+        int caught = 0;
+        int unobs = 0;
+        int mislabeled = 0;
+        boolean allOk = true;
+        for (MutationOutcome mo : outcomes) {
+            if ("ERROR".equals(mo.outcome())) {
+                allOk = false;
+            }
+            if (mo.expectedCatchable()) {
+                catchable++;
+                if (mo.ok()) caught++;
+                else allOk = false;
+            } else {
+                unobs++;
+                if (!mo.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
+            }
+        }
+        double perMin = wallMs > 0 ? (outcomes.size() * 60_000.0 / wallMs) : 0.0;
+        System.out.printf(Locale.ROOT,
+                "[%s] Summary: %d/%d catchable caught, %d unobservable (%d mislabeled), wall=%.1fs (%.2f mutations/min), passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, wallMs / 1000.0, perMin, allOk);
+        return new CatalogReport(allOk, label, specs.size(), catchable, caught, unobs, mislabeled, wallMs, outcomes);
+    }
+
+    private MutationOutcome executeSingleClientMutation(String label, ForgeMutator mutator,
+                                                        ForgeMutator.MutationSpec spec, List<String> allScenarios) {
+        try {
+            Path mutBase = env().cacheDir().resolve("mutations-client").resolve(label).resolve(spec.id());
+            ForgeServerRunner.deleteTree(mutBase);
+            ForgeMutator.MutatedBuild built = mutator.build(spec, mutBase.resolve("build"));
+
+            List<String> targetScenarios;
+            if ("all".equalsIgnoreCase(spec.scenario())) {
+                targetScenarios = allScenarios;
+            } else {
+                targetScenarios = allScenarios.stream()
+                        .filter(s -> !SLOW_CLIENT_SCENARIOS.contains(s) || s.equals(spec.scenario()))
+                        .toList();
+            }
+
+            Path workDir = mutBase.resolve("run");
+            Path actualTraces = mutBase.resolve("traces");
+            clientRunner().run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge-client",
+                    "main", targetScenarios, built.mutatedServerJar(), built.mutatedUniversalJar(), null);
+
+            Path cmpDir = mutBase.resolve("cmp");
+            Path forgeSub = cmpDir.resolve("forge");
+            Files.createDirectories(forgeSub);
+            Path scenListFile = cmpDir.resolve("scenarios.txt");
+            Files.writeString(scenListFile, String.join("\n", targetScenarios) + "\n", StandardCharsets.UTF_8);
+            for (String s : targetScenarios) {
+                Files.copy(clientBaselineDir().resolve(s + ".jsonl"), forgeSub.resolve(s + ".jsonl"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            List<Verdict> verdicts = CompareMain.run(scenListFile, forgeSub, actualTraces, clientRulesFile);
+            int code = CompareMain.exitCode(verdicts);
+
+            Verdict chosen = null;
+            for (Verdict v : verdicts) {
+                if (v.scenario().equals(spec.scenario()) && v.outcome() == Verdict.Outcome.FAIL) {
+                    chosen = v;
+                    break;
+                }
+            }
+            if (chosen == null) {
+                for (Verdict v : verdicts) {
+                    if (v.outcome() != Verdict.Outcome.PASS) {
+                        chosen = v;
+                        break;
+                    }
+                }
+            }
+            if (chosen == null) {
+                chosen = Verdict.pass(spec.scenario());
+            }
+
+            boolean caught = (code == 1)
+                    && chosen.outcome() == Verdict.Outcome.FAIL
+                    && REAL_DIFF_CAUSES.contains(chosen.cause());
+            boolean ok = spec.expectedCatchable() ? caught : !caught;
+            String firstLine = chosen.detail().isEmpty() ? "" : chosen.detail().split("\n", 2)[0];
+            return new MutationOutcome(spec.id(), spec.scenario(), spec.category(),
+                    spec.expectedCatchable(), chosen.outcome().name(), chosen.cause().name(), firstLine, ok);
+        } catch (Exception e) {
+            return new MutationOutcome(spec.id(), spec.scenario(), spec.category(),
+                    spec.expectedCatchable(), "ERROR", "MUTATOR_EXCEPTION", e.toString(), false);
+        }
     }
 
     public Path baselineDir() {
