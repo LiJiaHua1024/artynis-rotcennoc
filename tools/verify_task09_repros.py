@@ -30,8 +30,8 @@ from env_utils import (
     jvm_thread_limit_args,
     run_subprocess,
 )
+from verify_bytecode import build_fabric_client_classpath
 from verify_fabric_api import get_fabric_classpath
-from verify_task05 import build_fabric_client_classpath
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
