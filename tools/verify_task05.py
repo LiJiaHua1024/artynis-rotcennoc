@@ -169,7 +169,7 @@ def build_summary(criteria: list[int], step_timings: list[dict], total_elapsed_s
             "server_modbus": (s_srv.get("mod_bus_events") or {}).get("fabric_forge_count"),
             "server_forgebus": (s_srv.get("forge_lifecycle_events") or {}).get("fabric_forge_count"),
             "server_builtin_entries": ((s_srv.get("builtin_registries") or {}).get("total_entry_counts") or {}).get("fabric_forge"),
-            "server_registry_access_entries": ((s_srv.get("server_registry_access") or {}).get("total_entry_counts") or {}).get("fabric_forge"),
+            "server_registry_access_entries": ((s_srv.get("server_registries") or {}).get("total_entry_counts") or {}).get("fabric_forge"),
             "client_modbus": (s_cli.get("mod_bus_events") or {}).get("fabric_forge_count"),
             "client_forgebus": (s_cli.get("forge_lifecycle_events") or {}).get("fabric_forge_count"),
             "client_builtin_entries": ((s_cli.get("builtin_registries") or {}).get("total_entry_counts") or {}).get("fabric_forge"),

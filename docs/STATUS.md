@@ -1,9 +1,9 @@
 # 当前状态
 
-更新：2026-12-26
+更新：2026-12-27
 
 - 阶段 0 试路：过关
-- 阶段 1 微内核：第 1 段（补丁引擎）通过，第 2 段进行中
+- 阶段 1 微内核：第 1 段（补丁引擎）通过，第 2 段（任务 05）已完成待审阅
 - 阶段 2 验证器：服务端部分通过，客户端部分未开始
 - 远程测试：通过，审阅见 `reports/04-review.md`
 - 执行者：Gemini 4 Neon
@@ -22,12 +22,12 @@
 
 ## 进度
 
-- 任务 05：进行中（未完成）。做到：条件 1（D17+真 Forge 全类比对 0 意外差异，run `51949066037`）与条件 2（双端跨类引用 0 未归类，run `51956642761`）已过；双端完整引导通过（9 个 FML/EventBus 替代类、0 改 `forge-universal`）；条件 3（1,200 刻世界运行/保存/重启/日志对比）与条件 4（生命周期事件顺序+全注册表对拍）脚本及 `MainShutdownThreadMixin` 已推（`d0c2076`），条件 3–6 待验证。下一步：查 Actions `step4-worldrun`+`step5-parity` 结果并修任何多余 WARN/ERROR 或事件/注册表差异；重跑条件 5（Fabric API + Top 100 分组 Mixin 审计）；补条件 6 一条命令全跑并在 Actions 验收 1–5；写 `reports/05-forge-bootstrap.md`（60–120 行）。试过不行：`CoreModEngine` 启动缺 `Launcher.INSTANCE` 报 NPE（改 `coreModProvider=null` 由 `ForgeCoreModEngine` 预应用）；`SecureJar.from()` 缺系统类路径 `UnionFileSystemProvider`（改 `ZipSecureJar`）；AT `+f` 对原版非 final 方法加 `ACC_FINAL` 破坏 Fabric API `CustomIngredientImpl`（改为不加 `ACC_FINAL`）；删 `LootDataManager#method_51195` 破坏 Fabric API `LootManagerMixin`（改保留+`LootDataTypeMixin` 桥接）；编译期访问私有 `NetworkedRegistryData` 失败（改反射）。在跑 Actions：`d0c2076` 的 `Task 05 Forge Bootstrap`（`51958789551`）与 `Fast Check`（`51958789493`），本提交推送后会触发新一次同名工作流替代继续执行。
+- 任务 05：6/6 过关条件全部通过，报告已写入 `reports/05-forge-bootstrap.md`，待审阅者验收后合并 `task/05` 至 `main`。代替 9 个 FML/EventBus 类（0 改 `forge-universal`、未改 Fabric Loader），手写 8 处启动/进世界必需 Mixin；单命令 `uv run --project tools python tools/verify_task05.py --top100-parallel 2` 在 Actions run `52041157093`（1,085.0s）通过条件 1–5（双端全类比对 0 意外差异、跨类引用 0 未归类、双端 1,200 刻+重启 0 额外 ERROR 且重启 0 额外 WARN、生命周期与全注册表 0 差异、Fabric API+Top 100 审计 0 崩溃 0 新增非渲染失败）。
 - 任务 06：未开始
 
 ## 等待决定
 
-无
+- 审阅者验收任务 05（`task/05` 分支及 `reports/05-forge-bootstrap.md`）
 
 ## 已知的坑
 
