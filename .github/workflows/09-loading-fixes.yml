@@ -3,7 +3,17 @@ name: Task 09 Loading Fixes
 on:
   push:
     branches:
+      - main
       - task/09
+    paths:
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/**'
+      - 'tools/verify_task09_repros.py'
+      - 'tools/java/KernelMethodReverter.java'
+      - 'tools/java/Item4ReproVerifier.java'
+      - '.github/workflows/09-loading-fixes.yml'
+  pull_request:
     paths:
       - 'kernel/**'
       - 'patches/**'
@@ -91,7 +101,7 @@ jobs:
           retention-days: 7
 
   repros:
-    if: github.event_name == 'push' || inputs.mode == 'repros' || inputs.mode == 'all'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.mode == 'repros' || inputs.mode == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -125,11 +135,23 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Verify Task 09 repros and single-fix reverts
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Verify Task 09 repros, Window.<init>, and single-fix reverts
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/verify_task09_repros.py --items d27,d28,item4 --verify-reverts --out .cache/analysis/task09_repros.json
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task09_repros.py --items d27,d28,item4,window --verify-reverts --out .cache/analysis/task09_repros.json
 
       - name: Upload Task 09 repro report and logs
         if: always()

@@ -31,6 +31,7 @@ from env_utils import (
     run_subprocess,
 )
 from verify_fabric_api import get_fabric_classpath
+from verify_task05 import build_fabric_client_classpath
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / ".cache"
@@ -54,20 +55,28 @@ TESTMOD_JAR = ROOT / "testmods" / "build" / "libs" / "rotcennoc-testmod-0.1.0.ja
 MODLOAD_TEST_JAR = ROOT / "testmods" / "modloading-test" / "build" / "libs" / "rotcennoc-modloading-test-0.1.0.jar"
 
 
-def ensure_fcap_jar() -> Path:
-    if FCAP_JAR.is_file():
-        return FCAP_JAR
+def ensure_top100_mod_jar(slug: str) -> Path:
     lock = json.loads((ROOT / "tools" / "top100_lock.json").read_text(encoding="utf-8"))
-    entry = next(m for m in lock["top_mods"] if m["slug"] == "forge-config-api-port")
-    FCAP_JAR.parent.mkdir(parents=True, exist_ok=True)
+    entry = next(m for m in lock["top_mods"] if m["slug"] == slug)
+    rank = int(entry["rank"])
+    jar_path = CACHE / "mods" / f"{rank:03d}_{slug}.jar"
+    if jar_path.is_file():
+        return jar_path
+    jar_path.parent.mkdir(parents=True, exist_ok=True)
     req = urllib.request.Request(entry["download_url"], headers={"User-Agent": "artynis-rotcennoc/0.1"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         data = resp.read()
     sha1 = hashlib.sha1(data).hexdigest()
     if sha1 != entry["sha1"]:
-        raise RuntimeError(f"FCAP sha1 mismatch: got {sha1}, expected {entry['sha1']}")
-    FCAP_JAR.write_bytes(data)
-    return FCAP_JAR
+        raise RuntimeError(f"{slug} sha1 mismatch: got {sha1}, expected {entry['sha1']}")
+    jar_path.write_bytes(data)
+    return jar_path
+
+
+def ensure_fcap_jar() -> Path:
+    if FCAP_JAR.is_file():
+        return FCAP_JAR
+    return ensure_top100_mod_jar("forge-config-api-port")
 
 
 def ensure_reverter_compiled() -> tuple[Path, Path]:
@@ -638,9 +647,152 @@ def check_item4(*, verify_reverts: bool) -> dict:
     }
 
 
+def check_window(*, max_threads: int, low_priority: bool) -> dict:
+    """Verifies Item 3 (Window.<init> D8 conflict): both Fabric Sodium and Fabric Embeddium pass
+    GLFW/OpenGL window creation under Fabric + Artynis (with Forge testmods loaded)."""
+    testmod_jar, modload_jar = ensure_forge_testmods_built(low_priority)
+    cp_entries, main_class, meta = build_fabric_client_classpath()
+    display = os.environ.get("DISPLAY", "")
+    use_headless = not bool(display)
+
+    mod_results: dict[str, dict] = {}
+    all_ok = True
+    for slug in ("sodium", "embeddium"):
+        mod_jar = ensure_top100_mod_jar(slug)
+        run_dir = CACHE / f"t09-window-{slug}"
+        if run_dir.exists():
+            shutil.rmtree(run_dir)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        mods_dir = run_dir / "mods"
+        mods_dir.mkdir(exist_ok=True)
+        shutil.copy2(FABRIC_API_JAR, mods_dir / FABRIC_API_JAR.name)
+        shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
+        shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
+        shutil.copy2(mod_jar, mods_dir / mod_jar.name)
+        shutil.copy2(testmod_jar, mods_dir / testmod_jar.name)
+        shutil.copy2(modload_jar, mods_dir / modload_jar.name)
+
+        (run_dir / "options.txt").write_text(
+            "narrator:0\ntutorialStep:none\nsoundCategory_master:0.0\nmaxFps:10\n",
+            encoding="utf-8",
+        )
+        cmd = [
+            java17_exe(),
+            "-Xmx3G",
+            *jvm_thread_limit_args(max_threads),
+            f"-Djava.awt.headless={'true' if use_headless else 'false'}",
+            f"-Djava.library.path={meta['natives_dir']}",
+            "-DFabricMcEmu= net.minecraft.client.main.Main ",
+            f"-Dartynis.cache.dir={CACHE}",
+            f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+            f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+            "-cp", os.pathsep.join(cp_entries),
+            main_class,
+            "--username", "ArtynisT09Win",
+            "--version", "fabric-loader-0.20.1-1.20.1",
+            "--gameDir", str(run_dir),
+            "--assetsDir", meta["assets_dir"],
+            "--assetIndex", meta["asset_index"],
+            "--uuid", "00000000000030009000000000000009",
+            "--accessToken", "0",
+            "--userType", "legacy",
+            "--versionType", "release",
+            "--width", "640",
+            "--height", "360",
+        ]
+
+        OUT_LOGS.mkdir(parents=True, exist_ok=True)
+        log_file = OUT_LOGS / f"window_{slug}_engine.log"
+        lines: list[str] = []
+        t0 = time.monotonic()
+        proc = subprocess.Popen(
+            cmd,
+            cwd=run_dir,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        saw_gl_and_cml = threading.Event()
+
+        def reader() -> None:
+            assert proc.stdout is not None
+            has_gl = False
+            has_cml = False
+            with log_file.open("w", encoding="utf-8", errors="replace") as lf:
+                for raw in proc.stdout:
+                    lf.write(raw)
+                    lf.flush()
+                    ln = raw.rstrip("\r\n")
+                    lines.append(ln)
+                    if "OpenGL Version:" in ln or "Backend API: llvmpipe" in ln:
+                        has_gl = True
+                    if "Completed Forge ClientModLoader.begin()" in ln:
+                        has_cml = True
+                    if has_gl and has_cml:
+                        saw_gl_and_cml.set()
+
+        th = threading.Thread(target=reader, daemon=True)
+        th.start()
+        timed_out = False
+        stopped_after_window = False
+        try:
+            proc.wait(timeout=90)
+        except subprocess.TimeoutExpired:
+            if saw_gl_and_cml.is_set():
+                stopped_after_window = True
+            else:
+                timed_out = True
+            proc.kill()
+            proc.wait(timeout=15)
+        th.join(timeout=10)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+
+        text = "\n".join(lines)
+        gl_version_line = next((ln.strip() for ln in lines if "OpenGL Version:" in ln), "")
+        window_created = bool(gl_version_line) or ("Backend API: llvmpipe" in text)
+        cml_begin_completed = "Completed Forge ClientModLoader.begin()" in text
+        mixin_failures = [ln.strip() for ln in lines if "MIXIN_FAILURE" in ln]
+        window_mixin_failed = any("class_1041" in ln or "WindowMixin" in ln for ln in mixin_failures)
+        ok = (not timed_out) and window_created and (not window_mixin_failed)
+        if not ok:
+            all_ok = False
+        print(
+            f"[t09-repro] window_{slug:10s} ok={ok} window_created={window_created} "
+            f"cml_begin={cml_begin_completed} win_mixin_fail={window_mixin_failed} "
+            f"next_mixins={len(mixin_failures)} exit={proc.returncode} elapsed={elapsed_ms}ms",
+            flush=True,
+        )
+        if not ok:
+            for ln in lines[-40:]:
+                print(f"  [WIN:{slug}] " + ln, flush=True)
+        mod_results[slug] = {
+            "passed": ok,
+            "exit": proc.returncode,
+            "timed_out": timed_out,
+            "stopped_after_window": stopped_after_window,
+            "elapsed_ms": elapsed_ms,
+            "window_created": window_created,
+            "opengl_version_line": gl_version_line,
+            "cml_begin_completed": cml_begin_completed,
+            "window_mixin_failed": window_mixin_failed,
+            "post_window_mixin_failures": mixin_failures,
+            "log": str(log_file),
+        }
+
+    return {
+        "item": "item3_window_init",
+        "passed": all_ok,
+        "mods": mod_results,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--items", default="d27,d28,item4", help="Comma-separated items (d27,d28,item4)")
+    parser.add_argument("--items", default="d27,d28,item4", help="Comma-separated items (d27,d28,item4,window)")
     parser.add_argument("--expect-fail", action="store_true", help="Pre-fix repro mode: expect engine failure")
     parser.add_argument("--verify-reverts", action="store_true", help="Verify reverting each single fix causes failure")
     parser.add_argument("--out", default="")
@@ -677,6 +829,15 @@ def main() -> None:
     if "item4" in items:
         r = check_item4(verify_reverts=args.verify_reverts)
         results["item4"] = r
+        if not r["passed"]:
+            all_passed = False
+
+    if "window" in items:
+        r = check_window(
+            max_threads=args.max_threads,
+            low_priority=args.low_priority,
+        )
+        results["window"] = r
         if not r["passed"]:
             all_passed = False
 

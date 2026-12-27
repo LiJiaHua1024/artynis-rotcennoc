@@ -494,6 +494,49 @@ class KernelModLoadingUnitTests {
                 "field_8031:Lnet/minecraft/class_2248;",
                 mr.remapTargetString("f_41589_ : Lnet/minecraft/world/level/block/Block;", List.of("net/minecraft/world/item/ItemStack"))
         );
+
+        // Whitespace in a refmapped @At(target) must still match the whitespace-stripped refmap key
+        // instead of falling through and corrupting a Mojang method name.
+        String refmapJson = """
+                {
+                  "mappings": {
+                    "com/example/WrapOpMixin": {
+                      "net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V"
+                    }
+                  }
+                }
+                """;
+        MixinRemapper.RemappedRefmap remappedRefmap = mr.remapRefmapJson(
+                refmapJson,
+                Map.of("com/example/WrapOpMixin", List.of("net/minecraft/world/entity/LivingEntity"))
+        );
+        assertTrue(remappedRefmap.jsonText().contains("Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V"));
+
+        ClassNode wrapCn = new ClassNode();
+        wrapCn.version = Opcodes.V17;
+        wrapCn.name = "com/example/WrapOpMixin";
+        wrapCn.superName = "java/lang/Object";
+        org.objectweb.asm.tree.AnnotationNode mixinAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/Mixin;");
+        mixinAnn.values = new ArrayList<>(List.of("value", new ArrayList<>(List.of(Type.getObjectType("net/minecraft/class_1309")))));
+        wrapCn.invisibleAnnotations = new ArrayList<>(List.of(mixinAnn));
+        MethodNode wrapMethod = new MethodNode(Opcodes.ACC_PRIVATE, "onHurt", "()V", null, null);
+        org.objectweb.asm.tree.AnnotationNode atAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/injection/At;");
+        String spacedMojangTarget = "net/minecraft/world/entity/LivingEntity.actuallyHurt (Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        atAnn.values = new ArrayList<>(List.of("value", "INVOKE", "target", spacedMojangTarget));
+        org.objectweb.asm.tree.AnnotationNode wrapAnn = new org.objectweb.asm.tree.AnnotationNode("Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;");
+        wrapAnn.values = new ArrayList<>(List.of("method", new ArrayList<>(List.of("customMethod")), "at", new ArrayList<>(List.of(atAnn))));
+        wrapMethod.visibleAnnotations = new ArrayList<>(List.of(wrapAnn));
+        wrapCn.methods.add(wrapMethod);
+
+        mr.remapMixinClass(
+                wrapCn,
+                List.of("net/minecraft/world/entity/LivingEntity"),
+                Map.of(),
+                remappedRefmap.keysByMixinInternal().get("com/example/WrapOpMixin"),
+                true
+        );
+        assertEquals(spacedMojangTarget, atAnn.values.get(3),
+                "Refmapped @At(target) with whitespace must be preserved for refmap lookup");
     }
 
     @Test

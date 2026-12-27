@@ -19,6 +19,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.ZipEntry;
@@ -233,7 +234,46 @@ public final class Item4ReproVerifier {
         if (!expected2.equals(r2)) {
             throw new AssertionError("Expected " + expected2 + ", got: " + r2);
         }
-        System.out.println("  [4c] Whitespace targets remapped cleanly: " + r1);
+
+        // Also verify refmap-key whitespace normalization preserves refmapped Mojang @At(target)
+        String refmapJson = "{\n"
+                + "  \"mappings\": {\n"
+                + "    \"com/example/WrapOpMixin\": {\n"
+                + "      \"net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V\": "
+                + "\"Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V\"\n"
+                + "    }\n"
+                + "  }\n"
+                + "}\n";
+        MixinRemapper.RemappedRefmap rr = mr.remapRefmapJson(
+                refmapJson,
+                Map.of("com/example/WrapOpMixin", List.of("net/minecraft/world/entity/LivingEntity"))
+        );
+        ClassNode wrapCn = new ClassNode();
+        wrapCn.version = Opcodes.V17;
+        wrapCn.name = "com/example/WrapOpMixin";
+        wrapCn.superName = "java/lang/Object";
+        org.objectweb.asm.tree.AnnotationNode mixinAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/Mixin;");
+        mixinAnn.values = new ArrayList<>(List.of("value", new ArrayList<>(List.of(Type.getObjectType("net/minecraft/class_1309")))));
+        wrapCn.invisibleAnnotations = new ArrayList<>(List.of(mixinAnn));
+        MethodNode wm = new MethodNode(Opcodes.ACC_PRIVATE, "onHurt", "()V", null, null);
+        org.objectweb.asm.tree.AnnotationNode atAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/injection/At;");
+        String spacedTarget = "net/minecraft/world/entity/LivingEntity.actuallyHurt (Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        atAnn.values = new ArrayList<>(List.of("value", "INVOKE", "target", spacedTarget));
+        org.objectweb.asm.tree.AnnotationNode wrapAnn = new org.objectweb.asm.tree.AnnotationNode("Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;");
+        wrapAnn.values = new ArrayList<>(List.of("method", new ArrayList<>(List.of("customMethod")), "at", new ArrayList<>(List.of(atAnn))));
+        wm.visibleAnnotations = new ArrayList<>(List.of(wrapAnn));
+        wrapCn.methods.add(wm);
+        mr.remapMixinClass(
+                wrapCn,
+                List.of("net/minecraft/world/entity/LivingEntity"),
+                Map.of(),
+                rr.keysByMixinInternal().get("com/example/WrapOpMixin"),
+                true
+        );
+        if (!spacedTarget.equals(atAnn.values.get(3))) {
+            throw new AssertionError("Expected refmapped spaced @At(target) preserved, got: " + atAnn.values.get(3));
+        }
+        System.out.println("  [4c] Whitespace targets and refmap key lookup verified cleanly: " + r1);
     }
 
     private static void verify4dForgeLambda(Path tmp, Path cacheDir) throws IOException {

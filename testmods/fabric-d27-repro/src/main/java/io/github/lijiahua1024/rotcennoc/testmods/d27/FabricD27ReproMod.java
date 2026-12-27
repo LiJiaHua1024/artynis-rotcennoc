@@ -5,6 +5,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.object.builder.v1.entity.FabricDefaultAttributeRegistry;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -135,6 +136,13 @@ public final class FabricD27ReproMod implements ModInitializer {
             mob.moveTo(0.5D, 80.0D, 0.5D, 0.0F, 0.0F);
             spawnAdded = overworld.addFreshEntity(mob);
             spawnedMob = mob;
+            // Verify BlockState#getAppearance & Block#getAppearance work without IncompatibleClassChangeError
+            // when both Forge IForgeBlockState/IForgeBlock and Fabric API FabricBlockState/FabricBlock are present.
+            BlockState stone = Blocks.STONE.defaultBlockState();
+            BlockState appeared = stone.getAppearance(overworld, BlockPos.ZERO, Direction.UP, stone, BlockPos.ZERO);
+            if (appeared != stone) {
+                fail("BlockState.getAppearance returned unexpected state: " + appeared);
+            }
             LOGGER.info("[D27-REPRO] Spawned repro mob uuid={} added={} alive={}",
                     mob.getUUID(), spawnAdded, mob.isAlive());
             if (!spawnAdded) {
