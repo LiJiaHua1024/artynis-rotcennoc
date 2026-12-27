@@ -543,6 +543,31 @@ def probe_followup() -> None:
                     if fb_classes:
                         ml_out.append("==================== Moonlight FireBlockMixin javap -v -p ====================")
                         ml_out.append(run_javap([ml_jar], fb_classes, ["-v", "-p"]))
+                    net_classes = [
+                        n[:-6].replace("/", ".")
+                        for n in sorted(zf.namelist())
+                        if n.endswith(".class") and (
+                            "ModMessages" in n
+                            or "core/network/" in n
+                            or "platform/network/forge/" in n
+                            or "LocalPlayer" in zf.read(n).decode("latin1", errors="ignore")
+                        )
+                    ]
+                    ml_out.append(f"==================== Moonlight network/LocalPlayer classes ({len(net_classes)}) ====================")
+                    for nc in net_classes:
+                        ml_out.append(f"  - {nc}")
+                    target_net = [
+                        c for c in net_classes
+                        if "ModMessages" in c or "ForgeChannelHandler" in c or "ClientBound" in c
+                    ][:20]
+                    if target_net:
+                        ml_out.append("==================== javap -c -p -v (ModMessages & network) ====================")
+                        ml_out.append(run_javap([ml_jar], [c for c in net_classes if "ModMessages" in c], ["-c", "-p", "-v"]))
+                        ml_out.append(run_javap([ml_jar], [c for c in target_net if "ModMessages" not in c], ["-c", "-p"]))
+        fmlloader_jars = sorted(FORGE_LIBS.rglob("fmlloader-*.jar"))
+        if fmlloader_jars:
+            ml_out.append("==================== fmlloader RuntimeDistCleaner ====================")
+            ml_out.append(run_javap(fmlloader_jars, ["net.minecraftforge.fml.loading.RuntimeDistCleaner"], ["-p", "-c"]))
     except Exception as exc:
         ml_out.append(f"ERROR fetching moonlight: {exc!r}")
     (OUT / "followup_moonlight_fireblock.txt").write_text("\n".join(ml_out), encoding="utf-8")
