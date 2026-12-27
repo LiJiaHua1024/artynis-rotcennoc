@@ -354,7 +354,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         }
     }
 
-    static FailureClassification classifyFromMixinClassNode(
+    public static FailureClassification classifyFromMixinClassNode(
             String targetClassName,
             ClassNode mixinCn,
             String callbackName,
