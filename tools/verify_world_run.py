@@ -55,11 +55,40 @@ EXCEPTION_LINE_RE = re.compile(r"^(?:Caused by: )?[a-zA-Z0-9_$.]+(?:Exception|Er
 # Normalized patterns for variable runtime tokens (applied identically to baseline & Fabric+Forge)
 UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 HEX32_RE = re.compile(r"\b[0-9a-fA-F]{32}\b")
-WORKER_RE = re.compile(r"\b(Worker-Main|IO-Worker|ForkJoinPool\.commonPool-worker|Netty Epoll Server IO #|Netty Server IO #|Netty Local Client IO #|Netty Local Server IO #)-?\d+")
+WORKER_RE = re.compile(r"\b(Worker-Main|IO-Worker|ForkJoinPool\.commonPool-worker|modloading-worker|Netty Epoll Server IO #|Netty Server IO #|Netty Local Client IO #|Netty Local Server IO #)-?\d+")
 OVERLOAD_RE = re.compile(r"Running \d+ms or \d+ ticks behind")
 DURATION_RE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:ms|s)\b")
 MEM_HEX_RE = re.compile(r"@[0-9a-fA-F]{4,12}\b")
 PORT_RE = re.compile(r":\d{4,5}\b")
+
+# Phase 1 only: expected Forge NightConfig first-run config creation WARNs (identical to real Forge 47.4.32).
+# Zero extra WARNs are permitted in Phase 2 (restart on existing world/config directory).
+EXPECTED_PHASE1_WARN_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
+    (
+        "forge_first_run_config_file",
+        re.compile(
+            r"^\[(?:main|Server thread|modloading-worker-N|Render thread)/WARN\]: "
+            r"Configuration file (?:<RUN_DIR>|\.)/(?:config/(?:fml|forge-client)\.toml|"
+            r"(?:saves/)?artynis_test_world/serverconfig/forge-server\.toml) is not correct\. Correcting$"
+        ),
+    ),
+    (
+        "forge_first_run_config_key",
+        re.compile(
+            r"^\[(?:Server thread|modloading-worker-N|Render thread)/WARN\]: "
+            r"Incorrect key (?:client|server)(?:\.[A-Za-z0-9_]+)? was corrected from null to its default, .+\.$"
+        ),
+    ),
+]
+
+
+def classify_extra_warn(phase: int, normalized: str) -> str | None:
+    if phase != 1:
+        return None
+    for cat, pat in EXPECTED_PHASE1_WARN_PATTERNS:
+        if pat.match(normalized):
+            return cat
+    return None
 
 
 def build_driver_jar() -> Path:
@@ -467,6 +496,7 @@ def main() -> None:
     all_runs_passed = True
     total_extra_errors = 0
     total_extra_warns = 0
+    total_unclassified_warns = 0
 
     for side in sides:
         side_res: dict[str, dict] = {}
@@ -503,19 +533,28 @@ def main() -> None:
             side_res[variant] = {"phase1": p1, "phase2": p2}
 
         diffs = {}
-        for p_key in ("phase1", "phase2"):
+        for phase_num, p_key in ((1, "phase1"), (2, "phase2")):
             b = side_res["vanilla_fabric"][p_key]
             f = side_res["fabric_forge"][p_key]
             if b is not None and f is not None:
                 ew = diff_records(b["warns"], f["warns"])
                 ee = diff_records(b["errors"], f["errors"])
+                unclassified_w = []
+                for item in ew:
+                    cat = classify_extra_warn(phase_num, item["normalized"])
+                    item["classification"] = cat
+                    if cat is None:
+                        unclassified_w.append(item)
                 total_extra_warns += sum(x["count"] for x in ew)
+                total_unclassified_warns += sum(x["count"] for x in unclassified_w)
                 total_extra_errors += sum(x["count"] for x in ee)
                 diffs[p_key] = {
                     "baseline_warns": b["warn_count"],
                     "fabric_forge_warns": f["warn_count"],
                     "extra_warn_unique": len(ew),
                     "extra_warn_total": sum(x["count"] for x in ew),
+                    "unclassified_warn_unique": len(unclassified_w),
+                    "unclassified_warn_total": sum(x["count"] for x in unclassified_w),
                     "extra_warns": ew,
                     "baseline_errors": b["error_count"],
                     "fabric_forge_errors": f["error_count"],
@@ -527,13 +566,19 @@ def main() -> None:
                 diffs[p_key] = None
         results[side] = {"runs": side_res, "diffs": diffs}
 
-    passed = all_runs_passed and total_extra_errors == 0 and (not args.strict_warns or total_extra_warns == 0)
+    passed = (
+        all_runs_passed
+        and total_extra_errors == 0
+        and total_unclassified_warns == 0
+        and (not args.strict_warns or total_extra_warns == 0)
+    )
     report = {
         "passed": passed,
         "all_runs_passed": all_runs_passed,
         "phase1_ticks": args.phase1_ticks,
         "phase2_ticks": args.phase2_ticks,
         "total_extra_warn_lines": total_extra_warns,
+        "total_unclassified_warn_lines": total_unclassified_warns,
         "total_extra_error_lines": total_extra_errors,
         "sides": results,
     }
@@ -546,7 +591,8 @@ def main() -> None:
     lines = [
         "=== CRITERION 3 WORLD RUN + RESTART + WARN/ERROR DIFF REPORT ===",
         f"passed={passed} all_runs_passed={all_runs_passed} "
-        f"extra_warn_lines={total_extra_warns} extra_error_lines={total_extra_errors}",
+        f"extra_warn_lines={total_extra_warns} unclassified_warn_lines={total_unclassified_warns} "
+        f"extra_error_lines={total_extra_errors}",
     ]
     for side, sdata in results.items():
         lines.append(f"\n[{side.upper()}]")
@@ -570,14 +616,16 @@ def main() -> None:
                 continue
             lines.append(
                 f"  DIFF {p_key}: warns base={df['baseline_warns']} ff={df['fabric_forge_warns']} "
-                f"EXTRA={df['extra_warn_total']} ({df['extra_warn_unique']} unique) | "
+                f"EXTRA={df['extra_warn_total']} ({df['extra_warn_unique']} unique, "
+                f"unclassified={df['unclassified_warn_total']}) | "
                 f"errors base={df['baseline_errors']} ff={df['fabric_forge_errors']} "
                 f"EXTRA={df['extra_error_total']} ({df['extra_error_unique']} unique)"
             )
             for item in df["extra_errors"]:
                 lines.append(f"    [EXTRA ERROR x{item['count']}] {item['normalized']}")
             for item in df["extra_warns"]:
-                lines.append(f"    [EXTRA WARN  x{item['count']}] {item['normalized']}")
+                cat = item.get("classification") or "UNCLASSIFIED"
+                lines.append(f"    [EXTRA WARN/{cat} x{item['count']}] {item['normalized']}")
 
     text_out = "\n".join(lines) + "\n"
     out_txt.write_text(text_out, encoding="utf-8")

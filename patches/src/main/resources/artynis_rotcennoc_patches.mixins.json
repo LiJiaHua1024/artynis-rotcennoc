@@ -11,7 +11,8 @@
   ],
   "client": [
     "BuiltInRegistriesAccessor",
-    "MinecraftMixin"
+    "MinecraftMixin",
+    "ScreenEffectRendererMixin"
   ],
   "server": [
     "MainMixin",
