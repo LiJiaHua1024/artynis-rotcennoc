@@ -2,9 +2,9 @@
 
 在 Fabric 1.20.1 上运行 Forge 1.20.1 模组的兼容层，方向与 Sinytra Connector 相反。
 
-**目前不能使用。** 项目处于早期开发，还不能加载任何 Forge 模组，也没有可下载的版本。
+**目前不能使用。** 项目处于早期开发。Forge 已能在 Fabric 上启动并进入世界，但还不能加载 Forge 模组，也没有可下载的版本。
 
-*A compatibility layer for running Forge 1.20.1 mods on Fabric 1.20.1. Early development: it cannot load any Forge mod yet.*
+*A compatibility layer for running Forge 1.20.1 mods on Fabric 1.20.1. Early development: Forge itself starts on Fabric, but no Forge mod can be loaded yet.*
 
 ## 做法
 
@@ -18,8 +18,8 @@
 | 阶段 | 状态 |
 |---|---|
 | 0 试路 | 完成 |
-| 1 微内核 | 进行中，共 8 段，第 1 段（补丁引擎）完成 |
-| 2 验证器 | 服务端完成，客户端未开始 |
+| 1 微内核 | 进行中，共 8 段，前 2 段完成 |
+| 2 验证器 | 服务端完成，客户端进行中 |
 | 3 拆题 | 未开始 |
 | 4 实现冲突方法，为改动写测试 | 未开始 |
 | 5 真实模组测试 | 未开始 |
