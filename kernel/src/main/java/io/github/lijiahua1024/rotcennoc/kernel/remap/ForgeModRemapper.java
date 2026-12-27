@@ -10,6 +10,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
+import net.minecraftforge.api.distmarker.Dist;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
@@ -68,7 +69,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v6-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v7-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -194,14 +195,39 @@ public final class ForgeModRemapper {
             ClassLoader hierarchyLoader,
             SyntheticLambdaResolver lambdaResolver
     ) throws IOException {
+        return remapJar(
+                srcJar, srcSha256, declaredMixinConfigs, contextDigest, mapper, remapper,
+                fml, sharedSuperMap, sharedMetas, modClassAts, hierarchyLoader, lambdaResolver, null
+        );
+    }
+
+    public static RemapSummary remapJar(
+            Path srcJar,
+            String srcSha256,
+            List<String> declaredMixinConfigs,
+            String contextDigest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            FmlBytecodeTransforms fml,
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
+            ClassLoader hierarchyLoader,
+            SyntheticLambdaResolver lambdaResolver,
+            Dist targetDist
+    ) throws IOException {
         Path outDir = KernelConfig.remappedCacheDir().resolve("mods");
         Files.createDirectories(outDir);
 
         String safeName = srcJar.getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
         String hashPrefix = srcSha256.substring(0, Math.min(16, srcSha256.length()));
-        Path outJar = outDir.resolve(hashPrefix + "-" + safeName);
-        Path stampFile = outDir.resolve(hashPrefix + "-" + safeName + ".stamp");
-        String expectedStamp = kernelFingerprint() + "|" + srcSha256 + "|" + (contextDigest != null ? contextDigest : "");
+        String distTag = targetDist != null ? (targetDist.name().toLowerCase(Locale.ROOT) + "-") : "";
+        Path outJar = outDir.resolve(hashPrefix + "-" + distTag + safeName);
+        Path stampFile = outDir.resolve(hashPrefix + "-" + distTag + safeName + ".stamp");
+        String expectedStamp = kernelFingerprint()
+                + "|" + srcSha256
+                + "|" + (targetDist != null ? targetDist.name() : "ANY")
+                + "|" + (contextDigest != null ? contextDigest : "");
 
         if (Files.isRegularFile(outJar) && Files.isRegularFile(stampFile)
                 && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
@@ -414,7 +440,7 @@ public final class ForgeModRemapper {
 
         // Pass 4: apply D17 FML/EventBus transforms on mod classes and write jar atomically
         SafeClassWriter.MetaSource metaSource = SafeClassWriter.fromMetaMapAndClassLoader(localMetas, hierarchyLoader);
-        int capTokens = 0, objHolders = 0, eventAts = 0, eventSubs = 0, extEnums = 0;
+        int capTokens = 0, objHolders = 0, eventAts = 0, eventSubs = 0, extEnums = 0, distCleaned = 0;
 
         Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
@@ -424,6 +450,9 @@ public final class ForgeModRemapper {
                 boolean needsMaxs = entry.needsComputeMaxs();
 
                 if (!entry.isMixin() && !"module-info".equals(cn.name)) {
+                    if (targetDist != null && fml.applyRuntimeDistCleaner(cn, targetDist)) {
+                        distCleaned++;
+                    }
                     if (fml.applyCapabilityTokenSubclass(cn)) {
                         capTokens++;
                         needsFrames = true;
@@ -468,9 +497,9 @@ public final class ForgeModRemapper {
 
         Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
         Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
-        LOGGER.info("Remapped mod jar {} ({} classes, {} strings, {} reflCalls, {} refmaps, {} mixins, D17: cap={} oh={} eat={} esub={} enum={}) in {}ms -> {}",
+        LOGGER.info("Remapped mod jar {} ({} classes, {} strings, {} reflCalls, {} refmaps, {} mixins, D17: dist={} cap={} oh={} eat={} esub={} enum={}) in {}ms -> {}",
                 srcJar.getFileName(), remappedEntries.size(), totalRemappedStrings, totalReflectionRewrites,
-                remappedRefmaps, totalMixinClasses, capTokens, objHolders, eventAts, eventSubs, extEnums,
+                remappedRefmaps, totalMixinClasses, distCleaned, capTokens, objHolders, eventAts, eventSubs, extEnums,
                 System.currentTimeMillis() - t0, outJar.getFileName());
 
         return new RemapSummary(

@@ -8,6 +8,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
+import net.minecraftforge.api.distmarker.Dist;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
@@ -645,6 +646,84 @@ class KernelModLoadingUnitTests {
                         List.of()
                 )
         );
+    }
+
+    @Test
+    void testRuntimeDistCleanerStripsClientOnlyMethodsOnDedicatedServer(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        // Common packet class with an @OnlyIn(Dist.CLIENT) handler method
+        ClassWriter pktCw = new ClassWriter(0);
+        pktCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/CommonPacket", null, "java/lang/Object", null);
+        MethodVisitor h = pktCw.visitMethod(Opcodes.ACC_PUBLIC, "handle", "()V", null, null);
+        h.visitCode();
+        h.visitMethodInsn(Opcodes.INVOKESTATIC, "com/example/CommonPacket", "handleClient", "()V", false);
+        h.visitInsn(Opcodes.RETURN);
+        h.visitMaxs(0, 1);
+        h.visitEnd();
+        MethodVisitor hc = pktCw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "handleClient", "()V", null, null);
+        AnnotationVisitor onlyInClient = hc.visitAnnotation("Lnet/minecraftforge/api/distmarker/OnlyIn;", true);
+        onlyInClient.visitEnum("value", "Lnet/minecraftforge/api/distmarker/Dist;", "CLIENT");
+        onlyInClient.visitEnd();
+        hc.visitCode();
+        hc.visitInsn(Opcodes.RETURN);
+        hc.visitMaxs(0, 0);
+        hc.visitEnd();
+        pktCw.visitEnd();
+
+        // Class-level @OnlyIn(Dist.CLIENT) helper class must not abort jar remapping on DEDICATED_SERVER
+        ClassWriter cliCw = new ClassWriter(0);
+        cliCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/ClientOnlyScreen", null, "java/lang/Object", null);
+        AnnotationVisitor clsOnlyIn = cliCw.visitAnnotation("Lnet/minecraftforge/api/distmarker/OnlyIn;", true);
+        clsOnlyIn.visitEnum("value", "Lnet/minecraftforge/api/distmarker/Dist;", "CLIENT");
+        clsOnlyIn.visitEnd();
+        cliCw.visitEnd();
+
+        Path srcJar = tempDir.resolve("dist-sample.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(srcJar))) {
+            zos.putNextEntry(new ZipEntry("com/example/CommonPacket.class"));
+            zos.write(pktCw.toByteArray());
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/example/ClientOnlyScreen.class"));
+            zos.write(cliCw.toByteArray());
+            zos.closeEntry();
+        }
+
+        String prevRemappedDir = System.getProperty("artynis.remapped.dir");
+        System.setProperty("artynis.remapped.dir", tempDir.resolve("remapped").toString());
+        try {
+            ForgeModRemapper.RemapSummary srvSum = ForgeModRemapper.remapJar(
+                    srcJar, "abcdef0123456789abcdef0123456789", List.of(), "dist-repro",
+                    mapper, remapper, new FmlBytecodeTransforms(),
+                    Map.of(), Map.of(), Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader(), null, Dist.DEDICATED_SERVER
+            );
+            try (ZipFile zf = new ZipFile(srvSum.remappedJarPath().toFile())) {
+                assertNotNull(zf.getEntry("com/example/ClientOnlyScreen.class"));
+                ClassNode srvPkt = new ClassNode();
+                new ClassReader(zf.getInputStream(zf.getEntry("com/example/CommonPacket.class"))).accept(srvPkt, 0);
+                assertTrue(srvPkt.methods.stream().anyMatch(m -> "handle".equals(m.name)));
+                assertFalse(srvPkt.methods.stream().anyMatch(m -> "handleClient".equals(m.name)),
+                        "@OnlyIn(Dist.CLIENT) method must be stripped on DEDICATED_SERVER");
+            }
+
+            ForgeModRemapper.RemapSummary cliSum = ForgeModRemapper.remapJar(
+                    srcJar, "abcdef0123456789abcdef0123456789", List.of(), "dist-repro",
+                    mapper, remapper, new FmlBytecodeTransforms(),
+                    Map.of(), Map.of(), Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader(), null, Dist.CLIENT
+            );
+            try (ZipFile zf = new ZipFile(cliSum.remappedJarPath().toFile())) {
+                ClassNode cliPkt = new ClassNode();
+                new ClassReader(zf.getInputStream(zf.getEntry("com/example/CommonPacket.class"))).accept(cliPkt, 0);
+                assertTrue(cliPkt.methods.stream().anyMatch(m -> "handleClient".equals(m.name)),
+                        "@OnlyIn(Dist.CLIENT) method must be preserved on CLIENT");
+            }
+        } finally {
+            if (prevRemappedDir == null) System.clearProperty("artynis.remapped.dir");
+            else System.setProperty("artynis.remapped.dir", prevRemappedDir);
+        }
     }
 
     private static byte[] buildDummyClassReferencing(String internalName, String fieldTypeInternal) {

@@ -281,7 +281,7 @@ public final class ArtynisPatchInstaller {
                 pendingExternalMixinConfigs = List.of();
                 pendingExternalMixinConnectors = List.of();
             } else {
-                String contextDigest = computeExternalContextDigest(discovery, extraAtsByInterClass);
+                String contextDigest = computeExternalContextDigest(earlyEnv.dist(), discovery, extraAtsByInterClass);
                 Map<String, String> sharedSuperMap = new HashMap<>();
                 Map<String, SafeClassWriter.Meta> sharedMetas = new HashMap<>();
                 ForgeModRemapper.collectSuperMapFromJar(prepared.remappedForgeUniversal(), null, sharedSuperMap, sharedMetas);
@@ -320,7 +320,7 @@ public final class ArtynisPatchInstaller {
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             lib.originalJarPath(), lib.jarSha256(), lib.mixinConfigs(), contextDigest,
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
-                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver
+                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
@@ -341,7 +341,7 @@ public final class ArtynisPatchInstaller {
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             mod.originalJarPath(), mod.jarSha256(), mod.mixinConfigs(), contextDigest,
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
-                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver
+                            extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
@@ -457,10 +457,12 @@ public final class ArtynisPatchInstaller {
     }
 
     private static String computeExternalContextDigest(
+            net.minecraftforge.api.distmarker.Dist dist,
             ForgeModDiscoverer.DiscoveryResult discovery,
             Map<String, List<PatchManifest.AccessTransformerEntry>> extraAts
     ) {
         StringBuilder sb = new StringBuilder();
+        sb.append("dist=").append(dist != null ? dist.name() : "ANY").append(';');
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }
