@@ -411,7 +411,8 @@ public final class WorldRunDriverMod implements ModInitializer, ClientModInitial
                         return null;
                     }
             );
-            Method register = eventObj.getClass().getMethod("register", Object.class);
+            Class<?> eventApiClass = Class.forName("net.fabricmc.fabric.api.event.Event", true, cl);
+            Method register = eventApiClass.getMethod("register", Object.class);
             register.invoke(eventObj, proxy);
         } catch (Throwable t) {
             throw new RuntimeException("Failed to register Fabric event " + holderClassName + "." + eventFieldName, t);

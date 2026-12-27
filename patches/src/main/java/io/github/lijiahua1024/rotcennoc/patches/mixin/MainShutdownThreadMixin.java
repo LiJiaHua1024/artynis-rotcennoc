@@ -2,7 +2,9 @@ package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
+import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -17,6 +19,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(targets = "net.minecraft.server.Main$1")
 public abstract class MainShutdownThreadMixin {
+    @Mutable
+    @Final
     @Shadow(remap = false)
     private MinecraftServer val$dedicatedserver;
 

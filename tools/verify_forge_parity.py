@@ -498,9 +498,17 @@ def format_event(ev: dict) -> str:
     return f"{cls}[{detail}]" if detail else cls
 
 
+ASYNC_NON_DETERMINISTIC_EVENTS = {
+    # Fired asynchronously by NightConfig's FileWatcher background thread after first-run config write
+    "net.minecraftforge.fml.event.config.ModConfigEvent$Reloading",
+}
+
+
 def compare_event_sequences(real_events: list[dict], ff_events: list[dict]) -> dict:
-    real_seq = [format_event(e) for e in real_events]
-    ff_seq = [format_event(e) for e in ff_events]
+    real_async = [format_event(e) for e in real_events if e["event_class"] in ASYNC_NON_DETERMINISTIC_EVENTS]
+    ff_async = [format_event(e) for e in ff_events if e["event_class"] in ASYNC_NON_DETERMINISTIC_EVENTS]
+    real_seq = [format_event(e) for e in real_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
+    ff_seq = [format_event(e) for e in ff_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
     exact_match = real_seq == ff_seq
 
     first_mismatch = None
@@ -523,6 +531,7 @@ def compare_event_sequences(real_events: list[dict], ff_events: list[dict]) -> d
         "extra_in_fabric_forge": sorted(ff_set - real_set),
         "real_forge_sequence": real_seq,
         "fabric_forge_sequence": ff_seq,
+        "excluded_async_events": {"real_forge": real_async, "fabric_forge": ff_async},
     }
 
 
@@ -674,28 +683,38 @@ def main() -> None:
     all_passed = True
 
     for side in sides:
-        if side == "server":
-            rf = run_real_forge_server(runtime_jar, agent_jar, srg_props, args.max_threads, args.timeout)
-        else:
-            rf = run_real_forge_client(runtime_jar, agent_jar, srg_props, args.max_threads, args.timeout)
-        ff = run_fabric_variant(
-            variant="fabric_forge",
-            side=side,
-            runtime_jar=runtime_jar,
-            agent_jar=agent_jar,
-            inter_props=inter_props,
-            max_threads=args.max_threads,
-            timeout_s=args.timeout,
-        )
-        vf = run_fabric_variant(
-            variant="vanilla_fabric",
-            side=side,
-            runtime_jar=runtime_jar,
-            agent_jar=agent_jar,
-            inter_props=inter_props,
-            max_threads=args.max_threads,
-            timeout_s=args.timeout,
-        )
+        try:
+            if side == "server":
+                rf = run_real_forge_server(runtime_jar, agent_jar, srg_props, args.max_threads, args.timeout)
+            else:
+                rf = run_real_forge_client(runtime_jar, agent_jar, srg_props, args.max_threads, args.timeout)
+            ff = run_fabric_variant(
+                variant="fabric_forge",
+                side=side,
+                runtime_jar=runtime_jar,
+                agent_jar=agent_jar,
+                inter_props=inter_props,
+                max_threads=args.max_threads,
+                timeout_s=args.timeout,
+            )
+            vf = run_fabric_variant(
+                variant="vanilla_fabric",
+                side=side,
+                runtime_jar=runtime_jar,
+                agent_jar=agent_jar,
+                inter_props=inter_props,
+                max_threads=args.max_threads,
+                timeout_s=args.timeout,
+            )
+        except Exception as exc:
+            all_passed = False
+            side_reports[side] = {
+                "passed": False,
+                "error": str(exc),
+                "probe_errors": {},
+            }
+            print(f"[ERROR] {side} parity run aborted: {exc}", flush=True)
+            continue
 
         mod_bus_cmp = compare_event_sequences(rf.get("mod_bus_events", []), ff.get("mod_bus_events", []))
         forge_lc_cmp = compare_event_sequences(rf.get("forge_lifecycle_events", []), ff.get("forge_lifecycle_events", []))
@@ -759,6 +778,9 @@ def main() -> None:
     lines = [f"=== CRITERION 4 FORGE PARITY REPORT (passed={all_passed}) ==="]
     for side, srep in side_reports.items():
         lines.append(f"\n[{side.upper()}] passed={srep['passed']}")
+        if "error" in srep:
+            lines.append(f"  ! run error: {srep['error']}")
+            continue
         for src, errs in srep["probe_errors"].items():
             if errs:
                 lines.append(f"  ! probe_errors[{src}]: {errs[:10]}")
