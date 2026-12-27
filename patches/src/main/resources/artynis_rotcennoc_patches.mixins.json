@@ -6,6 +6,7 @@
   "mixins": [
     "BootstrapMixin",
     "BuiltInRegistriesMixin",
+    "FluidMixin",
     "LootDataTypeMixin",
     "LootTableMixin"
   ],

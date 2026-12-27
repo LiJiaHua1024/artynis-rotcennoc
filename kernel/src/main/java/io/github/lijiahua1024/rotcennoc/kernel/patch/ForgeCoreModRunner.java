@@ -50,23 +50,18 @@ public final class ForgeCoreModRunner implements Closeable {
 
     public record LoadedCoreModFile(String id, String scriptPath, List<LoadedTransformer> transformers) {}
 
-    private final ZipFile universalZip;
+    public record CoreModSource(String modId, Path jarPath) {}
+
+    private final List<ZipFile> openZips = new ArrayList<>();
     private final List<LoadedCoreModFile> coreModFiles = new ArrayList<>();
     private final Map<String, List<LoadedTransformer>> transformersByMojClass = new LinkedHashMap<>();
 
-    @SuppressWarnings("unchecked")
     public ForgeCoreModRunner(Path forgeUniversalJar) throws IOException {
-        this.universalZip = new ZipFile(forgeUniversalJar.toFile());
-        ZipEntry indexEntry = universalZip.getEntry("META-INF/coremods.json");
-        if (indexEntry == null) {
-            throw new IOException("Missing META-INF/coremods.json in " + forgeUniversalJar);
-        }
-        String indexText;
-        try (InputStream is = universalZip.getInputStream(indexEntry)) {
-            indexText = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-        }
-        JsonObject indexObj = JsonParser.parseString(indexText).getAsJsonObject();
+        this(List.of(new CoreModSource("forge", forgeUniversalJar)));
+    }
 
+    @SuppressWarnings("unchecked")
+    public ForgeCoreModRunner(List<CoreModSource> sources) throws IOException {
         try {
             Constructor<CoreMod> ctor = CoreMod.class.getDeclaredConstructor(ICoreModFile.class, ScriptEngine.class);
             ctor.setAccessible(true);
@@ -78,79 +73,100 @@ public final class ForgeCoreModRunner implements Closeable {
             NashornScriptEngineFactory factory = new NashornScriptEngineFactory();
             ClassLoader appLoader = ForgeCoreModRunner.class.getClassLoader();
 
-            for (Map.Entry<String, JsonElement> entry : indexObj.entrySet()) {
-                String cmId = entry.getKey();
-                String scriptPath = entry.getValue().getAsString();
-                ScriptEngine engine = factory.getScriptEngine(new String[]{"--language=es6"}, appLoader);
-                ICoreModFile cmFile = new ZipCoreModFile(universalZip, scriptPath, "forge");
-
-                CoreMod coreMod = ctor.newInstance(cmFile, engine);
-                initMethod.invoke(coreMod);
-                if (coreMod.hasError()) {
-                    throw new IllegalStateException("Failed to initialize Forge coremod " + cmId + " (" + scriptPath + ")", coreMod.getError());
+            for (CoreModSource src : sources) {
+                ZipFile zf = new ZipFile(src.jarPath().toFile());
+                openZips.add(zf);
+                ZipEntry indexEntry = zf.getEntry("META-INF/coremods.json");
+                if (indexEntry == null) {
+                    if ("forge".equals(src.modId())) {
+                        throw new IOException("Missing META-INF/coremods.json in " + src.jarPath());
+                    }
+                    continue;
                 }
+                String indexText;
+                try (InputStream is = zf.getInputStream(indexEntry)) {
+                    indexText = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                }
+                JsonObject indexObj = JsonParser.parseString(indexText).getAsJsonObject();
 
-                Map<String, ? extends Bindings> jsMap = (Map<String, ? extends Bindings>) jsField.get(coreMod);
-                List<LoadedTransformer> loadedForFile = new ArrayList<>();
-                if (jsMap != null) {
-                    for (Map.Entry<String, ? extends Bindings> te : jsMap.entrySet()) {
-                        String tName = te.getKey();
-                        Bindings tBindings = te.getValue();
-                        Map<?, ?> targetMap = (Map<?, ?>) tBindings.get("target");
-                        Object fnObj = tBindings.get("transformer");
-                        if (!(fnObj instanceof JSObject fn)) {
-                            throw new IllegalStateException("Coremod " + cmId + ":" + tName + " transformer is not a JSObject");
-                        }
-                        String targetType = String.valueOf(targetMap.get("type"));
-                        Set<String> mojClasses = new LinkedHashSet<>();
-                        String mName = null;
-                        String mDesc = null;
-                        String fName = null;
+                for (Map.Entry<String, JsonElement> entry : indexObj.entrySet()) {
+                    String cmId = src.modId() + ":" + entry.getKey();
+                    String scriptPath = entry.getValue().getAsString();
+                    ScriptEngine engine = factory.getScriptEngine(new String[]{"--language=es6"}, appLoader);
+                    ICoreModFile cmFile = new ZipCoreModFile(zf, scriptPath, src.modId());
 
-                        if ("CLASS".equals(targetType)) {
-                            if (targetMap.containsKey("names")) {
-                                JSObject namesFn = (JSObject) targetMap.get("names");
-                                Object res = namesFn.call(null, targetMap);
-                                if (res instanceof Map<?, ?> resMap) {
-                                    for (Object v : resMap.values()) {
-                                        mojClasses.add(String.valueOf(v).replace('.', '/'));
-                                    }
-                                } else if (res instanceof Collection<?> col) {
-                                    for (Object v : col) {
-                                        mojClasses.add(String.valueOf(v).replace('.', '/'));
-                                    }
-                                }
-                            } else if (targetMap.containsKey("name")) {
-                                mojClasses.add(String.valueOf(targetMap.get("name")).replace('.', '/'));
+                    CoreMod coreMod = ctor.newInstance(cmFile, engine);
+                    initMethod.invoke(coreMod);
+                    if (coreMod.hasError()) {
+                        throw new IllegalStateException("Failed to initialize coremod " + cmId + " (" + scriptPath + ")", coreMod.getError());
+                    }
+
+                    Map<String, ? extends Bindings> jsMap = (Map<String, ? extends Bindings>) jsField.get(coreMod);
+                    List<LoadedTransformer> loadedForFile = new ArrayList<>();
+                    if (jsMap != null) {
+                        for (Map.Entry<String, ? extends Bindings> te : jsMap.entrySet()) {
+                            String tName = te.getKey();
+                            Bindings tBindings = te.getValue();
+                            Map<?, ?> targetMap = (Map<?, ?>) tBindings.get("target");
+                            Object fnObj = tBindings.get("transformer");
+                            if (!(fnObj instanceof JSObject fn)) {
+                                throw new IllegalStateException("Coremod " + cmId + ":" + tName + " transformer is not a JSObject");
                             }
-                        } else if ("METHOD".equals(targetType)) {
-                            mojClasses.add(String.valueOf(targetMap.get("class")).replace('.', '/'));
-                            mName = ASMAPI.mapMethod(String.valueOf(targetMap.get("methodName")));
-                            mDesc = String.valueOf(targetMap.get("methodDesc"));
-                        } else if ("FIELD".equals(targetType)) {
-                            mojClasses.add(String.valueOf(targetMap.get("class")).replace('.', '/'));
-                            fName = ASMAPI.mapField(String.valueOf(targetMap.get("fieldName")));
-                        } else {
-                            throw new IllegalStateException("Unsupported coremod target type: " + targetType);
-                        }
+                            String targetType = String.valueOf(targetMap.get("type"));
+                            Set<String> mojClasses = new LinkedHashSet<>();
+                            String mName = null;
+                            String mDesc = null;
+                            String fName = null;
 
-                        LoadedTransformer lt = new LoadedTransformer(
-                                cmId, scriptPath, tName, targetType,
-                                Collections.unmodifiableSet(mojClasses),
-                                mName, mDesc, fName, coreMod, fn
-                        );
-                        loadedForFile.add(lt);
-                        for (String cls : mojClasses) {
-                            transformersByMojClass.computeIfAbsent(cls, k -> new ArrayList<>()).add(lt);
+                            if ("CLASS".equals(targetType)) {
+                                if (targetMap.containsKey("names")) {
+                                    JSObject namesFn = (JSObject) targetMap.get("names");
+                                    Object res = namesFn.call(null, targetMap);
+                                    if (res instanceof Map<?, ?> resMap) {
+                                        for (Object v : resMap.values()) {
+                                            mojClasses.add(String.valueOf(v).replace('.', '/'));
+                                        }
+                                    } else if (res instanceof Collection<?> col) {
+                                        for (Object v : col) {
+                                            mojClasses.add(String.valueOf(v).replace('.', '/'));
+                                        }
+                                    }
+                                } else if (targetMap.containsKey("name")) {
+                                    mojClasses.add(String.valueOf(targetMap.get("name")).replace('.', '/'));
+                                }
+                            } else if ("METHOD".equals(targetType)) {
+                                mojClasses.add(String.valueOf(targetMap.get("class")).replace('.', '/'));
+                                mName = ASMAPI.mapMethod(String.valueOf(targetMap.get("methodName")));
+                                mDesc = String.valueOf(targetMap.get("methodDesc"));
+                            } else if ("FIELD".equals(targetType)) {
+                                mojClasses.add(String.valueOf(targetMap.get("class")).replace('.', '/'));
+                                fName = ASMAPI.mapField(String.valueOf(targetMap.get("fieldName")));
+                            } else {
+                                throw new IllegalStateException("Unsupported coremod target type: " + targetType);
+                            }
+
+                            LoadedTransformer lt = new LoadedTransformer(
+                                    cmId, scriptPath, tName, targetType,
+                                    Collections.unmodifiableSet(mojClasses),
+                                    mName, mDesc, fName, coreMod, fn
+                            );
+                            loadedForFile.add(lt);
+                            for (String cls : mojClasses) {
+                                transformersByMojClass.computeIfAbsent(cls, k -> new ArrayList<>()).add(lt);
+                            }
                         }
                     }
+                    coreModFiles.add(new LoadedCoreModFile(cmId, scriptPath, Collections.unmodifiableList(loadedForFile)));
                 }
-                coreModFiles.add(new LoadedCoreModFile(cmId, scriptPath, Collections.unmodifiableList(loadedForFile)));
             }
-            LOGGER.info("Loaded {} Forge coremod scripts targeting {} unique SRG classes",
-                    coreModFiles.size(), transformersByMojClass.size());
+            LOGGER.info("Loaded {} coremod script(s) from {} source(s) targeting {} unique SRG classes",
+                    coreModFiles.size(), sources.size(), transformersByMojClass.size());
         } catch (ReflectiveOperationException e) {
+            close();
             throw new IllegalStateException("Failed to initialize ForgeCoreModRunner via Forge CoreMod API", e);
+        } catch (IOException | RuntimeException e) {
+            close();
+            throw e;
         }
     }
 
@@ -171,10 +187,26 @@ public final class ForgeCoreModRunner implements Closeable {
      * Returns the list of transformers that ran on this class.
      */
     public List<LoadedTransformer> transformSrgClass(ClassNode srgClassNode) {
+        return transformSrgClass(srgClassNode, Collections.emptySet());
+    }
+
+    /**
+     * Runs matching Forge JS coremods against the given SRG ClassNode in-place, optionally skipping
+     * external (non-Forge) METHOD transformers whose target SRG method signature is in
+     * {@code skipExternalMethodSigs} (used on unpatched vanilla bytecode when Forge's manifest
+     * already supplies that method from the real Forge ClassNode).
+     */
+    public List<LoadedTransformer> transformSrgClass(ClassNode srgClassNode, Set<String> skipExternalMethodSigs) {
         List<LoadedTransformer> list = transformersByMojClass.get(srgClassNode.name);
         if (list == null || list.isEmpty()) return List.of();
         List<LoadedTransformer> ran = new ArrayList<>();
         for (LoadedTransformer lt : list) {
+            boolean isExternal = !lt.coreModId().startsWith("forge:");
+            if (isExternal && "METHOD".equals(lt.targetType())
+                    && skipExternalMethodSigs != null
+                    && skipExternalMethodSigs.contains(lt.targetMethodName() + lt.targetMethodDesc())) {
+                continue;
+            }
             CoreModTracker.setCoreMod(lt.ownerCoreMod());
             try {
                 if ("CLASS".equals(lt.targetType())) {
@@ -204,7 +236,16 @@ public final class ForgeCoreModRunner implements Closeable {
 
     @Override
     public void close() throws IOException {
-        universalZip.close();
+        IOException firstErr = null;
+        for (ZipFile zf : openZips) {
+            try {
+                zf.close();
+            } catch (IOException e) {
+                if (firstErr == null) firstErr = e;
+            }
+        }
+        openZips.clear();
+        if (firstErr != null) throw firstErr;
     }
 
     private static final class ZipCoreModFile implements ICoreModFile {

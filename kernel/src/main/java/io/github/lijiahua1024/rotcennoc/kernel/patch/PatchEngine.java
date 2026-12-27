@@ -34,21 +34,38 @@ public final class PatchEngine {
     private final SrgToIntermediaryMapper mapper;
     private final Remapper remapper;
     private final FmlBytecodeTransforms fmlTransforms;
+    private final Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass;
+    private final List<ForgeCoreModRunner.CoreModSource> extraCoreModSources;
     private final Map<String, ClassNode> remappedForgeClasses = new HashMap<>();
     private final Map<String, Map<String, MethodNode>> remappedCoreModVanillaMethods = new HashMap<>();
+    private final Map<String, List<FieldNode>> remappedCoreModAddedFields = new HashMap<>();
+    private final Set<String> externalCoreModTargetInterClasses = new HashSet<>();
     private final Set<String> targetInterClasses = new LinkedHashSet<>();
 
     public PatchEngine(PatchManifest manifest, SrgToIntermediaryMapper mapper, Remapper remapper) throws IOException {
+        this(manifest, mapper, remapper, Collections.emptyMap(), List.of());
+    }
+
+    public PatchEngine(
+            PatchManifest manifest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass,
+            List<ForgeCoreModRunner.CoreModSource> extraCoreModSources
+    ) throws IOException {
         this.manifest = manifest;
         this.mapper = mapper;
         this.remapper = remapper;
         this.fmlTransforms = new FmlBytecodeTransforms();
+        this.extraAtsByInterClass = extraAtsByInterClass != null ? extraAtsByInterClass : Collections.emptyMap();
+        this.extraCoreModSources = extraCoreModSources != null ? extraCoreModSources : List.of();
         loadRemappedClassesAndCoreMods();
     }
 
     private void loadRemappedClassesAndCoreMods() throws IOException {
         long t0 = System.currentTimeMillis();
         targetInterClasses.addAll(manifest.allTargetInterClasses());
+        targetInterClasses.addAll(extraAtsByInterClass.keySet());
 
         // Dynamically discover all vanilla ObjectHolderDefinalize target classes via Forge's own plugin (D17)
         int dynamicObjHolders = 0;
@@ -59,11 +76,21 @@ public final class PatchEngine {
             }
         }
 
-        // Load and initialize Forge JS coremods directly from forge-universal.jar::META-INF/coremods.json
-        try (ForgeCoreModRunner coreModRunner = new ForgeCoreModRunner(KernelConfig.forgeUniversalJar())) {
+        // Load and initialize Forge + external mod JS coremods directly from META-INF/coremods.json
+        List<ForgeCoreModRunner.CoreModSource> allCoreModSources = new ArrayList<>();
+        allCoreModSources.add(new ForgeCoreModRunner.CoreModSource("forge", KernelConfig.forgeUniversalJar()));
+        allCoreModSources.addAll(extraCoreModSources);
+
+        try (ForgeCoreModRunner coreModRunner = new ForgeCoreModRunner(allCoreModSources)) {
             Set<String> coreModMojClasses = coreModRunner.targetMojClasses();
             for (String moj : coreModMojClasses) {
-                targetInterClasses.add(mapper.mapClass(moj));
+                String inter = mapper.mapClass(moj);
+                targetInterClasses.add(inter);
+                for (ForgeCoreModRunner.LoadedTransformer lt : coreModRunner.transformersForClass(moj)) {
+                    if (!lt.coreModId().startsWith("forge:")) {
+                        externalCoreModTargetInterClasses.add(inter);
+                    }
+                }
             }
 
             Set<String> neededForgeMoj = new LinkedHashSet<>();
@@ -114,19 +141,36 @@ public final class PatchEngine {
                     for (MethodNode fmn : fOrig.methods) {
                         String sig = fmn.name + fmn.desc;
                         if (!vMethodSigs.contains(sig)) {
-                            vWork.methods.add(new MethodNode(Opcodes.ASM9, fmn.access, fmn.name, fmn.desc, fmn.signature, null));
+                            vWork.methods.add(cloneMethod(fmn, fmn.name));
                             addedStubSigs.add(sig);
                         }
                     }
                 }
 
-                coreModRunner.transformSrgClass(vWork);
+                // External mod METHOD coremods targeting methods already replaced/added by Forge in
+                // manifest.json will run against the real Forge ClassNode in srgForgeNodes below;
+                // skip them on unpatched vanilla bytecode so they never fail on vanilla/Forge diffs.
+                Set<String> skipExtMethodSigs = Collections.emptySet();
+                PatchManifest.ClassPatch manifestCp = manifest.classesByInter().get(mapper.mapClass(moj));
+                if (manifestCp != null && !manifestCp.methods().isEmpty()) {
+                    skipExtMethodSigs = new HashSet<>();
+                    for (PatchManifest.MethodEntry me : manifestCp.methods()) {
+                        if ("replace".equals(me.action()) || "add".equals(me.action())) {
+                            skipExtMethodSigs.add(me.srg() + me.descMoj());
+                        }
+                    }
+                }
+
+                coreModRunner.transformSrgClass(vWork, skipExtMethodSigs);
                 if (!addedStubSigs.isEmpty()) {
                     vWork.methods.removeIf(mn -> addedStubSigs.contains(mn.name + mn.desc));
                 }
 
                 Map<String, MethodNode> origBySig = new HashMap<>();
                 for (MethodNode mn : vOrig.methods) origBySig.put(mn.name + mn.desc, mn);
+                Set<String> origFieldKeys = new HashSet<>();
+                for (FieldNode fn : vOrig.fields) origFieldKeys.add(fn.name + ":" + fn.desc);
+
                 Set<String> changedSrgSigs = new LinkedHashSet<>();
                 for (MethodNode mn : vWork.methods) {
                     String sig = mn.name + mn.desc;
@@ -135,24 +179,50 @@ public final class PatchEngine {
                         changedSrgSigs.add(sig);
                     }
                 }
+                List<String> addedSrgFieldKeys = new ArrayList<>();
+                for (FieldNode fn : vWork.fields) {
+                    String fk = fn.name + ":" + fn.desc;
+                    if (!origFieldKeys.contains(fk)) {
+                        addedSrgFieldKeys.add(fk);
+                    }
+                }
 
-                if (!changedSrgSigs.isEmpty()) {
+                if (!changedSrgSigs.isEmpty() || !addedSrgFieldKeys.isEmpty()) {
                     ClassNode remappedVanilla = remapClassNode(vWork);
-                    Map<String, MethodNode> changedInter = new LinkedHashMap<>();
-                    for (String sig : changedSrgSigs) {
-                        int p = sig.indexOf('(');
-                        String srgName = sig.substring(0, p);
-                        String srgDesc = sig.substring(p);
-                        String interName = remapper.mapMethodName(moj, srgName, srgDesc);
-                        String interDesc = remapper.mapMethodDesc(srgDesc);
-                        MethodNode rm = findMethod(remappedVanilla, interName, interDesc);
-                        if (rm != null) {
-                            changedInter.put(interName + interDesc, rm);
-                            coreModVanillaMethodCount++;
+                    if (!changedSrgSigs.isEmpty()) {
+                        Map<String, MethodNode> changedInter = new LinkedHashMap<>();
+                        for (String sig : changedSrgSigs) {
+                            int p = sig.indexOf('(');
+                            String srgName = sig.substring(0, p);
+                            String srgDesc = sig.substring(p);
+                            String interName = remapper.mapMethodName(moj, srgName, srgDesc);
+                            String interDesc = remapper.mapMethodDesc(srgDesc);
+                            MethodNode rm = findMethod(remappedVanilla, interName, interDesc);
+                            if (rm != null) {
+                                changedInter.put(interName + interDesc, rm);
+                                coreModVanillaMethodCount++;
+                            }
+                        }
+                        if (!changedInter.isEmpty()) {
+                            remappedCoreModVanillaMethods.put(remappedVanilla.name, changedInter);
                         }
                     }
-                    if (!changedInter.isEmpty()) {
-                        remappedCoreModVanillaMethods.put(remappedVanilla.name, changedInter);
+                    if (!addedSrgFieldKeys.isEmpty()) {
+                        List<FieldNode> addedInterFields = new ArrayList<>();
+                        for (String fk : addedSrgFieldKeys) {
+                            int c = fk.indexOf(':');
+                            String srgFName = fk.substring(0, c);
+                            String srgFDesc = fk.substring(c + 1);
+                            String interFName = remapper.mapFieldName(moj, srgFName, srgFDesc);
+                            String interFDesc = remapper.mapDesc(srgFDesc);
+                            FieldNode rfn = findField(remappedVanilla, interFName, interFDesc);
+                            if (rfn != null) {
+                                addedInterFields.add(rfn);
+                            }
+                        }
+                        if (!addedInterFields.isEmpty()) {
+                            remappedCoreModAddedFields.put(remappedVanilla.name, addedInterFields);
+                        }
                     }
                 }
             }
@@ -392,25 +462,43 @@ public final class PatchEngine {
             }
         }
 
-        // 8b. Apply any remaining D17 coremod-modified vanilla methods (e.g. classes without .java.patch
-        // or vanilla lambdas inside patched classes), skipping active conflicts
+        // 8b. Apply any remaining D17/mod coremod-modified or added vanilla methods & fields, skipping active conflicts
+        boolean hasExternalCoreMod = externalCoreModTargetInterClasses.contains(interName);
         if (cmVanillaMethods != null && !cmVanillaMethods.isEmpty()) {
             for (Map.Entry<String, MethodNode> entry : cmVanillaMethods.entrySet()) {
                 String sig = entry.getKey();
                 if (handledMethodSigs.contains(sig)) continue;
                 String interKey = interName + "#" + sig;
                 if (manifest.activeConflictMethods().contains(interKey)) continue;
-                if (findMethod(target, entry.getValue().name, entry.getValue().desc) != null) {
+                if (findMethod(target, entry.getValue().name, entry.getValue().desc) != null || hasExternalCoreMod) {
                     replaceDirectMethod(target, entry.getValue());
                     changed = true;
                 }
             }
         }
+        List<FieldNode> cmAddedFields = remappedCoreModAddedFields.get(interName);
+        if (cmAddedFields != null && !cmAddedFields.isEmpty()) {
+            for (FieldNode fn : cmAddedFields) {
+                if (findField(target, fn.name, fn.desc) == null) {
+                    target.fields.add(cloneField(fn));
+                    changed = true;
+                }
+            }
+        }
+        if (hasExternalCoreMod && changed) {
+            needsComputeFrames = true;
+        }
 
-        // 9. Apply Forge Access Transformer rules for this class
+        // 9. Apply Forge + external mod Access Transformer rules for this class
         List<PatchManifest.AccessTransformerEntry> ats = manifest.atsByInterClass().get(interName);
         if (ats != null && !ats.isEmpty()) {
             if (AccessTransformerApplier.apply(target, ats)) {
+                changed = true;
+            }
+        }
+        List<PatchManifest.AccessTransformerEntry> extAts = extraAtsByInterClass.get(interName);
+        if (extAts != null && !extAts.isEmpty()) {
+            if (AccessTransformerApplier.apply(target, extAts)) {
                 changed = true;
             }
         }

@@ -27,9 +27,10 @@ import java.util.stream.Stream;
  * Avoids cpw.mods.jarhandling.impl.Jar's static lookup of UnionFileSystemProvider via
  * FileSystemProvider.installedProviders() (which only searches the JVM system classloader).
  */
-public final class ZipSecureJar implements SecureJar {
+public final class ZipSecureJar implements SecureJar, AutoCloseable {
     private final Path primaryPath;
     private final Path rootPath;
+    private final FileSystem ownedFileSystem;
     private final String moduleName;
     private final Manifest manifest;
     private final ModuleDataProvider moduleDataProvider;
@@ -37,9 +38,10 @@ public final class ZipSecureJar implements SecureJar {
     private volatile List<Provider> providers;
     private volatile ModuleDescriptor descriptor;
 
-    private ZipSecureJar(Path primaryPath, Path rootPath, String moduleName, Manifest manifest) {
+    private ZipSecureJar(Path primaryPath, Path rootPath, FileSystem ownedFileSystem, String moduleName, Manifest manifest) {
         this.primaryPath = primaryPath;
         this.rootPath = rootPath;
+        this.ownedFileSystem = ownedFileSystem;
         this.moduleName = moduleName;
         this.manifest = manifest;
         this.moduleDataProvider = new ZipModuleDataProvider();
@@ -52,12 +54,13 @@ public final class ZipSecureJar implements SecureJar {
         }
         try {
             Path root;
+            FileSystem ownedFs = null;
             if (Files.isDirectory(normalized)) {
                 root = normalized;
             } else {
                 // Keep ZipFileSystem open for the lifetime of the ModFile / PathPackResources
-                FileSystem fs = FileSystems.newFileSystem(normalized, Map.of());
-                root = fs.getPath("/");
+                ownedFs = FileSystems.newFileSystem(normalized, Map.of());
+                root = ownedFs.getPath("/");
             }
             Manifest manifest = new Manifest();
             Path mfPath = root.resolve(JarFile.MANIFEST_NAME);
@@ -66,9 +69,16 @@ public final class ZipSecureJar implements SecureJar {
                     manifest = new Manifest(is);
                 }
             }
-            return new ZipSecureJar(normalized, root, moduleName, manifest);
+            return new ZipSecureJar(normalized, root, ownedFs, moduleName, manifest);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to open ZipSecureJar for " + normalized, e);
+        }
+    }
+
+    @Override
+    public void close() throws IOException {
+        if (ownedFileSystem != null && ownedFileSystem.isOpen()) {
+            ownedFileSystem.close();
         }
     }
 

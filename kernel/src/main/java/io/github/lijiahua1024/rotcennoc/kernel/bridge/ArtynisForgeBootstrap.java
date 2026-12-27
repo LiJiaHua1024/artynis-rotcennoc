@@ -5,6 +5,7 @@ import com.mojang.serialization.Codec;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
 import net.minecraft.Util;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.DefaultedRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -12,12 +13,22 @@ import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.loot.LootDataType;
 import org.apache.commons.lang3.Validate;
+import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -27,7 +38,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Common & dedicated-server bridge methods invoked by hand-written conflict patches in patches/
@@ -36,12 +46,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public final class ArtynisForgeBootstrap {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-bootstrap");
 
-    private static final AtomicBoolean UNLOCKED_FOR_FABRIC_INIT = new AtomicBoolean(false);
+    private static volatile boolean forgeModLoadingStarted = false;
     private static volatile boolean deferClientRegistryFreeze = false;
+    private static volatile boolean forgeFluidTypesReady = false;
     private static volatile Class<?> namespacedWrapperClass;
     private static volatile Field namespacedWrapperLockedField;
     private static volatile Method readAdditionalLevelSaveDataMethod;
     private static volatile Method lootDataTypeDeserializeMethod;
+    private static volatile Object emptyFluidTypeRo;
+    private static volatile Object waterFluidTypeRo;
+    private static volatile Object lavaFluidTypeRo;
+    private static volatile MethodHandle registryObjectIsPresentMh;
+    private static volatile MethodHandle fluidGetFluidTypeMh;
+    private static volatile MethodHandle fluidTypeGetBlockPathTypeMh;
+    private static volatile MethodHandle fluidTypeGetAdjacentBlockPathTypeMh;
 
     private ArtynisForgeBootstrap() {}
 
@@ -54,13 +72,12 @@ public final class ArtynisForgeBootstrap {
     }
 
     /**
-     * Called at Bootstrap.bootStrap() TAIL (after Forge GameData.vanillaSnapshot() locks the 27
-     * NamespacedWrapper registries) so Fabric mod initializers can register entries into BuiltInRegistries
-     * before Forge mod loading begins.
+     * Called inside Bootstrap.bootStrap() right after Forge GameData.vanillaSnapshot() locks the
+     * NamespacedWrapper registries so Fabric mod initializers can register entries into
+     * BuiltInRegistries before Forge mod loading begins.
      */
     public static void unlockRegistriesForFabricInit() {
-        if (!KernelConfig.isEnabled()) return;
-        if (!UNLOCKED_FOR_FABRIC_INIT.compareAndSet(false, true)) return;
+        if (!KernelConfig.isEnabled() || forgeModLoadingStarted) return;
         int count = setNamespacedWrapperLocked(false);
         LOGGER.info("Unlocked {} Forge NamespacedWrapper registries for Fabric mod initialization", count);
     }
@@ -71,8 +88,165 @@ public final class ArtynisForgeBootstrap {
      */
     public static void lockRegistriesForForgeInit() {
         if (!KernelConfig.isEnabled()) return;
+        forgeModLoadingStarted = true;
         int count = setNamespacedWrapperLocked(true);
         LOGGER.info("Re-locked {} Forge NamespacedWrapper registries before Forge mod loading", count);
+    }
+
+    /**
+     * Implements IForgeFluid#getBlockPathType safely across the Fabric-before-Forge bootstrap window.
+     * During Bootstrap.bootStrap() (e.g. Blocks.<clinit> cache initialization) and Fabric mod
+     * initialization, ForgeMod has not yet registered EMPTY_TYPE/WATER_TYPE/LAVA_TYPE; returns the
+     * exact vanilla Forge FluidType values until RegisterEvent populates them, then delegates
+     * directly to Fluid#getFluidType() via cached MethodHandles.
+     */
+    @Nullable
+    public static BlockPathTypes getFluidBlockPathType(
+            Fluid fluid, FluidState state, BlockGetter level, BlockPos pos, @Nullable Mob mob, boolean canFluidLog
+    ) {
+        if (!KernelConfig.isEnabled()) {
+            return null;
+        }
+        if (areForgeFluidTypesReady()) {
+            return invokeFluidTypeBlockPathType(fluid, state, level, pos, mob, canFluidLog);
+        }
+        if (fluid == Fluids.EMPTY) {
+            return null;
+        }
+        if (fluid == Fluids.WATER || fluid == Fluids.FLOWING_WATER) {
+            return canFluidLog ? BlockPathTypes.WATER : null;
+        }
+        if (fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA) {
+            return BlockPathTypes.LAVA;
+        }
+        return invokeFluidTypeBlockPathType(fluid, state, level, pos, mob, canFluidLog);
+    }
+
+    @Nullable
+    public static BlockPathTypes getFluidAdjacentBlockPathType(
+            Fluid fluid, FluidState state, BlockGetter level, BlockPos pos, @Nullable Mob mob, BlockPathTypes originalType
+    ) {
+        if (!KernelConfig.isEnabled()) {
+            return null;
+        }
+        if (areForgeFluidTypesReady()) {
+            return invokeFluidTypeAdjacentBlockPathType(fluid, state, level, pos, mob, originalType);
+        }
+        if (fluid == Fluids.EMPTY || fluid == Fluids.LAVA || fluid == Fluids.FLOWING_LAVA) {
+            return null;
+        }
+        if (fluid == Fluids.WATER || fluid == Fluids.FLOWING_WATER) {
+            return BlockPathTypes.WATER_BORDER;
+        }
+        return invokeFluidTypeAdjacentBlockPathType(fluid, state, level, pos, mob, originalType);
+    }
+
+    private static boolean areForgeFluidTypesReady() {
+        if (forgeFluidTypesReady) {
+            return true;
+        }
+        if (!forgeModLoadingStarted) {
+            return false;
+        }
+        try {
+            ensureFluidTypeRegistryObjectHandles();
+            boolean ready = (boolean) registryObjectIsPresentMh.invokeExact(emptyFluidTypeRo)
+                    && (boolean) registryObjectIsPresentMh.invokeExact(waterFluidTypeRo)
+                    && (boolean) registryObjectIsPresentMh.invokeExact(lavaFluidTypeRo);
+            if (ready) {
+                forgeFluidTypesReady = true;
+            }
+            return ready;
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to inspect ForgeMod vanilla FluidType RegistryObjects", t);
+        }
+    }
+
+    private static synchronized void ensureFluidTypeRegistryObjectHandles() throws Throwable {
+        if (registryObjectIsPresentMh != null) {
+            return;
+        }
+        ClassLoader cl = ArtynisForgeBootstrap.class.getClassLoader();
+        Class<?> forgeModCls = Class.forName("net.minecraftforge.common.ForgeMod", true, cl);
+        Object emptyRo = forgeModCls.getField("EMPTY_TYPE").get(null);
+        Object waterRo = forgeModCls.getField("WATER_TYPE").get(null);
+        Object lavaRo = forgeModCls.getField("LAVA_TYPE").get(null);
+        MethodHandle isPresent = MethodHandles.publicLookup()
+                .findVirtual(emptyRo.getClass(), "isPresent", MethodType.methodType(boolean.class))
+                .asType(MethodType.methodType(boolean.class, Object.class));
+        emptyFluidTypeRo = emptyRo;
+        waterFluidTypeRo = waterRo;
+        lavaFluidTypeRo = lavaRo;
+        registryObjectIsPresentMh = isPresent;
+    }
+
+    private static synchronized void ensureFluidTypeMethodHandles() throws Throwable {
+        if (fluidTypeGetAdjacentBlockPathTypeMh != null) {
+            return;
+        }
+        ClassLoader cl = ArtynisForgeBootstrap.class.getClassLoader();
+        Class<?> fluidTypeCls = Class.forName("net.minecraftforge.fluids.FluidType", true, cl);
+        MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+        MethodHandle getFluidType = lookup
+                .findVirtual(Fluid.class, "getFluidType", MethodType.methodType(fluidTypeCls))
+                .asType(MethodType.methodType(Object.class, Fluid.class));
+        MethodHandle getPathType = lookup
+                .findVirtual(fluidTypeCls, "getBlockPathType", MethodType.methodType(
+                        BlockPathTypes.class, FluidState.class, BlockGetter.class, BlockPos.class, Mob.class, boolean.class
+                ))
+                .asType(MethodType.methodType(
+                        BlockPathTypes.class, Object.class, FluidState.class, BlockGetter.class, BlockPos.class, Mob.class, boolean.class
+                ));
+        MethodHandle getAdjPathType = lookup
+                .findVirtual(fluidTypeCls, "getAdjacentBlockPathType", MethodType.methodType(
+                        BlockPathTypes.class, FluidState.class, BlockGetter.class, BlockPos.class, Mob.class, BlockPathTypes.class
+                ))
+                .asType(MethodType.methodType(
+                        BlockPathTypes.class, Object.class, FluidState.class, BlockGetter.class, BlockPos.class, Mob.class, BlockPathTypes.class
+                ));
+        fluidGetFluidTypeMh = getFluidType;
+        fluidTypeGetBlockPathTypeMh = getPathType;
+        fluidTypeGetAdjacentBlockPathTypeMh = getAdjPathType;
+    }
+
+    @Nullable
+    private static BlockPathTypes invokeFluidTypeBlockPathType(
+            Fluid fluid, FluidState state, BlockGetter level, BlockPos pos, @Nullable Mob mob, boolean canFluidLog
+    ) {
+        try {
+            if (fluidTypeGetAdjacentBlockPathTypeMh == null) {
+                ensureFluidTypeMethodHandles();
+            }
+            Object fluidType = fluidGetFluidTypeMh.invokeExact(fluid);
+            return (BlockPathTypes) fluidTypeGetBlockPathTypeMh.invokeExact(
+                    fluidType, state, level, pos, mob, canFluidLog
+            );
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to invoke Forge FluidType#getBlockPathType", t);
+        }
+    }
+
+    @Nullable
+    private static BlockPathTypes invokeFluidTypeAdjacentBlockPathType(
+            Fluid fluid, FluidState state, BlockGetter level, BlockPos pos, @Nullable Mob mob, BlockPathTypes originalType
+    ) {
+        try {
+            if (fluidTypeGetAdjacentBlockPathTypeMh == null) {
+                ensureFluidTypeMethodHandles();
+            }
+            Object fluidType = fluidGetFluidTypeMh.invokeExact(fluid);
+            return (BlockPathTypes) fluidTypeGetAdjacentBlockPathTypeMh.invokeExact(
+                    fluidType, state, level, pos, mob, originalType
+            );
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to invoke Forge FluidType#getAdjacentBlockPathType", t);
+        }
     }
 
     private static int setNamespacedWrapperLocked(boolean locked) {

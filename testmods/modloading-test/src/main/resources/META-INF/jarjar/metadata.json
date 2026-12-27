@@ -1,0 +1,16 @@
+{
+  "jars": [
+    {
+      "identifier": {
+        "group": "io.github.lijiahua1024.rotcennoc",
+        "artifact": "rotcennoc-embedded-lib"
+      },
+      "version": {
+        "range": "[1.0.0,2.0.0)",
+        "artifactVersion": "1.2.3"
+      },
+      "path": "META-INF/jarjar/rotcennoc-embedded-lib-1.2.3.jar",
+      "isObfuscated": false
+    }
+  ]
+}

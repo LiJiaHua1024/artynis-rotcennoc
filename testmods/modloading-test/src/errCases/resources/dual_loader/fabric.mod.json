@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_dual_loader_test",
+  "version": "0.1.0",
+  "name": "Dual Loader Test",
+  "environment": "*"
+}

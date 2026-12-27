@@ -1,0 +1,229 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '[7.0,8)'
+    id 'net.minecraftforge.renamer' version '1.1.8+'
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = 'rotcennoc-modloading-test'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+sourceSets {
+    embeddedLib {
+    }
+    errCases {
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+    maven {
+        name = 'SpongePowered'
+        url = 'https://repo.spongepowered.org/repository/maven-public/'
+    }
+    mavenCentral()
+}
+
+def testModDevJar = file('../build/libs/rotcennoc-testmod-0.1.0-unobfuscated.jar')
+def mixinRefmapFile = layout.buildDirectory.file('tmp/mixin/rotcennoc_modloading_test.refmap.json')
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
+    compileOnly files(testModDevJar)
+    compileOnly sourceSets.embeddedLib.output
+    compileOnly 'org.spongepowered:mixin:0.8.5'
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+tasks.register('embeddedLibJar', Jar) {
+    from sourceSets.embeddedLib.output
+    archiveBaseName = 'rotcennoc-embedded-lib'
+    archiveVersion = '1.2.3'
+    manifest {
+        attributes([
+                'Specification-Title'    : 'rotcennoc-embedded-lib',
+                'Specification-Version'  : '1',
+                'Implementation-Title'   : 'rotcennoc-embedded-lib',
+                'Implementation-Version' : '1.2.3'
+        ])
+    }
+}
+
+def srgMappingFiles = files(minecraft.dependency.toSrgFile)
+def unpackedSrgFile = layout.buildDirectory.file('tmp/mixin/toSrg.tsrg')
+
+def unpackSrgForMixin = tasks.register('unpackSrgForMixin') {
+    inputs.files(srgMappingFiles)
+    outputs.file(unpackedSrgFile)
+    doLast {
+        File src = srgMappingFiles.singleFile
+        File dst = unpackedSrgFile.get().asFile
+        dst.parentFile.mkdirs()
+        InputStream rawIn = new FileInputStream(src)
+        InputStream inStream = src.name.endsWith('.gz') ? new java.util.zip.GZIPInputStream(rawIn) : rawIn
+        inStream.withCloseable { ins ->
+            def reader = new BufferedReader(new InputStreamReader(ins, java.nio.charset.StandardCharsets.UTF_8))
+            dst.withWriter('UTF-8') { w ->
+                String line
+                while ((line = reader.readLine()) != null) {
+                    if (line.isEmpty() || line.startsWith('#') || line.startsWith('tsrg2') || line.startsWith('\t\t')) {
+                        continue
+                    }
+                    if (line.startsWith('\t')) {
+                        String trimmed = line.substring(1).trim()
+                        if (trimmed.isEmpty() || trimmed == 'static') continue
+                        String[] p = trimmed.split(' ')
+                        if (p.length >= 3 && p[1].startsWith('(')) {
+                            w.write('\t' + p[0] + ' ' + p[1] + ' ' + p[2] + '\n')
+                        } else if (p.length >= 3 && (p[1].startsWith('L') || p[1].startsWith('[') || p[1].length() == 1)) {
+                            w.write('\t' + p[0] + ' ' + p[2] + '\n')
+                        } else if (p.length >= 2) {
+                            w.write('\t' + p[0] + ' ' + p[1] + '\n')
+                        }
+                    } else {
+                        String[] p = line.trim().split(' ')
+                        if (p.length >= 2) {
+                            w.write(p[0] + ' ' + p[1] + '\n')
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+tasks.named('compileJava', JavaCompile) {
+    dependsOn tasks.named('compileEmbeddedLibJava'), unpackSrgForMixin
+    inputs.file(unpackedSrgFile)
+    outputs.file(mixinRefmapFile)
+    options.compilerArgumentProviders.add(new CommandLineArgumentProvider() {
+        @Override
+        Iterable<String> asArguments() {
+            File outFile = mixinRefmapFile.get().asFile
+            outFile.parentFile.mkdirs()
+            return [
+                    '-AmappingTypes=tsrg',
+                    "-AreobfTsrgFile=${unpackedSrgFile.get().asFile.absolutePath}",
+                    "-AoutRefMapFile=${outFile.absolutePath}",
+                    '-AdefaultObfuscationEnv=searge'
+            ]
+        }
+    })
+}
+
+tasks.named('processResources', ProcessResources) {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            forge_version          : forge_version,
+            forge_version_range    : forge_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.property('replaceProperties', replaceProperties)
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties
+    }
+}
+
+tasks.named('jar', Jar) {
+    dependsOn tasks.named('embeddedLibJar'), tasks.named('compileJava')
+    from(mixinRefmapFile) {
+        into ''
+    }
+    from(tasks.named('embeddedLibJar')) {
+        into 'META-INF/jarjar'
+    }
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.version,
+                'Implementation-Vendor'   : mod_authors,
+                'MixinConfigs'            : 'rotcennoc_modloading_test.mixins.json'
+        ])
+    }
+    archiveClassifier = 'unobfuscated'
+}
+
+renamer.mappings.from minecraft.dependency.toSrgFile
+
+renamer.classes(tasks.named('jar', Jar)) {
+    archiveClassifier = ''
+    javaLauncher.set(javaToolchains.launcherFor { spec ->
+        spec.languageVersion.set(JavaLanguageVersion.of(17))
+    })
+}
+
+def errJarSpecs = [
+        [name: 'errMissingDep',     base: 'err-missing-dep',      resDir: 'missing_dep',      classes: ['**/ErrMissingDepMod.class'],       mixinCfg: null],
+        [name: 'errVersionMismatch',base: 'err-version-mismatch', resDir: 'version_mismatch', classes: ['**/ErrVersionMismatchMod.class'],  mixinCfg: null],
+        [name: 'errCtorThrow',      base: 'err-ctor-throw',       resDir: 'ctor_throw',       classes: ['**/ErrCtorThrowMod.class'],        mixinCfg: null],
+        [name: 'errMissingMixin',   base: 'err-missing-mixin',    resDir: 'missing_mixin',    classes: ['**/ErrMissingMixinMod.class', '**/MissingTargetMixin.class'], mixinCfg: 'err_missing_mixin.mixins.json'],
+        [name: 'errConflictMixin',  base: 'err-conflict-mixin',   resDir: 'conflict_mixin',   classes: ['**/ErrConflictMixinMod.class', '**/ConflictMethodTargetMixin.class'], mixinCfg: 'err_conflict_mixin.mixins.json'],
+        [name: 'clientOnlyTest',    base: 'test-client-only',     resDir: 'client_only',      classes: ['**/ClientOnlyTestMod.class'],      mixinCfg: null],
+        [name: 'dualLoaderTest',    base: 'test-dual-loader',     resDir: 'dual_loader',      classes: ['**/DualLoaderTestMod.class'],      mixinCfg: null],
+        [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
+]
+
+def extraAssembleDeps = []
+errJarSpecs.each { spec ->
+    def rawTask = tasks.register("${spec.name}Jar", Jar) {
+        dependsOn tasks.named('compileErrCasesJava')
+        archiveBaseName = spec.base
+        archiveVersion = '0.1.0'
+        archiveClassifier = 'unobfuscated'
+        from(sourceSets.errCases.output.classesDirs) {
+            spec.classes.each { inc -> include inc }
+        }
+        from("src/errCases/resources/${spec.resDir}")
+        from('src/main/resources/pack.mcmeta') {
+            expand([mod_name: spec.base])
+        }
+        manifest {
+            def attrs = [
+                    'Specification-Title'    : spec.base,
+                    'Specification-Version'  : '1',
+                    'Implementation-Title'   : spec.base,
+                    'Implementation-Version' : '0.1.0'
+            ]
+            if (spec.mixinCfg != null) {
+                attrs['MixinConfigs'] = spec.mixinCfg
+            }
+            attributes(attrs)
+        }
+    }
+    def renamed = renamer.classes(rawTask) {
+        archiveClassifier = ''
+        javaLauncher.set(javaToolchains.launcherFor { s ->
+            s.languageVersion.set(JavaLanguageVersion.of(17))
+        })
+    }
+    extraAssembleDeps << renamed
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('renameJar')
+    extraAssembleDeps.each { d -> dependsOn d }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

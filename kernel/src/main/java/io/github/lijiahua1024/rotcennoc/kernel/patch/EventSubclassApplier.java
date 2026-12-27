@@ -1,9 +1,12 @@
 package io.github.lijiahua1024.rotcennoc.kernel.patch;
 
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -15,6 +18,7 @@ import java.util.Set;
  */
 public final class EventSubclassApplier {
     public static final String EVENT_INTERNAL = "net/minecraftforge/eventbus/api/Event";
+    public static final String GENERIC_EVENT_INTERNAL = "net/minecraftforge/eventbus/api/GenericEvent";
     private static final String LISTENER_LIST_INTERNAL = "net/minecraftforge/eventbus/ListenerList";
     private static final String LISTENER_LIST_DESC = "L" + LISTENER_LIST_INTERNAL + ";";
     private static final String EVENT_LISTENER_HELPER_INTERNAL = "net/minecraftforge/eventbus/api/EventListenerHelper";
@@ -28,12 +32,20 @@ public final class EventSubclassApplier {
      * Returns true if modified (caller must write with COMPUTE_FRAMES).
      */
     public static boolean transform(ClassNode cn, Map<String, String> superMap) {
+        return transform(cn, superMap, null);
+    }
+
+    /**
+     * Transforms Event or any subclass of Event in-place, optionally resolving unknown superclasses
+     * via pure-bytecode resource lookup on fallbackLoader (without triggering ClassLoader.loadClass).
+     */
+    public static boolean transform(ClassNode cn, Map<String, String> superMap, ClassLoader fallbackLoader) {
         if (EVENT_INTERNAL.equals(cn.name)) {
             transformBaseEvent(cn);
             return true;
         }
         if ((cn.access & Opcodes.ACC_INTERFACE) != 0) return false;
-        if (!isSubclassOfEvent(cn.superName, superMap)) return false;
+        if (!isSubclassOfEvent(cn.superName, superMap, fallbackLoader)) return false;
 
         boolean hasGetListenerList = false;
         boolean hasDefaultCtor = false;
@@ -80,13 +92,36 @@ public final class EventSubclassApplier {
     }
 
     public static boolean isSubclassOfEvent(String superName, Map<String, String> superMap) {
+        return isSubclassOfEvent(superName, superMap, null);
+    }
+
+    public static boolean isSubclassOfEvent(String superName, Map<String, String> superMap, ClassLoader fallbackLoader) {
         String cur = superName;
         Set<String> seen = new HashSet<>();
         while (cur != null && seen.add(cur)) {
-            if (EVENT_INTERNAL.equals(cur)) return true;
-            cur = superMap.get(cur);
+            if (EVENT_INTERNAL.equals(cur) || GENERIC_EVENT_INTERNAL.equals(cur)) return true;
+            if ("java/lang/Object".equals(cur)) return false;
+            String next = superMap != null ? superMap.get(cur) : null;
+            if (next == null && fallbackLoader != null && !isJdkInternal(cur)) {
+                next = readSuperNameFromLoader(cur, fallbackLoader);
+            }
+            cur = next;
         }
         return false;
+    }
+
+    private static boolean isJdkInternal(String internalName) {
+        return internalName.startsWith("java/") || internalName.startsWith("javax/")
+                || internalName.startsWith("jdk/") || internalName.startsWith("sun/");
+    }
+
+    private static String readSuperNameFromLoader(String internalName, ClassLoader loader) {
+        try (InputStream is = loader.getResourceAsStream(internalName + ".class")) {
+            if (is == null) return null;
+            return new ClassReader(is).getSuperName();
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
     private static void transformBaseEvent(ClassNode cn) {

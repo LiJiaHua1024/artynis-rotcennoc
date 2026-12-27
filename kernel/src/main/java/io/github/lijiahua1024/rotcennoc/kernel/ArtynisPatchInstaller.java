@@ -1,10 +1,16 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
+import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.ForgeCoreModRunner;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchEngine;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
+import io.github.lijiahua1024.rotcennoc.kernel.remap.ArtynisReflectionBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeApiRemapper;
+import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
@@ -13,6 +19,7 @@ import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.patch.GameTransformer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+import net.minecraftforge.fml.loading.moddiscovery.ModFile;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.commons.Remapper;
@@ -20,10 +27,13 @@ import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixins;
+import org.spongepowered.asm.mixin.connect.IMixinConnector;
 import org.spongepowered.asm.mixin.transformer.ClassInfo;
+import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -32,19 +42,24 @@ import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Installs transformed EventBus + Forge runtime libs + remapped Forge API and manifest/D17-driven
- * GameTransformer patches once, invoked during MixinProcessor.selectConfigs() BEFORE prepareConfigs()
- * builds Mixin ClassInfo metadata for any target class.
+ * Installs transformed EventBus + Forge runtime libs + remapped Forge API, discovers & validates
+ * external Forge mods (and Jar-in-Jar), applies manifest/D17/mod AT + coremod GameTransformer
+ * patches before Mixin prepares ClassInfo, remaps & caches external mod jars onto KnotClassLoader,
+ * finalizes FML LoadingModList + BackgroundScanHandler, and queues external mod Mixin configs for
+ * registration during PreLaunch.
  */
 public final class ArtynisPatchInstaller {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-installer");
 
     private static volatile boolean installed = false;
+    private static volatile boolean externalMixinsRegistered = false;
     private static PatchEngine installedEngine;
     private static SrgToIntermediaryMapper installedMapper;
     private static Map<String, byte[]> installedPatchedClasses;
     private static Path installedRemappedForgeUniversal;
     private static Path installedRemappedAddedMc;
+    private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
+    private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConnectors = List.of();
 
     private ArtynisPatchInstaller() {}
 
@@ -64,6 +79,7 @@ public final class ArtynisPatchInstaller {
                     KernelConfig.manifestPathOverride(),
                     KernelConfig.conflictsPathOverride()
             );
+            ArtynisMixinErrorHandler.setActiveConflictMethods(manifest.activeConflictMethods());
 
             SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
             mapper.load(
@@ -75,13 +91,12 @@ public final class ArtynisPatchInstaller {
                     KernelConfig.forgeClientJar(),
                     KernelConfig.forgeUniversalJar()
             );
-            Remapper remapper = mapper.createRemapper();
+            ArtynisReflectionBridge.init(mapper);
 
             FabricLauncher launcher = FabricLauncherBase.getLauncher();
+            detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
 
             // 1. Add EventBus (with EventSubclassTransformer on Event) + Forge base runtime libs FIRST
-            //    so Forge's own CoreMod / ASMAPI / RuntimeEnumExtender / CapabilityTokenSubclass /
-            //    ObjectHolderDefinalize / EventAccessTransformer classes are on KnotClassLoader.
             Path transformedEventBus = ForgeApiRemapper.prepareEventBusJar(launcher.getTargetClassLoader());
             launcher.addToClassPath(transformedEventBus);
             List<Path> baseLibs = ForgeApiRemapper.collectBaseRuntimeLibs();
@@ -89,9 +104,10 @@ public final class ArtynisPatchInstaller {
                 launcher.addToClassPath(lib);
             }
 
-            // 2. Remap & D17-transform Forge universal jar + 8 Forge-added MC classes and inject onto classpath
+            // 2. Remap & D17-transform Forge universal jar + Forge-added MC classes and inject onto classpath
+            Remapper baseRemapper = mapper.createRemapper();
             ForgeApiRemapper.PreparedClasspath prepared = ForgeApiRemapper.prepare(
-                    mapper, remapper, manifest, launcher.getTargetClassLoader());
+                    mapper, baseRemapper, manifest, launcher.getTargetClassLoader());
             launcher.addToClassPath(prepared.remappedForgeUniversal());
             launcher.addToClassPath(prepared.remappedAddedMcClasses());
             if (launcher.getEnvironmentType() == EnvType.SERVER && prepared.remappedServerExtraMcClasses() != null) {
@@ -100,8 +116,55 @@ public final class ArtynisPatchInstaller {
             LOGGER.info("[{}] Added transformed EventBus, {} Forge runtime libs, remapped Forge API, and added MC classes to classpath",
                     trigger, baseLibs.size());
 
-            // 3. Build PatchEngine (loads Forge JS coremods + FML launch plugins) and transform target vanilla classes
-            PatchEngine engine = new PatchEngine(manifest, mapper, remapper);
+            // 3. Initialize early FML environment (srgNameFunction kept null while SRG coremods run)
+            //    and discover + validate external Forge mods & Jar-in-Jar via Forge's ModSorter.
+            ArtynisFmlBootstrap.EarlyFmlEnv earlyEnv =
+                    ArtynisFmlBootstrap.initEarlyEnvironment(prepared.remappedForgeUniversal());
+
+            ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discover(
+                    earlyEnv.gameDir(),
+                    earlyEnv.dist(),
+                    earlyEnv.mcModFile(),
+                    earlyEnv.forgeModFile(),
+                    earlyEnv.languageProvider(),
+                    launcher::addToClassPath
+            );
+
+            // 4. Load external mod hierarchies & collect external mod ATs + coremods (only if discovery succeeded)
+            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass = Collections.emptyMap();
+            List<ForgeCoreModRunner.CoreModSource> extraCoreMods = List.of();
+            if (!discovery.hasErrors()) {
+                List<ForgeModDiscoverer.ExternalModEntry> allExternal = new ArrayList<>();
+                allExternal.addAll(discovery.sortedExternalMods());
+                allExternal.addAll(discovery.gameLibraries());
+
+                for (ForgeModDiscoverer.ExternalModEntry ext : allExternal) {
+                    mapper.loadHierarchy(ext.originalJarPath());
+                }
+
+                List<PatchManifest.AccessTransformerEntry> parsedExtraAts = new ArrayList<>();
+                List<ForgeCoreModRunner.CoreModSource> cmSources = new ArrayList<>();
+                for (ForgeModDiscoverer.ExternalModEntry ext : allExternal) {
+                    for (ForgeModDiscoverer.AccessTransformerSource atSrc : ext.accessTransformers()) {
+                        parsedExtraAts.addAll(AccessTransformerParser.parse(
+                                atSrc.content(), ext.primaryModId() + ":" + atSrc.sourcePath(), mapper, baseRemapper
+                        ));
+                    }
+                    if (ext.hasCoreMods()) {
+                        cmSources.add(new ForgeCoreModRunner.CoreModSource(ext.primaryModId(), ext.originalJarPath()));
+                    }
+                }
+                if (!parsedExtraAts.isEmpty()) {
+                    extraAtsByInterClass = AccessTransformerParser.groupByInterClass(parsedExtraAts);
+                    LOGGER.info("[{}] Loaded {} external Forge mod Access Transformer rule(s) targeting {} class(es)",
+                            trigger, parsedExtraAts.size(), extraAtsByInterClass.size());
+                }
+                extraCoreMods = cmSources;
+            }
+
+            // 5. Build PatchEngine (Forge + external mod JS coremods + ATs + FML launch plugins)
+            //    and transform target vanilla/Forge classes into GameTransformer.patchedClasses.
+            PatchEngine engine = new PatchEngine(manifest, mapper, baseRemapper, extraAtsByInterClass, extraCoreMods);
             GameTransformer transformer = FabricLoaderImpl.INSTANCE.getGameProvider().getEntrypointTransformer();
             Field patchedField = GameTransformer.class.getDeclaredField("patchedClasses");
             patchedField.setAccessible(true);
@@ -152,6 +215,92 @@ public final class ArtynisPatchInstaller {
             patchedField.set(transformer, merged);
 
             int evicted = evictStaleClassInfo(transformedInternal);
+
+            // 6. Activate runtime SRG -> Intermediary mapping on FMLLoader for ObfuscationReflectionHelper
+            ArtynisFmlBootstrap.activateRuntimeSrgMapping(mapper);
+
+            // 7. Remap & cache external Forge mods + JiJ libraries, inject onto KnotClassLoader,
+            //    and finalize LoadingModList + BackgroundScanHandler.
+            if (discovery.hasErrors()) {
+                ArtynisFmlBootstrap.finalizeWithErrorList(
+                        discovery.sortedOrErrorList(),
+                        List.of(earlyEnv.mcModFile(), earlyEnv.forgeModFile())
+                );
+                pendingExternalMixinConfigs = List.of();
+                pendingExternalMixinConnectors = List.of();
+            } else if (discovery.sortedExternalMods().isEmpty() && discovery.gameLibraries().isEmpty()) {
+                ArtynisFmlBootstrap.finalizeWithModFiles(
+                        List.of(earlyEnv.mcModFile(), earlyEnv.forgeModFile()),
+                        discovery.brokenFiles()
+                );
+                pendingExternalMixinConfigs = List.of();
+                pendingExternalMixinConnectors = List.of();
+            } else {
+                String contextDigest = computeExternalContextDigest(discovery, extraAtsByInterClass);
+                Map<String, String> sharedSuperMap = new HashMap<>();
+                Map<String, SafeClassWriter.Meta> sharedMetas = new HashMap<>();
+                ForgeModRemapper.collectSuperMapFromJar(prepared.remappedForgeUniversal(), null, sharedSuperMap, sharedMetas);
+                for (ForgeModDiscoverer.ExternalModEntry ext : discovery.sortedExternalMods()) {
+                    ForgeModRemapper.collectSuperMapFromJar(ext.originalJarPath(), mapper, sharedSuperMap, sharedMetas);
+                }
+                for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
+                    ForgeModRemapper.collectSuperMapFromJar(lib.originalJarPath(), mapper, sharedSuperMap, sharedMetas);
+                }
+
+                FmlBytecodeTransforms modFml = new FmlBytecodeTransforms();
+                List<ForgeModDiscoverer.MixinConfigDecl> mixinDecls = new ArrayList<>();
+                List<ForgeModDiscoverer.MixinConfigDecl> mixinConnectors = new ArrayList<>();
+
+                // Remap and load JiJ / external GAMELIBRARY jars first so mod classes can link against them
+                for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
+                    if (lib.mixinConfigs().isEmpty() && isLibraryAlreadyFullyProvided(lib.originalJarPath(), launcher.getTargetClassLoader())) {
+                        LOGGER.info("[{}] Skipping duplicate library jar {} (all classes already on classpath)",
+                                trigger, lib.originalJarPath().getFileName());
+                        continue;
+                    }
+                    ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                            lib.originalJarPath(), lib.jarSha256(), lib.mixinConfigs(), contextDigest,
+                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
+                            extraAtsByInterClass, launcher.getTargetClassLoader()
+                    );
+                    launcher.addToClassPath(sum.remappedJarPath());
+                    for (String mc : lib.mixinConfigs()) {
+                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
+                    }
+                    for (String conn : lib.mixinConnectors()) {
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), conn));
+                    }
+                }
+
+                // Remap and load external Forge MOD jars in ModSorter's exact topological order
+                List<ModFile> finalModFiles = new ArrayList<>();
+                finalModFiles.add(earlyEnv.mcModFile());
+                finalModFiles.add(earlyEnv.forgeModFile());
+
+                for (ForgeModDiscoverer.ExternalModEntry mod : discovery.sortedExternalMods()) {
+                    ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                            mod.originalJarPath(), mod.jarSha256(), mod.mixinConfigs(), contextDigest,
+                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
+                            extraAtsByInterClass, launcher.getTargetClassLoader()
+                    );
+                    launcher.addToClassPath(sum.remappedJarPath());
+                    ModFile remappedModFile = ArtynisFmlBootstrap.createRemappedExternalModFile(
+                            sum.remappedJarPath(), mod.primaryModId(), mod.embedded()
+                    );
+                    finalModFiles.add(remappedModFile);
+                    for (String mc : mod.mixinConfigs()) {
+                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), mc));
+                    }
+                    for (String conn : mod.mixinConnectors()) {
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), conn));
+                    }
+                }
+
+                ArtynisFmlBootstrap.finalizeWithModFiles(finalModFiles, discovery.brokenFiles());
+                pendingExternalMixinConfigs = Collections.unmodifiableList(mixinDecls);
+                pendingExternalMixinConnectors = Collections.unmodifiableList(mixinConnectors);
+            }
+
             installedEngine = engine;
             installedMapper = mapper;
             installedPatchedClasses = merged;
@@ -159,13 +308,133 @@ public final class ArtynisPatchInstaller {
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
             installed = true;
 
-            LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted) in {}ms",
-                    trigger, transformed, recomputedFrames, skippedMissingOnSide, evicted, System.currentTimeMillis() - t0);
+            LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted, {} pending external Mixin configs) in {}ms",
+                    trigger, transformed, recomputedFrames, skippedMissingOnSide, evicted,
+                    pendingExternalMixinConfigs.size(), System.currentTimeMillis() - t0);
 
             runOptionalPreMixinDump(launcher, mapper, manifest, merged, prepared.remappedAddedMcClasses());
         } catch (Throwable t) {
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
         }
+    }
+
+    /**
+     * Invoked from ArtynisPreLaunch.onPreLaunch() AFTER Fabric's initial MixinProcessor.selectConfigs()
+     * loop has exited (avoiding ConcurrentModificationException on Mixins.getConfigs()) and strictly
+     * BEFORE any Minecraft or Forge mod class is loaded.
+     */
+    public static synchronized void registerExternalModMixins() {
+        if (externalMixinsRegistered || !KernelConfig.isEnabled()) return;
+        externalMixinsRegistered = true;
+
+        if (pendingExternalMixinConfigs.isEmpty() && pendingExternalMixinConnectors.isEmpty()) {
+            return;
+        }
+
+        Set<String> added = new LinkedHashSet<>();
+        for (ForgeModDiscoverer.MixinConfigDecl decl : pendingExternalMixinConfigs) {
+            if (!added.add(decl.configPath())) continue;
+            ArtynisMixinErrorHandler.registerForgeMixinConfig(decl.configPath(), decl.modId());
+            Mixins.addConfiguration(decl.configPath());
+            for (Config cfg : Mixins.getConfigs()) {
+                if (decl.configPath().equals(cfg.getName())) {
+                    cfg.getConfig().decorate("modId", decl.modId());
+                    cfg.getConfig().decorate("fabric-modId", decl.modId());
+                }
+            }
+            LOGGER.info("Registered Forge mod Mixin config '{}' for mod '{}'", decl.configPath(), decl.modId());
+        }
+
+        ClassLoader cl = FabricLauncherBase.getLauncher().getTargetClassLoader();
+        Set<String> connected = new LinkedHashSet<>();
+        for (ForgeModDiscoverer.MixinConfigDecl connDecl : pendingExternalMixinConnectors) {
+            String connectorClass = connDecl.configPath();
+            if (!connected.add(connectorClass)) continue;
+            Set<String> beforeConfigs = new HashSet<>();
+            for (Config cfg : Mixins.getConfigs()) {
+                beforeConfigs.add(cfg.getName());
+            }
+            try {
+                Class<?> cls = Class.forName(connectorClass, true, cl);
+                if (IMixinConnector.class.isAssignableFrom(cls)) {
+                    IMixinConnector conn = (IMixinConnector) cls.getDeclaredConstructor().newInstance();
+                    conn.connect();
+                    for (Config cfg : Mixins.getConfigs()) {
+                        if (beforeConfigs.add(cfg.getName())) {
+                            ArtynisMixinErrorHandler.registerForgeMixinConfig(cfg.getName(), connDecl.modId());
+                            cfg.getConfig().decorate("modId", connDecl.modId());
+                            cfg.getConfig().decorate("fabric-modId", connDecl.modId());
+                        }
+                    }
+                    LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
+                }
+            } catch (Throwable t) {
+                throw new RuntimeException("Failed to invoke external Forge IMixinConnector " + connectorClass, t);
+            }
+        }
+    }
+
+    /**
+     * Detects when another mod already on KnotClassLoader shadows core Forge API classes under
+     * net.minecraftforge.* before Artynis injects fmlcore/forge-universal (e.g. a Fabric port of
+     * Forge's config package), surfacing the exact class and source URL cleanly in startup logs.
+     */
+    private static void detectPreExistingForgeApiShadowing(ClassLoader cl) {
+        if (cl == null) return;
+        for (String res : new String[]{
+                "net/minecraftforge/fml/config/ModConfig.class",
+                "net/minecraftforge/fml/config/ConfigTracker.class",
+                "net/minecraftforge/common/ForgeConfigSpec.class"
+        }) {
+            java.net.URL existing = cl.getResource(res);
+            if (existing != null) {
+                LOGGER.error("[ArtynisRotcennoc] FORGE_API_SHADOWED class={} source={}",
+                        res.substring(0, res.length() - 6).replace('/', '.'), existing);
+            }
+        }
+    }
+
+    private static String computeExternalContextDigest(
+            ForgeModDiscoverer.DiscoveryResult discovery,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAts
+    ) {
+        StringBuilder sb = new StringBuilder();
+        for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
+            sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
+        }
+        for (ForgeModDiscoverer.ExternalModEntry l : discovery.gameLibraries()) {
+            sb.append(l.primaryModId()).append(':').append(l.jarSha256(), 0, 12).append(';');
+        }
+        if (!extraAts.isEmpty()) {
+            TreeSet<String> atKeys = new TreeSet<>(extraAts.keySet());
+            for (String k : atKeys) {
+                for (PatchManifest.AccessTransformerEntry e : extraAts.get(k)) {
+                    sb.append(e.raw()).append('\n');
+                }
+            }
+        }
+        return ForgeModDiscoverer.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    private static boolean isLibraryAlreadyFullyProvided(Path jarPath, ClassLoader cl) throws IOException {
+        if (cl == null) return false;
+        int classEntries = 0;
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String name = ze.getName();
+                if (!name.endsWith(".class") || name.equals("module-info.class") || name.startsWith("META-INF/")) {
+                    continue;
+                }
+                classEntries++;
+                if (cl.getResource(name) == null) {
+                    return false;
+                }
+            }
+        }
+        return classEntries > 0;
     }
 
     private static void runOptionalPreMixinDump(
@@ -198,7 +467,6 @@ public final class ArtynisPatchInstaller {
         for (PatchManifest.AddedClassEntry ac : manifest.addedClasses()) {
             if (isVanillaPrefix(ac.inter())) candidateInter.add(ac.inter());
         }
-        // Enumerate all vanilla SRG classes from client/server SRG jars mapped to Intermediary
         Path[] srgJars = new Path[]{KernelConfig.vanillaSrgClientJar(), KernelConfig.vanillaSrgServerJar()};
         for (Path jar : srgJars) {
             if (jar == null || !Files.exists(jar)) continue;
