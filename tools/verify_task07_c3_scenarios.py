@@ -71,13 +71,17 @@ def build_inter_to_moj_class_maps() -> tuple[dict[str, str], dict[str, str]]:
     tbl = OfficialMappingTable()
     dot_map: dict[str, str] = {}
     simple_map: dict[str, str] = {}
-    for moj_dot, inter_dot in tbl.moj_to_inter.items():
-        if inter_dot != moj_dot:
-            dot_map[inter_dot] = moj_dot
-            inter_simple = inter_dot.rsplit(".", 1)[-1]
-            moj_simple = moj_dot.rsplit(".", 1)[-1]
-            if inter_simple.startswith("class_"):
-                simple_map[inter_simple] = moj_simple
+    for moj_slash, obf_slash in tbl.moj_to_obf.items():
+        inter_slash = tbl.obf_to_inter.get(obf_slash)
+        if not inter_slash or inter_slash == moj_slash:
+            continue
+        moj_dot = moj_slash.replace("/", ".")
+        inter_dot = inter_slash.replace("/", ".")
+        dot_map[inter_dot] = moj_dot
+        inter_simple = inter_dot.rsplit(".", 1)[-1]
+        moj_simple = moj_dot.rsplit(".", 1)[-1]
+        if inter_simple.startswith("class_"):
+            simple_map[inter_simple] = moj_simple
     return dot_map, simple_map
 
 

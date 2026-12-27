@@ -316,4 +316,31 @@ class KernelModLoadingUnitTests {
         assertTrue(hasNoArgCtor, "Expected public no-arg constructor on GenericEvent subclass");
         assertTrue(hasGetListenerList, "Expected getListenerList() on GenericEvent subclass");
     }
+
+    @Test
+    void testMixinErrorHandlerBytecodeFallbackForInjectionError() {
+        ClassNode mixinCn = new ClassNode();
+        mixinCn.version = Opcodes.V17;
+        mixinCn.name = "com/example/ConflictMixin";
+        MethodNode cb = new MethodNode(
+                Opcodes.ACC_PRIVATE, "artynis$conflictTarget",
+                "(Lnet/minecraft/class_2338;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V",
+                null, null
+        );
+        org.objectweb.asm.tree.AnnotationNode inj = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/injection/Inject;");
+        inj.values = List.of("method", List.of("method_14266(Lnet/minecraft/class_2338;)Z"));
+        cb.invisibleAnnotations = List.of(inj);
+        mixinCn.methods.add(cb);
+
+        Set<String> conflicts = Set.of("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z");
+        var cls = ArtynisMixinErrorHandler.classifyFromMixinClassNode(
+                "net.minecraft.class_3225", mixinCn,
+                "artynis$conflictTarget",
+                "(Lnet/minecraft/class_2338;Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V",
+                Map.of(), conflicts
+        );
+        assertNotNull(cls);
+        assertEquals(ArtynisMixinErrorHandler.CATEGORY_CONFLICT_METHOD, cls.category());
+        assertEquals("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z", cls.matchedConflict());
+    }
 }

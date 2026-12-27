@@ -1,12 +1,29 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.extensibility.IMixinErrorHandler;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.mixin.transformer.Config;
+import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +35,9 @@ import java.util.regex.Pattern;
 /**
  * Reports exact failing mod, mixin class, target class, target method, and failure category
  * (CONFLICT_METHOD vs OTHER) whenever any Mixin fails to prepare or apply (D8, Task 07 Req 3).
+ * Covers both InvalidMixinException (via IMixinErrorHandler) and InjectionError / MixinError
+ * (via a transparent IMixinTransformer delegating wrapper on KnotClassDelegate, since Sponge
+ * Mixin's MixinProcessor does not pass InjectionError to IMixinErrorHandler).
  * Never suppresses errors during normal runs.
  */
 public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
@@ -26,17 +46,31 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static final String CATEGORY_CONFLICT_METHOD = "CONFLICT_METHOD";
     public static final String CATEGORY_OTHER = "OTHER";
 
-    // Matches Sponge Mixin target references in failure messages:
-    //   "in net/minecraft/class_3225::method_14266(Lnet/minecraft/class_2338;)Z"
-    //   "in net.minecraft.class_3225::method_14266(Lnet/minecraft/class_2338;)Z"
-    //   "target method method_14266(Lnet/minecraft/class_2338;)Z in net/minecraft/class_3225"
-    //   "@Shadow method method_14266" / "@Shadow field field_1234"
     private static final Pattern CLASS_COLON_METHOD_RE =
             Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
     private static final Pattern TARGET_METHOD_QUOTE_RE =
             Pattern.compile("(?:target|method|@Shadow method|@Invoker)\\s+'?([a-zA-Z0-9_$<>]+(?:\\([^)]*\\)[^\\s\\],;'\"]*)?)'?");
     private static final Pattern TARGET_CLASS_NOT_FOUND_RE =
             Pattern.compile("Target class '([^']+)'");
+    private static final Pattern IN_CONFIG_MIXIN_RE =
+            Pattern.compile("\\bin\\s+([^\\s:\\]]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+([A-Za-z0-9_.-]+))?");
+    private static final Pattern CALLBACK_METHOD_RE =
+            Pattern.compile("(?:Callback method|handler method|Redirect method|Modify\\w+ method|method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)");
+
+    private static final Set<String> INJECTOR_ANNOTATION_DESCS = Set.of(
+            "Lorg/spongepowered/asm/mixin/injection/Inject;",
+            "Lorg/spongepowered/asm/mixin/injection/Redirect;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyArg;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyArgs;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyVariable;",
+            "Lorg/spongepowered/asm/mixin/injection/ModifyConstant;",
+            "Lcom/llamalad7/mixinextras/injector/ModifyExpressionValue;",
+            "Lcom/llamalad7/mixinextras/injector/ModifyReturnValue;",
+            "Lcom/llamalad7/mixinextras/injector/ModifyReceiver;",
+            "Lcom/llamalad7/mixinextras/injector/WrapWithCondition;",
+            "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;",
+            "Lcom/llamalad7/mixinextras/injector/wrapmethod/WrapMethod;"
+    );
 
     public record FailureClassification(String category, String matchedConflict, String targetMethodHint) {}
 
@@ -54,8 +88,12 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     ) {}
 
     private static final List<MixinFailureRecord> RECORDED = new CopyOnWriteArrayList<>();
+    private static final Set<Throwable> REPORTED_THROWABLES = Collections.synchronizedSet(
+            Collections.newSetFromMap(new IdentityHashMap<>())
+    );
     private static volatile Set<String> activeConflictMethods = Collections.emptySet();
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
+    private static volatile boolean transformerWrapped = false;
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
         activeConflictMethods = conflicts != null ? Set.copyOf(conflicts) : Collections.emptySet();
@@ -73,10 +111,84 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
 
     public static void clearRecorded() {
         RECORDED.clear();
+        REPORTED_THROWABLES.clear();
+    }
+
+    /**
+     * Wraps KnotClassDelegate.mixinTransformer with a transparent IMixinTransformer proxy so
+     * Mixin failures that bypass IMixinErrorHandler (specifically InjectionError thrown from
+     * InjectionInfo.postInject) are logged with exact mod, mixin, target, and CONFLICT_METHOD vs
+     * OTHER classification before rethrowing the original error untouched.
+     */
+    public static synchronized void installTransformerWrapper(ClassLoader knotClassLoader) {
+        if (transformerWrapped || knotClassLoader == null) return;
+        try {
+            Field delegateField = findField(knotClassLoader.getClass(), "delegate");
+            if (delegateField == null) {
+                LOGGER.warn("Could not find KnotClassLoader.delegate field; skipping IMixinTransformer diagnostic wrapper");
+                return;
+            }
+            delegateField.setAccessible(true);
+            Object delegate = delegateField.get(knotClassLoader);
+            if (delegate == null) return;
+
+            Field mtField = findField(delegate.getClass(), "mixinTransformer");
+            if (mtField == null) {
+                LOGGER.warn("Could not find KnotClassDelegate.mixinTransformer field");
+                return;
+            }
+            mtField.setAccessible(true);
+            IMixinTransformer original = (IMixinTransformer) mtField.get(delegate);
+            if (original == null || Proxy.isProxyClass(original.getClass())) {
+                transformerWrapped = true;
+                return;
+            }
+
+            IMixinTransformer wrapped = (IMixinTransformer) Proxy.newProxyInstance(
+                    IMixinTransformer.class.getClassLoader(),
+                    new Class<?>[]{IMixinTransformer.class},
+                    (proxy, method, args) -> {
+                        try {
+                            return method.invoke(original, args);
+                        } catch (InvocationTargetException ite) {
+                            Throwable targetEx = ite.getTargetException();
+                            String mName = method.getName();
+                            String targetCls = null;
+                            if ("transformClassBytes".equals(mName) && args != null && args.length >= 1 && args[0] instanceof String s) {
+                                targetCls = s;
+                            } else if ("transformClass".equals(mName) && args != null && args.length >= 2 && args[1] instanceof String s) {
+                                targetCls = s;
+                            }
+                            if (targetCls != null) {
+                                reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
+                            }
+                            throw targetEx;
+                        }
+                    }
+            );
+            mtField.set(delegate, wrapped);
+            transformerWrapped = true;
+            LOGGER.debug("Installed diagnostic IMixinTransformer wrapper on KnotClassDelegate");
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to install IMixinTransformer diagnostic wrapper: {}", t.toString());
+        }
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null) {
+            try {
+                return cur.getDeclaredField(name);
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
     }
 
     @Override
     public ErrorAction onPrepareError(IMixinConfig config, Throwable th, IMixinInfo mixin, ErrorAction action) {
+        markChainReported(th);
         recordAndLog("prepare", config, th, mixin, null);
         if (isAuditCollectAllMode()) {
             return ErrorAction.WARN;
@@ -86,6 +198,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
 
     @Override
     public ErrorAction onApplyError(String targetClassName, Throwable th, IMixinInfo mixin, ErrorAction action) {
+        markChainReported(th);
         IMixinConfig cfg = mixin != null ? mixin.getConfig() : null;
         recordAndLog("apply", cfg, th, mixin, targetClassName);
         if (isAuditCollectAllMode()) {
@@ -96,6 +209,269 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
 
     private static boolean isAuditCollectAllMode() {
         return Boolean.parseBoolean(System.getProperty("artynis.audit.collectAll", "false"));
+    }
+
+    private static void markChainReported(Throwable th) {
+        Throwable cur = th;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            REPORTED_THROWABLES.add(cur);
+            cur = cur.getCause();
+        }
+    }
+
+    private static boolean isChainAlreadyReported(Throwable th) {
+        Throwable cur = th;
+        int depth = 0;
+        while (cur != null && depth++ < 8) {
+            if (REPORTED_THROWABLES.contains(cur)) {
+                return true;
+            }
+            cur = cur.getCause();
+        }
+        return false;
+    }
+
+    static void reportUncaughtTransformError(String targetClassName, Throwable th, ClassLoader cl) {
+        if (th == null || isChainAlreadyReported(th)) {
+            return;
+        }
+        markChainReported(th);
+
+        String msg = fullThrowableMessage(th);
+        String cfgName = "<unknown-config>";
+        String mixinShort = "<unknown-mixin>";
+        String modId = "<unknown-mod>";
+        Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);
+        if (cm.find()) {
+            cfgName = cm.group(1);
+            mixinShort = cm.group(2);
+            if (cm.group(3) != null && !cm.group(3).isEmpty()) {
+                modId = cm.group(3);
+            }
+        }
+
+        IMixinConfig matchedCfg = findMixinConfig(cfgName);
+        if ("<unknown-mod>".equals(modId)) {
+            if (CONFIG_TO_MOD_ID.containsKey(cfgName)) {
+                modId = CONFIG_TO_MOD_ID.get(cfgName);
+            } else if (matchedCfg != null) {
+                modId = resolveModId(matchedCfg);
+            }
+        }
+
+        String mixinFullClass = resolveFullMixinClass(matchedCfg, cfgName, mixinShort, cl);
+        String targetCls = (targetClassName != null && !targetClassName.isEmpty())
+                ? targetClassName : extractTargetClass(msg, null);
+        if (targetCls == null || targetCls.isEmpty()) {
+            targetCls = "<unknown-target>";
+        }
+
+        Throwable root = deepestCause(th);
+        String exName = root != null ? root.getClass().getName() : th.getClass().getName();
+
+        FailureClassification cls = classifyFailure(targetCls, msg, activeConflictMethods);
+        if (CATEGORY_OTHER.equals(cls.category()) && cls.targetMethodHint().isEmpty() && !"<unknown-mixin>".equals(mixinFullClass)) {
+            FailureClassification inspected = classifyFromMixinBytecode(
+                    targetCls, mixinFullClass, cfgName, msg, cl, activeConflictMethods
+            );
+            if (inspected != null) {
+                cls = inspected;
+            }
+        }
+
+        RECORDED.add(new MixinFailureRecord(
+                "apply", cls.category(), cls.matchedConflict(), modId, cfgName, mixinFullClass,
+                targetCls, cls.targetMethodHint(), exName, msg
+        ));
+        LOGGER.error("[ArtynisRotcennoc] MIXIN_FAILURE category={} phase=apply mod={} config={} mixin={} target={} method={} conflict={} error={}: {}",
+                cls.category(), modId, cfgName, mixinFullClass, targetCls,
+                cls.targetMethodHint(), cls.matchedConflict().isEmpty() ? "none" : cls.matchedConflict(),
+                exName, msg);
+    }
+
+    private static IMixinConfig findMixinConfig(String cfgName) {
+        if (cfgName == null || cfgName.startsWith("<")) return null;
+        try {
+            for (Config c : Mixins.getConfigs()) {
+                if (cfgName.equals(c.getName())) {
+                    return c.getConfig();
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static String resolveFullMixinClass(IMixinConfig cfg, String cfgName, String mixinShort, ClassLoader cl) {
+        if (mixinShort == null || mixinShort.startsWith("<")) return "<unknown-mixin>";
+        if (mixinShort.contains(".")) return mixinShort;
+        if (cfg != null && cfg.getMixinPackage() != null && !cfg.getMixinPackage().isEmpty()) {
+            String pkg = cfg.getMixinPackage();
+            if (!pkg.endsWith(".")) pkg += ".";
+            return pkg + mixinShort;
+        }
+        if (cl != null && cfgName != null && !cfgName.startsWith("<")) {
+            try (InputStream is = cl.getResourceAsStream(cfgName)) {
+                if (is != null) {
+                    JsonObject obj = JsonParser.parseString(new String(is.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                    if (obj.has("package") && obj.get("package").isJsonPrimitive()) {
+                        String pkg = obj.get("package").getAsString();
+                        if (!pkg.isEmpty()) {
+                            return (pkg.endsWith(".") ? pkg : pkg + ".") + mixinShort;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        return mixinShort;
+    }
+
+    static FailureClassification classifyFromMixinBytecode(
+            String targetClassName,
+            String mixinFullClass,
+            String cfgName,
+            String errorMessage,
+            ClassLoader cl,
+            Set<String> conflicts
+    ) {
+        if (cl == null || mixinFullClass == null || mixinFullClass.startsWith("<")) return null;
+        String callbackName = null;
+        String callbackDesc = null;
+        Matcher cb = CALLBACK_METHOD_RE.matcher(errorMessage != null ? errorMessage : "");
+        if (cb.find()) {
+            callbackName = cb.group(1);
+            callbackDesc = cb.group(2);
+        }
+        String mixinInternal = mixinFullClass.replace('.', '/');
+        try (InputStream is = cl.getResourceAsStream(mixinInternal + ".class")) {
+            if (is == null) return null;
+            ClassNode cn = new ClassNode();
+            new ClassReader(is).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            Map<String, String> refmapEntries = loadRefmapForMixin(cfgName, mixinInternal, cl);
+            return classifyFromMixinClassNode(targetClassName, cn, callbackName, callbackDesc, refmapEntries, conflicts);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static FailureClassification classifyFromMixinClassNode(
+            String targetClassName,
+            ClassNode mixinCn,
+            String callbackName,
+            String callbackDesc,
+            Map<String, String> refmapEntries,
+            Set<String> conflicts
+    ) {
+        if (mixinCn == null || mixinCn.methods == null) return null;
+        String targetInternal = (targetClassName != null && !targetClassName.startsWith("<"))
+                ? targetClassName.replace('.', '/') : "";
+
+        List<String> candidateTargets = new ArrayList<>();
+        for (MethodNode mn : mixinCn.methods) {
+            if (callbackName != null && !callbackName.equals(mn.name)) continue;
+            if (callbackDesc != null && !callbackDesc.equals(mn.desc)) continue;
+            extractInjectorMethodTargets(mn.visibleAnnotations, candidateTargets);
+            extractInjectorMethodTargets(mn.invisibleAnnotations, candidateTargets);
+        }
+        if (candidateTargets.isEmpty() && callbackName != null) {
+            // Fallback: match by method name alone if descriptor was transformed by Mixin
+            for (MethodNode mn : mixinCn.methods) {
+                if (!callbackName.equals(mn.name)) continue;
+                extractInjectorMethodTargets(mn.visibleAnnotations, candidateTargets);
+                extractInjectorMethodTargets(mn.invisibleAnnotations, candidateTargets);
+            }
+        }
+        if (candidateTargets.isEmpty()) return null;
+
+        String firstHint = "";
+        for (String raw : candidateTargets) {
+            String resolved = (refmapEntries != null && refmapEntries.containsKey(raw))
+                    ? refmapEntries.get(raw) : raw;
+            String owner = targetInternal;
+            String member = resolved;
+            if (member.startsWith("L") && member.contains(";")) {
+                int semi = member.indexOf(';');
+                owner = member.substring(1, semi);
+                member = member.substring(semi + 1);
+            }
+            int paren = member.indexOf('(');
+            String mName = paren >= 0 ? member.substring(0, paren) : member;
+            String mDesc = paren >= 0 ? member.substring(paren) : "";
+            String hint = owner.isEmpty() ? member : (owner + "#" + member);
+            if (firstHint.isEmpty()) firstHint = hint;
+
+            String match = findMatchingConflict(owner, mName, mDesc, conflicts);
+            if (!match.isEmpty()) {
+                return new FailureClassification(CATEGORY_CONFLICT_METHOD, match, hint);
+            }
+        }
+        return new FailureClassification(CATEGORY_OTHER, "", firstHint);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void extractInjectorMethodTargets(List<AnnotationNode> anns, List<String> out) {
+        if (anns == null) return;
+        for (AnnotationNode an : anns) {
+            if (!INJECTOR_ANNOTATION_DESCS.contains(an.desc) || an.values == null) continue;
+            for (int i = 0; i + 1 < an.values.size(); i += 2) {
+                if ("method".equals(an.values.get(i))) {
+                    Object val = an.values.get(i + 1);
+                    if (val instanceof String s && !s.isEmpty()) {
+                        out.add(s);
+                    } else if (val instanceof List<?> list) {
+                        for (Object item : list) {
+                            if (item instanceof String s && !s.isEmpty()) {
+                                out.add(s);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static Map<String, String> loadRefmapForMixin(String cfgName, String mixinInternal, ClassLoader cl) {
+        if (cl == null || cfgName == null || cfgName.startsWith("<")) return Collections.emptyMap();
+        try (InputStream is = cl.getResourceAsStream(cfgName)) {
+            if (is == null) return Collections.emptyMap();
+            JsonObject cfgObj = JsonParser.parseString(new String(is.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+            if (!cfgObj.has("refmap") || !cfgObj.get("refmap").isJsonPrimitive()) return Collections.emptyMap();
+            String rmPath = cfgObj.get("refmap").getAsString();
+            if (rmPath.startsWith("/")) rmPath = rmPath.substring(1);
+            try (InputStream rmIs = cl.getResourceAsStream(rmPath)) {
+                if (rmIs == null) return Collections.emptyMap();
+                JsonObject rmObj = JsonParser.parseString(new String(rmIs.readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                JsonObject section = null;
+                if (rmObj.has("data") && rmObj.get("data").isJsonObject()) {
+                    JsonObject data = rmObj.getAsJsonObject("data");
+                    if (data.has("named:intermediary") && data.get("named:intermediary").isJsonObject()) {
+                        section = data.getAsJsonObject("named:intermediary");
+                    }
+                }
+                if (section == null && rmObj.has("mappings") && rmObj.get("mappings").isJsonObject()) {
+                    section = rmObj.getAsJsonObject("mappings");
+                }
+                if (section != null && section.has(mixinInternal) && section.get(mixinInternal).isJsonObject()) {
+                    Map<String, String> out = new ConcurrentHashMap<>();
+                    for (Map.Entry<String, JsonElement> e : section.getAsJsonObject(mixinInternal).entrySet()) {
+                        if (e.getValue().isJsonPrimitive()) {
+                            out.put(e.getKey(), e.getValue().getAsString());
+                        }
+                    }
+                    return out;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return Collections.emptyMap();
+    }
+
+    private static Throwable deepestCause(Throwable th) {
+        Throwable cur = th;
+        int depth = 0;
+        while (cur != null && cur.getCause() != null && cur.getCause() != cur && depth++ < 8) {
+            cur = cur.getCause();
+        }
+        return cur;
     }
 
     private static void recordAndLog(String phase, IMixinConfig config, Throwable th, IMixinInfo mixin, String targetClassName) {
@@ -133,7 +509,6 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String targetInternal = (targetClassName != null && !targetClassName.startsWith("<"))
                 ? targetClassName.replace('.', '/') : "";
 
-        // 1. Look for explicit Class::method[desc] inside error message
         Matcher m1 = CLASS_COLON_METHOD_RE.matcher(msg);
         while (m1.find()) {
             String owner = m1.group(1).replace('.', '/');
@@ -147,7 +522,6 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             return new FailureClassification(CATEGORY_OTHER, "", hint);
         }
 
-        // 2. Fallback: method name/signature mentioned alongside known targetClassName
         Matcher m2 = TARGET_METHOD_QUOTE_RE.matcher(msg);
         if (m2.find()) {
             String token = m2.group(1);
@@ -233,7 +607,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         StringBuilder sb = new StringBuilder();
         Throwable cur = th;
         int depth = 0;
-        while (cur != null && depth < 5) {
+        while (cur != null && depth < 6) {
             if (cur.getMessage() != null && !cur.getMessage().isEmpty()) {
                 if (!sb.isEmpty()) sb.append(" | caused by: ");
                 sb.append(cur.getMessage());

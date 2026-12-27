@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
 /**
  * PreLaunch entrypoint ensuring patch installation completed (fallback if no mixin config triggered early)
@@ -11,6 +12,7 @@ public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
     public void onPreLaunch() {
         ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
         ArtynisPatchInstaller.registerExternalModMixins();
+        ArtynisMixinErrorHandler.installTransformerWrapper(FabricLauncherBase.getLauncher().getTargetClassLoader());
         ArtynisPatchInstaller.runOptionalBytecodeVerification();
         ArtynisPatchInstaller.runOptionalCrossRefVerification();
         ArtynisPatchInstaller.initializeFml();

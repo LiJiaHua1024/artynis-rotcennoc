@@ -717,6 +717,7 @@ def run_criterion_4(max_threads: int) -> dict:
         [ERR_CONFLICT_MIXIN_JAR], [], max_threads=max_threads, timeout_s=120, stop_on_done=True,
     )
     txt_cm = "\n".join(lines_cm)
+    started_cm = ('Done (' in txt_cm and 'For help, type "help"' in txt_cm)
     req_cm = [
         "MIXIN_FAILURE category=CONFLICT_METHOD",
         "mod=artynis_err_conflict_mixin",
@@ -724,15 +725,16 @@ def run_criterion_4(max_threads: int) -> dict:
         "conflict=net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z",
     ]
     miss_cm = [tok for tok in req_cm if tok not in txt_cm]
-    cm_ok = (not to_cm) and rc_cm != 0 and not miss_cm
+    cm_ok = (not to_cm) and (not started_cm) and not miss_cm
     if not cm_ok:
         all_passed = False
-        print(f"  [FAIL] Req3 conflict_mixin: exit={rc_cm} miss={miss_cm}", flush=True)
+        print(f"  [FAIL] Req3 conflict_mixin: exit={rc_cm} started={started_cm} miss={miss_cm}", flush=True)
         for ln in lines_cm[-50:]:
             print("    [ACTUAL] " + ln, flush=True)
     results["req3_conflict_method_classification"] = {
         "passed": cm_ok,
         "actual_exit": rc_cm,
+        "actual_server_started": started_cm,
         "missing_in_actual": miss_cm,
         "actual_log": str(log_cm),
     }

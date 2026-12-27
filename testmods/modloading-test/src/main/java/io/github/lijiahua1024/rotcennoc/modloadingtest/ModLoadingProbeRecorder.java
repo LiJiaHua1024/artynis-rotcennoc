@@ -104,7 +104,10 @@ public final class ModLoadingProbeRecorder {
         var pkt = ModLoadingTestNetwork.CHANNEL.toVanillaPacket(
                 new ModLoadingTestNetwork.ProbeMsg(77, "hello_probe"), NetworkDirection.PLAY_TO_SERVER);
         net.addProperty("channelRegistered", pkt != null);
-        net.addProperty("packetClass", pkt != null ? pkt.getClass().getSimpleName() : "null");
+        boolean isCustomPayload = pkt instanceof net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
+        net.addProperty("isServerboundCustomPayload", isCustomPayload);
+        net.addProperty("packetChannel",
+                isCustomPayload ? ((net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket) pkt).getIdentifier().toString() : "null");
         common.add("network", net);
 
         // 6. Embedded Jar-in-Jar check
