@@ -156,7 +156,15 @@ class OfficialMappingTable:
         obf_field = self.moj_fields_to_obf[moj][moj_field]
         if target == "srg":
             return self.obf_field_to_srg.get(obf_cls, {}).get(obf_field, obf_field)
-        return self.obf_field_to_inter.get(obf_cls, {}).get(obf_field, obf_field)
+        mapped = self.obf_field_to_inter.get(obf_cls, {}).get(obf_field)
+        if mapped is None:
+            if obf_field != moj_field:
+                raise KeyError(
+                    f"Unmapped Intermediary field {moj}.{moj_field} (obf {obf_cls}.{obf_field}); "
+                    "check declaring superclass"
+                )
+            return obf_field
+        return mapped
 
     def method_name(self, moj_cls: str, moj_method: str, target: str, param_count: int | None = None, moj_desc: str | None = None) -> str:
         moj = moj_cls.replace(".", "/")
@@ -178,7 +186,15 @@ class OfficialMappingTable:
         obf_desc = remap_desc(mdesc, self.moj_to_obf)
         if target == "srg":
             return self.obf_method_to_srg.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
-        return self.obf_method_to_inter.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
+        mapped = self.obf_method_to_inter.get(obf_cls, {}).get((obf_mname, obf_desc))
+        if mapped is None:
+            if obf_mname != moj_method:
+                raise KeyError(
+                    f"Unmapped Intermediary method {moj}#{moj_method}{mdesc} "
+                    f"(obf {obf_cls}#{obf_mname}{obf_desc}); check declaring superclass/interface"
+                )
+            return obf_mname
+        return mapped
 
 
 def count_desc_params(desc: str) -> int:

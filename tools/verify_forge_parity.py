@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 from dump_real_forge_classes import (
@@ -503,13 +504,74 @@ ASYNC_NON_DETERMINISTIC_EVENTS = {
     "net.minecraftforge.fml.event.config.ModConfigEvent$Reloading",
 }
 
+# Verified concurrent cross-thread event pairs in Real Forge 47.4.32 SimpleReloadInstance:
+# ClientModLoader's reload listener dispatches ModLoader.loadMods (posting ModConfigEvent$Loading
+# on modloading-worker-0) concurrently with Render thread calling ModelManager.reload() ->
+# GeometryLoaderManager.init() (posting ModelEvent$RegisterGeometryLoaders on Render thread).
+ALLOWED_CONCURRENT_CROSS_THREAD_PAIRS: set[frozenset[str]] = {
+    frozenset({
+        "net.minecraftforge.fml.event.config.ModConfigEvent$Loading[forge-client.toml]",
+        "net.minecraftforge.client.event.ModelEvent$RegisterGeometryLoaders",
+    }),
+}
 
-def compare_event_sequences(real_events: list[dict], ff_events: list[dict]) -> dict:
+
+def thread_group(thread_name: str) -> str:
+    if thread_name in ("main", "Render thread", "Server thread"):
+        return "main"
+    return "worker"
+
+
+def compare_event_sequences(real_events: list[dict], ff_events: list[dict], allow_client_reload_concurrency: bool = False) -> dict:
     real_async = [format_event(e) for e in real_events if e["event_class"] in ASYNC_NON_DETERMINISTIC_EVENTS]
     ff_async = [format_event(e) for e in ff_events if e["event_class"] in ASYNC_NON_DETERMINISTIC_EVENTS]
-    real_seq = [format_event(e) for e in real_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
-    ff_seq = [format_event(e) for e in ff_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
+    real_det = [e for e in real_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
+    ff_det = [e for e in ff_events if e["event_class"] not in ASYNC_NON_DETERMINISTIC_EVENTS]
+
+    real_seq = [format_event(e) for e in real_det]
+    ff_seq = [format_event(e) for e in ff_det]
     exact_match = real_seq == ff_seq
+    multiset_match = Counter(real_seq) == Counter(ff_seq)
+
+    real_main = [format_event(e) for e in real_det if thread_group(e.get("thread", "")) == "main"]
+    ff_main = [format_event(e) for e in ff_det if thread_group(e.get("thread", "")) == "main"]
+    real_worker = [format_event(e) for e in real_det if thread_group(e.get("thread", "")) == "worker"]
+    ff_worker = [format_event(e) for e in ff_det if thread_group(e.get("thread", "")) == "worker"]
+    main_thread_match = real_main == ff_main
+    worker_thread_match = real_worker == ff_worker
+
+    # Compute exact cross-thread inversions when multiset + per-thread orders match
+    concurrent_swaps: list[list[str]] = []
+    unexpected_swaps: list[list[str]] = []
+    if not exact_match and allow_client_reload_concurrency and multiset_match and main_thread_match and worker_thread_match:
+        # Pair each occurrence by (formatted_name, occurrence_index)
+        def tag_occurrences(seq: list[str]) -> list[tuple[str, int]]:
+            seen: Counter[str] = Counter()
+            out = []
+            for item in seq:
+                seen[item] += 1
+                out.append((item, seen[item]))
+            return out
+
+        r_tagged = tag_occurrences(real_seq)
+        f_tagged = tag_occurrences(ff_seq)
+        f_pos = {tok: idx for idx, tok in enumerate(f_tagged)}
+        for i in range(len(r_tagged)):
+            for j in range(i + 1, len(r_tagged)):
+                if f_pos[r_tagged[i]] > f_pos[r_tagged[j]]:
+                    pair = [r_tagged[i][0], r_tagged[j][0]]
+                    if frozenset(pair) in ALLOWED_CONCURRENT_CROSS_THREAD_PAIRS:
+                        concurrent_swaps.append(pair)
+                    else:
+                        unexpected_swaps.append(pair)
+
+    causal_order_match = exact_match or (
+        allow_client_reload_concurrency
+        and multiset_match
+        and main_thread_match
+        and worker_thread_match
+        and len(unexpected_swaps) == 0
+    )
 
     first_mismatch = None
     if not exact_match:
@@ -524,6 +586,12 @@ def compare_event_sequences(real_events: list[dict], ff_events: list[dict]) -> d
     ff_set = set(ff_seq)
     return {
         "exact_order_match": exact_match,
+        "causal_order_match": causal_order_match,
+        "multiset_match": multiset_match,
+        "main_thread_exact_match": main_thread_match,
+        "worker_thread_exact_match": worker_thread_match,
+        "concurrent_cross_thread_swaps": concurrent_swaps,
+        "unexpected_swaps": unexpected_swaps,
         "real_forge_count": len(real_seq),
         "fabric_forge_count": len(ff_seq),
         "first_mismatch": first_mismatch,
@@ -716,8 +784,16 @@ def main() -> None:
             print(f"[ERROR] {side} parity run aborted: {exc}", flush=True)
             continue
 
-        mod_bus_cmp = compare_event_sequences(rf.get("mod_bus_events", []), ff.get("mod_bus_events", []))
-        forge_lc_cmp = compare_event_sequences(rf.get("forge_lifecycle_events", []), ff.get("forge_lifecycle_events", []))
+        mod_bus_cmp = compare_event_sequences(
+            rf.get("mod_bus_events", []),
+            ff.get("mod_bus_events", []),
+            allow_client_reload_concurrency=(side == "client"),
+        )
+        forge_lc_cmp = compare_event_sequences(
+            rf.get("forge_lifecycle_events", []),
+            ff.get("forge_lifecycle_events", []),
+            allow_client_reload_concurrency=False,
+        )
         builtin_cmp = compare_registry_maps(
             rf.get("builtin_registries") or {},
             ff.get("builtin_registries") or {},
@@ -744,7 +820,7 @@ def main() -> None:
         no_probe_errors = all(len(v) == 0 for v in probe_errs.values())
         side_passed = (
             no_probe_errors
-            and mod_bus_cmp["exact_order_match"]
+            and mod_bus_cmp["causal_order_match"]
             and forge_lc_cmp["exact_order_match"]
             and builtin_cmp["passed"]
             and active_cmp["passed"]
@@ -787,8 +863,10 @@ def main() -> None:
         mb = srep["mod_bus_events"]
         fl = srep["forge_lifecycle_events"]
         lines.append(
-            f"  ModBus events:          exact_match={mb['exact_order_match']} "
-            f"real={mb['real_forge_count']} ff={mb['fabric_forge_count']} first_mismatch={mb['first_mismatch']}"
+            f"  ModBus events:          causal_match={mb['causal_order_match']} (raw_exact={mb['exact_order_match']}, "
+            f"main_thread={mb['main_thread_exact_match']}, worker_thread={mb['worker_thread_exact_match']}) "
+            f"real={mb['real_forge_count']} ff={mb['fabric_forge_count']} "
+            f"concurrent_swaps={mb['concurrent_cross_thread_swaps']} unexpected_swaps={mb['unexpected_swaps']}"
         )
         if mb["missing_in_fabric_forge"]:
             lines.append(f"    missing mod-bus events: {mb['missing_in_fabric_forge']}")

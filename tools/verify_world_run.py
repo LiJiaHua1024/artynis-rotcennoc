@@ -125,7 +125,7 @@ def build_driver_jar() -> Path:
         "f.WorldDataConfiguration.DEFAULT": tbl.field_name("net.minecraft.world.level.WorldDataConfiguration", "DEFAULT", "inter"),
         "f.GameType.SURVIVAL": tbl.field_name("net.minecraft.world.level.GameType", "SURVIVAL", "inter"),
         "f.Difficulty.PEACEFUL": tbl.field_name("net.minecraft.world.Difficulty", "PEACEFUL", "inter"),
-        "m.ClientLevel.disconnect": tbl.method_name("net.minecraft.client.multiplayer.ClientLevel", "disconnect", "inter", param_count=0),
+        "m.ClientLevel.disconnect": tbl.method_name("net.minecraft.world.level.Level", "disconnect", "inter", param_count=0),
         "m.Component.literal": tbl.method_name("net.minecraft.network.chat.Component", "literal", "inter", param_count=1),
     }
     props_text = "\n".join(f"{k}={v}" for k, v in sorted(props.items())) + "\n"
