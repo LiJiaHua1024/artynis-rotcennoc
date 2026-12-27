@@ -145,6 +145,7 @@ public final class ArtynisPatchInstaller {
                     for (Map.Entry<String, byte[]> e : mergedColliding.entrySet()) {
                         withD28.put(e.getKey(), e.getValue());
                         d28Internal.add(e.getKey().replace('.', '/'));
+                        ArtynisCollisionDispatch.registerMergedClass(e.getKey());
                     }
                     patchedField.set(transformer, withD28);
                     evictStaleClassInfo(d28Internal);

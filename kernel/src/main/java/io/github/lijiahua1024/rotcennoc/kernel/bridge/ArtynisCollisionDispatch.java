@@ -1,9 +1,13 @@
 package io.github.lijiahua1024.rotcennoc.kernel.bridge;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.net.URI;
 import java.net.URL;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -14,9 +18,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * Fabric-side callers (Fabric mod jars) strictly by classpath CodeSource, with zero mod-name checks.
  */
 public final class ArtynisCollisionDispatch {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-d28-dispatch");
     private static final StackWalker STACK_WALKER =
             StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE);
     private static final Set<Path> FORGE_CODE_SOURCES = ConcurrentHashMap.newKeySet();
+    private static final Set<String> MERGED_CLASS_NAMES = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Class<?>, Boolean> CALLER_IS_FABRIC_CACHE = new ConcurrentHashMap<>();
 
     private ArtynisCollisionDispatch() {}
@@ -35,20 +41,39 @@ public final class ArtynisCollisionDispatch {
         }
     }
 
+    public static void registerMergedClass(String dotClassName) {
+        if (dotClassName != null && !dotClassName.isEmpty()) {
+            MERGED_CLASS_NAMES.add(dotClassName);
+            CALLER_IS_FABRIC_CACHE.clear();
+        }
+    }
+
     /**
      * Returns {@code true} if the first non-JDK caller outside {@code ownerClass} originates from
      * a Fabric mod jar rather than any registered Forge runtime / remapped Forge mod jar.
+     * When traversing frames inside D28-merged classes (whose JVM CodeSource may point at the
+     * pre-existing Fabric jar), facet-prefixed methods ({@code artynis$fab$} / {@code artynis$forge$})
+     * decide the origin directly while neutral wrappers/lambdas continue walking to the enclosing caller.
      */
     public static boolean isFabricCaller(Class<?> ownerClass) {
-        Class<?> caller = STACK_WALKER.walk(frames -> frames
-                .map(StackWalker.StackFrame::getDeclaringClass)
-                .filter(c -> c != ArtynisCollisionDispatch.class && c != ownerClass && !isJdkClass(c))
+        return STACK_WALKER.walk(frames -> frames
+                .filter(f -> {
+                    Class<?> c = f.getDeclaringClass();
+                    return c != ArtynisCollisionDispatch.class && c != ownerClass && !isJdkClass(c);
+                })
+                .map(f -> {
+                    Class<?> c = f.getDeclaringClass();
+                    if (MERGED_CLASS_NAMES.contains(c.getName())) {
+                        String m = f.getMethodName();
+                        if (m.startsWith("artynis$fab$")) return Boolean.TRUE;
+                        if (m.startsWith("artynis$forge$")) return Boolean.FALSE;
+                        return null;
+                    }
+                    return CALLER_IS_FABRIC_CACHE.computeIfAbsent(c, ArtynisCollisionDispatch::computeIsFabricClass);
+                })
+                .filter(Objects::nonNull)
                 .findFirst()
-                .orElse(null));
-        if (caller == null) {
-            return false;
-        }
-        return CALLER_IS_FABRIC_CACHE.computeIfAbsent(caller, ArtynisCollisionDispatch::computeIsFabricClass);
+                .orElse(Boolean.FALSE));
     }
 
     private static boolean computeIsFabricClass(Class<?> cls) {
@@ -92,8 +117,8 @@ public final class ArtynisCollisionDispatch {
             if ("file".equalsIgnoreCase(uri.getScheme())) {
                 return Path.of(uri).toAbsolutePath().normalize();
             }
-        } catch (Exception ignored) {
-            // Non-file URL (e.g. jrt:/ or synthetic union): treat as non-Fabric default below
+        } catch (Exception e) {
+            LOGGER.debug("Non-file CodeSource URL {}, treating as non-Fabric default: {}", url, e.toString());
         }
         return null;
     }
