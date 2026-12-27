@@ -12,12 +12,14 @@ on:
       mode:
         description: 'Which Task 08 verification suite to run'
         type: choice
-        default: reverts
+        default: adversarial
         options:
           - probe
           - determinism
           - reverts
           - adversarial
+          - fast
+          - full-client
 
 concurrency:
   group: task08-${{ github.ref }}
@@ -95,7 +97,7 @@ jobs:
           retention-days: 7
 
   client-baseline:
-    if: github.event_name == 'push' || inputs.mode == 'determinism' || inputs.mode == 'reverts' || inputs.mode == 'adversarial'
+    if: github.event_name == 'push' || inputs.mode == 'determinism' || inputs.mode == 'reverts' || inputs.mode == 'adversarial' || inputs.mode == 'fast' || inputs.mode == 'full-client'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -168,8 +170,8 @@ jobs:
           retention-days: 7
 
   client-determinism-shard:
-    needs: client-baseline
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'determinism'
+    needs: [client-baseline]
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'determinism' || inputs.mode == 'full-client')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -235,7 +237,7 @@ jobs:
 
   client-determinism-merge:
     needs: [client-baseline, client-determinism-shard]
-    if: always() && (github.event_name == 'workflow_dispatch' && inputs.mode == 'determinism') && needs.client-baseline.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'determinism' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -270,8 +272,8 @@ jobs:
           retention-days: 7
 
   client-reverts-shard:
-    needs: client-baseline
-    if: github.event_name == 'push' || inputs.mode == 'reverts'
+    needs: [client-baseline, client-determinism-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'reverts' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || needs.client-determinism-merge.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -337,7 +339,7 @@ jobs:
 
   client-reverts-merge:
     needs: [client-baseline, client-reverts-shard]
-    if: always() && (github.event_name == 'push' || inputs.mode == 'reverts') && needs.client-baseline.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'reverts' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -372,8 +374,8 @@ jobs:
           retention-days: 7
 
   client-adversarial-shard:
-    needs: client-baseline
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'adversarial'
+    needs: [client-baseline, client-reverts-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'adversarial' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || needs.client-reverts-merge.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -439,7 +441,7 @@ jobs:
 
   client-adversarial-merge:
     needs: [client-baseline, client-adversarial-shard]
-    if: always() && (github.event_name == 'workflow_dispatch' && inputs.mode == 'adversarial') && needs.client-baseline.result == 'success'
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'adversarial' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -470,5 +472,100 @@ jobs:
         with:
           name: task08-client-adversarial-report
           path: task08-merged/client-adversarial.json
+          if-no-files-found: warn
+          retention-days: 7
+
+  client-fast-and-parity:
+    needs: [client-baseline, client-reverts-merge, client-adversarial-merge]
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.mode == 'fast' || inputs.mode == 'full-client') && needs.client-baseline.result == 'success' && (inputs.mode != 'full-client' || (needs.client-reverts-merge.result == 'success' && needs.client-adversarial-merge.result == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+
+      - name: Restore Forge client/server and ForgeGradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            verifier/.cache/forge-client
+            verifier/.cache/mc-client-libs
+            verifier/.cache/mc-natives-linux
+            verifier/.cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: task08-mc-cache-v2-${{ runner.os }}-${{ hashFiles('testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            task08-mc-cache-v2-${{ runner.os }}-
+            task08-mc-cache-v1-${{ runner.os }}-
+            task06-mc-cache-v1-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Build verifier, agent jar, and run unit tests
+        run: ./gradlew --no-daemon :verifier:build :verifier:test :verifier:agentJar
+
+      - name: Download client baseline
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-baseline
+          path: task08-baseline
+
+      - name: Download restart reverts report (full-client)
+        if: inputs.mode == 'full-client'
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-reverts-report
+          path: task08-restart-reverts
+
+      - name: Download restart adversarial report (full-client)
+        if: inputs.mode == 'full-client'
+        uses: actions/download-artifact@v4
+        with:
+          name: task08-client-adversarial-report
+          path: task08-restart-adv
+
+      - name: Run client fast mode on all 68 single-hunk reverts (auto fallback)
+        run: |
+          mkdir -p task08-fast
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-fast-catalog client-patch-reverts verifier/client-mutations.json --mode auto --baseline-dir task08-baseline --out task08-fast/client-fast-reverts.json"
+
+      - name: Run client fast mode on all 38 blind adversarial mutations (auto fallback)
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-fast-catalog client-adversarial verifier/client-adversarial-mutations.json --mode auto --baseline-dir task08-baseline --out task08-fast/client-fast-adversarial.json"
+
+      - name: Verify client revert-fault injection (Layer 2 & Layer 3) and NO_COVERAGE
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="client-revert-fault-test --baseline-dir task08-baseline --out task08-fast/client-revert-fault.json"
+
+      - name: Compare client restart vs fast mode 1:1 parity (reverts + adversarial)
+        if: inputs.mode == 'full-client'
+        run: |
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task08-restart-reverts/client-patch-reverts.json --fast task08-fast/client-fast-reverts.json --out task08-fast/client-parity-reverts.json"
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="compare-modes --restart task08-restart-adv/client-adversarial.json --fast task08-fast/client-fast-adversarial.json --out task08-fast/client-parity-adversarial.json"
+
+      - name: Upload client fast mode, parity, and revert-fault reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task08-client-fast-report
+          path: |
+            task08-fast/*.json
+            verifier/.cache/daemon-client/scoped-*/daemon-client.log
           if-no-files-found: warn
           retention-days: 7

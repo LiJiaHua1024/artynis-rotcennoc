@@ -606,11 +606,13 @@ public final class ClientScenarios {
             double qy = s4.getGuiTop() + 20 + 8;
             boolean r4 = s4.mouseClicked(qx, qy, 2);
             boolean qcActive = s4.isQuickCraftingFlag();
+            int qcType = s4.getQuickCraftingType();
             s4.mouseReleased(qx, qy, 2);
             JsonObject d4 = new JsonObject();
             d4.addProperty("case", "middle_quickcraft_carried");
             d4.addProperty("returned", r4);
             d4.addProperty("quickCraftingStarted", qcActive);
+            d4.addProperty("quickCraftingType", qcType);
             ctx.recordReturn("AbstractContainerScreen.mouseClicked", d4);
         } finally {
             mc.setScreen(null);
@@ -660,6 +662,20 @@ public final class ClientScenarios {
 
         boolean isQuickCraftingFlag() {
             return this.isQuickCrafting;
+        }
+
+        int getQuickCraftingType() {
+            for (String fname : List.of("f_97717_", "quickCraftingType")) {
+                try {
+                    Field f = AbstractContainerScreen.class.getDeclaredField(fname);
+                    f.setAccessible(true);
+                    return f.getInt(this);
+                } catch (NoSuchFieldException ignored) {
+                } catch (IllegalAccessException e) {
+                    throw new IllegalStateException("Failed reading AbstractContainerScreen.quickCraftingType", e);
+                }
+            }
+            throw new IllegalStateException("AbstractContainerScreen.quickCraftingType field not found");
         }
 
         @Override
@@ -1147,17 +1163,7 @@ public final class ClientScenarios {
         BlockState testState = TestMod.TEST_BREAK_BLOCK.get().defaultBlockState();
         BlockState entityState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
 
-        // 1. Check live Minecraft BlockColors initialized at startup via RegisterColorHandlersEvent.Block
-        BlockColors live = mc.getBlockColors();
-        JsonObject d1 = new JsonObject();
-        d1.addProperty("startupEventFired", blockColorsEventCount.get() >= 1);
-        d1.addProperty("liveTint0", live.getColor(testState, mc.level, BlockPos.ZERO, 0));
-        d1.addProperty("liveTint2", live.getColor(testState, mc.level, BlockPos.ZERO, 2));
-        d1.addProperty("live3Arg", live.getColor(testState, mc.level, BlockPos.ZERO));
-        d1.addProperty("unregisteredBlockColor", live.getColor(entityState, mc.level, BlockPos.ZERO, 0));
-        ctx.recordReturn("BlockColors.live", d1);
-
-        // 2. Directly invoke BlockColors.createDefault() so mutations to m_92574_ are hit in-scenario
+        // 1. Directly invoke BlockColors.createDefault() first so hot-swap and restart produce identical firstDiff
         int before = blockColorsEventCount.get();
         BlockColors fresh = BlockColors.createDefault();
         int delta = blockColorsEventCount.get() - before;
@@ -1171,6 +1177,16 @@ public final class ClientScenarios {
         d2.addProperty("afterManualRegister4Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO, 0));
         d2.addProperty("afterManualRegister3Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO));
         ctx.recordReturn("BlockColors.createDefault", d2);
+
+        // 2. Also verify live Minecraft BlockColors initialized at startup via RegisterColorHandlersEvent.Block
+        BlockColors live = mc.getBlockColors();
+        JsonObject d1 = new JsonObject();
+        d1.addProperty("startupEventFired", blockColorsEventCount.get() >= 1);
+        d1.addProperty("liveTint0", live.getColor(testState, mc.level, BlockPos.ZERO, 0));
+        d1.addProperty("liveTint2", live.getColor(testState, mc.level, BlockPos.ZERO, 2));
+        d1.addProperty("live3Arg", live.getColor(testState, mc.level, BlockPos.ZERO));
+        d1.addProperty("unregisteredBlockColor", live.getColor(entityState, mc.level, BlockPos.ZERO, 0));
+        ctx.recordReturn("BlockColors.live", d1);
     }
 
     // =========================================================================

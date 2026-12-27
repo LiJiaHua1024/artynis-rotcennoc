@@ -489,6 +489,27 @@ public final class VerifierSuiteMain {
                 }
                 yield rep.passed;
             }
+            case "client-daemon" -> {
+                String action = cli.pos(0, "status");
+                int idleSec = cli.optInt("idle-timeout", 600);
+                yield suite.runClientDaemonCommand(action, idleSec);
+            }
+            case "client-check" -> suite.runClientCheckCommand(cli, outPath);
+            case "client-fast-catalog" -> {
+                String label = cli.pos(0, "client-patch-reverts");
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(1, suite.verifierDir.resolve(
+                                label.contains("adversarial") ? "client-adversarial-mutations.json" : "client-mutations.json").toString()));
+                FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                        cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+                int limit = cli.optInt("limit", 0);
+                Long shuffleSeed = cli.options.containsKey("shuffle-seed")
+                        ? Long.parseLong(cli.opt("shuffle-seed", "0")) : null;
+                boolean useCoverage = !cli.hasFlag("no-coverage");
+                yield suite.runClientFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, outPath);
+            }
+            case "client-revert-fault-test" -> suite.runClientRevertFaultTest(outPath);
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -2009,6 +2030,230 @@ public final class VerifierSuiteMain {
                 List.of(new ForgeMutator.Edit("revertPatchHunk", null, null, 1))
         );
         FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.FaultAndCoverageReport rep = engine.runRevertFaultAndCoverageTests(four, uncovered);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    public boolean runClientDaemonCommand(String action, int idleSec) throws Exception {
+        Path stateFile = DaemonClient.defaultClientStateFile(env());
+        return switch (action.toLowerCase(Locale.ROOT)) {
+            case "start" -> {
+                runClientBaseline(false);
+                FastVerifierEngine engine = FastVerifierEngine.forClient(
+                        env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+                DaemonClient dc = engine.ensureDaemonReady(new FastVerifierEngine.CheckOptions(
+                        FastVerifierEngine.RunMode.AUTO, true, true, true, idleSec, false, false));
+                System.out.println("[ClientDaemon] Running on 127.0.0.1:" + dc.state().port() + " (pid=" + dc.state().pid() + ")");
+                yield true;
+            }
+            case "status" -> {
+                DaemonClient dc = DaemonClient.tryConnect(env(), stateFile);
+                if (dc == null) {
+                    System.out.println("[ClientDaemon] Not running.");
+                    yield false;
+                }
+                JsonObject pong = dc.ping();
+                System.out.println("[ClientDaemon] Running on 127.0.0.1:" + dc.state().port()
+                        + " pid=" + dc.state().pid() + " status=" + pong);
+                yield true;
+            }
+            case "stop" -> {
+                boolean stopped = DaemonClient.stop(stateFile);
+                System.out.println(stopped ? "[ClientDaemon] Stopped." : "[ClientDaemon] Was not running.");
+                yield true;
+            }
+            default -> throw new IllegalArgumentException("Unknown client-daemon action: " + action);
+        };
+    }
+
+    public boolean runClientCheckCommand(CliArgs cli, Path outPath) throws Exception {
+        runClientBaseline(false);
+        FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+        int idleSec = cli.optInt("idle-timeout", 600);
+        boolean useCoverage = !cli.hasFlag("no-coverage");
+        boolean verifyRevert = !cli.hasFlag("no-revert-check");
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, verifyRevert, true, idleSec, false, false);
+
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+        FastVerifierEngine.FastCheckResult res;
+
+        String classOpt = cli.opt("class", null);
+        String classFileOpt = cli.opt("class-file", null);
+        String specOpt = cli.opt("spec", null);
+        String idOpt = cli.opt("id", cli.pos(0, null));
+
+        if (classOpt != null && classFileOpt != null) {
+            String targetJar = cli.opt("target-jar", "client");
+            res = engine.checkExternalClass(classOpt.replace('.', '/'), Path.of(classFileOpt), targetJar, opts);
+        } else {
+            ForgeMutator.MutationSpec spec;
+            if (specOpt != null) {
+                spec = new Gson().fromJson(Files.readString(Path.of(specOpt), StandardCharsets.UTF_8),
+                        ForgeMutator.MutationSpec.class);
+            } else if (idOpt != null && !idOpt.isBlank()) {
+                spec = findClientMutationById(idOpt, cli.opt("catalog", null));
+            } else {
+                throw new IllegalArgumentException("client-check requires --id <id>, --spec <file>, or --class <name> --class-file <path>");
+            }
+            res = engine.checkSpec(spec, opts);
+        }
+
+        System.out.println("=== CLIENT FAST CHECK RESULT ===");
+        System.out.printf(Locale.ROOT, "  Target:     %s (%s)%n", res.id(), res.scenario());
+        System.out.printf(Locale.ROOT, "  Mode:       %s%s%n", res.executionMode(),
+                res.fallbackReason().isEmpty() ? "" : " (" + res.fallbackReason() + ")");
+        System.out.printf(Locale.ROOT, "  Changed:    %s%n", res.changedMethods());
+        System.out.printf(Locale.ROOT, "  Scenarios:  %s%n", res.scenariosRun());
+        System.out.printf(Locale.ROOT, "  Verdict:    %s [%s] (revertSelfCheck=%s)%n",
+                res.outcome(), res.cause(), res.revertSelfCheckPassed());
+        System.out.printf(Locale.ROOT, "  Timings:    compile=%.0fms daemon/run=%.0fms compare=%.0fms total=%.0fms%n",
+                res.compileMs(), res.daemonMs(), res.compareMs(), res.totalMs());
+        if (outPath != null) {
+            writeJson(outPath, res);
+        }
+        return "PASS".equals(res.outcome());
+    }
+
+    private ForgeMutator.MutationSpec findClientMutationById(String id, String explicitCatalog) throws IOException {
+        List<Path> catalogs = explicitCatalog != null
+                ? List.of(Path.of(explicitCatalog))
+                : List.of(verifierDir.resolve("client-mutations.json"), verifierDir.resolve("client-adversarial-mutations.json"));
+        for (Path cat : catalogs) {
+            if (!Files.exists(cat)) {
+                continue;
+            }
+            for (ForgeMutator.MutationSpec s : ForgeMutator.loadCatalog(cat)) {
+                if (s.id().equals(id)) {
+                    return s;
+                }
+            }
+        }
+        throw new IllegalArgumentException("Client mutation id not found: " + id);
+    }
+
+    public boolean runClientFastCatalog(
+            String label, Path catalogFile, FastVerifierEngine.RunMode mode,
+            ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
+            boolean useCoverage, Path outPath
+    ) throws Exception {
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
+        if (limit > 0 && limit < specs.size()) {
+            specs = new ArrayList<>(specs.subList(0, limit));
+        }
+        if (shuffleSeed != null) {
+            Collections.shuffle(specs, new Random(shuffleSeed));
+        }
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, true, false, 600, false, false);
+
+        List<FastVerifierEngine.FastCheckResult> details = new ArrayList<>();
+        List<MutationOutcome> outcomes = new ArrayList<>();
+        long t0 = System.nanoTime();
+        try {
+            if (mode != FastVerifierEngine.RunMode.RESTART) {
+                engine.ensureDaemonReady(opts);
+            }
+            for (ForgeMutator.MutationSpec spec : specs) {
+                FastVerifierEngine.FastCheckResult r = engine.checkSpec(spec, opts);
+                details.add(r);
+                outcomes.add(r.toMutationOutcome());
+                System.out.printf(Locale.ROOT,
+                        "[ClientFast:%s] %-38s %-13s %-7s [%-13s] ok=%-5s %.0fms (scens=%d)%n",
+                        label, r.id(), r.executionMode(), r.outcome(), r.cause(), r.ok(),
+                        r.totalMs(), r.scenariosRun().size());
+            }
+        } finally {
+            engine.closeScopedDaemon();
+        }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        int fastCnt = 0;
+        int restartCnt = 0;
+        int noCovCnt = 0;
+        int catchable = 0;
+        int caught = 0;
+        int unobs = 0;
+        int mislabeled = 0;
+        double fastMsSum = 0.0;
+        boolean allOk = true;
+        for (FastVerifierEngine.FastCheckResult r : details) {
+            switch (r.executionMode()) {
+                case "FAST_REDEFINE" -> {
+                    fastCnt++;
+                    fastMsSum += r.totalMs();
+                }
+                case "RESTART" -> restartCnt++;
+                case "NO_COVERAGE" -> noCovCnt++;
+                default -> { }
+            }
+            if ("ERROR".equals(r.outcome()) || "NO_COVERAGE".equals(r.outcome())) {
+                allOk = false;
+            }
+            if (r.expectedCatchable()) {
+                catchable++;
+                if (r.ok()) caught++;
+                else allOk = false;
+            } else {
+                unobs++;
+                if (!r.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
+            }
+        }
+        double meanAll = specs.isEmpty() ? 0.0 : (double) wallMs / specs.size();
+        double meanFast = fastCnt == 0 ? 0.0 : fastMsSum / fastCnt;
+        FastCatalogReport rep = new FastCatalogReport(
+                allOk, label, mode.name(), specs.size(), fastCnt, restartCnt, noCovCnt,
+                catchable, caught, unobs, mislabeled, engine.coverageProfileMs(),
+                wallMs, meanAll, meanFast, details, outcomes);
+        System.out.printf(Locale.ROOT,
+                "[ClientFast:%s] Summary: %d/%d caught, %d unobs (%d mislabeled), fast=%d restart=%d noCov=%d, wall=%.1fs (mean=%.0fms, fastMean=%.0fms) passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, fastCnt, restartCnt, noCovCnt,
+                wallMs / 1000.0, meanAll, meanFast, allOk);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return allOk;
+    }
+
+    public boolean runClientRevertFaultTest(Path outPath) throws Exception {
+        runClientBaseline(false);
+        List<ForgeMutator.MutationSpec> reverts = ForgeMutator.loadCatalog(verifierDir.resolve("client-mutations.json"));
+        List<String> ids = List.of(
+                "CP05_c01_onKeyInput",
+                "CP25_c06_bg_top_line_hardcoded",
+                "CP32_c07_targeted_entity_tags",
+                "CP45_c11_handleCameraTransforms"
+        );
+        List<ForgeMutator.MutationSpec> four = new ArrayList<>();
+        for (String id : ids) {
+            reverts.stream().filter(s -> s.id().equals(id)).findFirst().ifPresent(four::add);
+        }
+        // Real Forge client hunk in an untested class to verify NO_COVERAGE -> not pass
+        ForgeMutator.MutationSpec uncovered = new ForgeMutator.MutationSpec(
+                "CU01_chat_screen_uncovered",
+                "none",
+                "uncovered_probe",
+                "client",
+                "net/minecraft/client/gui/screens/ChatScreen",
+                "Revert hunk #1 in ChatScreen (untested by current client scenarios)",
+                true,
+                null,
+                List.of(new ForgeMutator.Edit("revertPatchHunk", null, null, 1))
+        );
+        FastVerifierEngine engine = FastVerifierEngine.forClient(
+                env(), clientRunner(), clientScenariosFile, clientRulesFile, clientBaselineDir());
         FastVerifierEngine.FaultAndCoverageReport rep = engine.runRevertFaultAndCoverageTests(four, uncovered);
         if (outPath != null) {
             writeJson(outPath, rep);

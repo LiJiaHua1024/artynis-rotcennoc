@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
+import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeClientRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -32,6 +33,10 @@ import java.util.regex.Pattern;
 public final class FastVerifierEngine {
     private static final long DEFAULT_SEED = 20261226L;
     private static final String SAVE_RELOAD = "s09_block_entity_save_reload";
+    private static final Set<String> SLOW_CLIENT_SCENARIOS = Set.of(
+            "c09_model_bakery_bake",
+            "c14_client_network"
+    );
     private static final Pattern NO_TRACE_PATH_RE = Pattern.compile("No trace at .*[/\\\\]([^/\\\\]+\\.jsonl)");
     private static final Set<Verdict.Cause> REAL_DIFF_CAUSES = EnumSet.of(
             Verdict.Cause.VALUE,
@@ -93,6 +98,8 @@ public final class FastVerifierEngine {
 
     private final ForgeEnvSetup env;
     private final ForgeServerRunner runner;
+    private final ForgeClientRunner clientRunner;
+    private final boolean clientSide;
     private final Path scenariosFile;
     private final Path rulesFile;
     private final Path baselineDir;
@@ -108,10 +115,30 @@ public final class FastVerifierEngine {
                               Path scenariosFile, Path rulesFile, Path baselineDir) throws IOException {
         this.env = env;
         this.runner = runner;
+        this.clientRunner = null;
+        this.clientSide = false;
         this.scenariosFile = scenariosFile;
         this.rulesFile = rulesFile;
         this.baselineDir = baselineDir;
         this.mutator = new ForgeMutator(env);
+    }
+
+    private FastVerifierEngine(ForgeEnvSetup env, ForgeClientRunner clientRunner,
+                               Path scenariosFile, Path rulesFile, Path baselineDir) throws IOException {
+        this.env = env;
+        this.runner = null;
+        this.clientRunner = clientRunner;
+        this.clientSide = true;
+        this.scenariosFile = scenariosFile;
+        this.rulesFile = rulesFile;
+        this.baselineDir = baselineDir;
+        this.mutator = ForgeMutator.forClient(env);
+    }
+
+    public static FastVerifierEngine forClient(ForgeEnvSetup env, ForgeClientRunner clientRunner,
+                                               Path clientScenariosFile, Path clientRulesFile,
+                                               Path clientBaselineDir) throws IOException {
+        return new FastVerifierEngine(env, clientRunner, clientScenariosFile, clientRulesFile, clientBaselineDir);
     }
 
     public DaemonClient ensureDaemonReady(CheckOptions opts) throws IOException, InterruptedException {
@@ -131,14 +158,20 @@ public final class FastVerifierEngine {
             }
         }
 
-        Path stateFile = opts.persistentDaemon() ? DaemonClient.defaultStateFile(env) : null;
+        Path stateFile = opts.persistentDaemon()
+                ? (clientSide ? DaemonClient.defaultClientStateFile(env) : DaemonClient.defaultStateFile(env))
+                : null;
+        String daemonDirName = clientSide ? "daemon-client" : "daemon";
         Path workDir = opts.persistentDaemon()
-                ? env.cacheDir().resolve("daemon").resolve("persistent-run")
-                : env.cacheDir().resolve("daemon").resolve("scoped-" + System.nanoTime());
+                ? env.cacheDir().resolve(daemonDirName).resolve("persistent-run")
+                : env.cacheDir().resolve(daemonDirName).resolve("scoped-" + System.nanoTime());
 
         activeDaemonPersistent = opts.persistentDaemon();
-        activeDaemon = DaemonClient.connectOrStart(
-                env, runner, stateFile, workDir, DEFAULT_SEED, opts.idleTimeoutSec(), opts.persistentDaemon());
+        activeDaemon = clientSide
+                ? DaemonClient.connectOrStartClient(
+                        env, clientRunner, stateFile, workDir, DEFAULT_SEED, opts.idleTimeoutSec(), opts.persistentDaemon())
+                : DaemonClient.connectOrStart(
+                        env, runner, stateFile, workDir, DEFAULT_SEED, opts.idleTimeoutSec(), opts.persistentDaemon());
 
         JsonObject pong = activeDaemon.ping();
         coverageProfiled = pong.has("coverageProfiled") && pong.get("coverageProfiled").getAsBoolean();
@@ -149,7 +182,7 @@ public final class FastVerifierEngine {
     }
 
     private void runCoverageProfile(DaemonClient daemon) throws IOException {
-        Path scratch = env.cacheDir().resolve("daemon").resolve("coverage-scratch");
+        Path scratch = env.cacheDir().resolve(clientSide ? "daemon-client" : "daemon").resolve("coverage-scratch");
         ForgeServerRunner.deleteTree(scratch);
         JsonObject resp = daemon.profileCoverage(DEFAULT_SEED, scratch);
         if (!resp.has("ok") || !resp.get("ok").getAsBoolean()) {
@@ -159,7 +192,8 @@ public final class FastVerifierEngine {
         coverageProfileMs = resp.get("profileMs").getAsDouble();
         coverageInstrumentedClasses = resp.get("instrumentedClasses").getAsInt();
         System.out.printf(Locale.ROOT,
-                "[FastVerifier] Profiled coverage across 10 scenarios (%d classes instrumented, %d unique methods executed, %.1f ms)%n",
+                "[FastVerifier:%s] Profiled coverage (%d classes instrumented, %d unique methods executed, %.1f ms)%n",
+                clientSide ? "client" : "server",
                 coverageInstrumentedClasses, resp.get("uniqueMethodsExecuted").getAsInt(), coverageProfileMs);
     }
 
@@ -244,7 +278,7 @@ public final class FastVerifierEngine {
     ) throws IOException, InterruptedException {
         DaemonClient daemon = ensureDaemonReady(opts);
 
-        Path reqDir = env.cacheDir().resolve("fast-runs").resolve(sanitize(id));
+        Path reqDir = env.cacheDir().resolve(clientSide ? "fast-runs-client" : "fast-runs").resolve(sanitize(id));
         Path mutatedTraceDir = reqDir.resolve("mutated");
         Path revertTraceDir = reqDir.resolve("revert");
         ForgeServerRunner.deleteTree(reqDir);
@@ -253,17 +287,25 @@ public final class FastVerifierEngine {
 
         List<String> explicitScenarios = null;
         if (!opts.selectByCoverage()) {
-            boolean needsReload = SAVE_RELOAD.equals(scenario) || "all".equalsIgnoreCase(scenario);
-            explicitScenarios = needsReload
-                    ? allScenarios
-                    : allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+            if (clientSide) {
+                explicitScenarios = "all".equalsIgnoreCase(scenario)
+                        ? allScenarios
+                        : allScenarios.stream()
+                                .filter(s -> !SLOW_CLIENT_SCENARIOS.contains(s) || s.equals(scenario))
+                                .toList();
+            } else {
+                boolean needsReload = SAVE_RELOAD.equals(scenario) || "all".equalsIgnoreCase(scenario);
+                explicitScenarios = needsReload
+                        ? allScenarios
+                        : allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+            }
         }
 
         long tDaemon0 = System.nanoTime();
         JsonObject resp = daemon.swapAndRun(
                 id, className, cleanClasses, mutatedClasses,
                 explicitScenarios, opts.selectByCoverage(),
-                DEFAULT_SEED, "mutated-forge",
+                DEFAULT_SEED, clientSide ? "mutated-forge-client" : "mutated-forge",
                 mutatedTraceDir, revertTraceDir,
                 opts.verifyRevertSelfCheck(),
                 opts.faultInjectSkipRevert(),
@@ -330,6 +372,16 @@ public final class FastVerifierEngine {
                 forceShutdownDaemon();
                 throw new RevertVerificationException(detail.toString());
             }
+            if (clientSide) {
+                ScreenshotComparator.DirectoryDiffReport shotRev =
+                        ScreenshotComparator.compareTraceDirectories(coveringScenarios, baselineDir, revertTraceDir);
+                if (!shotRev.allExact()) {
+                    forceShutdownDaemon();
+                    throw new RevertVerificationException("Post-revert screenshot mismatch on " + id
+                            + ": exact=" + shotRev.exactMatches() + "/" + shotRev.totalScreenshots()
+                            + " maxChDiff=" + shotRev.maxChannelDiff());
+                }
+            }
         }
 
         // If the mutated run crashed or threw a JVM Error (e.g. StackOverflowError in P20),
@@ -370,23 +422,38 @@ public final class FastVerifierEngine {
             ForgeMutator.MutationSpec spec, List<String> allScenarios,
             String reason, List<String> changedMethods, long tAll0
     ) throws IOException, InterruptedException {
-        Path mutBase = env.cacheDir().resolve("fast-restart-fallback").resolve(sanitize(spec.id()));
+        Path mutBase = env.cacheDir().resolve(clientSide ? "fast-restart-fallback-client" : "fast-restart-fallback")
+                .resolve(sanitize(spec.id()));
         ForgeServerRunner.deleteTree(mutBase);
 
         long tComp0 = System.nanoTime();
         ForgeMutator.TimedMutatedBuild built = mutator.buildTimed(spec, mutBase.resolve("build"));
         double compileMs = built.timings().totalBuildMs();
 
-        boolean needsReload = SAVE_RELOAD.equals(spec.scenario()) || "all".equalsIgnoreCase(spec.scenario());
-        List<String> targetScenarios = needsReload
-                ? allScenarios
-                : allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+        List<String> targetScenarios;
+        if (clientSide) {
+            targetScenarios = "all".equalsIgnoreCase(spec.scenario())
+                    ? allScenarios
+                    : allScenarios.stream()
+                            .filter(s -> !SLOW_CLIENT_SCENARIOS.contains(s) || s.equals(spec.scenario()))
+                            .toList();
+        } else {
+            boolean needsReload = SAVE_RELOAD.equals(spec.scenario()) || "all".equalsIgnoreCase(spec.scenario());
+            targetScenarios = needsReload
+                    ? allScenarios
+                    : allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+        }
 
         long tRun0 = System.nanoTime();
         Path workDir = mutBase.resolve("run");
         Path actualTraces = mutBase.resolve("traces");
-        runner.run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
-                targetScenarios, built.build().mutatedServerJar(), built.build().mutatedUniversalJar());
+        if (clientSide) {
+            clientRunner.run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge-client", "main",
+                    targetScenarios, built.build().mutatedServerJar(), built.build().mutatedUniversalJar(), null);
+        } else {
+            runner.run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
+                    targetScenarios, built.build().mutatedServerJar(), built.build().mutatedUniversalJar());
+        }
         double runMs = (System.nanoTime() - tRun0) / 1_000_000.0;
 
         long tCmp0 = System.nanoTime();

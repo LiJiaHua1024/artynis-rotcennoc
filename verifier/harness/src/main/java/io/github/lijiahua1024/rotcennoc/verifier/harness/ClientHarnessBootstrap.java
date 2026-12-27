@@ -91,6 +91,7 @@ public final class ClientHarnessBootstrap {
     private static long allScenariosStartEpoch = 0L;
     private static long allScenariosStartNano = 0L;
     private static JsonObject perScenarioMs = new JsonObject();
+    private static ClientDaemonServer activeDaemon = null;
 
     private ClientHarnessBootstrap() {
     }
@@ -115,20 +116,27 @@ public final class ClientHarnessBootstrap {
         if ("probe".equals(phase)) {
             tickProbe();
         } else if ("main".equals(phase)) {
-            tickMain();
+            tickMain(false);
+        } else if ("daemon".equals(phase)) {
+            tickMain(true);
         }
     }
 
     // =========================================================================
-    // Main phase: runs all requested client scenarios deterministically
+    // Main & Daemon phases: boot into stabilized flat world, then run scenarios or serve RPCs
     // =========================================================================
-    private static void tickMain() {
+    private static void tickMain(boolean daemonMode) {
         Minecraft mc = Minecraft.getInstance();
         Path outDir = Path.of(System.getProperty("rotcennoc.verifier.client.out"));
         String side = System.getProperty("rotcennoc.verifier.client.side", "forge-client");
         long seed = Long.parseLong(System.getProperty("rotcennoc.verifier.client.seed", "20261226"));
 
         try {
+            if (activeDaemon != null) {
+                activeDaemon.checkIdleTimeout();
+                activeDaemon.tickOnClientThread(mc);
+                return;
+            }
             switch (mainState) {
                 case WAIT_TITLE -> {
                     if (mc.getOverlay() == null && mc.screen instanceof TitleScreen) {
@@ -157,6 +165,25 @@ public final class ClientHarnessBootstrap {
                     mainWaitTicks++;
                     if (mainWaitTicks >= 10) {
                         ClientScenarios.stabilizeWorldAndPlayer(mc);
+                        if (daemonMode) {
+                            int port = Integer.parseInt(System.getProperty("rotcennoc.verifier.client.daemon.port", "0"));
+                            String token = System.getProperty("rotcennoc.verifier.client.daemon.token", "local");
+                            Path readyFile = Path.of(System.getProperty("rotcennoc.verifier.client.daemon.readyFile",
+                                    outDir.resolve("ready.json").toString()));
+                            long idleSec = Long.parseLong(System.getProperty("rotcennoc.verifier.client.daemon.idleTimeoutSec", "600"));
+                            String cliJar = System.getProperty("rotcennoc.verifier.client.daemon.forgeClientJar", "");
+                            String uniJar = System.getProperty("rotcennoc.verifier.client.daemon.forgeUniversalJar", "");
+                            String userdevJar = System.getProperty("rotcennoc.verifier.client.daemon.userdevJar", "");
+                            ClientDaemonServer daemon = new ClientDaemonServer(
+                                    VERIFIER_WORLD, token, readyFile, idleSec, cliJar, uniJar, userdevJar,
+                                    () -> {
+                                        finished = true;
+                                        disconnectAndStop(mc);
+                                    });
+                            daemon.start(port);
+                            activeDaemon = daemon;
+                            return;
+                        }
                         allScenariosStartEpoch = System.currentTimeMillis();
                         allScenariosStartNano = System.nanoTime();
                         currentScenarioIdx = 0;
