@@ -270,8 +270,9 @@ public final class Item4ReproVerifier {
                 rr.keysByMixinInternal().get("com/example/WrapOpMixin"),
                 true
         );
-        if (!spacedTarget.equals(atAnn.values.get(3))) {
-            throw new AssertionError("Expected refmapped spaced @At(target) preserved, got: " + atAnn.values.get(3));
+        String expectedRefKey = "net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        if (!expectedRefKey.equals(atAnn.values.get(3))) {
+            throw new AssertionError("Expected refmapped spaced @At(target) canonicalized to " + expectedRefKey + ", got: " + atAnn.values.get(3));
         }
         System.out.println("  [4c] Whitespace targets and refmap key lookup verified cleanly: " + r1);
     }

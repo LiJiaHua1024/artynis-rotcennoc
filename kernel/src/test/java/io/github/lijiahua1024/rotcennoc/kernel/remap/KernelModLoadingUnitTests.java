@@ -535,8 +535,14 @@ class KernelModLoadingUnitTests {
                 remappedRefmap.keysByMixinInternal().get("com/example/WrapOpMixin"),
                 true
         );
-        assertEquals(spacedMojangTarget, atAnn.values.get(3),
-                "Refmapped @At(target) with whitespace must be preserved for refmap lookup");
+        String expectedRefKey = "net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        assertEquals(expectedRefKey, atAnn.values.get(3),
+                "Refmapped @At(target) with whitespace must be canonicalized to the exact refmap key");
+        JsonObject wrapRefmap = JsonParser.parseString(remappedRefmap.jsonText()).getAsJsonObject()
+                .getAsJsonObject("data").getAsJsonObject("named:intermediary")
+                .getAsJsonObject("com/example/WrapOpMixin");
+        assertEquals("Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V",
+                wrapRefmap.get(expectedRefKey).getAsString());
     }
 
     @Test
