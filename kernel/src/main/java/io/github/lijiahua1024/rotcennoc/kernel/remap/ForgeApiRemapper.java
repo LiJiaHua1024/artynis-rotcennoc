@@ -39,7 +39,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v10-fml-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v11-fml-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
     // Vanilla client-packaged classes that Forge merges into forge-server.jar and invokes on dedicated servers
     // (DedicatedServer.initServer -> new LanServerPinger when advertiseDedicatedServerToLan=true, default true).
@@ -131,6 +131,7 @@ public final class ForgeApiRemapper {
         Set<String> replaced = REPLACED_CLASSES_BY_JAR.get("eventbus-6.2.33.jar");
         long t0 = System.currentTimeMillis();
         Map<String, SafeClassWriter.Meta> metas = new HashMap<>();
+        Map<String, String> eventBusSuperMap = new HashMap<>();
         Map<String, byte[]> entries = new LinkedHashMap<>();
         try (ZipFile zf = new ZipFile(srcJar.toFile())) {
             Enumeration<? extends ZipEntry> en = zf.entries();
@@ -150,6 +151,9 @@ public final class ForgeApiRemapper {
                 entries.put(name, raw);
                 if (name.endsWith(".class")) {
                     ClassReader cr = new ClassReader(raw);
+                    if (cr.getSuperName() != null) {
+                        eventBusSuperMap.put(cr.getClassName(), cr.getSuperName());
+                    }
                     metas.put(cr.getClassName(), new SafeClassWriter.Meta(cr.getSuperName(), (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0));
                 }
             }
@@ -161,13 +165,19 @@ public final class ForgeApiRemapper {
             for (Map.Entry<String, byte[]> e : entries.entrySet()) {
                 String name = e.getKey();
                 byte[] data = e.getValue();
-                if ((EventSubclassApplier.EVENT_INTERNAL + ".class").equals(name)) {
-                    ClassNode cn = new ClassNode();
-                    new ClassReader(data).accept(cn, 0);
-                    EventSubclassApplier.transform(cn, Collections.emptyMap());
-                    SafeClassWriter cw = new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, metaSource);
-                    cn.accept(cw);
-                    data = cw.toByteArray();
+                if (name.endsWith(".class")) {
+                    String internal = name.substring(0, name.length() - 6);
+                    String superName = eventBusSuperMap.get(internal);
+                    if (EventSubclassApplier.EVENT_INTERNAL.equals(internal)
+                            || EventSubclassApplier.isSubclassOfEvent(superName, eventBusSuperMap, hierarchyLoader)) {
+                        ClassNode cn = new ClassNode();
+                        new ClassReader(data).accept(cn, 0);
+                        if (EventSubclassApplier.transform(cn, eventBusSuperMap, hierarchyLoader)) {
+                            SafeClassWriter cw = new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, metaSource);
+                            cn.accept(cw);
+                            data = cw.toByteArray();
+                        }
+                    }
                 }
                 jos.putNextEntry(new JarEntry(name));
                 jos.write(data);
@@ -296,6 +306,7 @@ public final class ForgeApiRemapper {
         List<ClassEntry> classEntries = new ArrayList<>();
         Map<String, byte[]> resourceEntries = new LinkedHashMap<>();
         Map<String, String> superMap = new HashMap<>();
+        superMap.put(EventSubclassApplier.GENERIC_EVENT_INTERNAL, EventSubclassApplier.EVENT_INTERNAL);
         Map<String, SafeClassWriter.Meta> metas = new HashMap<>();
         Set<String> seenClassNames = new HashSet<>();
 
@@ -354,7 +365,7 @@ public final class ForgeApiRemapper {
                 if (fml.applyEventAccessTransformer(cn)) {
                     eventAts++;
                 }
-                if (fml.applyEventSubclassTransform(cn, superMap)) {
+                if (fml.applyEventSubclassTransform(cn, superMap, hierarchyLoader)) {
                     eventSubclasses++;
                     needsFrames = true;
                 }

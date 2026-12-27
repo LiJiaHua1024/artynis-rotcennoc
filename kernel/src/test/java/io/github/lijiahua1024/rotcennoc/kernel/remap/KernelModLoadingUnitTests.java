@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -294,5 +295,25 @@ class KernelModLoadingUnitTests {
                 activeConflicts
         );
         assertEquals(ArtynisMixinErrorHandler.CATEGORY_OTHER, missingTargetClass.category());
+    }
+
+    @Test
+    void testEventSubclassApplierHandlesGenericEventHierarchy() {
+        ClassNode attachCap = new ClassNode();
+        attachCap.version = Opcodes.V17;
+        attachCap.access = Opcodes.ACC_PUBLIC;
+        attachCap.name = "net/minecraftforge/event/AttachCapabilitiesEvent";
+        attachCap.superName = EventSubclassApplier.GENERIC_EVENT_INTERNAL;
+        attachCap.methods.add(new MethodNode(
+                Opcodes.ACC_PUBLIC, "<init>", "(Ljava/lang/Class;Ljava/lang/Object;)V", null, null
+        ));
+
+        assertTrue(EventSubclassApplier.transform(attachCap, Map.of()));
+        boolean hasNoArgCtor = attachCap.methods.stream()
+                .anyMatch(m -> "<init>".equals(m.name) && "()V".equals(m.desc) && (m.access & Opcodes.ACC_PUBLIC) != 0);
+        boolean hasGetListenerList = attachCap.methods.stream()
+                .anyMatch(m -> "getListenerList".equals(m.name) && "()Lnet/minecraftforge/eventbus/ListenerList;".equals(m.desc));
+        assertTrue(hasNoArgCtor, "Expected public no-arg constructor on GenericEvent subclass");
+        assertTrue(hasGetListenerList, "Expected getListenerList() on GenericEvent subclass");
     }
 }

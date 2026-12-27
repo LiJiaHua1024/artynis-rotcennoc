@@ -12,11 +12,8 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
 sourceSets {
     embeddedLib {
-        java.srcDir 'src/embeddedLib/java'
-        resources.srcDir 'src/embeddedLib/resources'
     }
     errCases {
-        java.srcDir 'src/errCases/java'
         compileClasspath += sourceSets.main.compileClasspath
     }
 }

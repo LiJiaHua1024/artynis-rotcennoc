@@ -682,12 +682,19 @@ def run_criterion_4(max_threads: int) -> dict:
         )
         txt_f = "\n".join(lines_f)
         txt_a = "\n".join(lines_a)
+        started_f = ('Done (' in txt_f and 'For help, type "help"' in txt_f)
+        started_a = ('Done (' in txt_a and 'For help, type "help"' in txt_a)
         miss_f = [tok for tok in c["expected_both"] if tok not in txt_f]
         miss_a = [tok for tok in (c["expected_both"] + c["expected_actual_extra"]) if tok not in txt_a]
-        ok = (not to_f) and (not to_a) and rc_f != 0 and rc_a != 0 and not miss_f and not miss_a
+        exit_parity = (rc_f == rc_a) or (rc_f != 0 and rc_a != 0)
+        ok = (not to_f) and (not to_a) and (not started_f) and (not started_a) and exit_parity and not miss_f and not miss_a
         if not ok:
             all_passed = False
-            print(f"  [FAIL] C4 {cid}: forge_exit={rc_f} actual_exit={rc_a} miss_f={miss_f} miss_a={miss_a}", flush=True)
+            print(
+                f"  [FAIL] C4 {cid}: forge_exit={rc_f} actual_exit={rc_a} "
+                f"started_f={started_f} started_a={started_a} miss_f={miss_f} miss_a={miss_a}",
+                flush=True,
+            )
             for ln in lines_f[-40:]:
                 print("    [FORGE]  " + ln, flush=True)
             for ln in lines_a[-40:]:
@@ -696,6 +703,8 @@ def run_criterion_4(max_threads: int) -> dict:
             "passed": ok,
             "forge_exit": rc_f,
             "actual_exit": rc_a,
+            "forge_server_started": started_f,
+            "actual_server_started": started_a,
             "missing_in_forge": miss_f,
             "missing_in_actual": miss_a,
             "forge_log": str(log_f),

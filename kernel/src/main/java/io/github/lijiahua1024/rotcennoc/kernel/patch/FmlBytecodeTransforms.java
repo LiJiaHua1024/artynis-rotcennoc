@@ -68,4 +68,8 @@ public final class FmlBytecodeTransforms {
     public boolean applyEventSubclassTransform(ClassNode cn, Map<String, String> superMap) {
         return EventSubclassApplier.transform(cn, superMap);
     }
+
+    public boolean applyEventSubclassTransform(ClassNode cn, Map<String, String> superMap, ClassLoader fallbackLoader) {
+        return EventSubclassApplier.transform(cn, superMap, fallbackLoader);
+    }
 }

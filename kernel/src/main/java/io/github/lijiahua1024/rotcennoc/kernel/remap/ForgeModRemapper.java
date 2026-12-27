@@ -6,6 +6,7 @@ import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
@@ -66,7 +67,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v1-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v2-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -295,6 +296,7 @@ public final class ForgeModRemapper {
 
         List<RemappedClassEntry> remappedEntries = new ArrayList<>(rawClasses.size());
         Map<String, String> localSuperMap = new HashMap<>(sharedSuperMap);
+        localSuperMap.putIfAbsent(EventSubclassApplier.GENERIC_EVENT_INTERNAL, EventSubclassApplier.EVENT_INTERNAL);
         Map<String, SafeClassWriter.Meta> localMetas = new HashMap<>(sharedMetas);
         int totalRemappedStrings = 0;
         int totalReflectionRewrites = 0;
@@ -364,7 +366,7 @@ public final class ForgeModRemapper {
                     if (fml.applyEventAccessTransformer(cn)) {
                         eventAts++;
                     }
-                    if (fml.applyEventSubclassTransform(cn, localSuperMap)) {
+                    if (fml.applyEventSubclassTransform(cn, localSuperMap, hierarchyLoader)) {
                         eventSubs++;
                         needsFrames = true;
                     }

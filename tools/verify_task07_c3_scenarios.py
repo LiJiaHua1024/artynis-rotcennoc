@@ -132,11 +132,11 @@ def run_verifier_on_fabric(trace_dir: Path, max_threads: int) -> tuple[int, int]
         timeout_s=240,
         clean_dir=True,
     )
-    if to1 or rc1 != 0:
-        print("[FAIL] C3 Fabric boot1 failed; log tail:", flush=True)
+    if to1 or rc1 != 0 or not list(trace_dir.glob("*.jsonl")):
+        print(f"[FAIL] C3 Fabric boot1 failed (rc={rc1}, timeout={to1}, traces={len(list(trace_dir.glob('*.jsonl')))}); log tail:", flush=True)
         for ln in lines1[-80:]:
             print("  " + ln, flush=True)
-        return rc1, -1
+        return (rc1 if rc1 != 0 else 1), -1
 
     # Boot 2: reload phase for s09_block_entity_save_reload (same world dir, clean_dir=False)
     rc2, to2, _ms2, lines2, _log2 = launch_fabric_server(
