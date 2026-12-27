@@ -6,6 +6,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -352,5 +354,174 @@ class KernelModLoadingUnitTests {
         assertNotNull(cls);
         assertEquals(ArtynisMixinErrorHandler.CATEGORY_CONFLICT_METHOD, cls.category());
         assertEquals("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z", cls.matchedConflict());
+    }
+
+    @Test
+    void testMultiReleaseJarPreservesVersionedClassPaths(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        Path srcJar = tempDir.resolve("mr-sample.jar");
+        byte[] baseCls = buildDummyClassReferencing("com/example/MrHelper", "net/minecraft/world/entity/LivingEntity");
+        byte[] v17Cls = buildDummyClassReferencing("com/example/MrHelper", "net/minecraft/world/item/ItemStack");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(srcJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\nMulti-Release: true\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/example/MrHelper.class"));
+            zos.write(baseCls);
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/com/example/MrHelper.class"));
+            zos.write(v17Cls);
+            zos.closeEntry();
+        }
+
+        String prevRemappedDir = System.getProperty("artynis.remapped.dir");
+        System.setProperty("artynis.remapped.dir", tempDir.resolve("remapped").toString());
+        try {
+            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                    srcJar,
+                    "0123456789abcdef0123456789abcdef",
+                    List.of(),
+                    "mr-repro",
+                    mapper,
+                    remapper,
+                    new FmlBytecodeTransforms(),
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader()
+            );
+            try (ZipFile zf = new ZipFile(sum.remappedJarPath().toFile())) {
+                assertNotNull(zf.getEntry("com/example/MrHelper.class"), "Base MRJAR class missing");
+                assertNotNull(zf.getEntry("META-INF/versions/17/com/example/MrHelper.class"),
+                        "Versioned MRJAR class missing");
+            }
+        } finally {
+            if (prevRemappedDir == null) System.clearProperty("artynis.remapped.dir");
+            else System.setProperty("artynis.remapped.dir", prevRemappedDir);
+        }
+    }
+
+    @Test
+    void testNoRefmapMixinResolvesParentInterfaceSrgMethods(@TempDir Path tempDir) throws IOException {
+        Path mojMap = tempDir.resolve("mojang-iface.txt");
+        Files.writeString(mojMap, """
+                net.minecraft.client.renderer.MultiBufferSource -> fjx:
+                net.minecraft.client.renderer.MultiBufferSource$BufferSource -> fjx$a:
+                net.minecraft.client.renderer.RenderType -> fkf:
+                com.mojang.blaze3d.vertex.VertexConsumer -> ein:
+                net.minecraft.util.FormattedCharSink -> aon:
+                net.minecraft.network.chat.Style -> ts:
+                net.minecraft.client.gui.Font$StringRenderOutput -> eov$b:
+                """, StandardCharsets.UTF_8);
+
+        Path mcpZip = tempDir.resolve("mcp-iface.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mcpZip))) {
+            zos.putNextEntry(new ZipEntry("config/joined.tsrg"));
+            zos.write("""
+                    tsrg2 left right id
+                    fjx fjx
+                    \tgetBuffer (Lfkf;)Lein; m_6299_ 6299
+                    aon aon
+                    \taccept (ILts;I)Z m_6411_ 6411
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        // Neither getBuffer nor accept appears in mappings.tiny (both are unobfuscated in Intermediary)
+        Path interJar = tempDir.resolve("inter-iface.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(interJar))) {
+            zos.putNextEntry(new ZipEntry("mappings/mappings.tiny"));
+            zos.write("""
+                    tiny\t2\t0\tofficial\tintermediary
+                    c\tfjx\tnet/minecraft/class_4597
+                    c\tfjx$a\tnet/minecraft/class_4597$class_4598
+                    c\tfkf\tnet/minecraft/class_1921
+                    c\tein\tnet/minecraft/class_4588
+                    c\taon\tnet/minecraft/class_5224
+                    c\tts\tnet/minecraft/class_2583
+                    c\teov$b\tnet/minecraft/class_327$class_5232
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        Path hierarchyJar = tempDir.resolve("hierarchy.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(hierarchyJar))) {
+            zos.putNextEntry(new ZipEntry("net/minecraft/client/renderer/MultiBufferSource$BufferSource.class"));
+            zos.write(buildClassWithInterfaces(
+                    "net/minecraft/client/renderer/MultiBufferSource$BufferSource",
+                    "java/lang/Object",
+                    new String[]{"net/minecraft/client/renderer/MultiBufferSource"}
+            ));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("net/minecraft/client/gui/Font$StringRenderOutput.class"));
+            zos.write(buildClassWithInterfaces(
+                    "net/minecraft/client/gui/Font$StringRenderOutput",
+                    "java/lang/Object",
+                    new String[]{"net/minecraft/util/FormattedCharSink"}
+            ));
+            zos.closeEntry();
+        }
+
+        SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
+        mapper.load(mojMap, mcpZip, interJar, hierarchyJar);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        assertEquals("getBuffer", mr.remapTargetString(
+                "m_6299_", List.of("net/minecraft/client/renderer/MultiBufferSource$BufferSource")));
+        assertEquals("accept", mr.remapTargetString(
+                "m_6411_", List.of("net/minecraft/client/gui/Font$StringRenderOutput")));
+    }
+
+    @Test
+    void testMixinTargetDescriptorWithWhitespace(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        assertEquals(
+                "Lnet/minecraft/class_1799;field_8031:Lnet/minecraft/class_2248;",
+                mr.remapTargetString("Lnet/minecraft/world/item/ItemStack;f_41589_: Lnet/minecraft/world/level/block/Block;", List.of())
+        );
+        assertEquals(
+                "Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V",
+                mr.remapTargetString("Lnet/minecraft/world/entity/LivingEntity; m_6475_ ( Lnet/minecraft/world/damagesource/DamageSource; F ) V", List.of())
+        );
+        assertEquals(
+                "field_8031:Lnet/minecraft/class_2248;",
+                mr.remapTargetString("f_41589_ : Lnet/minecraft/world/level/block/Block;", List.of("net/minecraft/world/item/ItemStack"))
+        );
+    }
+
+    @Test
+    void testForgeSyntheticLambdaTargetResolution(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        assertEquals(
+                "artynis$forge$lambda$actuallyHurt$0(Lnet/minecraft/class_1282;)V",
+                mr.remapTargetString(
+                        "lambda$actuallyHurt$0(Lnet/minecraft/world/damagesource/DamageSource;)V",
+                        List.of("net/minecraft/world/entity/LivingEntity")
+                )
+        );
+    }
+
+    private static byte[] buildDummyClassReferencing(String internalName, String fieldTypeInternal) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        cw.visitField(Opcodes.ACC_PUBLIC, "ref", "L" + fieldTypeInternal + ";", null, null).visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildClassWithInterfaces(String internalName, String superName, String[] interfaces) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, superName, interfaces);
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 }
