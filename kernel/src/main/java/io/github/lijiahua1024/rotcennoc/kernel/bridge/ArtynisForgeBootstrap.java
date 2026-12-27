@@ -116,7 +116,9 @@ public final class ArtynisForgeBootstrap {
         try {
             ClassLoader cl = ArtynisForgeBootstrap.class.getClassLoader();
             Class<?> forgeRegistriesCls = Class.forName("net.minecraftforge.registries.ForgeRegistries", true, cl);
-            Object deferredFluidTypes = forgeRegistriesCls.getField("DEFERRED_FLUID_TYPES").get(null);
+            Field deferredFluidTypesField = forgeRegistriesCls.getDeclaredField("DEFERRED_FLUID_TYPES");
+            deferredFluidTypesField.setAccessible(true);
+            Object deferredFluidTypes = deferredFluidTypesField.get(null);
             boolean created = createDeferredRegistryEarly(deferredFluidTypes, cl);
 
             Class<?> forgeModCls = Class.forName("net.minecraftforge.common.ForgeMod", true, cl);
@@ -153,7 +155,9 @@ public final class ArtynisForgeBootstrap {
             Class<?> forgeRegistriesCls = Class.forName("net.minecraftforge.registries.ForgeRegistries", true, cl);
             int registriesCreated = 0;
             for (String fieldName : FORGE_DEFERRED_REGISTRY_FIELDS) {
-                Object deferred = forgeRegistriesCls.getField(fieldName).get(null);
+                Field df = forgeRegistriesCls.getDeclaredField(fieldName);
+                df.setAccessible(true);
+                Object deferred = df.get(null);
                 if (createDeferredRegistryEarly(deferred, cl)) {
                     registriesCreated++;
                 }
@@ -189,10 +193,13 @@ public final class ArtynisForgeBootstrap {
 
         Object builder = factory.get();
         Class<?> builderCls = builder.getClass();
-        Method createMethod = builderCls.getMethod("create");
+        Method createMethod = builderCls.getDeclaredMethod("create");
+        createMethod.setAccessible(true);
         Object forgeReg = createMethod.invoke(builder);
 
-        boolean hasWrapper = (boolean) builderCls.getMethod("getHasWrapper").invoke(builder);
+        Method getHasWrapperMethod = builderCls.getDeclaredMethod("getHasWrapper");
+        getHasWrapperMethod.setAccessible(true);
+        boolean hasWrapper = (boolean) getHasWrapperMethod.invoke(builder);
         if (hasWrapper) {
             Class<?> iForgeRegCls = Class.forName("net.minecraftforge.registries.IForgeRegistry", true, cl);
             ResourceLocation regName = (ResourceLocation) iForgeRegCls.getMethod("getRegistryName").invoke(forgeReg);
