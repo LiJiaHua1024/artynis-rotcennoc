@@ -1,6 +1,12 @@
 name: Task 09 Loading Fixes
 
 on:
+  push:
+    branches:
+      - task/09
+    paths:
+      - 'tools/probe_task09.py'
+      - '.github/workflows/09-loading-fixes.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -22,12 +28,12 @@ on:
         default: '1200'
 
 concurrency:
-  group: task09-${{ github.ref }}-${{ inputs.mode || 'probe' }}
+  group: task09-${{ github.ref }}-${{ inputs.mode || 'push' }}
   cancel-in-progress: false
 
 jobs:
   probe:
-    if: inputs.mode == 'probe'
+    if: github.event_name == 'push' || inputs.mode == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
