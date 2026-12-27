@@ -7,9 +7,47 @@ application {
 dependencies {
     implementation 'com.google.code.gson:gson:2.10.1'
     implementation 'org.jetbrains:annotations:24.1.0'
+    implementation 'org.ow2.asm:asm:9.9.1'
+    implementation 'org.ow2.asm:asm-tree:9.9.1'
+    implementation 'org.ow2.asm:asm-util:9.9.1'
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+tasks.register('bootJar', Jar) {
+    group = 'build'
+    description = 'Packages zero-dependency bootstrap classes for the verifier Java agent'
+    dependsOn tasks.named('classes')
+    archiveBaseName = 'artynis-rotcennoc-verifier-boot'
+    archiveVersion = ''
+    from(sourceSets.main.output) {
+        include 'io/github/lijiahua1024/rotcennoc/verifier/agent/boot/**'
+    }
+}
+
+tasks.register('agentJar', Jar) {
+    group = 'build'
+    description = 'Packages the verifier Java agent jar for Instrumentation.redefineClasses and coverage'
+    dependsOn tasks.named('classes'), tasks.named('bootJar')
+    archiveBaseName = 'artynis-rotcennoc-verifier-agent'
+    archiveVersion = ''
+    from(sourceSets.main.output) {
+        include 'io/github/lijiahua1024/rotcennoc/verifier/agent/**'
+        exclude 'io/github/lijiahua1024/rotcennoc/verifier/agent/boot/**'
+    }
+    manifest {
+        attributes([
+                'Premain-Class'        : 'io.github.lijiahua1024.rotcennoc.verifier.agent.VerifierAgent',
+                'Can-Redefine-Classes' : 'true',
+                'Can-Retransform-Classes': 'true',
+                'Boot-Class-Path'      : 'artynis-rotcennoc-verifier-boot.jar'
+        ])
+    }
+}
+
+tasks.named('jar') {
+    dependsOn tasks.named('bootJar'), tasks.named('agentJar')
 }
 
 tasks.register('verifierSetup', JavaExec) {

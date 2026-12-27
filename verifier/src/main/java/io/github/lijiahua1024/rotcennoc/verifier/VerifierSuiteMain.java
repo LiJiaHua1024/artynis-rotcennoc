@@ -7,6 +7,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
+import io.github.lijiahua1024.rotcennoc.verifier.mutator.HunkAnalyzer;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeServerRunner;
 import io.github.lijiahua1024.rotcennoc.verifier.setup.ForgeEnvSetup;
 
@@ -136,7 +137,10 @@ public final class VerifierSuiteMain {
             return switch (key) {
                 case "parallel", "max-threads", "shard", "out", "baseline-dir",
                         "shards-dir", "expected-shards", "expected-runs", "catalog",
-                        "limit", "runs", "count", "seed" -> true;
+                        "limit", "runs", "count", "seed", "ids",
+                        "id", "spec", "class", "class-file", "target-jar", "mode",
+                        "idle-timeout", "shuffle-seed", "restart", "fast",
+                        "reverts-restart", "adv-restart", "rounds", "swaps", "threads" -> true;
                 default -> false;
             };
         }
@@ -325,6 +329,53 @@ public final class VerifierSuiteMain {
                 printMutationMerge(merged);
                 yield merged.passed();
             }
+            case "timing-breakdown" -> {
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(0, suite.verifierDir.resolve("mutations.json").toString()));
+                String idsCsv = cli.opt("ids", "P01a_s01_onLivingHurt_call,P03_s02_onBlockBreakEvent,P11_s03_ctor3_capNBT,P37_s09_save_ForgeData");
+                yield suite.runTimingBreakdown(catalog, idsCsv, outPath);
+            }
+            case "probe-fast" -> suite.runFastProbe(outPath);
+            case "analyze-hunks" -> suite.runAnalyzeHunks(outPath);
+            case "analyze-hunks-bytecode" -> suite.runAnalyzeHunksBytecode(cli.optInt("threads", 0), outPath);
+            case "daemon" -> {
+                String action = cli.pos(0, "status");
+                int idleSec = cli.optInt("idle-timeout", 600);
+                yield suite.runDaemonCommand(action, idleSec);
+            }
+            case "check" -> suite.runCheckCommand(cli, outPath);
+            case "fast-catalog" -> {
+                String label = cli.pos(0, "patch-reverts");
+                Path catalog = Path.of(cli.options.containsKey("catalog")
+                        ? cli.opt("catalog", "")
+                        : cli.pos(1, suite.verifierDir.resolve(
+                                "adversarial".equals(label) ? "adversarial-mutations.json" : "mutations.json").toString()));
+                FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                        cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+                int limit = cli.optInt("limit", 0);
+                Long shuffleSeed = cli.options.containsKey("shuffle-seed")
+                        ? Long.parseLong(cli.opt("shuffle-seed", "0")) : null;
+                boolean useCoverage = !cli.hasFlag("no-coverage");
+                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, outPath);
+            }
+            case "compare-modes" -> {
+                Path restartFile = Path.of(requireOpt(cli, "restart"));
+                Path fastFile = Path.of(requireOpt(cli, "fast"));
+                yield suite.runCompareModes(restartFile, fastFile, outPath);
+            }
+            case "shuffle-verify" -> {
+                Path revertsRestart = Path.of(requireOpt(cli, "reverts-restart"));
+                Path advRestart = Path.of(requireOpt(cli, "adv-restart"));
+                int rounds = cli.optInt("rounds", 5);
+                long seed = Long.parseLong(cli.opt("seed", Long.toString(DEFAULT_SEED)));
+                yield suite.runShuffleVerify(revertsRestart, advRestart, rounds, seed, outPath);
+            }
+            case "swap-stress" -> {
+                int swaps = cli.optInt("swaps", 200);
+                yield suite.runSwapStress(swaps, outPath);
+            }
+            case "revert-fault-test" -> suite.runRevertFaultTest(outPath);
             default -> {
                 System.err.println("Unknown command: " + cli.command);
                 printUsage();
@@ -985,6 +1036,481 @@ public final class VerifierSuiteMain {
         Files.writeString(outFile, PRETTY_GSON.toJson(summary), StandardCharsets.UTF_8);
         System.out.println("[VerifyAll] Summary written to " + outFile);
         return det.passed && patchRep.passed && advRep.passed && randRep.passed;
+    }
+
+    public boolean runTimingBreakdown(Path catalogFile, String idsCsv, Path outPath) throws Exception {
+        runBaseline(false);
+        ForgeMutator mutator = new ForgeMutator(env());
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<String> wanted = java.util.Arrays.stream(idsCsv.split(","))
+                .map(String::strip).filter(s -> !s.isEmpty()).toList();
+        List<ForgeMutator.MutationSpec> selected = new ArrayList<>();
+        for (String id : wanted) {
+            allSpecs.stream().filter(s -> s.id().equals(id)).findFirst()
+                    .ifPresentOrElse(selected::add, () -> {
+                        throw new IllegalArgumentException("Unknown mutation id: " + id);
+                    });
+        }
+        List<String> allScenarios = readScenarioList();
+        List<String> singleBootScenarios = allScenarios.stream().filter(s -> !SAVE_RELOAD.equals(s)).toList();
+
+        JsonArray items = new JsonArray();
+        System.out.println("=== RESTART-MODE TIMING BREAKDOWN (ms) ===");
+        System.out.printf(Locale.ROOT, "%-32s %8s %8s %8s %8s %8s %8s %8s %8s%n",
+                "mutation", "edit+jvc", "repack", "prepDir", "boot", "scens", "shutdn", "compare", "total");
+        for (ForgeMutator.MutationSpec spec : selected) {
+            long tAll0 = System.nanoTime();
+            Path mutBase = env().cacheDir().resolve("timing-probe").resolve(spec.id());
+            ForgeServerRunner.deleteTree(mutBase);
+            ForgeMutator.TimedMutatedBuild built = mutator.buildTimed(spec, mutBase.resolve("build"));
+
+            boolean needsReload = SAVE_RELOAD.equals(spec.scenario()) || "all".equalsIgnoreCase(spec.scenario());
+            List<String> targetScenarios = needsReload ? allScenarios : singleBootScenarios;
+
+            Path workDir = mutBase.resolve("run");
+            Path actualTraces = mutBase.resolve("traces");
+            ForgeServerRunner.RunResult runRes = runner().run(workDir, actualTraces, DEFAULT_SEED, "mutated-forge",
+                    targetScenarios, built.build().mutatedServerJar(), built.build().mutatedUniversalJar());
+
+            long tCmp0 = System.nanoTime();
+            Path cmpDir = mutBase.resolve("cmp");
+            Path forgeSub = cmpDir.resolve("forge");
+            Files.createDirectories(forgeSub);
+            Path scenListFile = cmpDir.resolve("scenarios.txt");
+            Files.writeString(scenListFile, String.join("\n", targetScenarios) + "\n", StandardCharsets.UTF_8);
+            for (String s : targetScenarios) {
+                Files.copy(baselineDir().resolve(s + ".jsonl"), forgeSub.resolve(s + ".jsonl"),
+                        StandardCopyOption.REPLACE_EXISTING);
+            }
+            List<Verdict> verdicts = CompareMain.run(scenListFile, forgeSub, actualTraces, rulesFile);
+            double compareMs = (System.nanoTime() - tCmp0) / 1_000_000.0;
+            double totalMs = (System.nanoTime() - tAll0) / 1_000_000.0;
+
+            ForgeServerRunner.PhaseTimings pt = runRes.phaseTimings();
+            double compileMs = built.timings().extractEditMs() + built.timings().javacMs();
+            double repackMs = built.timings().repackageJarMs();
+            double bootMs = pt.boot1StartupMs() + pt.boot2StartupMs();
+            double scenMs = pt.boot1ScenariosMs() + pt.boot2ScenariosMs();
+            double shutMs = pt.boot1ShutdownMs() + pt.boot2ShutdownMs();
+
+            System.out.printf(Locale.ROOT, "%-32s %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f %8.1f%n",
+                    spec.id(), compileMs, repackMs, pt.prepareDirMs(), bootMs, scenMs, shutMs, compareMs, totalMs);
+
+            JsonObject row = new JsonObject();
+            row.addProperty("id", spec.id());
+            row.addProperty("scenario", spec.scenario());
+            row.addProperty("twoBoot", needsReload);
+            row.addProperty("extractEditMs", built.timings().extractEditMs());
+            row.addProperty("javacMs", built.timings().javacMs());
+            row.addProperty("repackageJarMs", repackMs);
+            row.addProperty("prepareDirMs", pt.prepareDirMs());
+            row.addProperty("bootStartupMs", bootMs);
+            row.addProperty("scenariosMs", scenMs);
+            row.addProperty("shutdownMs", shutMs);
+            row.addProperty("compareMs", compareMs);
+            row.addProperty("totalMs", totalMs);
+            row.addProperty("exitCode", CompareMain.exitCode(verdicts));
+            items.add(row);
+        }
+        JsonObject root = new JsonObject();
+        root.add("items", items);
+        if (outPath != null) {
+            writeJson(outPath, root);
+        }
+        return true;
+    }
+
+    public boolean runFastProbe(Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        Path workDir = env().cacheDir().resolve("probe-fast").resolve("run");
+        Path probeOut = env().cacheDir().resolve("probe-fast").resolve("out");
+        ForgeServerRunner.deleteTree(probeOut);
+        Files.createDirectories(probeOut);
+        Path logFile = workDir.resolve("probe.log");
+        List<String> extraArgs = List.of(
+                "-Drotcennoc.verifier.probe.forgeJar=" + env().forgeServerJar().toAbsolutePath()
+        );
+        int rc = runner().runWithAgent(workDir, probeOut, DEFAULT_SEED, "probe", "probe", "all", logFile, extraArgs);
+        Path reportFile = probeOut.resolve("probe-report.json");
+        if (rc != 0 || !Files.exists(reportFile)) {
+            System.err.println("[ProbeFast] Failed: exit=" + rc + ", log=" + logFile);
+            if (Files.exists(logFile)) {
+                String logText = Files.readString(logFile, StandardCharsets.UTF_8);
+                System.err.println(logText.substring(Math.max(0, logText.length() - 4000)));
+            }
+            return false;
+        }
+        String text = Files.readString(reportFile, StandardCharsets.UTF_8);
+        System.out.println("=== FAST VERIFIER AGENT PROBE REPORT ===");
+        System.out.println(text);
+        if (outPath != null) {
+            Path abs = outPath.toAbsolutePath().normalize();
+            if (abs.getParent() != null) {
+                Files.createDirectories(abs.getParent());
+            }
+            Files.writeString(abs, text, StandardCharsets.UTF_8);
+        }
+        return true;
+    }
+
+    public boolean runAnalyzeHunks(Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        HunkAnalyzer.Summary summary = HunkAnalyzer.analyzeAll(env());
+        String json = PRETTY_GSON.toJson(summary);
+        System.out.println("=== FORGE 47.4.32 HUNK CLASSIFICATION (1,938 HUNKS) ===");
+        System.out.println(json);
+        if (outPath != null) {
+            writeJson(outPath, summary);
+        }
+        return summary.totalHunks() == 1938;
+    }
+
+    public boolean runAnalyzeHunksBytecode(int threads, Path outPath) throws Exception {
+        env().ensureForgeServerInstalled();
+        env().ensureModsBuilt();
+        HunkAnalyzer.BytecodeSummary summary = HunkAnalyzer.analyzeBytecodeAll(env(), threads);
+        String json = PRETTY_GSON.toJson(summary);
+        System.out.println("=== FORGE 47.4.32 BYTECODE-VERIFIED HUNK CLASSIFICATION (1,938 HUNKS) ===");
+        System.out.println(json);
+        if (outPath != null) {
+            writeJson(outPath, summary);
+        }
+        return summary.totalHunks() == 1938;
+    }
+
+    public boolean runDaemonCommand(String action, int idleSec) throws Exception {
+        Path stateFile = DaemonClient.defaultStateFile(env());
+        return switch (action.toLowerCase(Locale.ROOT)) {
+            case "start" -> {
+                runBaseline(false);
+                FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+                DaemonClient dc = engine.ensureDaemonReady(new FastVerifierEngine.CheckOptions(
+                        FastVerifierEngine.RunMode.AUTO, true, true, true, idleSec, false, false));
+                System.out.println("[Daemon] Running on 127.0.0.1:" + dc.state().port() + " (pid=" + dc.state().pid() + ")");
+                yield true;
+            }
+            case "status" -> {
+                DaemonClient dc = DaemonClient.tryConnect(env(), stateFile);
+                if (dc == null) {
+                    System.out.println("[Daemon] Not running.");
+                    yield false;
+                }
+                JsonObject pong = dc.ping();
+                System.out.println("[Daemon] Running on 127.0.0.1:" + dc.state().port()
+                        + " pid=" + dc.state().pid() + " status=" + pong);
+                yield true;
+            }
+            case "stop" -> {
+                boolean stopped = DaemonClient.stop(stateFile);
+                System.out.println(stopped ? "[Daemon] Stopped." : "[Daemon] Was not running.");
+                yield true;
+            }
+            default -> throw new IllegalArgumentException("Unknown daemon action: " + action + " (expected start|status|stop)");
+        };
+    }
+
+    public boolean runCheckCommand(CliArgs cli, Path outPath) throws Exception {
+        runBaseline(false);
+        FastVerifierEngine.RunMode mode = FastVerifierEngine.RunMode.valueOf(
+                cli.opt("mode", "auto").toUpperCase(Locale.ROOT));
+        int idleSec = cli.optInt("idle-timeout", 600);
+        boolean useCoverage = !cli.hasFlag("no-coverage");
+        boolean verifyRevert = !cli.hasFlag("no-revert-check");
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, verifyRevert, true, idleSec, false, false);
+
+        FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.FastCheckResult res;
+
+        String classOpt = cli.opt("class", null);
+        String classFileOpt = cli.opt("class-file", null);
+        String specOpt = cli.opt("spec", null);
+        String idOpt = cli.opt("id", cli.pos(0, null));
+
+        if (classOpt != null && classFileOpt != null) {
+            String targetJar = cli.opt("target-jar", "server");
+            res = engine.checkExternalClass(classOpt.replace('.', '/'), Path.of(classFileOpt), targetJar, opts);
+        } else {
+            ForgeMutator.MutationSpec spec;
+            if (specOpt != null) {
+                spec = new Gson().fromJson(Files.readString(Path.of(specOpt), StandardCharsets.UTF_8),
+                        ForgeMutator.MutationSpec.class);
+            } else if (idOpt != null && !idOpt.isBlank()) {
+                spec = findMutationById(idOpt, cli.opt("catalog", null));
+            } else {
+                throw new IllegalArgumentException("check requires --id <id>, --spec <file>, or --class <name> --class-file <path>");
+            }
+            res = engine.checkSpec(spec, opts);
+        }
+
+        System.out.println("=== FAST CHECK RESULT ===");
+        System.out.printf(Locale.ROOT, "  Target:     %s (%s)%n", res.id(), res.scenario());
+        System.out.printf(Locale.ROOT, "  Mode:       %s%s%n", res.executionMode(),
+                res.fallbackReason().isEmpty() ? "" : " (" + res.fallbackReason() + ")");
+        System.out.printf(Locale.ROOT, "  Changed:    %s%n", res.changedMethods());
+        System.out.printf(Locale.ROOT, "  Scenarios:  %s%n", res.scenariosRun());
+        System.out.printf(Locale.ROOT, "  Verdict:    %s [%s] (revertSelfCheck=%s)%n",
+                res.outcome(), res.cause(), res.revertSelfCheckPassed());
+        System.out.printf(Locale.ROOT, "  Timings:    compile=%.0fms daemon/run=%.0fms compare=%.0fms total=%.0fms%n",
+                res.compileMs(), res.daemonMs(), res.compareMs(), res.totalMs());
+        if (!res.fullDetail().isEmpty()) {
+            System.out.println("  First diff:");
+            for (String line : res.fullDetail().split("\n")) {
+                System.out.println("    " + line);
+            }
+        }
+        if (outPath != null) {
+            writeJson(outPath, res);
+        }
+        return "PASS".equals(res.outcome());
+    }
+
+    private ForgeMutator.MutationSpec findMutationById(String id, String explicitCatalog) throws IOException {
+        List<Path> catalogs = explicitCatalog != null
+                ? List.of(Path.of(explicitCatalog))
+                : List.of(verifierDir.resolve("mutations.json"), verifierDir.resolve("adversarial-mutations.json"));
+        for (Path cat : catalogs) {
+            if (!Files.exists(cat)) {
+                continue;
+            }
+            for (ForgeMutator.MutationSpec s : ForgeMutator.loadCatalog(cat)) {
+                if (s.id().equals(id)) {
+                    return s;
+                }
+            }
+        }
+        throw new IllegalArgumentException("Mutation id not found: " + id);
+    }
+
+    public record FastCatalogReport(
+            boolean passed,
+            String name,
+            String mode,
+            int total,
+            int fastCount,
+            int restartCount,
+            int noCoverageCount,
+            int expectedCatchableCount,
+            int caughtCount,
+            int unobservableCount,
+            int mislabeledCount,
+            double coverageProfileMs,
+            long wallMs,
+            double meanMsPerItem,
+            double meanFastMsPerItem,
+            List<FastVerifierEngine.FastCheckResult> details,
+            List<MutationOutcome> outcomes
+    ) {
+    }
+
+    public boolean runFastCatalog(
+            String label, Path catalogFile, FastVerifierEngine.RunMode mode,
+            ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
+            boolean useCoverage, Path outPath
+    ) throws Exception {
+        runBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
+        if (limit > 0 && limit < specs.size()) {
+            specs = new ArrayList<>(specs.subList(0, limit));
+        }
+        if (shuffleSeed != null) {
+            Collections.shuffle(specs, new Random(shuffleSeed));
+        }
+        FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
+                mode, useCoverage, true, false, 600, false, false);
+
+        List<FastVerifierEngine.FastCheckResult> details = new ArrayList<>();
+        List<MutationOutcome> outcomes = new ArrayList<>();
+        long t0 = System.nanoTime();
+        try {
+            if (mode != FastVerifierEngine.RunMode.RESTART) {
+                engine.ensureDaemonReady(opts);
+            }
+            for (ForgeMutator.MutationSpec spec : specs) {
+                FastVerifierEngine.FastCheckResult r = engine.checkSpec(spec, opts);
+                details.add(r);
+                outcomes.add(r.toMutationOutcome());
+                System.out.printf(Locale.ROOT,
+                        "[Fast:%s] %-36s %-13s %-7s [%-13s] ok=%-5s %.0fms (scens=%d)%n",
+                        label, r.id(), r.executionMode(), r.outcome(), r.cause(), r.ok(),
+                        r.totalMs(), r.scenariosRun().size());
+            }
+        } finally {
+            engine.closeScopedDaemon();
+        }
+        long wallMs = (System.nanoTime() - t0) / 1_000_000L;
+
+        int fastCnt = 0;
+        int restartCnt = 0;
+        int noCovCnt = 0;
+        int catchable = 0;
+        int caught = 0;
+        int unobs = 0;
+        int mislabeled = 0;
+        double fastMsSum = 0.0;
+        boolean allOk = true;
+        for (FastVerifierEngine.FastCheckResult r : details) {
+            switch (r.executionMode()) {
+                case "FAST_REDEFINE" -> {
+                    fastCnt++;
+                    fastMsSum += r.totalMs();
+                }
+                case "RESTART" -> restartCnt++;
+                case "NO_COVERAGE" -> noCovCnt++;
+                default -> { }
+            }
+            if ("ERROR".equals(r.outcome()) || "NO_COVERAGE".equals(r.outcome())) {
+                allOk = false;
+            }
+            if (r.expectedCatchable()) {
+                catchable++;
+                if (r.ok()) caught++;
+                else allOk = false;
+            } else {
+                unobs++;
+                if (!r.ok()) {
+                    mislabeled++;
+                    allOk = false;
+                }
+            }
+        }
+        double meanAll = specs.isEmpty() ? 0.0 : (double) wallMs / specs.size();
+        double meanFast = fastCnt == 0 ? 0.0 : fastMsSum / fastCnt;
+        FastCatalogReport rep = new FastCatalogReport(
+                allOk, label, mode.name(), specs.size(), fastCnt, restartCnt, noCovCnt,
+                catchable, caught, unobs, mislabeled, engine.coverageProfileMs(),
+                wallMs, meanAll, meanFast, details, outcomes);
+        System.out.printf(Locale.ROOT,
+                "[Fast:%s] Summary: %d/%d caught, %d unobs (%d mislabeled), fast=%d restart=%d noCov=%d, wall=%.1fs (mean=%.0fms, fastMean=%.0fms) passed=%s%n",
+                label, caught, catchable, unobs, mislabeled, fastCnt, restartCnt, noCovCnt,
+                wallMs / 1000.0, meanAll, meanFast, allOk);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return allOk;
+    }
+
+    public boolean runCompareModes(Path restartFile, Path fastFile, Path outPath) throws IOException {
+        List<MutationOutcome> restartList = loadOutcomesFromReport(restartFile);
+        List<MutationOutcome> fastList = loadOutcomesFromReport(fastFile);
+        FastVerifierEngine.ParityReport rep = FastVerifierEngine.compareRestartVsFast(restartList, fastList);
+        System.out.printf(Locale.ROOT,
+                "[CompareModes] %d/%d exact parity matches (mismatches=%d) passed=%s%n",
+                rep.exactMatches(), rep.totalCompared(), rep.mismatches(), rep.passed());
+        for (FastVerifierEngine.ParityDiff d : rep.diffs()) {
+            System.out.printf(Locale.ROOT, "  [DIFF] %s.%s: restart='%s' vs fast='%s'%n",
+                    d.id(), d.field(), d.restartValue(), d.fastValue());
+        }
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    public boolean runShuffleVerify(Path revertsRestartFile, Path advRestartFile,
+                                    int rounds, long seed, Path outPath) throws Exception {
+        runBaseline(false);
+        List<ForgeMutator.MutationSpec> allSpecs = new ArrayList<>();
+        allSpecs.addAll(ForgeMutator.loadCatalog(verifierDir.resolve("mutations.json")));
+        allSpecs.addAll(ForgeMutator.loadCatalog(verifierDir.resolve("adversarial-mutations.json")));
+
+        List<MutationOutcome> restartBaseline = new ArrayList<>();
+        restartBaseline.addAll(loadOutcomesFromReport(revertsRestartFile));
+        restartBaseline.addAll(loadOutcomesFromReport(advRestartFile));
+
+        FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.ShuffleReport rep = engine.runShuffleVerification(allSpecs, restartBaseline, rounds, seed);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    public boolean runSwapStress(int swaps, Path outPath) throws Exception {
+        runBaseline(false);
+        List<ForgeMutator.MutationSpec> reverts = ForgeMutator.loadCatalog(verifierDir.resolve("mutations.json"));
+        // Pick one representative hot-swappable mutation per scenario across all 10 packages
+        List<String> poolIds = List.of(
+                "P01a_s01_onLivingHurt_call",
+                "P03_s02_onBlockBreakEvent",
+                "P11_s03_ctor3_capNBT",
+                "P23_s04_onExplosionDetonate",
+                "P27_s05_commandEvent_full",
+                "P31_s06_onAnvilChange",
+                "P33_s07_onCustomPayload",
+                "P35_s08_getShareTag",
+                "P39_s09_load_ForgeData",
+                "P41_s10_isAreaLoaded_guard"
+        );
+        List<ForgeMutator.MutationSpec> pool = new ArrayList<>();
+        for (String id : poolIds) {
+            reverts.stream().filter(s -> s.id().equals(id)).findFirst().ifPresent(pool::add);
+        }
+        FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.SwapStressReport rep = engine.runSwapStress(pool, swaps);
+        System.out.printf(Locale.ROOT,
+                "[SwapStress] %d/%d zero-diff reverts, %d/%d caught, wall=%.1fs (%.0fms/swap), heapDrift=%.2fMB, metaDrift=%.2fMB, passed=%s%n",
+                rep.zeroDiffPostRevertChecks(), rep.totalSwaps(), rep.caughtMutatedChecks(), rep.totalSwaps(),
+                rep.wallMs() / 1000.0, rep.meanMsPerSwap(), rep.heapDriftMb(), rep.metaspaceDriftMb(), rep.passed());
+        if (!rep.failure().isEmpty()) {
+            System.out.println("  [FAIL] " + rep.failure());
+        }
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    public boolean runRevertFaultTest(Path outPath) throws Exception {
+        runBaseline(false);
+        List<ForgeMutator.MutationSpec> reverts = ForgeMutator.loadCatalog(verifierDir.resolve("mutations.json"));
+        List<String> ids = List.of(
+                "P01a_s01_onLivingHurt_call",
+                "P03_s02_onBlockBreakEvent",
+                "P31_s06_onAnvilChange",
+                "P42_s10_onCropsGrowPre"
+        );
+        List<ForgeMutator.MutationSpec> four = new ArrayList<>();
+        for (String id : ids) {
+            reverts.stream().filter(s -> s.id().equals(id)).findFirst().ifPresent(four::add);
+        }
+        // Real Forge hunk in an untested class to verify Requirement 4 (NO_COVERAGE -> not pass)
+        ForgeMutator.MutationSpec uncovered = new ForgeMutator.MutationSpec(
+                "U01_smelt_item_function_uncovered",
+                "none",
+                "uncovered_probe",
+                "server",
+                "net/minecraft/world/level/storage/loot/functions/SmeltItemFunction",
+                "Revert hunk #1 in SmeltItemFunction (untested by current scenarios)",
+                true,
+                null,
+                List.of(new ForgeMutator.Edit("revertPatchHunk", null, null, 1))
+        );
+        FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
+        FastVerifierEngine.FaultAndCoverageReport rep = engine.runRevertFaultAndCoverageTests(four, uncovered);
+        if (outPath != null) {
+            writeJson(outPath, rep);
+        }
+        return rep.passed();
+    }
+
+    private static List<MutationOutcome> loadOutcomesFromReport(Path file) throws IOException {
+        JsonObject root = com.google.gson.JsonParser.parseString(
+                Files.readString(file, StandardCharsets.UTF_8)).getAsJsonObject();
+        JsonArray arr = root.getAsJsonArray("outcomes");
+        if (arr == null) {
+            throw new IllegalArgumentException("Report missing 'outcomes' array: " + file);
+        }
+        Gson gson = new Gson();
+        List<MutationOutcome> out = new ArrayList<>(arr.size());
+        for (JsonElement e : arr) {
+            out.add(gson.fromJson(e, MutationOutcome.class));
+        }
+        return out;
     }
 
     private List<String> readScenarioList() throws IOException {
