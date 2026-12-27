@@ -516,12 +516,17 @@ def check_d28(
 
 def collect_item4_dep_jars() -> list[str]:
     jars: list[str] = []
-    lib_root = CACHE / "forge-client" / "libraries"
-    for p in sorted(lib_root.rglob("*.jar")):
-        name = p.name
-        if name.startswith("client-1.20.1-") or name.startswith("forge-1.20.1-"):
+    seen_names: set[str] = set()
+    for lib_root in (CACHE / "forge-client" / "libraries", CACHE / "mc-client-libs"):
+        if not lib_root.is_dir():
             continue
-        jars.append(str(p))
+        for p in sorted(lib_root.rglob("*.jar")):
+            name = p.name
+            if name.startswith("client-1.20.1-") or name.startswith("forge-1.20.1-"):
+                continue
+            if name not in seen_names:
+                seen_names.add(name)
+                jars.append(str(p))
     return jars
 
 
@@ -597,7 +602,11 @@ def check_item4(*, verify_reverts: bool) -> dict:
         if verify_reverts:
             rev_jar = make_reverted_kernel_jar(f"item4_{cid}", revert_targets)
             rc_rev, out_rev = run_item4_case(classes_dir, rev_jar, dep_jars, cid)
-            rev_ok = rc_rev != 0
+            rev_ok = (
+                rc_rev != 0
+                and "NoClassDefFoundError" not in out_rev
+                and "ClassNotFoundException" not in out_rev
+            )
             print(f"[t09-repro] item4_{cid}_revert{' ' * 22} revert_failed_as_expected={rev_ok} exit={rc_rev}", flush=True)
             if not rev_ok:
                 print(out_rev, flush=True)
