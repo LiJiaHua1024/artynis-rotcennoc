@@ -5,65 +5,33 @@ on:
     branches:
       - task/10
     paths:
+      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/adapt/**'
+      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/ArtynisPatchInstaller.java'
+      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/ArtynisMixinErrorHandler.java'
       - 'tools/run_task10_audit.py'
       - 'tools/java/Task10*'
       - '.github/workflows/10-auto-adapt.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Task 10 mode (dev-off, dev-on, fetch-candidates)'
+        description: 'Task 10 mode (dev-on, dev-off)'
         type: choice
-        default: dev-off
+        default: dev-on
         options:
-          - dev-off
           - dev-on
-          - fetch-candidates
+          - dev-off
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
-  group: task10-${{ github.ref }}-${{ inputs.mode || 'dev-off' }}
+  group: task10-${{ github.ref }}-${{ inputs.mode || 'dev-on' }}
   cancel-in-progress: false
 
 jobs:
   # Peak concurrent game-running jobs: 6 shards (strictly <= 8 per tasks/10-auto-adapt.md).
-  fetch-candidates:
-    if: inputs.mode == 'fetch-candidates'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - uses: actions/cache/restore@v4
-        with:
-          path: |
-            .cache/downloads
-            .cache/forge-client
-            .cache/forge-server
-            .cache/fabric-client
-            .cache/fabric-server
-            .cache/mc-client-libs
-            .cache/mc-natives-linux
-            .cache/mc-assets
-          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
-          restore-keys: |
-            full-mc-cache-v2-${{ runner.os }}-
-            fast-mc-cache-v2-${{ runner.os }}-
-      - run: uv run --project tools python tools/setup_cache.py --skip-mods
-      - run: uv run --project tools python tools/fetch_task10_mods.py --count 300 --out .cache/task10/candidates.json
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: task10-candidates
-          path: .cache/task10/candidates.json
-          retention-days: 7
-
   dev-static:
-    if: github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -105,7 +73,6 @@ jobs:
           retention-days: 14
 
   dev-audit:
-    if: github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -141,8 +108,8 @@ jobs:
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          ADAPT_MODE="off"
-          if [ "${{ inputs.mode }}" = "dev-on" ]; then ADAPT_MODE="on"; fi
+          ADAPT_MODE="on"
+          if [ "${{ inputs.mode }}" = "dev-off" ]; then ADAPT_MODE="off"; fi
           uv run --project tools python tools/run_task10_audit.py \
             --split dev \
             --adapt "$ADAPT_MODE" \
@@ -161,7 +128,7 @@ jobs:
 
   dev-merge:
     needs: [dev-static, dev-audit]
-    if: always() && (github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on')
+    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -180,18 +147,29 @@ jobs:
           merge-multiple: true
           path: collected/shards
         continue-on-error: true
-      - name: Merge dev shards and static analysis
+      - name: Download Step 1 locked dev-off baseline (run 52229043243)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p baseline-off
+          gh run download 52229043243 -n task10-dev-merged -D baseline-off
+      - name: Merge dev shards and compare against dev-off baseline
         run: |
           mkdir -p collected/flat-shards
           find collected/shards -name 'shard-*-of-6.json' -exec cp {} collected/flat-shards/ \;
-          ADAPT_MODE="off"
-          if [ "${{ inputs.mode }}" = "dev-on" ]; then ADAPT_MODE="on"; fi
+          ADAPT_MODE="on"
+          if [ "${{ inputs.mode }}" = "dev-off" ]; then ADAPT_MODE="off"; fi
+          BASELINE_ARG=""
+          if [ "$ADAPT_MODE" = "on" ] && [ -f baseline-off/.cache/analysis/task10/task10_dev_off.json ]; then
+            BASELINE_ARG="--baseline-off-json baseline-off/.cache/analysis/task10/task10_dev_off.json"
+          fi
           uv run --project tools python tools/run_task10_audit.py \
             --split dev \
             --adapt "$ADAPT_MODE" \
             --merge-dir collected/flat-shards \
             --expected-shards 6 \
             --static-json collected/static_dev.json \
+            $BASELINE_ARG \
             --out .cache/analysis/task10/task10_dev_${ADAPT_MODE}.json
       - name: Upload merged dev report
         if: always()
