@@ -342,10 +342,11 @@ public final class FabricConflictsTestMod implements ModInitializer {
     private JsonObject runGroup3FurnaceBrewingHopper(MinecraftServer server) {
         JsonObject g3 = new JsonObject();
         ServerLevel level = server.overworld();
-        BlockPos furnacePos = new BlockPos(1150, 100, 1150);
-        BlockPos remFurnacePos = new BlockPos(1152, 100, 1150);
-        BlockPos brewPos = new BlockPos(1154, 100, 1150);
-        BlockPos hopperPos = new BlockPos(1156, 100, 1150);
+        BlockPos base = level.getSharedSpawnPos().atY(150);
+        BlockPos furnacePos = base;
+        BlockPos remFurnacePos = base.east(2);
+        BlockPos brewPos = base.east(4);
+        BlockPos hopperPos = base.east(6);
         BlockPos storagePos = hopperPos.above();
 
         try {
