@@ -851,7 +851,8 @@ public final class FabricConflictsTestMod implements ModInitializer {
             sleepPig.stopSleeping();
 
             // 3. fabric-dimensions-v1 EntityMixin#stopEndSpecificBehavior (FabricDimensions.teleport -> END)
-            BlockPos endPlatformPos = new BlockPos(100, 49, 0);
+            // ServerLevel.makeObsidianPlatform places obsidian at END_SPAWN_POINT.below(2) = (100, 48, 0)
+            BlockPos endPlatformPos = ServerLevel.END_SPAWN_POINT.below(2);
             endLevel.getChunk(endPlatformPos.getX() >> 4, endPlatformPos.getZ() >> 4);
             endLevel.setBlock(endPlatformPos, Blocks.AIR.defaultBlockState(), 3);
             Pig dimPig = EntityType.PIG.create(level);
