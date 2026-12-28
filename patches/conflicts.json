@@ -1,8 +1,8 @@
 {
   "summary": {
     "total_entries": 141,
-    "active_conflicts": 127,
-    "render_only_conflicts": 14
+    "active_conflicts": 128,
+    "render_only_conflicts": 13
   },
   "conflicts": [
     {
@@ -13,14 +13,15 @@
       "inter_method": "<init>",
       "desc_moj": "(Lcom/mojang/blaze3d/platform/WindowEventHandler;Lcom/mojang/blaze3d/platform/ScreenManager;Lcom/mojang/blaze3d/platform/DisplayData;Ljava/lang/String;Ljava/lang/String;)V",
       "desc_inter": "(Lnet/minecraft/class_3678;Lnet/minecraft/class_323;Lnet/minecraft/class_543;Ljava/lang/String;Ljava/lang/String;)V",
-      "active": false,
-      "render_only": true,
+      "active": true,
+      "render_only": false,
       "has_render_conflict": true,
       "mods": [
         "sodium",
-        "iris"
+        "iris",
+        "artynis:d8_window_init"
       ],
-      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
+      "reason_summary": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J | D8: Keep vanilla Window.<init> so GLFW.glfwCreateWindow stays intact for window mixins; WindowMixin preserves ImmediateWindowHandler.positionWindow hook",
       "details": [
         {
           "mod": "sodium",
@@ -45,6 +46,14 @@
           "annotation": "@Inject",
           "injection_point": "INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J",
           "reason": "broken: Target disappeared in Forge: INVOKE Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J"
+        },
+        {
+          "mod": "artynis:d8_window_init",
+          "render_mod": false,
+          "source": "d8_handwritten",
+          "annotation": "PatchEngine",
+          "injection_point": "handwritten_conflict",
+          "reason": "D8: Keep vanilla Window.<init> so GLFW.glfwCreateWindow stays intact for window mixins; WindowMixin preserves ImmediateWindowHandler.positionWindow hook"
         }
       ]
     },

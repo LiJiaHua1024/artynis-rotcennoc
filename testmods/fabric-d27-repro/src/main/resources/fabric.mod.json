@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_d27_repro",
+  "version": "${version}",
+  "name": "Artynis D27 Fabric Mob Repro",
+  "description": "Minimal Fabric test mod reproducing D27: registering a Mob using Mob.createMobAttributes() during onInitialize and spawning it in-world.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.d27.FabricD27ReproMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

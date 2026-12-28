@@ -697,16 +697,22 @@ public final class CrossClassReferenceVerifier {
             try {
                 b = launcher.getClassByteArray(dot, false);
                 if (b != null) return applyClassTweakerIfNeeded(internalName, b);
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                LOGGER.debug("Launcher getClassByteArray failed for {}: {}", dot, e.toString());
+            }
             String res = internalName + ".class";
             if (cl != null) {
                 try (InputStream is = cl.getResourceAsStream(res)) {
                     if (is != null) return applyClassTweakerIfNeeded(internalName, is.readAllBytes());
-                } catch (IOException ignored) {}
+                } catch (IOException e) {
+                    LOGGER.debug("Failed to load {} from classloader {}: {}", res, cl, e.toString());
+                }
             }
             try (InputStream is = ClassLoader.getSystemResourceAsStream(res)) {
                 if (is != null) return is.readAllBytes();
-            } catch (IOException ignored) {}
+            } catch (IOException e) {
+                LOGGER.debug("Failed to load {} from system classloader: {}", res, e.toString());
+            }
             return null;
         }
 

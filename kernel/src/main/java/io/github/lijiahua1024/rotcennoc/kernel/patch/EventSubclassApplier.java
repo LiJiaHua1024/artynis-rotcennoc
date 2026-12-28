@@ -4,6 +4,8 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +19,7 @@ import java.util.Set;
  * classes or triggering ClassLoader.loadClass before transformed jars are on the classpath.
  */
 public final class EventSubclassApplier {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-event-subclass");
     public static final String EVENT_INTERNAL = "net/minecraftforge/eventbus/api/Event";
     public static final String GENERIC_EVENT_INTERNAL = "net/minecraftforge/eventbus/api/GenericEvent";
     private static final String LISTENER_LIST_INTERNAL = "net/minecraftforge/eventbus/ListenerList";
@@ -119,7 +122,8 @@ public final class EventSubclassApplier {
         try (InputStream is = loader.getResourceAsStream(internalName + ".class")) {
             if (is == null) return null;
             return new ClassReader(is).getSuperName();
-        } catch (IOException ignored) {
+        } catch (IOException e) {
+            LOGGER.debug("Failed to read superclass bytecode for {}: {}", internalName, e.toString());
             return null;
         }
     }

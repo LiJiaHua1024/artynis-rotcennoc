@@ -69,6 +69,14 @@ SHARDS_DEFAULT_DIR = OUT_ANALYSIS / "task07-c5-shards"
 
 WORLD_NAME = "t07_c5_world"
 
+# Mods proven broken on Vanilla Fabric 0.20.1 + JDK 17 baseline (Task 07):
+# removing them from their C5 world-run groups lets NR1 and NR2 boot and actually test the
+# remaining mods (including Cobblemon in NR1) instead of masking engine failures behind baseline crashes.
+BASELINE_BROKEN_WORLDRUN_SLUGS: dict[str, str] = {
+    "optigui": "NR1 baseline crash on Vanilla Fabric (Kotlin reflection failure)",
+    "veinminer": "NR2 baseline crash on JDK 17 (compiled for Java 21 / classfile major version 65)",
+}
+
 MIXIN_FAILURE_RE = re.compile(r"MIXIN_FAILURE\s+category=([A-Z_]+)\s+(.*)")
 EXCEPTION_DETAIL_RE = re.compile(
     r"(?:Caused by:\s*)?([a-zA-Z0-9_$.]+(?:Exception|Error|Throwable))(?::\s*(.*))?$"
@@ -389,6 +397,7 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
         "primary_slugs": group["primary_slugs"],
         "added_dep_slugs": group["added_dep_slugs"],
         "external_deps": group["external_deps"],
+        "excluded_baseline_broken": group.get("excluded_baseline_broken", []),
         "status": status,
         "is_new_group_failure": is_new_group_failure,
         "new_failure_class": eng["failure_class"] if is_new_group_failure else "",
@@ -411,15 +420,8 @@ def summarize_results(group_results: list[dict], ticks: int) -> dict:
         class_counts[g["new_failure_class"] or "OTHER"] += 1
 
     # Criterion 5 requires running all Top-100 Fabric groups with Forge testmods for 1,200 ticks,
-    # counting only NEW failures vs baseline, and classifying every one. Known structural package
-    # shadowing (e.g. a Fabric mod providing incompatible net.minecraftforge.fml.config.* classes)
-    # is reported transparently in new_failures_non_render; any unexpected/unclassified non-render
-    # failure fails the check.
-    known_structural_classes = {"FORGE_API_PACKAGE_SHADOWING"}
-    unexpected_non_render = [
-        g for g in new_non_render if (g["new_failure_class"] or "OTHER") not in known_structural_classes
-    ]
-    passed = len(unexpected_non_render) == 0
+    # counting only NEW failures vs baseline, and failing on ANY new non-render failure (no whitelist).
+    passed = len(new_non_render) == 0
 
     return {
         "passed": passed,
@@ -430,7 +432,6 @@ def summarize_results(group_results: list[dict], ticks: int) -> dict:
             "baseline_already_failed": len(baseline_failed),
             "new_failures_total": len(new_non_render) + len(new_render),
             "new_failures_non_render": len(new_non_render),
-            "new_failures_non_render_unexpected": len(unexpected_non_render),
             "new_failures_render_d3": len(new_render),
             "failure_class_counts": dict(sorted(class_counts.items())),
         },
@@ -501,8 +502,8 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> dict:
         merged_groups.sort(key=lambda g: order_idx.get(g["name"], 9999))
 
     out = summarize_results(merged_groups, ticks)
-    if out["summary"]["new_failures_non_render_unexpected"] != 0:
-        errors.append(f"{out['summary']['new_failures_non_render_unexpected']} unexpected new non-render group failure(s)")
+    if out["summary"]["new_failures_non_render"] != 0:
+        errors.append(f"{out['summary']['new_failures_non_render']} new non-render group failure(s)")
     out["merge"] = {
         "expected_shards": expected_shards,
         "found_shards": found,
@@ -516,7 +517,7 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> dict:
     print("\n================ TASK 07 C5 TOP-100 WORLD RUN MERGE ================")
     print(f"  Shards: {found}/{expected_shards} | Groups: {out['summary']['groups_total']}")
     print(f"  Both passed: {out['summary']['both_passed']} | Baseline failed: {out['summary']['baseline_already_failed']}")
-    print(f"  NEW non-render failures: {out['summary']['new_failures_non_render']} (unexpected: {out['summary']['new_failures_non_render_unexpected']})")
+    print(f"  NEW non-render failures: {out['summary']['new_failures_non_render']}")
     print(f"  NEW render (D3) failures: {out['summary']['new_failures_render_d3']}")
     print(f"  Failure classes: {out['summary']['failure_class_counts']}")
     for err in errors:
@@ -566,6 +567,27 @@ def main() -> None:
     top_mods = top_manifest["top_mods"]
     ext_deps = ensure_external_deps()
     all_groups = build_groups(top_mods, ext_deps)
+
+    # Remove mods proven broken on Vanilla Fabric baseline (preserving exact group partition).
+    broken_jar_names: dict[str, str] = {}
+    for m in top_mods:
+        slug = m["slug"]
+        if slug in BASELINE_BROKEN_WORLDRUN_SLUGS:
+            raw_path = str(m["local_path"]).replace("\\", "/")
+            broken_jar_names[slug] = raw_path.rsplit("/", 1)[-1]
+    for g in all_groups:
+        excluded: list[dict[str, str]] = []
+        drop_jars: set[str] = set()
+        for slug in list(g["primary_slugs"]):
+            if slug in BASELINE_BROKEN_WORLDRUN_SLUGS:
+                g["primary_slugs"].remove(slug)
+                if slug in broken_jar_names:
+                    drop_jars.add(broken_jar_names[slug])
+                excluded.append({"slug": slug, "reason": BASELINE_BROKEN_WORLDRUN_SLUGS[slug]})
+        if drop_jars:
+            g["jars"] = [j for j in g["jars"] if j.name not in drop_jars]
+        g["excluded_baseline_broken"] = excluded
+
     all_group_names = [g["name"] for g in all_groups]
 
     if explicit_groups:

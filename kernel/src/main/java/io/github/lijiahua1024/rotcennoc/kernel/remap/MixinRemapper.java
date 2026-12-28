@@ -66,6 +66,7 @@ public final class MixinRemapper {
 
     private final SrgToIntermediaryMapper mapper;
     private final Remapper remapper;
+    private final SyntheticLambdaResolver lambdaResolver;
 
     public record RemappedRefmap(
             String jsonText,
@@ -73,8 +74,13 @@ public final class MixinRemapper {
     ) {}
 
     public MixinRemapper(SrgToIntermediaryMapper mapper, Remapper remapper) {
+        this(mapper, remapper, null);
+    }
+
+    public MixinRemapper(SrgToIntermediaryMapper mapper, Remapper remapper, SyntheticLambdaResolver lambdaResolver) {
         this.mapper = mapper;
         this.remapper = remapper;
+        this.lambdaResolver = lambdaResolver;
     }
 
     /**
@@ -156,6 +162,13 @@ public final class MixinRemapper {
                 String remappedVal = remapTargetString(v, owners);
                 mixinMapObj.addProperty(k, remappedVal);
                 keys.add(k);
+                String normKey = normalizeTargetWhitespace(k);
+                if (normKey != null && !normKey.equals(k)) {
+                    if (!mixinMapObj.has(normKey)) {
+                        mixinMapObj.addProperty(normKey, remappedVal);
+                    }
+                    keys.add(normKey);
+                }
             }
             outMappings.add(mixinInternal, mixinMapObj);
             keysByMixin.put(mixinInternal, keys);
@@ -201,8 +214,13 @@ public final class MixinRemapper {
                     List<Object> list = (List<Object>) rawList;
                     for (int j = 0; j < list.size(); j++) {
                         if (list.get(j) instanceof String s) {
-                            boolean useRefmap = hasRefmap && classRemap && keys.contains(s);
-                            if (!useRefmap) {
+                            String refKey = (hasRefmap && classRemap) ? resolveRefmapKey(keys, s) : null;
+                            if (refKey != null) {
+                                if (!refKey.equals(s)) {
+                                    list.set(j, refKey);
+                                    changed = true;
+                                }
+                            } else {
                                 String mapped = remapClassReferenceString(s);
                                 if (!mapped.equals(s)) {
                                     list.set(j, mapped);
@@ -318,7 +336,8 @@ public final class MixinRemapper {
         if (raw == null || raw.isBlank()) {
             return raw;
         }
-        String trimmed = raw.trim();
+        String normalized = normalizeTargetWhitespace(raw);
+        String trimmed = normalized != null ? normalized : raw.trim();
         String quantifier = "";
         Matcher qm = QUANTIFIER_SUFFIX_RE.matcher(trimmed);
         if (qm.matches() && !qm.group(1).isEmpty()) {
@@ -328,6 +347,28 @@ public final class MixinRemapper {
 
         String remapped = remapCoreTarget(trimmed, contextMojOwners);
         return quantifier.isEmpty() ? remapped : (remapped + quantifier);
+    }
+
+    static String normalizeTargetWhitespace(String raw) {
+        String trimmed = raw.trim();
+        boolean hasWs = false;
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isWhitespace(trimmed.charAt(i))) {
+                hasWs = true;
+                break;
+            }
+        }
+        if (!hasWs) {
+            return trimmed;
+        }
+        StringBuilder sb = new StringBuilder(trimmed.length());
+        for (int i = 0; i < trimmed.length(); i++) {
+            char c = trimmed.charAt(i);
+            if (!Character.isWhitespace(c)) {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
     }
 
     private String remapCoreTarget(String s, List<String> contextMojOwners) {
@@ -365,7 +406,7 @@ public final class MixinRemapper {
                 String mName = prefix.substring(split + 1);
                 String ownerMoj = ownerRaw.replace('.', '/');
                 String mappedOwner = mapper.mapClass(ownerMoj);
-                String mappedName = mapper.mapMethodNameWithFallback(ownerMoj, mName, desc);
+                String mappedName = mapMethodForOwner(ownerMoj, mName, desc);
                 String formattedOwner = ownerRaw.contains("/") ? mappedOwner : mappedOwner.replace('/', '.');
                 return formattedOwner + sep + mappedName + mappedDesc;
             }
@@ -400,11 +441,11 @@ public final class MixinRemapper {
             return asClass;
         }
 
-        // 6. Bare SRG field or method name
+        // 6. Bare SRG field/method name or Forge synthetic lambda name
         if (SRG_FIELD_RE.matcher(s).matches()) {
             return mapFieldWithContext(contextMojOwners, s);
         }
-        if (SRG_METHOD_RE.matcher(s).matches()) {
+        if (SRG_METHOD_RE.matcher(s).matches() || s.startsWith("lambda$")) {
             return mapMethodWithContext(contextMojOwners, s, null);
         }
 
@@ -431,7 +472,7 @@ public final class MixinRemapper {
         if (paren >= 0) {
             String mName = rest.substring(0, paren);
             String mDesc = rest.substring(paren);
-            String mappedName = mapper.mapMethodNameWithFallback(ownerMoj, mName, mDesc);
+            String mappedName = mapMethodForOwner(ownerMoj, mName, mDesc);
             return mappedName + remapper.mapMethodDesc(mDesc);
         }
         int colon = rest.indexOf(':');
@@ -444,12 +485,22 @@ public final class MixinRemapper {
         if (SRG_FIELD_RE.matcher(rest).matches()) {
             return mapper.mapFieldNameWithFallback(ownerMoj, rest);
         }
-        if (SRG_METHOD_RE.matcher(rest).matches()) {
-            return mapper.mapMethodNameWithFallback(ownerMoj, rest, null);
+        if (SRG_METHOD_RE.matcher(rest).matches() || rest.startsWith("lambda$")) {
+            return mapMethodForOwner(ownerMoj, rest, null);
         }
         String f = mapper.mapFieldName(ownerMoj, rest);
         if (!f.equals(rest)) return f;
         return rest;
+    }
+
+    private String mapMethodForOwner(String ownerMoj, String mName, String mojDesc) {
+        if (mName.startsWith("lambda$") && lambdaResolver != null) {
+            String resolved = lambdaResolver.resolve(ownerMoj, mName, mojDesc);
+            if (resolved != null && !resolved.equals(mName)) {
+                return resolved;
+            }
+        }
+        return mapper.mapMethodNameWithFallback(ownerMoj, mName, mojDesc);
     }
 
     private String remapClassReferenceString(String raw) {
@@ -484,10 +535,26 @@ public final class MixinRemapper {
         if ("<init>".equals(srgName) || "<clinit>".equals(srgName)) {
             return srgName;
         }
+        if (srgName.startsWith("lambda$") && lambdaResolver != null && contextMojOwners != null) {
+            for (String owner : contextMojOwners) {
+                String resolved = lambdaResolver.resolve(owner, srgName, mojDesc);
+                if (resolved != null && !resolved.equals(srgName)) {
+                    return resolved;
+                }
+            }
+        }
         if (contextMojOwners != null && mojDesc != null) {
             for (String owner : contextMojOwners) {
                 String mapped = mapper.mapMethodName(owner, srgName, mojDesc);
                 if (!mapped.equals(srgName)) {
+                    return mapped;
+                }
+            }
+        }
+        if (contextMojOwners != null) {
+            for (String owner : contextMojOwners) {
+                String mapped = mapper.mapMethodNameBySrgOnly(owner, srgName);
+                if (mapped != null && !mapped.equals(srgName)) {
                     return mapped;
                 }
             }
@@ -508,7 +575,13 @@ public final class MixinRemapper {
             Object val = an.values.get(i + 1);
             if ("method".equals(key)) {
                 if (val instanceof String s) {
-                    if (!useRefmap || !refmapKeys.contains(s)) {
+                    String refKey = useRefmap ? resolveRefmapKey(refmapKeys, s) : null;
+                    if (refKey != null) {
+                        if (!refKey.equals(s)) {
+                            an.values.set(i + 1, refKey);
+                            changed = true;
+                        }
+                    } else {
                         String mapped = remapTargetString(s, contextMojOwners);
                         if (!mapped.equals(s)) {
                             an.values.set(i + 1, mapped);
@@ -520,7 +593,13 @@ public final class MixinRemapper {
                     List<Object> list = (List<Object>) rawList;
                     for (int j = 0; j < list.size(); j++) {
                         if (list.get(j) instanceof String s) {
-                            if (!useRefmap || !refmapKeys.contains(s)) {
+                            String refKey = useRefmap ? resolveRefmapKey(refmapKeys, s) : null;
+                            if (refKey != null) {
+                                if (!refKey.equals(s)) {
+                                    list.set(j, refKey);
+                                    changed = true;
+                                }
+                            } else {
                                 String mapped = remapTargetString(s, contextMojOwners);
                                 if (!mapped.equals(s)) {
                                     list.set(j, mapped);
@@ -586,7 +665,13 @@ public final class MixinRemapper {
         boolean changed = false;
         for (int i = 0; i + 1 < atAnn.values.size(); i += 2) {
             if ("target".equals(atAnn.values.get(i)) && atAnn.values.get(i + 1) instanceof String s) {
-                if (!atRemap || !refmapKeys.contains(s)) {
+                String refKey = atRemap ? resolveRefmapKey(refmapKeys, s) : null;
+                if (refKey != null) {
+                    if (!refKey.equals(s)) {
+                        atAnn.values.set(i + 1, refKey);
+                        changed = true;
+                    }
+                } else {
                     String mapped = remapTargetString(s, contextMojOwners);
                     if (!mapped.equals(s)) {
                         atAnn.values.set(i + 1, mapped);
@@ -609,7 +694,13 @@ public final class MixinRemapper {
         boolean changed = false;
         for (int i = 0; i + 1 < an.values.size(); i += 2) {
             if ("value".equals(an.values.get(i)) && an.values.get(i + 1) instanceof String s && !s.isEmpty()) {
-                if (!useRefmap || !refmapKeys.contains(s)) {
+                String refKey = useRefmap ? resolveRefmapKey(refmapKeys, s) : null;
+                if (refKey != null) {
+                    if (!refKey.equals(s)) {
+                        an.values.set(i + 1, refKey);
+                        changed = true;
+                    }
+                } else {
                     String mapped = isAccessor
                             ? mapFieldWithContext(contextMojOwners, s)
                             : remapTargetString(s, contextMojOwners);
@@ -621,6 +712,20 @@ public final class MixinRemapper {
             }
         }
         return changed;
+    }
+
+    private static String resolveRefmapKey(Set<String> keys, String raw) {
+        if (raw == null || keys == null || keys.isEmpty()) {
+            return null;
+        }
+        if (keys.contains(raw)) {
+            return raw;
+        }
+        String normalized = normalizeTargetWhitespace(raw);
+        if (normalized != null && keys.contains(normalized)) {
+            return normalized;
+        }
+        return null;
     }
 
     private static void collectRefmapSection(JsonObject section, Map<String, Map<String, String>> out) {

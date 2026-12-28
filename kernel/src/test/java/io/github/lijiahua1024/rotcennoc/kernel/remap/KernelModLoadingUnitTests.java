@@ -6,13 +6,16 @@ import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
+import net.minecraftforge.api.distmarker.Dist;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
@@ -33,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -352,5 +356,388 @@ class KernelModLoadingUnitTests {
         assertNotNull(cls);
         assertEquals(ArtynisMixinErrorHandler.CATEGORY_CONFLICT_METHOD, cls.category());
         assertEquals("net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z", cls.matchedConflict());
+    }
+
+    @Test
+    void testMultiReleaseJarPreservesVersionedClassPaths(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        Path srcJar = tempDir.resolve("mr-sample.jar");
+        byte[] baseCls = buildDummyClassReferencing("com/example/MrHelper", "net/minecraft/world/entity/LivingEntity");
+        byte[] v17Cls = buildDummyClassReferencing("com/example/MrHelper", "net/minecraft/world/item/ItemStack");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(srcJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\nMulti-Release: true\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/example/MrHelper.class"));
+            zos.write(baseCls);
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/com/example/MrHelper.class"));
+            zos.write(v17Cls);
+            zos.closeEntry();
+        }
+
+        String prevRemappedDir = System.getProperty("artynis.remapped.dir");
+        System.setProperty("artynis.remapped.dir", tempDir.resolve("remapped").toString());
+        try {
+            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                    srcJar,
+                    "0123456789abcdef0123456789abcdef",
+                    List.of(),
+                    "mr-repro",
+                    mapper,
+                    remapper,
+                    new FmlBytecodeTransforms(),
+                    Map.of(),
+                    Map.of(),
+                    Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader()
+            );
+            try (ZipFile zf = new ZipFile(sum.remappedJarPath().toFile())) {
+                assertNotNull(zf.getEntry("com/example/MrHelper.class"), "Base MRJAR class missing");
+                assertNotNull(zf.getEntry("META-INF/versions/17/com/example/MrHelper.class"),
+                        "Versioned MRJAR class missing");
+            }
+        } finally {
+            if (prevRemappedDir == null) System.clearProperty("artynis.remapped.dir");
+            else System.setProperty("artynis.remapped.dir", prevRemappedDir);
+        }
+    }
+
+    @Test
+    void testNoRefmapMixinResolvesParentInterfaceSrgMethods(@TempDir Path tempDir) throws IOException {
+        Path mojMap = tempDir.resolve("mojang-iface.txt");
+        Files.writeString(mojMap, """
+                net.minecraft.client.renderer.MultiBufferSource -> fjx:
+                net.minecraft.client.renderer.MultiBufferSource$BufferSource -> fjx$a:
+                net.minecraft.client.renderer.RenderType -> fkf:
+                com.mojang.blaze3d.vertex.VertexConsumer -> ein:
+                net.minecraft.util.FormattedCharSink -> aon:
+                net.minecraft.network.chat.Style -> ts:
+                net.minecraft.client.gui.Font$StringRenderOutput -> eov$b:
+                """, StandardCharsets.UTF_8);
+
+        Path mcpZip = tempDir.resolve("mcp-iface.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mcpZip))) {
+            zos.putNextEntry(new ZipEntry("config/joined.tsrg"));
+            zos.write("""
+                    tsrg2 left right id
+                    fjx fjx
+                    \tgetBuffer (Lfkf;)Lein; m_6299_ 6299
+                    aon aon
+                    \taccept (ILts;I)Z m_6411_ 6411
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        // Neither getBuffer nor accept appears in mappings.tiny (both are unobfuscated in Intermediary)
+        Path interJar = tempDir.resolve("inter-iface.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(interJar))) {
+            zos.putNextEntry(new ZipEntry("mappings/mappings.tiny"));
+            zos.write("""
+                    tiny\t2\t0\tofficial\tintermediary
+                    c\tfjx\tnet/minecraft/class_4597
+                    c\tfjx$a\tnet/minecraft/class_4597$class_4598
+                    c\tfkf\tnet/minecraft/class_1921
+                    c\tein\tnet/minecraft/class_4588
+                    c\taon\tnet/minecraft/class_5224
+                    c\tts\tnet/minecraft/class_2583
+                    c\teov$b\tnet/minecraft/class_327$class_5232
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        Path hierarchyJar = tempDir.resolve("hierarchy.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(hierarchyJar))) {
+            zos.putNextEntry(new ZipEntry("net/minecraft/client/renderer/MultiBufferSource$BufferSource.class"));
+            zos.write(buildClassWithInterfaces(
+                    "net/minecraft/client/renderer/MultiBufferSource$BufferSource",
+                    "java/lang/Object",
+                    new String[]{"net/minecraft/client/renderer/MultiBufferSource"}
+            ));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("net/minecraft/client/gui/Font$StringRenderOutput.class"));
+            zos.write(buildClassWithInterfaces(
+                    "net/minecraft/client/gui/Font$StringRenderOutput",
+                    "java/lang/Object",
+                    new String[]{"net/minecraft/util/FormattedCharSink"}
+            ));
+            zos.closeEntry();
+        }
+
+        SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
+        mapper.load(mojMap, mcpZip, interJar, hierarchyJar);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        assertEquals("getBuffer", mr.remapTargetString(
+                "m_6299_", List.of("net/minecraft/client/renderer/MultiBufferSource$BufferSource")));
+        assertEquals("accept", mr.remapTargetString(
+                "m_6411_", List.of("net/minecraft/client/gui/Font$StringRenderOutput")));
+    }
+
+    @Test
+    void testMixinTargetDescriptorWithWhitespace(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+        MixinRemapper mr = new MixinRemapper(mapper, remapper);
+
+        assertEquals(
+                "Lnet/minecraft/class_1799;field_8031:Lnet/minecraft/class_2248;",
+                mr.remapTargetString("Lnet/minecraft/world/item/ItemStack;f_41589_: Lnet/minecraft/world/level/block/Block;", List.of())
+        );
+        assertEquals(
+                "Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V",
+                mr.remapTargetString("Lnet/minecraft/world/entity/LivingEntity; m_6475_ ( Lnet/minecraft/world/damagesource/DamageSource; F ) V", List.of())
+        );
+        assertEquals(
+                "field_8031:Lnet/minecraft/class_2248;",
+                mr.remapTargetString("f_41589_ : Lnet/minecraft/world/level/block/Block;", List.of("net/minecraft/world/item/ItemStack"))
+        );
+
+        // Whitespace in a refmapped @At(target) must still match the whitespace-stripped refmap key
+        // instead of falling through and corrupting a Mojang method name.
+        String refmapJson = """
+                {
+                  "mappings": {
+                    "com/example/WrapOpMixin": {
+                      "net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V": "Lnet/minecraft/world/entity/LivingEntity;m_6475_(Lnet/minecraft/world/damagesource/DamageSource;F)V"
+                    }
+                  }
+                }
+                """;
+        MixinRemapper.RemappedRefmap remappedRefmap = mr.remapRefmapJson(
+                refmapJson,
+                Map.of("com/example/WrapOpMixin", List.of("net/minecraft/world/entity/LivingEntity"))
+        );
+        assertTrue(remappedRefmap.jsonText().contains("Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V"));
+
+        ClassNode wrapCn = new ClassNode();
+        wrapCn.version = Opcodes.V17;
+        wrapCn.name = "com/example/WrapOpMixin";
+        wrapCn.superName = "java/lang/Object";
+        org.objectweb.asm.tree.AnnotationNode mixinAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/Mixin;");
+        mixinAnn.values = new ArrayList<>(List.of("value", new ArrayList<>(List.of(Type.getObjectType("net/minecraft/class_1309")))));
+        wrapCn.invisibleAnnotations = new ArrayList<>(List.of(mixinAnn));
+        MethodNode wrapMethod = new MethodNode(Opcodes.ACC_PRIVATE, "onHurt", "()V", null, null);
+        org.objectweb.asm.tree.AnnotationNode atAnn = new org.objectweb.asm.tree.AnnotationNode("Lorg/spongepowered/asm/mixin/injection/At;");
+        String spacedMojangTarget = "net/minecraft/world/entity/LivingEntity.actuallyHurt (Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        atAnn.values = new ArrayList<>(List.of("value", "INVOKE", "target", spacedMojangTarget));
+        org.objectweb.asm.tree.AnnotationNode wrapAnn = new org.objectweb.asm.tree.AnnotationNode("Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;");
+        wrapAnn.values = new ArrayList<>(List.of("method", new ArrayList<>(List.of("customMethod")), "at", new ArrayList<>(List.of(atAnn))));
+        wrapMethod.visibleAnnotations = new ArrayList<>(List.of(wrapAnn));
+        wrapCn.methods.add(wrapMethod);
+
+        mr.remapMixinClass(
+                wrapCn,
+                List.of("net/minecraft/world/entity/LivingEntity"),
+                Map.of(),
+                remappedRefmap.keysByMixinInternal().get("com/example/WrapOpMixin"),
+                true
+        );
+        String expectedRefKey = "net/minecraft/world/entity/LivingEntity.actuallyHurt(Lnet/minecraft/world/damagesource/DamageSource;F)V";
+        assertEquals(expectedRefKey, atAnn.values.get(3),
+                "Refmapped @At(target) with whitespace must be canonicalized to the exact refmap key");
+        JsonObject wrapRefmap = JsonParser.parseString(remappedRefmap.jsonText()).getAsJsonObject()
+                .getAsJsonObject("data").getAsJsonObject("named:intermediary")
+                .getAsJsonObject("com/example/WrapOpMixin");
+        assertEquals("Lnet/minecraft/class_1309;method_6074(Lnet/minecraft/class_1282;F)V",
+                wrapRefmap.get(expectedRefKey).getAsString());
+    }
+
+    @Test
+    void testForgeSyntheticLambdaTargetResolution(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        // Case A: PatchEngine-replaced method copied lambda under artynis$forge$lambda$...
+        ClassNode livingInter = new ClassNode();
+        livingInter.version = Opcodes.V17;
+        livingInter.name = "net/minecraft/class_1309";
+        livingInter.superName = "java/lang/Object";
+        livingInter.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "artynis$forge$lambda$actuallyHurt$0",
+                "(Lnet/minecraft/class_1282;)V",
+                null, null
+        ));
+
+        // Case B: Unpatched vanilla method stays Intermediary (method_6074 -> method_99901),
+        // while Forge SRG compiled the same lambda as lambda$reloadLike$25.
+        Handle lmf = new Handle(
+                Opcodes.H_INVOKESTATIC,
+                "java/lang/invoke/LambdaMetafactory",
+                "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/CallSite;",
+                false
+        );
+
+        ClassNode itemForgeSrg = new ClassNode();
+        itemForgeSrg.version = Opcodes.V17;
+        itemForgeSrg.name = "net/minecraft/world/entity/LivingEntity";
+        itemForgeSrg.superName = "java/lang/Object";
+        MethodNode srgEnclosing = new MethodNode(
+                Opcodes.ACC_PUBLIC, "m_6469_", "(Lnet/minecraft/world/damagesource/DamageSource;F)Z", null, null
+        );
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InvokeDynamicInsnNode(
+                "accept",
+                "(Lnet/minecraft/world/entity/LivingEntity;)Ljava/util/function/Consumer;",
+                lmf,
+                Type.getMethodType("(Ljava/lang/Object;)V"),
+                new Handle(Opcodes.H_INVOKESPECIAL, "net/minecraft/world/entity/LivingEntity",
+                        "lambda$hurt$25", "(Lnet/minecraft/world/item/ItemStack;)V", false),
+                Type.getMethodType("(Lnet/minecraft/world/item/ItemStack;)V")
+        ));
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+        srgEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.IRETURN));
+        itemForgeSrg.methods.add(srgEnclosing);
+        itemForgeSrg.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "lambda$hurt$25", "(Lnet/minecraft/world/item/ItemStack;)V", null, null
+        ));
+
+        MethodNode interEnclosing = new MethodNode(
+                Opcodes.ACC_PUBLIC, "method_5643", "(Lnet/minecraft/class_1282;F)Z", null, null
+        );
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InvokeDynamicInsnNode(
+                "accept",
+                "(Lnet/minecraft/class_1309;)Ljava/util/function/Consumer;",
+                lmf,
+                Type.getMethodType("(Ljava/lang/Object;)V"),
+                new Handle(Opcodes.H_INVOKESPECIAL, "net/minecraft/class_1309",
+                        "method_99901", "(Lnet/minecraft/class_1799;)V", false),
+                Type.getMethodType("(Lnet/minecraft/class_1799;)V")
+        ));
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.ICONST_1));
+        interEnclosing.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.IRETURN));
+        livingInter.methods.add(interEnclosing);
+        livingInter.methods.add(new MethodNode(
+                Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC,
+                "method_99901", "(Lnet/minecraft/class_1799;)V", null, null
+        ));
+
+        SyntheticLambdaResolver resolver = new SyntheticLambdaResolver(
+                mapper,
+                remapper,
+                moj -> "net/minecraft/world/entity/LivingEntity".equals(moj) ? itemForgeSrg : null,
+                inter -> "net/minecraft/class_1309".equals(inter) ? livingInter : null
+        );
+        MixinRemapper mr = new MixinRemapper(mapper, remapper, resolver);
+
+        assertEquals(
+                "artynis$forge$lambda$actuallyHurt$0(Lnet/minecraft/class_1282;)V",
+                mr.remapTargetString(
+                        "lambda$actuallyHurt$0(Lnet/minecraft/world/damagesource/DamageSource;)V",
+                        List.of("net/minecraft/world/entity/LivingEntity")
+                )
+        );
+        assertEquals(
+                "method_99901",
+                mr.remapTargetString(
+                        "lambda$hurt$25",
+                        List.of("net/minecraft/world/entity/LivingEntity")
+                )
+        );
+        assertEquals(
+                "Lnet/minecraft/class_1309;method_99901(Lnet/minecraft/class_1799;)V",
+                mr.remapTargetString(
+                        "Lnet/minecraft/world/entity/LivingEntity;lambda$hurt$25(Lnet/minecraft/world/item/ItemStack;)V",
+                        List.of()
+                )
+        );
+    }
+
+    @Test
+    void testRuntimeDistCleanerStripsClientOnlyMethodsOnDedicatedServer(@TempDir Path tempDir) throws IOException {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+        Remapper remapper = mapper.createRemapper();
+
+        // Common packet class with an @OnlyIn(Dist.CLIENT) handler method
+        ClassWriter pktCw = new ClassWriter(0);
+        pktCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/CommonPacket", null, "java/lang/Object", null);
+        MethodVisitor h = pktCw.visitMethod(Opcodes.ACC_PUBLIC, "handle", "()V", null, null);
+        h.visitCode();
+        h.visitMethodInsn(Opcodes.INVOKESTATIC, "com/example/CommonPacket", "handleClient", "()V", false);
+        h.visitInsn(Opcodes.RETURN);
+        h.visitMaxs(0, 1);
+        h.visitEnd();
+        MethodVisitor hc = pktCw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "handleClient", "()V", null, null);
+        AnnotationVisitor onlyInClient = hc.visitAnnotation("Lnet/minecraftforge/api/distmarker/OnlyIn;", true);
+        onlyInClient.visitEnum("value", "Lnet/minecraftforge/api/distmarker/Dist;", "CLIENT");
+        onlyInClient.visitEnd();
+        hc.visitCode();
+        hc.visitInsn(Opcodes.RETURN);
+        hc.visitMaxs(0, 0);
+        hc.visitEnd();
+        pktCw.visitEnd();
+
+        // Class-level @OnlyIn(Dist.CLIENT) helper class must not abort jar remapping on DEDICATED_SERVER
+        ClassWriter cliCw = new ClassWriter(0);
+        cliCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, "com/example/ClientOnlyScreen", null, "java/lang/Object", null);
+        AnnotationVisitor clsOnlyIn = cliCw.visitAnnotation("Lnet/minecraftforge/api/distmarker/OnlyIn;", true);
+        clsOnlyIn.visitEnum("value", "Lnet/minecraftforge/api/distmarker/Dist;", "CLIENT");
+        clsOnlyIn.visitEnd();
+        cliCw.visitEnd();
+
+        Path srcJar = tempDir.resolve("dist-sample.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(srcJar))) {
+            zos.putNextEntry(new ZipEntry("com/example/CommonPacket.class"));
+            zos.write(pktCw.toByteArray());
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/example/ClientOnlyScreen.class"));
+            zos.write(cliCw.toByteArray());
+            zos.closeEntry();
+        }
+
+        String prevRemappedDir = System.getProperty("artynis.remapped.dir");
+        System.setProperty("artynis.remapped.dir", tempDir.resolve("remapped").toString());
+        try {
+            ForgeModRemapper.RemapSummary srvSum = ForgeModRemapper.remapJar(
+                    srcJar, "abcdef0123456789abcdef0123456789", List.of(), "dist-repro",
+                    mapper, remapper, new FmlBytecodeTransforms(),
+                    Map.of(), Map.of(), Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader(), null, Dist.DEDICATED_SERVER
+            );
+            try (ZipFile zf = new ZipFile(srvSum.remappedJarPath().toFile())) {
+                assertNotNull(zf.getEntry("com/example/ClientOnlyScreen.class"));
+                ClassNode srvPkt = new ClassNode();
+                new ClassReader(zf.getInputStream(zf.getEntry("com/example/CommonPacket.class"))).accept(srvPkt, 0);
+                assertTrue(srvPkt.methods.stream().anyMatch(m -> "handle".equals(m.name)));
+                assertFalse(srvPkt.methods.stream().anyMatch(m -> "handleClient".equals(m.name)),
+                        "@OnlyIn(Dist.CLIENT) method must be stripped on DEDICATED_SERVER");
+            }
+
+            ForgeModRemapper.RemapSummary cliSum = ForgeModRemapper.remapJar(
+                    srcJar, "abcdef0123456789abcdef0123456789", List.of(), "dist-repro",
+                    mapper, remapper, new FmlBytecodeTransforms(),
+                    Map.of(), Map.of(), Map.of(),
+                    KernelModLoadingUnitTests.class.getClassLoader(), null, Dist.CLIENT
+            );
+            try (ZipFile zf = new ZipFile(cliSum.remappedJarPath().toFile())) {
+                ClassNode cliPkt = new ClassNode();
+                new ClassReader(zf.getInputStream(zf.getEntry("com/example/CommonPacket.class"))).accept(cliPkt, 0);
+                assertTrue(cliPkt.methods.stream().anyMatch(m -> "handleClient".equals(m.name)),
+                        "@OnlyIn(Dist.CLIENT) method must be preserved on CLIENT");
+            }
+        } finally {
+            if (prevRemappedDir == null) System.clearProperty("artynis.remapped.dir");
+            else System.setProperty("artynis.remapped.dir", prevRemappedDir);
+        }
+    }
+
+    private static byte[] buildDummyClassReferencing(String internalName, String fieldTypeInternal) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        cw.visitField(Opcodes.ACC_PUBLIC, "ref", "L" + fieldTypeInternal + ";", null, null).visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] buildClassWithInterfaces(String internalName, String superName, String[] interfaces) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, superName, interfaces);
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 }

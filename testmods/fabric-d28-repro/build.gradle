@@ -1,0 +1,36 @@
+plugins {
+    id 'java'
+    id 'fabric-loom'
+}
+
+version = '0.1.0'
+group = 'io.github.lijiahua1024.rotcennoc.testmods'
+base.archivesName = 'fabric-d28-repro'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:1.20.1"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:0.20.1"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.92.13+1.20.1"
+    modCompileOnly files("../../.cache/mods/032_forge-config-api-port.jar")
+    compileOnly files(
+            "../../.cache/forge-client/libraries/com/electronwill/night-config/core/3.6.4/core-3.6.4.jar",
+            "../../.cache/forge-client/libraries/com/electronwill/night-config/toml/3.6.4/toml-3.6.4.jar"
+    )
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+tasks.named('processResources') {
+    inputs.property 'version', project.version
+    filesMatching('fabric.mod.json') {
+        expand 'version': project.version
+    }
+}

@@ -86,6 +86,16 @@ public final class ManifestGenerator {
             )
     );
 
+    // Explicitly promoted D8 hand-written conflict methods (kept vanilla in PatchEngine; behavior preserved in patches/)
+    static final List<FabricLoaderPatch> D8_HANDWRITTEN_CONFLICTS = List.of(
+            new FabricLoaderPatch(
+                    "com/mojang/blaze3d/platform/Window", "<init>",
+                    "(Lcom/mojang/blaze3d/platform/WindowEventHandler;Lcom/mojang/blaze3d/platform/ScreenManager;Lcom/mojang/blaze3d/platform/DisplayData;Ljava/lang/String;Ljava/lang/String;)V",
+                    "artynis:d8_window_init",
+                    "D8: Keep vanilla Window.<init> so GLFW.glfwCreateWindow stays intact for window mixins; WindowMixin preserves ImmediateWindowHandler.positionWindow hook"
+            )
+    );
+
     // ==================== MAPPING INDEX ====================
 
     static final class MappingIndex {
@@ -3083,6 +3093,17 @@ public final class ManifestGenerator {
             ConflictEntry ce = conflicts.computeIfAbsent(mKey,
                     k -> new ConflictEntry(flp.mojOwner(), interOwner, flp.srgName(), interName, flp.mojDesc(), interDesc));
             ce.sources.add(new ConflictSource(flp.patchName(), false, "d16_loader", "GameTransformer", "loader_patch", flp.reason()));
+        }
+
+        // 2b) D8 explicitly promoted hand-written conflict methods
+        for (FabricLoaderPatch d8p : D8_HANDWRITTEN_CONFLICTS) {
+            String interOwner = mappings.mapClass(d8p.mojOwner());
+            String interName = srgToInter.mapMethodName(d8p.mojOwner(), d8p.srgName(), d8p.mojDesc());
+            String interDesc = srgToInter.mapMethodDesc(d8p.mojDesc());
+            String mKey = interOwner + "#" + interName + interDesc;
+            ConflictEntry ce = conflicts.computeIfAbsent(mKey,
+                    k -> new ConflictEntry(d8p.mojOwner(), interOwner, d8p.srgName(), interName, d8p.mojDesc(), interDesc));
+            ce.sources.add(new ConflictSource(d8p.patchName(), false, "d8_handwritten", "PatchEngine", "handwritten_conflict", d8p.reason()));
         }
 
         // 3) Optional runtime_conflicts.json discovered by real Mixin Audit (Step 4)
