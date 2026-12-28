@@ -181,6 +181,7 @@ def errJarSpecs = [
         [name: 'dualLoaderTest',    base: 'test-dual-loader',     resDir: 'dual_loader',      classes: ['**/DualLoaderTestMod.class'],      mixinCfg: null],
         [name: 'd32ForgeControl',   base: 'test-d32-forge-control', resDir: 'd32_forge_control', classes: ['**/D32ForgeControlMod*.class'], mixinCfg: null],
         [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
+        [name: 'forgeAdaptProbe',   base: 'forge-adapt-probe',    resDir: 'adapt_probe',      classes: ['**/ForgeAdaptProbeMod*.class'],    mixinCfg: null],
 ]
 
 def extraAssembleDeps = []

@@ -1,5 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
@@ -60,6 +62,7 @@ public final class ArtynisPatchInstaller {
     private static PatchEngine installedEngine;
     private static SrgToIntermediaryMapper installedMapper;
     private static Map<String, byte[]> installedPatchedClasses;
+    private static MixinAutoAdapter installedAutoAdapter;
     private static Path installedRemappedForgeUniversal;
     private static Path installedRemappedAddedMc;
     private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
@@ -233,6 +236,7 @@ public final class ArtynisPatchInstaller {
             int recomputedFrames = 0;
             int skippedMissingOnSide = 0;
             Set<String> transformedInternal = new HashSet<>();
+            Map<String, byte[]> vanillaBytesByInter = new HashMap<>();
             for (String interInternal : engine.targetInternalClasses()) {
                 String dotName = interInternal.replace('/', '.');
                 byte[] baseBytes = merged.get(dotName);
@@ -251,12 +255,26 @@ public final class ArtynisPatchInstaller {
                             ? new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, byteSource)
                             : new ClassWriter(0);
                     cn.accept(cw);
+                    vanillaBytesByInter.put(interInternal, baseBytes);
                     merged.put(dotName, cw.toByteArray());
                     transformedInternal.add(interInternal);
                     transformed++;
                     if (res.needsComputeFrames()) recomputedFrames++;
                 }
             }
+
+            // 5.5. D24: Run generic Mixin auto-adaptation (Rules R1-R6) & Layer A proactive vanilla
+            //      fallback across all registered Fabric Mixin configs BEFORE Mixin prepares ClassInfo.
+            boolean mixinExtrasAvail = launcher.getTargetClassLoader() != null
+                    && launcher.getTargetClassLoader().getResource("com/llamalad7/mixinextras/injector/ModifyExpressionValue.class") != null;
+            MixinAutoAdapter autoAdapter = new MixinAutoAdapter(
+                    vanillaBytesByInter, merged, mapper.buildInterHierarchy(),
+                    manifest, mapper, byteSource, mixinExtrasAvail
+            );
+            VanillaFallbackManager.installActive(autoAdapter.fallbackManager());
+            autoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
+            transformedInternal.addAll(autoAdapter.modifiedMixinInternals());
+
             patchedField.set(transformer, merged);
 
             int evicted = evictStaleClassInfo(transformedInternal);
@@ -365,6 +383,7 @@ public final class ArtynisPatchInstaller {
             installedEngine = engine;
             installedMapper = mapper;
             installedPatchedClasses = merged;
+            installedAutoAdapter = autoAdapter;
             installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
             installed = true;
@@ -377,6 +396,19 @@ public final class ArtynisPatchInstaller {
         } catch (Throwable t) {
             installFailure = t;
             throw new RuntimeException("ArtynisPatchInstaller failed (trigger=" + trigger + ")", t);
+        }
+    }
+
+    /**
+     * Runs an incremental Mixin auto-adaptation pass during PreLaunch for any Fabric Mixin configs
+     * added dynamically after IMixinConfigPlugin.onLoad() (strictly before Forge mod Mixins register).
+     */
+    public static synchronized void adaptLateFabricMixins() {
+        if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
+        FabricLauncher launcher = FabricLauncherBase.getLauncher();
+        installedAutoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
+        if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
+            evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
     }
 

@@ -3,6 +3,8 @@ package io.github.lijiahua1024.rotcennoc.kernel;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -47,15 +49,15 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static final String CATEGORY_OTHER = "OTHER";
 
     private static final Pattern CLASS_COLON_METHOD_RE =
-            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
+            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)\\[*(?:L[^\\s\\],;'\"]+;|[ZBCSIJFDV]))?");
     private static final Pattern TARGET_METHOD_QUOTE_RE =
             Pattern.compile("(?:target method|target|@Shadow method|@Overwrite method|@Invoker|@Accessor)\\s+'?([a-zA-Z0-9_$<>]+(?:\\([^)]*\\)[^\\s\\],;'\"]*)?)'?");
     private static final Pattern TARGET_CLASS_NOT_FOUND_RE =
             Pattern.compile("Target class '([^']+)'");
     private static final Pattern IN_CONFIG_MIXIN_RE =
-            Pattern.compile("\\bin\\s+([^\\s:\\]]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+([A-Za-z0-9_.-]+))?");
+            Pattern.compile("(?:\\bin\\s+|callback\\s+|Mixin\\s+\\[|->\\s*)([^\\s:\\]\\[]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+\\[?([A-Za-z0-9_.-]+?)\\]?(?=->|\\s|\\]|$))?");
     private static final Pattern CALLBACK_METHOD_RE =
-            Pattern.compile("(?:Callback method|Argument modifier method|Arguments modifier method|Variable modifier method|Constant modifier method|Redirector|Redirect method|handler method|Modify\\w+ method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)");
+            Pattern.compile("(?:Callback method|Argument modifier method|Arguments modifier method|Variable modifier method|Constant modifier method|Redirector|Redirect method|handler method|Modify\\w+ method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)|(?:->@[A-Za-z0-9_]+(?:\\[[^\\]]*\\])?::|injection failed in\\s+[a-zA-Z0-9_/$\\.]+::)([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
 
     private static final Set<String> INJECTOR_ANNOTATION_DESCS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
@@ -105,6 +107,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         }
     }
 
+    public static boolean isForgeMixinConfig(String configName) {
+        return configName != null && CONFIG_TO_MOD_ID.containsKey(configName);
+    }
+
     public static List<MixinFailureRecord> recordedFailures() {
         return List.copyOf(RECORDED);
     }
@@ -148,21 +154,44 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     IMixinTransformer.class.getClassLoader(),
                     new Class<?>[]{IMixinTransformer.class},
                     (proxy, method, args) -> {
-                        try {
-                            return method.invoke(original, args);
-                        } catch (InvocationTargetException ite) {
-                            Throwable targetEx = ite.getTargetException();
-                            String mName = method.getName();
-                            String targetCls = null;
-                            if ("transformClassBytes".equals(mName) && args != null && args.length >= 1 && args[0] instanceof String s) {
-                                targetCls = s;
-                            } else if ("transformClass".equals(mName) && args != null && args.length >= 2 && args[1] instanceof String s) {
-                                targetCls = s;
+                        String mName = method.getName();
+                        String targetCls = null;
+                        if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
+                            targetCls = s;
+                        } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
+                            targetCls = s;
+                        }
+
+                        Object[] curArgs = args;
+                        while (true) {
+                            try {
+                                return method.invoke(original, curArgs);
+                            } catch (InvocationTargetException ite) {
+                                Throwable targetEx = ite.getTargetException();
+                                if (targetCls != null) {
+                                    VanillaFallbackManager vfm = VanillaFallbackManager.active();
+                                    byte[] revertedBytes = vfm != null ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
+                                    if (revertedBytes != null) {
+                                        if ("transformClassBytes".equals(mName)) {
+                                            curArgs = new Object[]{curArgs[0], curArgs[1], revertedBytes};
+                                            continue;
+                                        } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
+                                            ClassNode fresh = new ClassNode();
+                                            new ClassReader(revertedBytes).accept(fresh, 0);
+                                            cn.access = fresh.access;
+                                            cn.superName = fresh.superName;
+                                            cn.signature = fresh.signature;
+                                            cn.interfaces = fresh.interfaces;
+                                            cn.fields = fresh.fields;
+                                            cn.methods = fresh.methods;
+                                            cn.innerClasses = fresh.innerClasses;
+                                            continue;
+                                        }
+                                    }
+                                    reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
+                                }
+                                throw targetEx;
                             }
-                            if (targetCls != null) {
-                                reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
-                            }
-                            throw targetEx;
                         }
                     }
             );
@@ -294,13 +323,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static IMixinConfig findMixinConfig(String cfgName) {
         if (cfgName == null || cfgName.startsWith("<")) return null;
         try {
-            for (Config c : Mixins.getConfigs()) {
+            for (IMixinConfig c : MixinAutoAdapter.collectAllRegisteredConfigs()) {
                 if (cfgName.equals(c.getName())) {
-                    return c.getConfig();
+                    return c;
                 }
             }
         } catch (Throwable t) {
-            LOGGER.debug("Failed to inspect Mixins.getConfigs() for {}: {}", cfgName, t.toString());
+            LOGGER.debug("Failed to inspect registered Mixin configs for {}: {}", cfgName, t.toString());
         }
         return null;
     }
@@ -332,6 +361,27 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         return mixinShort;
     }
 
+    /**
+     * Resolves an exact Intermediary {@code owner#method(desc)} hint from a Mixin error message by
+     * inspecting the failing Mixin's bytecode and refmap (used by VanillaFallbackManager Layer B
+     * so reactive fallback reverts only the single failing method rather than the entire class).
+     */
+    public static String resolveTargetMethodFromError(String targetClassName, String msg, ClassLoader cl) {
+        if (msg == null || cl == null) return null;
+        Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);
+        if (!cm.find()) return null;
+        String cfgName = cm.group(1);
+        String mixinShort = cm.group(2);
+        IMixinConfig matchedCfg = findMixinConfig(cfgName);
+        String mixinFull = resolveFullMixinClass(matchedCfg, cfgName, mixinShort, cl);
+        if (mixinFull == null || mixinFull.startsWith("<")) return null;
+        FailureClassification fc = classifyFromMixinBytecode(
+                targetClassName, mixinFull, cfgName, msg, cl, Collections.emptySet()
+        );
+        return (fc != null && fc.targetMethodHint() != null && !fc.targetMethodHint().isEmpty())
+                ? fc.targetMethodHint() : null;
+    }
+
     static FailureClassification classifyFromMixinBytecode(
             String targetClassName,
             String mixinFullClass,
@@ -345,8 +395,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String callbackDesc = null;
         Matcher cb = CALLBACK_METHOD_RE.matcher(errorMessage != null ? errorMessage : "");
         if (cb.find()) {
-            callbackName = cb.group(1);
-            callbackDesc = cb.group(2);
+            if (cb.group(1) != null) {
+                callbackName = cb.group(1);
+                callbackDesc = cb.group(2);
+            } else {
+                callbackName = cb.group(3);
+                callbackDesc = cb.group(4);
+            }
         }
         String mixinInternal = mixinFullClass.replace('.', '/');
         try (InputStream is = cl.getResourceAsStream(mixinInternal + ".class")) {
@@ -632,6 +687,20 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             if (cur.getMessage() != null && !cur.getMessage().isEmpty()) {
                 if (!sb.isEmpty()) sb.append(" | caused by: ");
                 sb.append(cur.getMessage());
+            }
+            for (Throwable sup : cur.getSuppressed()) {
+                if (sup != null && sup.getMessage() != null && !sup.getMessage().isEmpty()) {
+                    if (!sb.isEmpty()) sb.append(" | suppressed: ");
+                    sb.append(sup.getClass().getSimpleName()).append(": ").append(sup.getMessage());
+                    Throwable sc = sup.getCause();
+                    int sDepth = 0;
+                    while (sc != null && sDepth++ < 4) {
+                        if (sc.getMessage() != null && !sc.getMessage().isEmpty()) {
+                            sb.append(" -> ").append(sc.getClass().getSimpleName()).append(": ").append(sc.getMessage());
+                        }
+                        sc = sc.getCause();
+                    }
+                }
             }
             cur = cur.getCause();
             depth++;

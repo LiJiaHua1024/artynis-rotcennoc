@@ -12,6 +12,7 @@ public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
         ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
+        ArtynisPatchInstaller.adaptLateFabricMixins();
         ArtynisPatchInstaller.registerExternalModMixins();
         ArtynisFmlBootstrap.startBackgroundScan();
         ArtynisMixinErrorHandler.installTransformerWrapper(FabricLauncherBase.getLauncher().getTargetClassLoader());
