@@ -166,6 +166,10 @@ public final class VanillaFallbackManager {
             patchedClassesByDot.put(targetDot, updatedBytes);
             evictClassInfo(targetInter);
             currentBytes = updatedBytes;
+        } else if ("REACTIVE".equals(layer)) {
+            // Method was already reverted to vanilla on a prior attempt; return null so
+            // tryReactiveFallback escalates cleanly instead of retrying identical bytes.
+            return null;
         } else {
             revertedList.add(methodKey);
         }
@@ -367,12 +371,58 @@ public final class VanillaFallbackManager {
             if (reverted != null) return reverted;
         }
 
-        // 3. Last resort on a Forge-patched class: revert all Forge-replaced methods in this class
+        // 3. Escalate on a Forge-patched class: revert all Forge-replaced methods in this class
         //    while preserving Forge-added fields, methods, interfaces, and ATs
-        return revertAllReplacedMethodsInClass(
+        byte[] allMethodsReverted = revertAllReplacedMethodsInClass(
                 "REACTIVE", modId, mixinClass, targetInter,
-                "uncaught Mixin error (method unresolved): " + truncate(msg, 180)
+                "uncaught Mixin error (escalated to class methods): " + truncate(msg, 180)
         );
+        if (allMethodsReverted != null) return allMethodsReverted;
+
+        // 4. Final safety net: if even reverting all modified vanilla methods did not resolve an
+        //    uncaught transform error on a Forge-patched class, restore untouched vanilla class bytes.
+        return revertEntireClassToVanilla(
+                "REACTIVE", modId, mixinClass, targetInter,
+                "uncaught Mixin error (escalated to full vanilla class): " + truncate(msg, 180)
+        );
+    }
+
+    private byte[] revertEntireClassToVanilla(
+            String layer,
+            String modId,
+            String mixinClass,
+            String targetInter,
+            String reason
+    ) {
+        byte[] vanillaBytes = vanillaBytesByInter.get(targetInter);
+        String targetDot = targetInter.replace('/', '.');
+        byte[] currentBytes = patchedClassesByDot.get(targetDot);
+        if (vanillaBytes == null || currentBytes == null || Arrays.equals(currentBytes, vanillaBytes)) {
+            return null;
+        }
+        String wholeKey = targetInter + "#<class>";
+        if (!revertedMethods.add(wholeKey)) {
+            return null;
+        }
+        ClassNode vanillaCn = new ClassNode();
+        new ClassReader(vanillaBytes).accept(vanillaCn, 0);
+        List<String> revertedList = new ArrayList<>();
+        revertedList.add(wholeKey);
+        for (MethodNode vmn : vanillaCn.methods) {
+            String mk = targetInter + "#" + vmn.name + vmn.desc;
+            revertedMethods.add(mk);
+            revertedList.add(mk);
+        }
+        patchedClassesByDot.put(targetDot, vanillaBytes);
+        evictClassInfo(targetInter);
+        String mojClass = mapper != null ? mapper.interToMoj(targetInter) : targetInter;
+        logAndRecordFallback(
+                layer, modId, mixinClass, wholeKey, mojClass + "#<class>",
+                reason, revertedList,
+                Collections.singletonList("All Forge patches on " + mojClass)
+        );
+        notifyReverted(revertedList);
+        return vanillaBytes;
     }
 
     private byte[] revertAllReplacedMethodsInClass(
@@ -720,6 +770,15 @@ public final class VanillaFallbackManager {
             if (cur.getMessage() != null && !cur.getMessage().isEmpty()) {
                 if (!sb.isEmpty()) sb.append(" | ");
                 sb.append(cur.getMessage());
+            }
+            for (Throwable sup : cur.getSuppressed()) {
+                if (sup != null && sup.getMessage() != null && !sup.getMessage().isEmpty()) {
+                    if (!sb.isEmpty()) sb.append(" | suppressed: ");
+                    sb.append(sup.getClass().getSimpleName()).append(": ").append(sup.getMessage());
+                    if (sup.getCause() != null && sup.getCause().getMessage() != null && !sup.getCause().getMessage().isEmpty()) {
+                        sb.append(" (").append(sup.getCause().getMessage()).append(")");
+                    }
+                }
             }
             cur = cur.getCause();
         }

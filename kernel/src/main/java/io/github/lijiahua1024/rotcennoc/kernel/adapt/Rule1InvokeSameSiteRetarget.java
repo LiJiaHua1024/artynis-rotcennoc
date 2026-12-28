@@ -30,7 +30,8 @@ public final class Rule1InvokeSameSiteRetarget {
             String annType,
             BytecodeAligner aligner,
             AdaptModels.Refmap refmap,
-            boolean defaultRemap
+            boolean defaultRemap,
+            boolean mixinExtrasAvailable
     ) {
         if ("@Overwrite".equals(annType) || "@WrapMethod".equals(annType) || "@ModifyConstant".equals(annType)) {
             return null;
@@ -118,7 +119,7 @@ public final class Rule1InvokeSameSiteRetarget {
                             || "@WrapWithCondition".equals(annType) || "@ModifyReceiver".equals(annType)) {
                         if (ats.size() != 1) return null;
                         MethodNode adapted = adaptSignatureBearingInjector(
-                                mixinCn, handlerMn, injectorAnn, annType, at, vIdx0, vInsn, fInsn, -1, aligner
+                                mixinCn, handlerMn, injectorAnn, annType, at, vIdx0, vInsn, cands.get(0).fRawIdx(), fInsn, -1, aligner, mixinExtrasAvailable
                         );
                         if (adapted == null) return null;
                         effHandlerName = adapted.name;
@@ -183,7 +184,7 @@ public final class Rule1InvokeSameSiteRetarget {
                 // Only bridge single-@At signature-bearing injectors cleanly
                 if (ats.size() != 1) return null;
                 MethodNode adapted = adaptSignatureBearingInjector(
-                        mixinCn, handlerMn, injectorAnn, annType, at, vIdx, vInsn, fInsn, targetOrdinal, aligner
+                        mixinCn, handlerMn, injectorAnn, annType, at, vIdx, vInsn, cand.fRawIdx(), fInsn, targetOrdinal, aligner, mixinExtrasAvailable
                 );
                 if (adapted == null) return null;
                 effHandlerName = adapted.name;
@@ -204,7 +205,7 @@ public final class Rule1InvokeSameSiteRetarget {
 
     private static boolean hasImmediateStoreAfter(MethodNode mn, int rawIdx) {
         int realSteps = 0;
-        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 16; i++) {
             int op = mn.instructions.get(i).getOpcode();
             if (op < 0) continue;
             realSteps++;
@@ -314,9 +315,11 @@ public final class Rule1InvokeSameSiteRetarget {
             AdaptModels.AtSpec at,
             int vIdx,
             AbstractInsnNode vInsn,
+            int fRawIdx,
             AbstractInsnNode fInsn,
             int fOrdinal,
-            BytecodeAligner aligner
+            BytecodeAligner aligner,
+            boolean mixinExtrasAvailable
     ) {
         // Compute full stack parameter lists (including receiver for non-static INVOKE / GETFIELD / PUTFIELD)
         List<Type> vCallParams = stackParamsOf(vInsn);
@@ -393,9 +396,38 @@ public final class Rule1InvokeSameSiteRetarget {
             }
         }
 
+        // Pass 1.5: Object-erased Forge parameter whose actual stack operand at fRawIdx is a subtype
+        // of the expected vanilla parameter (e.g. Optional.ofNullable(blockState.getToolModifiedState(...))).
+        List<String> fActualArgDescs = aligner.extractForgeCallStackArgDescs(fRawIdx, fCallParams.size());
+        if (fActualArgDescs != null) {
+            for (int vi = 0; vi < vCallParams.size(); vi++) {
+                if (vToFParam[vi] >= 0) continue;
+                Type vt = vCallParams.get(vi);
+                if (vt.getSort() != Type.OBJECT && vt.getSort() != Type.ARRAY) continue;
+                for (int fi = 0; fi < fCallParams.size(); fi++) {
+                    if (fUsed[fi]) continue;
+                    if (!"Ljava/lang/Object;".equals(fCallParams.get(fi).getDescriptor())) continue;
+                    String actual = fActualArgDescs.get(fi);
+                    if (actual != null && aligner.isCompatibleType(actual, vt.getDescriptor())) {
+                        vToFParam[vi] = fi;
+                        fToVParam[fi] = vi;
+                        fUsed[fi] = true;
+                        break;
+                    }
+                }
+            }
+        }
+
         // Check how every unmatched vanilla param can be supplied safely
-        enum SupplyKind { FORGE_PARAM, PURE_CONST, THIS_REF, ZERO_UNUSED }
+        enum SupplyKind { FORGE_PARAM, PURE_CONST, THIS_REF, ZERO_UNUSED, LOCAL_SLOT }
         SupplyKind[] supply = new SupplyKind[vCallParams.size()];
+        int[] vLocalForgeSlot = new int[vCallParams.size()];
+        Arrays.fill(vLocalForgeSlot, -1);
+        org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.BasicValue>[] fFrames =
+                mixinExtrasAvailable ? aligner.forgeFrames() : null;
+        org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.BasicValue> fFrameAtCall =
+                (fFrames != null && fRawIdx >= 0 && fRawIdx < fFrames.length) ? fFrames[fRawIdx] : null;
+
         for (int vi = 0; vi < vCallParams.size(); vi++) {
             if (vToFParam[vi] >= 0) {
                 supply[vi] = SupplyKind.FORGE_PARAM;
@@ -418,22 +450,51 @@ public final class Rule1InvokeSameSiteRetarget {
                 supply[vi] = SupplyKind.ZERO_UNUSED;
                 continue;
             }
+            // Supply via MixinExtras @Local(index=slot) if the Forge frame at fRawIdx has an
+            // unambiguous live local of the exact required type (e.g. BlockState/Item already in LVT).
+            if (mixinExtrasAvailable && fFrameAtCall != null) {
+                String wantDesc = vCallParams.get(vi).getDescriptor();
+                List<Integer> cands = BytecodeAligner.matchingSlots(fFrameAtCall, wantDesc, 0);
+                int chosenSlot = -1;
+                if (cands.size() == 1) {
+                    chosenSlot = cands.get(0);
+                } else if (cands.size() > 1) {
+                    int vSrcLocal = findVanillaArgLocalSlot(aligner, vIdx, vCallParams.size(), vi);
+                    if (vSrcLocal >= 0) {
+                        chosenSlot = aligner.matchLocalSlot(vIdx, fRawIdx, vSrcLocal, wantDesc);
+                    }
+                }
+                if (chosenSlot >= 0) {
+                    supply[vi] = SupplyKind.LOCAL_SLOT;
+                    vLocalForgeSlot[vi] = chosenSlot;
+                    continue;
+                }
+            }
             // Cannot validly supply a parameter that the handler actively reads -> decline safely!
             return null;
         }
 
-        // For @Redirect (no Operation), if handler ignores ALL Forge extra args and Forge call has
-        // side-effect-critical extra parameters? Still fine because @Redirect replaces the call with the handler's body.
-        // Build new bridge descriptor: (fCallParams..., [Operation], trailingArgs...) -> handlerReturnType
+        // Build new bridge descriptor: (fCallParams..., [Operation], trailingArgs..., [extra @Local params]) -> bridgeRet
         int trailingStart = expectedPrefixLen;
         int trailingCount = hArgs.length - trailingStart;
-        List<Type> bridgeArgs = new ArrayList<>(fCallParams.size() + (isWrapOp ? 1 : 0) + trailingCount);
+        List<Type> bridgeArgs = new ArrayList<>(fCallParams.size() + (isWrapOp ? 1 : 0) + trailingCount + 2);
         bridgeArgs.addAll(fCallParams);
         if (isWrapOp) {
             bridgeArgs.add(Type.getObjectType(AdaptModels.ME_OPERATION_INTERNAL));
         }
         for (int i = trailingStart; i < hArgs.length; i++) {
             bridgeArgs.add(hArgs[i]);
+        }
+        int[] vToBridgeLocalParamIdx = new int[vCallParams.size()];
+        Arrays.fill(vToBridgeLocalParamIdx, -1);
+        Map<Integer, Integer> bridgeParamToLocalIndex = new LinkedHashMap<>();
+        for (int vi = 0; vi < vCallParams.size(); vi++) {
+            if (supply[vi] == SupplyKind.LOCAL_SLOT) {
+                int bi = bridgeArgs.size();
+                vToBridgeLocalParamIdx[vi] = bi;
+                bridgeArgs.add(hArgs[vi]);
+                bridgeParamToLocalIndex.put(bi, vLocalForgeSlot[vi]);
+            }
         }
 
         Type handlerRet = Type.getReturnType(handlerMn.desc);
@@ -470,6 +531,31 @@ public final class Rule1InvokeSameSiteRetarget {
         MethodNode bridge = new MethodNode(Opcodes.ASM9, origAccess, "", bridgeDesc, null,
                 handlerMn.exceptions != null ? handlerMn.exceptions.toArray(new String[0]) : null);
         BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, bridgeToOrigParam);
+
+        // Attach MixinExtras @Local(index = fSlot) on any synthetic local-supplied parameters
+        if (!bridgeParamToLocalIndex.isEmpty()) {
+            if (bridge.invisibleParameterAnnotations == null) {
+                @SuppressWarnings("unchecked")
+                List<AnnotationNode>[] invis = new List[bridgeArgs.size()];
+                bridge.invisibleParameterAnnotations = invis;
+                bridge.invisibleAnnotableParameterCount = bridgeArgs.size();
+            } else if (bridge.invisibleParameterAnnotations.length < bridgeArgs.size()) {
+                @SuppressWarnings("unchecked")
+                List<AnnotationNode>[] expanded = new List[bridgeArgs.size()];
+                System.arraycopy(bridge.invisibleParameterAnnotations, 0, expanded, 0, bridge.invisibleParameterAnnotations.length);
+                bridge.invisibleParameterAnnotations = expanded;
+                bridge.invisibleAnnotableParameterCount = bridgeArgs.size();
+            }
+            for (Map.Entry<Integer, Integer> e : bridgeParamToLocalIndex.entrySet()) {
+                int bi = e.getKey();
+                if (bridge.invisibleParameterAnnotations[bi] == null) {
+                    bridge.invisibleParameterAnnotations[bi] = new ArrayList<>();
+                }
+                AnnotationNode localAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_LOCAL_DESC);
+                AdaptModels.setAnnValue(localAnn, "index", e.getValue());
+                bridge.invisibleParameterAnnotations[bi].add(localAnn);
+            }
+        }
 
         // Demote original method to private @Unique helper and allocate bridge name
         BridgeEmitter.demoteOriginalToUniqueHelper(handlerMn, renamedOrig, injectorAnn);
@@ -508,6 +594,10 @@ public final class Rule1InvokeSameSiteRetarget {
                     }
                 }
                 case ZERO_UNUSED -> BridgeEmitter.emitDefaultValue(insns, expectedHType);
+                case LOCAL_SLOT -> {
+                    int bi = vToBridgeLocalParamIdx[vi];
+                    BridgeEmitter.emitLoad(insns, bridgeArgs.get(bi), bSlots[bi]);
+                }
             }
         }
 
@@ -561,6 +651,28 @@ public final class Rule1InvokeSameSiteRetarget {
 
         mixinCn.methods.add(bridge);
         return bridge;
+    }
+
+    private static int findVanillaArgLocalSlot(BytecodeAligner aligner, int callRawIdx, int totalStackArgs, int argIdx) {
+        try {
+            org.objectweb.asm.tree.analysis.Analyzer<org.objectweb.asm.tree.analysis.SourceValue> an =
+                    new org.objectweb.asm.tree.analysis.Analyzer<>(new org.objectweb.asm.tree.analysis.SourceInterpreter());
+            org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue>[] frames =
+                    an.analyze(aligner.ownerInter(), aligner.vanillaMn());
+            if (callRawIdx < 0 || callRawIdx >= frames.length || frames[callRawIdx] == null) return -1;
+            org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue> f = frames[callRawIdx];
+            if (f.getStackSize() < totalStackArgs) return -1;
+            org.objectweb.asm.tree.analysis.SourceValue sv = f.getStack(f.getStackSize() - totalStackArgs + argIdx);
+            if (sv != null && sv.insns != null && sv.insns.size() == 1) {
+                AbstractInsnNode src = sv.insns.iterator().next();
+                if (src instanceof VarInsnNode vin && vin.getOpcode() >= Opcodes.ILOAD && vin.getOpcode() <= Opcodes.ALOAD) {
+                    return vin.var;
+                }
+            }
+        } catch (Throwable t) {
+            return -1;
+        }
+        return -1;
     }
 
     private static List<Type> stackParamsOf(AbstractInsnNode insn) {

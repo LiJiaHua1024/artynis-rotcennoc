@@ -82,8 +82,8 @@ RULE_SPECS = [
         "key": "r3",
         "rule_id": "R3_DELEGATE_AND_OVERLOAD",
         "revert_target": "io/github/lijiahua1024/rotcennoc/kernel/adapt/Rule3DelegateAndOverload#apply",
-        "forge_event_key": "cobblestone_drop_join_events",
-        "method_key_substr": "class_2248#method_9511",
+        "forge_event_key": "bucket_empty_sound_events",
+        "method_key_substr": "class_1755#method_7731",
         "check_no_fallback_crash": True,
     },
     {
@@ -237,7 +237,7 @@ def _behavior_matches_baseline(base: dict | None, eng: dict | None, key: str) ->
             and abs(float(e.get("last_amount", -1)) - float(b.get("last_amount", -2))) < 0.01
         )
     if key == "r3":
-        return e.get("hits") == b.get("hits") == 1 and bool(e.get("saw_cobblestone")) is True
+        return e.get("hits") == b.get("hits") == 1 and bool(e.get("placed_water")) is True and bool(e.get("saw_water_pos")) is True
     if key == "r4":
         return (
             e.get("hits") == b.get("hits") == 1

@@ -1,8 +1,10 @@
 package io.github.lijiahua1024.rotcennoc.adaptprobe;
 
+import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.item.ItemExpireEvent;
 import net.minecraftforge.event.entity.living.LivingHealEvent;
@@ -36,6 +38,7 @@ public final class ForgeAdaptProbeMod {
     private static final AtomicInteger LIVING_HEAL_EVENTS = new AtomicInteger(0);
     private static final AtomicInteger ENTITY_JOIN_EVENTS = new AtomicInteger(0);
     private static final AtomicInteger COBBLESTONE_DROP_JOIN_EVENTS = new AtomicInteger(0);
+    private static final AtomicInteger BUCKET_EMPTY_SOUND_EVENTS = new AtomicInteger(0);
     private static final AtomicInteger LIVING_KNOCKBACK_EVENTS = new AtomicInteger(0);
     private static final AtomicInteger TOOL_MODIFICATION_EVENTS = new AtomicInteger(0);
     private static final AtomicInteger ITEM_EXPIRE_EVENTS = new AtomicInteger(0);
@@ -54,6 +57,11 @@ public final class ForgeAdaptProbeMod {
                 COBBLESTONE_DROP_JOIN_EVENTS.incrementAndGet();
             }
         });
+        MinecraftForge.EVENT_BUS.addListener((PlayLevelSoundEvent.AtPosition e) -> {
+            if (e.getSound() != null && e.getSound().value() == SoundEvents.BUCKET_EMPTY) {
+                BUCKET_EMPTY_SOUND_EVENTS.incrementAndGet();
+            }
+        });
         MinecraftForge.EVENT_BUS.addListener((LivingKnockBackEvent e) -> LIVING_KNOCKBACK_EVENTS.incrementAndGet());
         MinecraftForge.EVENT_BUS.addListener((BlockEvent.BlockToolModificationEvent e) -> TOOL_MODIFICATION_EVENTS.incrementAndGet());
         MinecraftForge.EVENT_BUS.addListener((ItemExpireEvent e) -> ITEM_EXPIRE_EVENTS.incrementAndGet());
@@ -70,6 +78,7 @@ public final class ForgeAdaptProbeMod {
                 + "  \"living_heal_events\": " + LIVING_HEAL_EVENTS.get() + ",\n"
                 + "  \"entity_join_events\": " + ENTITY_JOIN_EVENTS.get() + ",\n"
                 + "  \"cobblestone_drop_join_events\": " + COBBLESTONE_DROP_JOIN_EVENTS.get() + ",\n"
+                + "  \"bucket_empty_sound_events\": " + BUCKET_EMPTY_SOUND_EVENTS.get() + ",\n"
                 + "  \"living_knockback_events\": " + LIVING_KNOCKBACK_EVENTS.get() + ",\n"
                 + "  \"tool_modification_events\": " + TOOL_MODIFICATION_EVENTS.get() + ",\n"
                 + "  \"item_expire_events\": " + ITEM_EXPIRE_EVENTS.get() + ",\n"

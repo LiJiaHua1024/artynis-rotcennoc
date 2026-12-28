@@ -437,6 +437,12 @@ public final class BytecodeAligner {
             if (fOwner.equals(vOwner) || isRelatedOwner(fOwner, vOwner)) {
                 score += 18;
             }
+            // Same-owner overload replacement producing the same reference type into a store
+            // (e.g. MapItem.getSavedData(Integer, Level) -> MapItem.getSavedData(ItemStack, Level))
+            if (!fIsField && fOwner.equals(vOwner) && vRetDesc.equals(fRetDesc)
+                    && vRetDesc.startsWith("L") && vConsumer.startsWith("ST:") && fConsumer.startsWith("ST:")) {
+                score += 15;
+            }
 
             if (fReal != null && h.fRealHi() > h.fRealLo()) {
                 double fRelPos = (double) (fReal - h.fRealLo()) / (double) (h.fRealHi() - h.fRealLo());
@@ -540,6 +546,9 @@ public final class BytecodeAligner {
                 score += 32;
             } else if (!vConsumer.isEmpty() && consumerCategoryMatch(vConsumer, fConsumer)) {
                 score += 18;
+            } else if (fConsumer.startsWith("ST:")) {
+                // Forge frequently stores a computed attribute/reach value into a local before use
+                score += 14;
             }
 
             if (isField && fInsn.getOpcode() == Opcodes.GETSTATIC) {
@@ -547,7 +556,8 @@ public final class BytecodeAligner {
             }
             boolean isForgeMcExt = !isField && owner.startsWith("net/minecraft/")
                     && !fName.startsWith("method_") && !fName.startsWith("<");
-            if (owner.startsWith("net/minecraftforge/") || owner.equals(ownerInter) || isForgeMcExt) {
+            if (owner.startsWith("net/minecraftforge/") || owner.equals(ownerInter) || isForgeMcExt
+                    || (!isField && hasRecentForgeSymbolArg(forgeMn, fi))) {
                 score += 18;
             }
 
@@ -560,6 +570,128 @@ public final class BytecodeAligner {
 
         if (best == null || best.score() < 70) return null;
         return best;
+    }
+
+    public record StringArgConsumer(
+            int fRawIdx,
+            MethodInsnNode consumerInsn,
+            int argIndex,
+            int ordinalInSlice,
+            int totalInSlice
+    ) {}
+
+    /**
+     * When a vanished vanilla {@code String} constant was replaced by Java string concatenation
+     * ({@code INVOKEDYNAMIC makeConcatWithConstants} or {@code StringBuilder#toString}) in Forge
+     * and the concatenated String flows directly into a unique {@code String} argument of a
+     * downstream call (e.g. an exception constructor), returns that consumer call for @ModifyArg.
+     */
+    public StringArgConsumer findStringConcatConsumerInHunk(int vRawIdx, int fSliceLo, int fSliceHi) {
+        Hunk h = hunkForVanillaRawIdx(vRawIdx);
+        int expFRealLo = Math.max(0, h.fRealLo() - 16);
+        int expFRealHi = Math.min(Math.max(0, fRealToRaw.size() - 1), h.fRealHi() + 16);
+        int searchLo = fRealToRaw.isEmpty() ? fSliceLo : Math.max(fSliceLo, fRealToRaw.get(expFRealLo));
+        int searchHi = fRealToRaw.isEmpty() ? fSliceHi : Math.min(fSliceHi, fRealToRaw.get(expFRealHi));
+
+        // Identify vanilla consumer call right after the String LDC (if any) for exact alignment
+        String vConsumerCall = "";
+        int vSteps = 0;
+        for (int i = vRawIdx + 1; i < vanillaMn.instructions.size() && vSteps < 8; i++) {
+            AbstractInsnNode insn = vanillaMn.instructions.get(i);
+            if (insn.getOpcode() < 0) continue;
+            vSteps++;
+            if (insn instanceof MethodInsnNode vm) {
+                vConsumerCall = vm.owner + "#" + vm.name + vm.desc;
+                break;
+            }
+        }
+
+        StringArgConsumer best = null;
+        int bestScore = Integer.MIN_VALUE;
+
+        for (int fi = searchLo; fi <= searchHi; fi++) {
+            AbstractInsnNode fInsn = forgeMn.instructions.get(fi);
+            boolean isConcat = false;
+            if (fInsn instanceof InvokeDynamicInsnNode indy
+                    && "makeConcatWithConstants".equals(indy.name)
+                    && indy.desc.endsWith(")Ljava/lang/String;")) {
+                isConcat = true;
+            } else if (fInsn instanceof MethodInsnNode fm
+                    && "java/lang/StringBuilder".equals(fm.owner)
+                    && "toString".equals(fm.name)
+                    && "()Ljava/lang/String;".equals(fm.desc)) {
+                isConcat = true;
+            }
+            if (!isConcat) continue;
+
+            // Find immediate consumer MethodInsnNode accepting that String on stack
+            int fSteps = 0;
+            for (int j = fi + 1; j <= Math.min(fSliceHi, forgeMn.instructions.size() - 1) && fSteps < 6; j++) {
+                AbstractInsnNode next = forgeMn.instructions.get(j);
+                if (next.getOpcode() < 0) continue;
+                fSteps++;
+                if (next instanceof MethodInsnNode cm) {
+                    Type[] cArgs = Type.getArgumentTypes(cm.desc);
+                    List<Integer> strIdxs = new ArrayList<>();
+                    for (int a = 0; a < cArgs.length; a++) {
+                        if ("Ljava/lang/String;".equals(cArgs[a].getDescriptor())) strIdxs.add(a);
+                    }
+                    if (strIdxs.size() == 1) {
+                        int score = 50;
+                        if (j >= h.fRawLo() && j <= h.fRawHi()) score += 20;
+                        String fConsumerCall = cm.owner + "#" + cm.name + cm.desc;
+                        if (!vConsumerCall.isEmpty() && vConsumerCall.equals(fConsumerCall)) score += 40;
+                        if (score > bestScore) {
+                            bestScore = score;
+                            int ord = computeOrdinalInSlice(forgeMn, cm, j, fSliceLo, fSliceHi);
+                            int tot = countMatchesInSlice(forgeMn, cm, fSliceLo, fSliceHi);
+                            best = new StringArgConsumer(j, cm, strIdxs.get(0), ord, tot);
+                        }
+                    }
+                    break;
+                }
+                if (next instanceof JumpInsnNode || next.getOpcode() == Opcodes.RETURN
+                        || next.getOpcode() == Opcodes.ARETURN || next.getOpcode() == Opcodes.ATHROW) {
+                    break;
+                }
+            }
+        }
+        return bestScore >= 70 ? best : null;
+    }
+
+    private static boolean hasRecentForgeSymbolArg(MethodNode mn, int callRawIdx) {
+        int steps = 0;
+        for (int i = callRawIdx - 1; i >= 0 && steps < 10; i--) {
+            AbstractInsnNode insn = mn.instructions.get(i);
+            if (insn.getOpcode() < 0) continue;
+            steps++;
+            if (insn instanceof FieldInsnNode f && f.owner.startsWith("net/minecraftforge/")) return true;
+            if (insn instanceof MethodInsnNode m && m.owner.startsWith("net/minecraftforge/")) return true;
+            if (insn instanceof JumpInsnNode || insn.getOpcode() == Opcodes.RETURN || insn.getOpcode() == Opcodes.ATHROW) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the exact ASM stack types (or null per slot if unavailable) for the top
+     * {@code totalStackArgs} operands immediately before {@code callRawIdx} in {@code forgeMn}.
+     */
+    public List<String> extractForgeCallStackArgDescs(int callRawIdx, int totalStackArgs) {
+        ensureFrames();
+        if (fFrames == null || callRawIdx < 0 || callRawIdx >= fFrames.length || fFrames[callRawIdx] == null) {
+            return null;
+        }
+        Frame<BasicValue> f = fFrames[callRawIdx];
+        int sz = f.getStackSize();
+        if (sz < totalStackArgs) return null;
+        List<String> out = new ArrayList<>(totalStackArgs);
+        for (int k = 0; k < totalStackArgs; k++) {
+            BasicValue bv = f.getStack(sz - totalStackArgs + k);
+            out.add((bv != null && bv.getType() != null) ? bv.getType().getDescriptor() : null);
+        }
+        return out;
     }
 
     /**

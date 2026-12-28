@@ -117,12 +117,18 @@ public final class MixinAutoAdapter {
                 IMixinConfig cfg = wrapper.getConfig();
                 if (cfg == null) continue;
                 if (configName != null && !configName.equals(cfg.getName())) continue;
-                java.lang.reflect.Method reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                java.lang.reflect.Method reload;
+                try {
+                    reload = cfg.getClass().getDeclaredMethod("reloadMixin", String.class, ClassNode.class);
+                } catch (NoSuchMethodException nsme) {
+                    reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                }
+                reload.setAccessible(true);
                 reload.invoke(cfg, mixinDot, origCn);
                 return;
             }
         } catch (Throwable t) {
-            LOGGER.debug("Could not reloadMixin {} in config {}: {}", mixinDot, configName, t.toString());
+            LOGGER.warn("[ArtynisAdapt] Could not reloadMixin {} in config {}: {}", mixinDot, configName, t.toString());
         }
     }
 
@@ -670,7 +676,7 @@ public final class MixinAutoAdapter {
 
         // Rule 1: Same-site INVOKE/FIELD retargeting (with optional bridge for @WrapOperation/@Redirect/etc.)
         AdaptModels.RuleOutcome r1 = Rule1InvokeSameSiteRetarget.apply(
-                mixinCn, curHandler, curAnn, curAnnType, aligner, refmap, defaultRemap
+                mixinCn, curHandler, curAnn, curAnnType, aligner, refmap, defaultRemap, mixinExtrasAvailable
         );
         if (r1 != null) {
             firedRules.add(r1.ruleId());
@@ -688,7 +694,7 @@ public final class MixinAutoAdapter {
             appendDetail(details, r2.detail());
         }
 
-        // Rule 6: @ModifyConstant -> MixinExtras @ModifyExpressionValue on Forge field/call
+        // Rule 6: @ModifyConstant -> MixinExtras @ModifyExpressionValue (or @ModifyArg for String concat)
         AdaptModels.RuleOutcome r6 = Rule6ConstantToExpr.apply(
                 mixinCn, curHandler, curAnn, curAnnType, aligner, refmap, defaultRemap, mixinExtrasAvailable
         );
@@ -697,9 +703,13 @@ public final class MixinAutoAdapter {
             appendDetail(details, r6.detail());
             curHandler = findMethodByNameDesc(mixinCn, r6.effectiveHandlerName(), r6.effectiveHandlerDesc(), curHandler);
             AnnotationNode newMev = AdaptModels.findAnnotation(curHandler.visibleAnnotations, curHandler.invisibleAnnotations, AdaptModels.ME_MODIFY_EXPR_DESC);
+            AnnotationNode newMa = AdaptModels.findAnnotation(curHandler.visibleAnnotations, curHandler.invisibleAnnotations, AdaptModels.MODIFY_ARG_DESC);
             if (newMev != null) {
                 curAnn = newMev;
                 curAnnType = "@ModifyExpressionValue";
+            } else if (newMa != null) {
+                curAnn = newMa;
+                curAnnType = "@ModifyArg";
             }
         }
 
@@ -832,8 +842,12 @@ public final class MixinAutoAdapter {
             if (vr == null || fr == null || vr[0] < 0) continue;
             if (fr[0] < 0) return "BROKEN:SLICE_DISAPPEARED";
 
-            List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1], annType, handlerMn);
-            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn);
+            if (needFrames) {
+                if (vFrames == null) vFrames = BytecodeAligner.analyzeFrames(vcn.name, vmn, hierarchyParents);
+                if (fFrames == null) fFrames = BytecodeAligner.analyzeFrames(fcn.name, fmn, hierarchyParents);
+            }
+            List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1], annType, handlerMn, ann, vFrames);
+            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn, ann, fFrames);
             if (vm == null || fm == null || vm.isEmpty()) continue;
             if (fm.isEmpty()) return "BROKEN:TARGET_DISAPPEARED";
             if (at.ordinal >= 0 && at.ordinal >= fm.size()) return "BROKEN:ORDINAL_OOB";
@@ -996,7 +1010,7 @@ public final class MixinAutoAdapter {
         for (AdaptModels.AtSpec at : ats) {
             int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
             if (fr == null || fr[0] < 0) return false;
-            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn);
+            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn, ann, fFrames);
             if (fm == null || fm.isEmpty()) return false;
             if (at.ordinal >= 0 && at.ordinal >= fm.size()) return false;
 
@@ -1019,7 +1033,7 @@ public final class MixinAutoAdapter {
 
     private static boolean hasStoreSoonAfter(MethodNode mn, int rawIdx) {
         int realSteps = 0;
-        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 16; i++) {
             int op = mn.instructions.get(i).getOpcode();
             if (op < 0) continue;
             realSteps++;
@@ -1323,7 +1337,7 @@ public final class MixinAutoAdapter {
     }
 
     private static boolean isInternalOrForgeConfig(String cfgName, IMixinConfig cfg) {
-        if (cfgName.startsWith("artynis_") || cfgName.startsWith("artynis-")) return true;
+        if (cfgName.startsWith("artynis_rotcennoc") || cfgName.startsWith("artynis-rotcennoc")) return true;
         if (ArtynisMixinErrorHandler.isForgeMixinConfig(cfgName)) return true;
         String modId = resolveFabricModId(cfg);
         return "artynis_rotcennoc".equals(modId) || "artynis_rotcennoc_patches".equals(modId);

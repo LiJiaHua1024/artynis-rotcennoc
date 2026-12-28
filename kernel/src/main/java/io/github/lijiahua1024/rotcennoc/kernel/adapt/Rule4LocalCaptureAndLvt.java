@@ -79,7 +79,7 @@ public final class Rule4LocalCaptureAndLvt {
         // 4B-1: @ModifyVariable index/ordinal/count adaptation
         if ("@ModifyVariable".equals(annType)) {
             AdaptModels.RuleOutcome mvRes = adaptModifyVariable(
-                    handlerMn, injectorAnn, aligner, vFrames[vi], fFrames[fi], vi, fi, fAnchorRawIdx, anchorAtValue
+                    handlerMn, injectorAnn, aligner, vFrames[vi], fFrames[fi], vi, fi, vAnchorRawIdx, fAnchorRawIdx, anchorAtValue
             );
             if (mvRes != null) {
                 return mvRes;
@@ -285,6 +285,7 @@ public final class Rule4LocalCaptureAndLvt {
             Frame<BasicValue> fFrame,
             int vFrameIdx,
             int fFrameIdx,
+            int vAnchorRawIdx,
             int fAnchorRawIdx,
             String anchorAtValue
     ) {
@@ -292,23 +293,28 @@ public final class Rule4LocalCaptureAndLvt {
         if (Boolean.TRUE.equals(argsOnly)) return null;
         if (AdaptModels.getAnnValue(injectorAnn, "name") != null) return null;
 
-        String targetDesc = Type.getReturnType(handlerMn.desc).getDescriptor();
+        Type targetType = Type.getReturnType(handlerMn.desc);
+        String targetDesc = targetType.getDescriptor();
         Integer varIndex = (Integer) AdaptModels.getAnnValue(injectorAnn, "index");
         Integer varOrdinal = (Integer) AdaptModels.getAnnValue(injectorAnn, "ordinal");
 
         // Special high-precision case: implicit @ModifyVariable (no index/ordinal) targeting
-        // INVOKE_ASSIGN whose Forge frame now has >1 candidate variables of the same type.
-        // The variable assigned by INVOKE_ASSIGN is unambiguously the immediate *STORE after fAnchorRawIdx!
-        if (varIndex == null && (varOrdinal == null || varOrdinal < 0) && "INVOKE_ASSIGN".equals(anchorAtValue)) {
-            List<Integer> fAll = BytecodeAligner.matchingSlots(fFrame, targetDesc, 0);
-            if (fAll.size() != 1) {
-                int storeSlot = findImmediateStoreSlotAfter(aligner.forgeMn(), fAnchorRawIdx, Type.getReturnType(handlerMn.desc));
-                if (storeSlot >= 0 && BytecodeAligner.localTypeMatches(BytecodeAligner.slotType(fFrame, storeSlot), targetDesc)) {
+        // INVOKE_ASSIGN. Sponge Mixin's Locals.getLocalsAt can see multiple candidate slots of
+        // the same type across sibling branches (even when ASM frames show 1 live slot), whereas
+        // the variable assigned by INVOKE_ASSIGN is unambiguously the immediate *STORE after fAnchorRawIdx.
+        if ((varIndex == null || varIndex < 0) && (varOrdinal == null || varOrdinal < 0) && "INVOKE_ASSIGN".equals(anchorAtValue)) {
+            int storeSlot = findImmediateStoreSlotAfter(aligner.forgeMn(), fAnchorRawIdx, targetType);
+            if (storeSlot >= 0 && BytecodeAligner.localTypeMatches(BytecodeAligner.slotType(fFrame, storeSlot), targetDesc)) {
+                List<Integer> fAll = BytecodeAligner.matchingSlots(fFrame, targetDesc, 0);
+                int vStoreSlot = findImmediateStoreSlotAfter(aligner.vanillaMn(), vAnchorRawIdx, targetType);
+                int distinctForgeSlots = countDistinctTypedSlotsInMethod(aligner.forgeMn(), targetType);
+                if (fAll.size() != 1 || storeSlot != vStoreSlot || distinctForgeSlots > 1) {
                     AdaptModels.setAnnValue(injectorAnn, "index", storeSlot);
                     AdaptModels.removeAnnValue(injectorAnn, "ordinal");
                     return new AdaptModels.RuleOutcome(
                             RULE_ID,
-                            "@ModifyVariable INVOKE_ASSIGN pinned to assigned slot " + storeSlot + " (" + targetDesc + ", candidates=" + fAll.size() + ")",
+                            "@ModifyVariable INVOKE_ASSIGN pinned to assigned slot " + storeSlot + " (" + targetDesc
+                                    + ", frameCandidates=" + fAll.size() + ", methodSlots=" + distinctForgeSlots + ")",
                             handlerMn.name,
                             handlerMn.desc
                     );
@@ -462,7 +468,7 @@ public final class Rule4LocalCaptureAndLvt {
         if (mn == null || targetType == null || targetType.getSort() == Type.VOID) return -1;
         int wantOp = targetType.getOpcode(Opcodes.ISTORE);
         int realSteps = 0;
-        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 16; i++) {
             AbstractInsnNode insn = mn.instructions.get(i);
             int op = insn.getOpcode();
             if (op < 0) continue;
@@ -475,6 +481,25 @@ public final class Rule4LocalCaptureAndLvt {
             }
         }
         return -1;
+    }
+
+    private static int countDistinctTypedSlotsInMethod(MethodNode mn, Type targetType) {
+        if (mn == null || mn.instructions == null || targetType == null || targetType.getSort() == Type.VOID) return 0;
+        int storeOp = targetType.getOpcode(Opcodes.ISTORE);
+        Set<Integer> slots = new HashSet<>();
+        int slot = ((mn.access & Opcodes.ACC_STATIC) != 0) ? 0 : 1;
+        for (Type pt : Type.getArgumentTypes(mn.desc)) {
+            if (BytecodeAligner.localTypeMatches(pt.getDescriptor(), targetType.getDescriptor())) {
+                slots.add(slot);
+            }
+            slot += pt.getSize();
+        }
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof VarInsnNode vin && vin.getOpcode() == storeOp) {
+                slots.add(vin.var);
+            }
+        }
+        return slots.size();
     }
 
     private static List<Integer> liveNonTopSlots(Frame<BasicValue> f, int firstLocal) {

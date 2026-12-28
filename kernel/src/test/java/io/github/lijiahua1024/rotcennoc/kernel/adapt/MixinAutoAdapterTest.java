@@ -789,7 +789,7 @@ final class MixinAutoAdapterTest {
     }
 
     @Test
-    void rule6DeclinesWhenMultipleConstantsCollapseOntoSingleForgeCall() {
+    void rule6DeduplicatesWhenMultipleConstantsCollapseOntoSingleForgeCall() {
         String target = "net/minecraft/class_636";
         String mSig = "method_2904()F";
 
@@ -833,9 +833,211 @@ final class MixinAutoAdapterTest {
         MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
 
         byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
-        assertNull(out, "Rule 6 must decline collapsing two constants onto one Forge call");
-        assertEquals(0, adapter.report().adapted().size());
-        assertEquals(1, adapter.report().fallbacks().size());
+        assertNotNull(out, "Rule 6 must deduplicate collapsed constants onto one Forge call and clamp require");
+        assertEquals(1, adapter.report().adapted().size());
+        assertEquals(Rule6ConstantToExpr.RULE_ID, adapter.report().adapted().get(0).ruleId());
+        assertEquals(0, adapter.report().fallbacks().size());
+
+        ClassNode resCn = fromBytes(out);
+        MethodNode bridge = AdaptModels.findMethod(resCn, "modReach", "(D)D");
+        assertNotNull(bridge);
+        AnnotationNode mev = AdaptModels.findAnnotation(bridge.visibleAnnotations, bridge.invisibleAnnotations, AdaptModels.ME_MODIFY_EXPR_DESC);
+        assertNotNull(mev);
+        List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(mev, AdaptModels.Refmap.empty(), resCn.name, false);
+        assertEquals(1, ats.size());
+        assertEquals(1, AdaptModels.getAnnValue(mev, "require"), "require=2 must be clamped to 1 deduplicated @At");
+    }
+
+    @Test
+    void rule6ConvertsDisappearedStringConstantConcatToModifyArg() {
+        String target = "net/minecraft/class_1869";
+        String mSig = "method_8145(I)V";
+
+        // Vanilla: throw new IllegalArgumentException("too many rows, 3 is max");
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_8145", "(I)V", null, null);
+        vmn.instructions.add(new TypeInsnNode(Opcodes.NEW, "java/lang/IllegalArgumentException"));
+        vmn.instructions.add(new InsnNode(Opcodes.DUP));
+        vmn.instructions.add(new LdcInsnNode("too many rows, 3 is max"));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/IllegalArgumentException", "<init>", "(Ljava/lang/String;)V", false));
+        vmn.instructions.add(new InsnNode(Opcodes.ATHROW));
+        vcn.methods.add(vmn);
+
+        // Forge: throw new IllegalArgumentException("too many rows, " + MAX_HEIGHT + " is max");
+        ClassNode fcn = makeClass(target);
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "MAX_HEIGHT", "I", null, 3));
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_8145", "(I)V", null, null);
+        fmn.instructions.add(new TypeInsnNode(Opcodes.NEW, "java/lang/IllegalArgumentException"));
+        fmn.instructions.add(new InsnNode(Opcodes.DUP));
+        fmn.instructions.add(new FieldInsnNode(Opcodes.GETSTATIC, target, "MAX_HEIGHT", "I"));
+        fmn.instructions.add(new InvokeDynamicInsnNode(
+                "makeConcatWithConstants",
+                "(I)Ljava/lang/String;",
+                new org.objectweb.asm.Handle(
+                        Opcodes.H_INVOKESTATIC,
+                        "java/lang/invoke/StringConcatFactory",
+                        "makeConcatWithConstants",
+                        "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;",
+                        false
+                ),
+                "too many rows, \u0001 is max"
+        ));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/IllegalArgumentException", "<init>", "(Ljava/lang/String;)V", false));
+        fmn.instructions.add(new InsnNode(Opcodes.ATHROW));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/PatternErrorMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "modMsg", "(Ljava/lang/String;)Ljava/lang/String;", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        h.instructions.add(new InsnNode(Opcodes.ARETURN));
+        AnnotationNode cAnn = new AnnotationNode(Opcodes.ASM9, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        AdaptModels.setAnnValue(cAnn, "stringValue", "too many rows, 3 is max");
+        AnnotationNode mc = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_CONSTANT_DESC);
+        AdaptModels.setAnnValue(mc, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mc, "constant", Collections.singletonList(cAnn));
+        h.visibleAnnotations = new ArrayList<>(List.of(mc));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals(Rule6ConstantToExpr.RULE_ID, adapter.report().adapted().get(0).ruleId());
+        ClassNode resCn = fromBytes(out);
+        MethodNode resH = AdaptModels.findMethod(resCn, "modMsg", "(Ljava/lang/String;)Ljava/lang/String;");
+        AnnotationNode ma = AdaptModels.findAnnotation(resH.visibleAnnotations, resH.invisibleAnnotations, AdaptModels.MODIFY_ARG_DESC);
+        assertNotNull(ma, "Disappeared String constant concat must convert to @ModifyArg");
+        assertEquals(0, AdaptModels.getAnnValue(ma, "index"));
+        List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(ma, AdaptModels.Refmap.empty(), resCn.name, false);
+        assertEquals("Ljava/lang/IllegalArgumentException;<init>(Ljava/lang/String;)V", ats.get(0).target);
+    }
+
+    @Test
+    void rule2FiltersModifyVariableStoreByResolvedLocalSlot() {
+        String target = "net/minecraft/class_1309";
+        String mSig = "method_6005(DDD)V";
+
+        // Vanilla: 1 DSTORE to slot 1 (arg0 = strength)
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6005", "(DDD)V", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        vmn.instructions.add(new InsnNode(Opcodes.DCONST_1));
+        vmn.instructions.add(new InsnNode(Opcodes.DMUL));
+        vmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        vmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: inserts extra DSTORE 1 (from event), DSTORE 3, DSTORE 5 -> total DSTOREs = 4, but slot-1 DSTOREs = 2!
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6005", "(DDD)V", null, null);
+        fmn.instructions.add(new InsnNode(Opcodes.DCONST_1));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        fmn.instructions.add(new InsnNode(Opcodes.DCONST_0));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 3));
+        fmn.instructions.add(new InsnNode(Opcodes.DCONST_0));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 5));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        fmn.instructions.add(new InsnNode(Opcodes.DCONST_1));
+        fmn.instructions.add(new InsnNode(Opcodes.DMUL));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        fmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fmn);
+
+        // Mixin: @ModifyVariable(at=@At(value="STORE", ordinal=0), ordinal=0) modifying first double param (slot 1)
+        ClassNode mcn = makeMixinClass("example/KnockbackStoreMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modStrength", "(D)D", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.DRETURN));
+        AnnotationNode mv = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_VARIABLE_DESC);
+        AdaptModels.setAnnValue(mv, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mv, "ordinal", 0);
+        AdaptModels.setAnnValue(mv, "at", makeAt("STORE", null, 0));
+        h.visibleAnnotations = new ArrayList<>(List.of(mv));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals(Rule2OrdinalAndCountAlign.RULE_ID, adapter.report().adapted().get(0).ruleId());
+        ClassNode resCn = fromBytes(out);
+        MethodNode resH = AdaptModels.findMethod(resCn, "modStrength", "(D)D");
+        AnnotationNode resMv = AdaptModels.findAnnotation(resH.visibleAnnotations, resH.invisibleAnnotations, AdaptModels.MODIFY_VARIABLE_DESC);
+        List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(resMv, AdaptModels.Refmap.empty(), resCn.name, false);
+        assertEquals(1, ats.get(0).ordinal, "Per-slot STORE ordinal must map 0 -> 1 (not 3 across unrelated slots 3 & 5)");
+    }
+
+    @Test
+    void rule1ObjectProducerDowncastAndLocalSlotSupplyInWrapOperation() {
+        String target = "net/minecraft/class_1743";
+        String mSig = "method_7884(Ljava/lang/String;Ljava/lang/Integer;)Ljava/util/Optional;";
+
+        // Vanilla: this.method_34716(s, extraInt)
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_7884", "(Ljava/lang/String;Ljava/lang/Integer;)Ljava/util/Optional;", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, target, "method_34716", "(Ljava/lang/String;Ljava/lang/Integer;)Ljava/util/Optional;", false));
+        vmn.instructions.add(new InsnNode(Opcodes.ARETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: Optional.ofNullable((Object) s) (drops extraInt from call args, though it remains live in slot 2!)
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_7884", "(Ljava/lang/String;Ljava/lang/Integer;)Ljava/util/Optional;", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/util/Optional", "ofNullable", "(Ljava/lang/Object;)Ljava/util/Optional;", false));
+        fmn.instructions.add(new InsnNode(Opcodes.ARETURN));
+        fcn.methods.add(fmn);
+
+        // Mixin: @WrapOperation reading receiver (this), String arg, and Integer arg!
+        ClassNode mcn = makeMixinClass("example/AxeWrapMixin", target);
+        String origDesc = "(L" + target + ";Ljava/lang/String;Ljava/lang/Integer;L" + AdaptModels.ME_OPERATION_INTERNAL + ";)Ljava/util/Optional;";
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "wrapStrip", origDesc, null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.POP));
+        h.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        h.instructions.add(new InsnNode(Opcodes.POP));
+        h.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
+        h.instructions.add(new InsnNode(Opcodes.POP));
+        h.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/util/Optional", "empty", "()Ljava/util/Optional;", false));
+        h.instructions.add(new InsnNode(Opcodes.ARETURN));
+        AnnotationNode wrap = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_WRAP_OP_DESC);
+        AdaptModels.setAnnValue(wrap, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(wrap, "at", Collections.singletonList(
+                makeAt("INVOKE", "L" + target + ";method_34716(Ljava/lang/String;Ljava/lang/Integer;)Ljava/util/Optional;", null)
+        ));
+        h.visibleAnnotations = new ArrayList<>(List.of(wrap));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals(Rule1InvokeSameSiteRetarget.RULE_ID, adapter.report().adapted().get(0).ruleId());
+
+        ClassNode resCn = fromBytes(out);
+        // Forge static call Optional.ofNullable(Object) -> bridge takes (Object, Operation, @Local(index=2) Integer)
+        // while receiver is supplied via THIS_REF (ALOAD 0).
+        String expectedBridgeDesc = "(Ljava/lang/Object;L" + AdaptModels.ME_OPERATION_INTERNAL + ";Ljava/lang/Integer;)Ljava/util/Optional;";
+        MethodNode bridge = AdaptModels.findMethod(resCn, "wrapStrip", expectedBridgeDesc);
+        assertNotNull(bridge, "Bridge must accept Object (downcast via CHECKCAST) and supply extra Integer via @Local(index=2)");
+        assertNotNull(bridge.invisibleParameterAnnotations);
+        assertEquals(AdaptModels.ME_LOCAL_DESC, bridge.invisibleParameterAnnotations[2].get(0).desc);
+        assertEquals(2, AdaptModels.getAnnValue(bridge.invisibleParameterAnnotations[2].get(0), "index"));
+        boolean hasStringCast = false;
+        for (AbstractInsnNode insn : bridge.instructions) {
+            if (insn instanceof TypeInsnNode tin && tin.getOpcode() == Opcodes.CHECKCAST && "java/lang/String".equals(tin.desc)) {
+                hasStringCast = true;
+            }
+        }
+        assertTrue(hasStringCast, "Bridge must emit CHECKCAST java/lang/String for Object-erased Forge argument");
     }
 
     @Test

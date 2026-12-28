@@ -13,7 +13,7 @@ public final class AdaptRulesState {
     public static final AtomicInteger R2_HITS = new AtomicInteger(0);
     public static volatile float r2LastAmount = 0.0F;
     public static final AtomicInteger R3_HITS = new AtomicInteger(0);
-    public static volatile boolean r3SawCobblestone = false;
+    public static volatile boolean r3SawWaterPos = false;
     public static final AtomicInteger R4_HITS = new AtomicInteger(0);
     public static volatile double r4CapturedVec31Len = -1.0D;
     public static volatile double r4CapturedVec3X = Double.NaN;

@@ -48,6 +48,20 @@ public final class Rule6ConstantToExpr {
         StringBuilder detail = new StringBuilder();
         boolean anyConverted = false;
         int commonConvOp = -1; // -1 = unset, 0 = exact type match, Opcodes.D2F / Opcodes.F2D = bridged conversion
+        int totalVanillaPicked = 0;
+
+        // Fast structural subcase: single disappeared String constant replaced by dynamic string
+        // concatenation (INVOKEDYNAMIC makeConcatWithConstants / StringBuilder#toString) feeding
+        // directly into a unique String argument of a downstream call -> convert to @ModifyArg!
+        if (cspecs.size() == 1 && "Ljava/lang/String;".equals(cspecs.get(0).typeDescriptor())
+                && cspecs.get(0).expandZeroConditions.isEmpty()) {
+            AdaptModels.RuleOutcome strArgOut = tryConvertStringConcatToModifyArg(
+                    mixinCn, handlerMn, injectorAnn, cspecs.get(0), slices, aligner, refmap, defaultRemap
+            );
+            if (strArgOut != null) {
+                return strArgOut;
+            }
+        }
 
         for (AdaptModels.ConstantSpec cs : cspecs) {
             // Do not rewrite branch-folding expandZeroConditions (hooks IFLE/IFGE jump, not value push)
@@ -77,15 +91,18 @@ public final class Rule6ConstantToExpr {
             }
 
             for (int vIdx : pickedVanilla) {
+                totalVanillaPicked++;
                 BytecodeAligner.ReplacementCandidate cand = aligner.findConstantReplacementInHunk(vIdx, constDesc, fr[0], fr[1]);
                 if (cand == null) return null;
-                // Decline if multiple distinct vanilla constants collapsed onto a single Forge instruction
-                // (e.g. creative?5.0F:4.5F -> single getBlockReach() with require=2).
-                if (!usedForgeInsns.add(cand.fRawIdx())) return null;
                 if (commonConvOp == -1) {
                     commonConvOp = cand.conversionOpcode();
                 } else if (commonConvOp != cand.conversionOpcode()) {
                     return null;
+                }
+                // Deduplicate when multiple vanilla constants collapsed onto a single Forge getter
+                // (e.g. creative?5.0F:4.5F -> single player.getBlockReach(), or 4x 5.0D -> 1x getAttributeValue).
+                if (!usedForgeInsns.add(cand.fRawIdx())) {
+                    continue;
                 }
 
                 AnnotationNode atNode = new AnnotationNode(Opcodes.ASM9, AdaptModels.AT_DESC);
@@ -174,7 +191,18 @@ public final class Rule6ConstantToExpr {
         }
         for (String keepKey : new String[]{"require", "expect", "allow"}) {
             Object kv = AdaptModels.getAnnValue(clonedOrig, keepKey);
-            if (kv != null) AdaptModels.setAnnValue(mev, keepKey, kv);
+            if (kv instanceof Integer iv) {
+                // If multiple vanilla constants collapsed onto fewer Forge getter sites, clamp
+                // require/expect to the deduplicated Forge site count so Mixin does not fail (1/2).
+                if (("require".equals(keepKey) || "expect".equals(keepKey))
+                        && totalVanillaPicked > newAtNodes.size() && iv > newAtNodes.size()) {
+                    AdaptModels.setAnnValue(mev, keepKey, newAtNodes.size());
+                } else {
+                    AdaptModels.setAnnValue(mev, keepKey, iv);
+                }
+            } else if (kv != null) {
+                AdaptModels.setAnnValue(mev, keepKey, kv);
+            }
         }
         AdaptModels.setAnnValue(mev, "at", newAtNodes);
         AdaptModels.setAnnValue(mev, "remap", Boolean.FALSE);
@@ -261,6 +289,79 @@ public final class Rule6ConstantToExpr {
             AdaptModels.setAnnValue(localAnn, "index", trailingLocalSlots[i]);
             mn.invisibleParameterAnnotations[pIdx].add(localAnn);
         }
+    }
+
+    private static AdaptModels.RuleOutcome tryConvertStringConcatToModifyArg(
+            ClassNode mixinCn,
+            MethodNode handlerMn,
+            AnnotationNode injectorAnn,
+            AdaptModels.ConstantSpec cs,
+            Map<String, AdaptModels.SliceSpec> slices,
+            BytecodeAligner aligner,
+            AdaptModels.Refmap refmap,
+            boolean defaultRemap
+    ) {
+        AdaptModels.SliceSpec sp = slices.get(cs.sliceId);
+        int[] vr = AdaptModels.resolveSliceRange(aligner.vanillaMn(), sp);
+        int[] fr = AdaptModels.resolveSliceRange(aligner.forgeMn(), sp);
+        if (vr == null || fr == null || vr[0] < 0 || fr[0] < 0) return null;
+
+        List<Integer> vm = AdaptModels.findConstantMatches(aligner.vanillaMn(), cs, vr[0], vr[1]);
+        List<Integer> fm = AdaptModels.findConstantMatches(aligner.forgeMn(), cs, fr[0], fr[1]);
+        if (vm == null || fm == null || vm.isEmpty() || !fm.isEmpty()) return null;
+        if (vm.size() != 1 && cs.ordinal < 0) return null;
+        int vIdx = (cs.ordinal >= 0 && cs.ordinal < vm.size()) ? vm.get(cs.ordinal) : vm.get(0);
+
+        BytecodeAligner.StringArgConsumer cons = aligner.findStringConcatConsumerInHunk(vIdx, fr[0], fr[1]);
+        if (cons == null) return null;
+
+        // Verify handler signature is compatible with @ModifyArg (takes String, optionally trailing target params, returns String)
+        Type[] hArgs = Type.getArgumentTypes(handlerMn.desc);
+        Type hRet = Type.getReturnType(handlerMn.desc);
+        if (hArgs.length != 1 || !"Ljava/lang/String;".equals(hArgs[0].getDescriptor())
+                || !"Ljava/lang/String;".equals(hRet.getDescriptor())) {
+            return null;
+        }
+
+        AnnotationNode clonedOrig = AdaptModels.cloneAnnotation(injectorAnn);
+        BridgeEmitter.resolveAllToIntermediaryAndDisableRemap(clonedOrig, refmap, mixinCn.name, defaultRemap);
+
+        AnnotationNode ma = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_ARG_DESC);
+        Object mVal = AdaptModels.getAnnValue(clonedOrig, "method");
+        if (mVal instanceof String s) AdaptModels.setAnnValue(ma, "method", Collections.singletonList(s));
+        else if (mVal instanceof List<?> l) AdaptModels.setAnnValue(ma, "method", new ArrayList<>(l));
+
+        Object sliceVal = AdaptModels.getAnnValue(clonedOrig, "slice");
+        if (sliceVal instanceof AnnotationNode san) AdaptModels.setAnnValue(ma, "slice", san);
+        else if (sliceVal instanceof List<?> l && l.size() == 1 && l.get(0) instanceof AnnotationNode san) {
+            AdaptModels.setAnnValue(ma, "slice", san);
+        }
+
+        AnnotationNode atNode = new AnnotationNode(Opcodes.ASM9, AdaptModels.AT_DESC);
+        AdaptModels.setAnnValue(atNode, "value", "INVOKE");
+        AdaptModels.setAnnValue(atNode, "target", AdaptModels.formatMethodTarget(cons.consumerInsn()));
+        if (cons.totalInSlice() > 1 || cs.ordinal >= 0) {
+            AdaptModels.setAnnValue(atNode, "ordinal", cons.ordinalInSlice());
+        }
+        AdaptModels.setAnnValue(atNode, "remap", Boolean.FALSE);
+        if (cs.sliceId != null && !cs.sliceId.isEmpty()) {
+            AdaptModels.setAnnValue(atNode, "slice", cs.sliceId);
+        }
+        AdaptModels.setAnnValue(ma, "at", atNode);
+        AdaptModels.setAnnValue(ma, "index", cons.argIndex());
+        AdaptModels.setAnnValue(ma, "remap", Boolean.FALSE);
+        for (String keepKey : new String[]{"require", "expect", "allow"}) {
+            Object kv = AdaptModels.getAnnValue(clonedOrig, keepKey);
+            if (kv != null) AdaptModels.setAnnValue(ma, keepKey, kv);
+        }
+
+        AdaptModels.removeAnnotation(handlerMn, injectorAnn);
+        AdaptModels.addAnnotation(handlerMn, ma, true);
+
+        String detail = "const(Ljava/lang/String;) concat -> @ModifyArg INVOKE "
+                + AdaptModels.formatMethodTarget(cons.consumerInsn())
+                + " [ordinal=" + cons.ordinalInSlice() + ", index=" + cons.argIndex() + "]";
+        return new AdaptModels.RuleOutcome(RULE_ID, detail, handlerMn.name, handlerMn.desc);
     }
 
     private static boolean hasSugarParamAnn(MethodNode mn, int paramIdx) {

@@ -687,6 +687,15 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                 if (!sb.isEmpty()) sb.append(" | caused by: ");
                 sb.append(cur.getMessage());
             }
+            for (Throwable sup : cur.getSuppressed()) {
+                if (sup != null && sup.getMessage() != null && !sup.getMessage().isEmpty()) {
+                    if (!sb.isEmpty()) sb.append(" | suppressed: ");
+                    sb.append(sup.getClass().getSimpleName()).append(": ").append(sup.getMessage());
+                    if (sup.getCause() != null && sup.getCause().getMessage() != null && !sup.getCause().getMessage().isEmpty()) {
+                        sb.append(" (").append(sup.getCause().getMessage()).append(")");
+                    }
+                }
+            }
             cur = cur.getCause();
             depth++;
         }

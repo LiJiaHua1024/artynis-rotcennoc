@@ -8,6 +8,8 @@ import com.google.gson.JsonParser;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
+import org.objectweb.asm.tree.analysis.BasicValue;
+import org.objectweb.asm.tree.analysis.Frame;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -546,6 +548,83 @@ public final class AdaptModels {
             end = tm.get(pick);
         }
         return new int[]{start, end};
+    }
+
+    /**
+     * Context-aware @At matching mirroring Sponge Mixin's BeforeLoadLocal / AfterStoreLocal:
+     * for {@code @ModifyVariable} with {@code LOAD}/{@code STORE} and no explicit opcode, filters
+     * by the target variable type's load/store opcode AND — when frames and annotation discriminator
+     * are available — matches ONLY instructions referencing the discriminated local variable slot
+     * ({@code vin.var == resolvedSlot}), matching Sponge Mixin's exact per-slot ordinal counting.
+     */
+    public static List<Integer> findAtMatches(
+            MethodNode mn,
+            AtSpec at,
+            int startIdx,
+            int endIdx,
+            String annType,
+            MethodNode handlerMn,
+            AnnotationNode injectorAnn,
+            Frame<BasicValue>[] frames
+    ) {
+        if (at != null && at.opcode < 0 && "@ModifyVariable".equals(annType) && handlerMn != null
+                && ("LOAD".equals(at.value) || "STORE".equals(at.value))) {
+            Type targetType = Type.getReturnType(handlerMn.desc);
+            if (targetType != null && targetType.getSort() != Type.VOID) {
+                boolean isStore = "STORE".equals(at.value);
+                int typedOp = targetType.getOpcode(isStore ? Opcodes.ISTORE : Opcodes.ILOAD);
+                String targetDesc = targetType.getDescriptor();
+                boolean canDiscriminate = injectorAnn != null && frames != null && getAnnValue(injectorAnn, "name") == null;
+                Integer discIndex = canDiscriminate ? (Integer) getAnnValue(injectorAnn, "index") : null;
+                Integer discOrdinal = canDiscriminate ? (Integer) getAnnValue(injectorAnn, "ordinal") : null;
+                boolean argsOnly = canDiscriminate && Boolean.TRUE.equals(getAnnValue(injectorAnn, "argsOnly"));
+                int firstLocal = firstNonParamSlot(mn);
+
+                List<Integer> out = new ArrayList<>();
+                int lo = Math.max(0, startIdx);
+                int hi = Math.min(mn.instructions.size() - 1, endIdx);
+                for (int i = lo; i <= hi; i++) {
+                    AbstractInsnNode insn = mn.instructions.get(i);
+                    if (insn.getOpcode() != typedOp || !(insn instanceof VarInsnNode vin)) continue;
+                    if (canDiscriminate) {
+                        int fi = isStore ? BytecodeAligner.nextFrameIndex(frames, i) : i;
+                        if (fi >= 0 && fi < frames.length && frames[fi] != null) {
+                            int resolved = resolveModifyVarSlotAtFrame(
+                                    frames[fi], targetDesc, discIndex, discOrdinal, argsOnly, firstLocal
+                            );
+                            if (resolved != vin.var) {
+                                continue;
+                            }
+                        }
+                    }
+                    out.add(i);
+                }
+                return out;
+            }
+        }
+        return findAtMatches(mn, at, startIdx, endIdx, annType, handlerMn);
+    }
+
+    private static int resolveModifyVarSlotAtFrame(
+            Frame<BasicValue> f,
+            String targetDesc,
+            Integer discIndex,
+            Integer discOrdinal,
+            boolean argsOnly,
+            int firstLocal
+    ) {
+        if (discIndex != null && discIndex >= 0) {
+            if (argsOnly && discIndex >= firstLocal) return -1;
+            return BytecodeAligner.localTypeMatches(BytecodeAligner.slotType(f, discIndex), targetDesc) ? discIndex : -1;
+        }
+        List<Integer> slots = BytecodeAligner.matchingSlots(f, targetDesc, 0);
+        if (argsOnly) {
+            slots.removeIf(s -> s >= firstLocal);
+        }
+        if (discOrdinal != null && discOrdinal >= 0) {
+            return discOrdinal < slots.size() ? slots.get(discOrdinal) : -1;
+        }
+        return slots.size() == 1 ? slots.get(0) : -1;
     }
 
     /**

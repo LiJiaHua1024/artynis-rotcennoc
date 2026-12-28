@@ -13,10 +13,10 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Cow;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.context.UseOnContext;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.phys.BlockHitResult;
@@ -45,7 +45,7 @@ public final class FabricAdaptRulesMod implements ModInitializer {
     private static volatile String r1Result = "";
     private static volatile int r1WheatAge = -1;
     private static volatile float r2HealthAfter = -1.0F;
-    private static volatile boolean r3Ran = false;
+    private static volatile boolean r3PlacedWater = false;
     private static volatile double r4MotionLen = -1.0D;
     private static volatile String r5Result = "";
     private static volatile boolean r5Stripped = false;
@@ -91,17 +91,11 @@ public final class FabricAdaptRulesMod implements ModInitializer {
             pig.heal(4.0F);
             r2HealthAfter = pig.getHealth();
 
-            // R3: 6-parameter Block#dropResources on cobblestone
-            BlockPos dropPos = new BlockPos(8, 72, 0);
-            Block.dropResources(
-                    Blocks.COBBLESTONE.defaultBlockState(),
-                    level,
-                    dropPos,
-                    null,
-                    null,
-                    new ItemStack(Items.DIAMOND_PICKAXE)
-            );
-            r3Ran = true;
+            // R3: 4-parameter BucketItem#emptyContents placing water
+            BlockPos waterPos = new BlockPos(8, 72, 0);
+            level.setBlock(waterPos, Blocks.AIR.defaultBlockState(), 3);
+            boolean r3Emptied = ((BucketItem) Items.WATER_BUCKET).emptyContents(null, level, waterPos, null);
+            r3PlacedWater = r3Emptied && level.getBlockState(waterPos).is(Blocks.WATER);
 
             // R4: LivingEntity#knockback on cow (0 knockback resistance)
             Cow cow = EntityType.COW.create(level);
@@ -133,10 +127,10 @@ public final class FabricAdaptRulesMod implements ModInitializer {
 
             AdaptRulesState.ACTIVE.set(false);
             LOGGER.info(
-                    "[ADAPT-RULES] Done: r1={} age={} | r2={} hp={} | r3={} cobble={} | r4={} vecLen={} | r5={} stripped={} | r6={} removed={} age={}",
+                    "[ADAPT-RULES] Done: r1={} age={} | r2={} hp={} | r3={} water={} pos={} | r4={} vecLen={} | r5={} stripped={} | r6={} removed={} age={}",
                     AdaptRulesState.R1_HITS.get(), r1WheatAge,
                     AdaptRulesState.R2_HITS.get(), r2HealthAfter,
-                    AdaptRulesState.R3_HITS.get(), AdaptRulesState.r3SawCobblestone,
+                    AdaptRulesState.R3_HITS.get(), r3PlacedWater, AdaptRulesState.r3SawWaterPos,
                     AdaptRulesState.R4_HITS.get(), AdaptRulesState.r4CapturedVec31Len,
                     AdaptRulesState.R5_HITS.get(), r5Stripped,
                     AdaptRulesState.R6_HITS.get(), r6Removed, r6Age
@@ -155,7 +149,7 @@ public final class FabricAdaptRulesMod implements ModInitializer {
         if (OUT_PATH.isBlank() || !WRITTEN.compareAndSet(false, true)) return;
         boolean r1Ok = AdaptRulesState.R1_HITS.get() == 1 && "CONSUME".equals(r1Result) && r1WheatAge > 0;
         boolean r2Ok = AdaptRulesState.R2_HITS.get() == 1 && Math.abs(r2HealthAfter - 9.0F) < 0.01F && Math.abs(AdaptRulesState.r2LastAmount - 4.0F) < 0.01F;
-        boolean r3Ok = r3Ran && AdaptRulesState.R3_HITS.get() == 1 && AdaptRulesState.r3SawCobblestone;
+        boolean r3Ok = r3PlacedWater && AdaptRulesState.R3_HITS.get() == 1 && AdaptRulesState.r3SawWaterPos;
         boolean r4Ok = AdaptRulesState.R4_HITS.get() == 1 && Math.abs(AdaptRulesState.r4CapturedVec31Len - 0.5D) < 0.01D && r4MotionLen > 0.1D;
         boolean r5Ok = AdaptRulesState.R5_HITS.get() == 1 && "CONSUME".equals(r5Result) && r5Stripped;
         boolean r6Ok = AdaptRulesState.R6_HITS.get() >= 1 && r6Removed && r6Age == 5;
@@ -166,7 +160,7 @@ public final class FabricAdaptRulesMod implements ModInitializer {
                 + "  \"failure_reason\": " + jsonStr(failureReason) + ",\n"
                 + "  \"r1\": {\"ok\": " + r1Ok + ", \"hits\": " + AdaptRulesState.R1_HITS.get() + ", \"result\": " + jsonStr(r1Result) + ", \"wheat_age\": " + r1WheatAge + "},\n"
                 + "  \"r2\": {\"ok\": " + r2Ok + ", \"hits\": " + AdaptRulesState.R2_HITS.get() + ", \"health_after\": " + r2HealthAfter + ", \"last_amount\": " + AdaptRulesState.r2LastAmount + "},\n"
-                + "  \"r3\": {\"ok\": " + r3Ok + ", \"hits\": " + AdaptRulesState.R3_HITS.get() + ", \"saw_cobblestone\": " + AdaptRulesState.r3SawCobblestone + "},\n"
+                + "  \"r3\": {\"ok\": " + r3Ok + ", \"hits\": " + AdaptRulesState.R3_HITS.get() + ", \"placed_water\": " + r3PlacedWater + ", \"saw_water_pos\": " + AdaptRulesState.r3SawWaterPos + "},\n"
                 + "  \"r4\": {\"ok\": " + r4Ok + ", \"hits\": " + AdaptRulesState.R4_HITS.get() + ", \"captured_vec31_len\": " + AdaptRulesState.r4CapturedVec31Len + ", \"motion_len\": " + r4MotionLen + "},\n"
                 + "  \"r5\": {\"ok\": " + r5Ok + ", \"hits\": " + AdaptRulesState.R5_HITS.get() + ", \"result\": " + jsonStr(r5Result) + ", \"stripped\": " + r5Stripped + "},\n"
                 + "  \"r6\": {\"ok\": " + r6Ok + ", \"hits\": " + AdaptRulesState.R6_HITS.get() + ", \"removed\": " + r6Removed + ", \"age\": " + r6Age + "}\n"

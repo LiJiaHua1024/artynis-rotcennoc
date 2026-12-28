@@ -6,7 +6,7 @@
   "mixins": [
     "Rule1BoneMealMixin",
     "Rule2LivingHealMixin",
-    "Rule3BlockDropsMixin",
+    "Rule3BucketEmptyMixin",
     "Rule4LivingKnockbackMixin",
     "Rule5AxeUseOnMixin",
     "Rule6ItemExpireMixin"
