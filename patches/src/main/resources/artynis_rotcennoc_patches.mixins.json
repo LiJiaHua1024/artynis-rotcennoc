@@ -18,7 +18,9 @@
     "D32ShapedRecipeMixin",
     "LootDataTypeMixin",
     "LootTableMixin",
-    "LootTableReloadMixin"
+    "LootTableReloadMixin",
+    "TagFileConflictMixin",
+    "TagLoaderConflictMixin"
   ],
   "client": [
     "BuiltInRegistriesAccessor",
