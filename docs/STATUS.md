@@ -29,6 +29,7 @@
 
 ## 已知的坑
 
+- **`main` 上装 Puzzles Lib 或 Debugify 启动崩溃**（通用适配引起，任务 15 第 0 项修）。其他任务改到 `kernel/adapt/` 前先等这个修复
 - 装 Sodium 或 Embeddium 仍然启动不了（下一处在材质加载），Forge 版 Embeddium 和 Oculus 装不了
 - 考试半 141 个 Fabric 模组里 17 个受影响：9 个让某处 Forge 行为缺失，13 个有自己的注入悄悄失效
 - 128 个冲突方法里手写了三十多个，`patches/conflicts.json` 还没有逐项标记
