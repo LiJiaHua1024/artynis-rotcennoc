@@ -1,6 +1,8 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness;
 
+import com.google.gson.Gson;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
@@ -51,6 +53,16 @@ import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.storage.loot.Deserializers;
+import net.minecraft.world.level.storage.loot.LootContext;
+import net.minecraft.world.level.storage.loot.LootParams;
+import net.minecraft.world.level.storage.loot.LootPool;
+import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.level.storage.loot.ValidationContext;
+import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.entries.LootTableReference;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
@@ -103,7 +115,8 @@ public final class Scenarios {
             "s07_custom_payload_network",
             "s08_friendly_byte_buf",
             "s09_block_entity_save_reload",
-            "s10_crop_random_tick"
+            "s10_crop_random_tick",
+            "s11_loot_table"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -141,6 +154,7 @@ public final class Scenarios {
             case "s08_friendly_byte_buf" -> runS08FriendlyByteBuf(ctx);
             case "s09_block_entity_save_reload" -> runS09SavePhase(server, level, ctx);
             case "s10_crop_random_tick" -> runS10CropRandomTick(level, ctx);
+            case "s11_loot_table" -> runS11LootTable(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -1144,6 +1158,153 @@ public final class Scenarios {
                 return bound <= 0 ? 0 : Math.floorMod(fixedReturn, bound);
             }
         };
+    }
+
+    // -------------------------------------------------------------------------
+    // S11: LootTable (<init>, addPool, freeze, getPool, m_79131_, m_79136_,
+    //      removePool) & LootTable$Serializer#serialize (Task 11 Group 1)
+    // -------------------------------------------------------------------------
+    private static void runS11LootTable(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        // 1. Inspect real server-loaded loot table (catches Forge lootTableId / freeze preservation)
+        LootTable dirtTable = server.getLootData().getLootTable(new ResourceLocation("minecraft", "blocks/dirt"));
+        JsonObject loaded = new JsonObject();
+        loaded.addProperty("lootTableId", String.valueOf(dirtTable.getLootTableId()));
+        loaded.addProperty("isFrozen", dirtTable.isFrozen());
+        LootPool mainPool = dirtTable.getPool("main");
+        loaded.addProperty("hasMainPool", mainPool != null);
+        loaded.addProperty("mainPoolName", mainPool == null ? "null" : String.valueOf(mainPool.getName()));
+        loaded.addProperty("mainPoolFrozen", mainPool != null && mainPool.isFrozen());
+        ctx.recordReturn("LootTable.loadedDirt", loaded);
+
+        // 2. Construct fresh mutable LootTable via Builder -> exercises LootTable#<init> mutable pool storage
+        LootPool poolAlpha = LootPool.lootPool()
+                .name("pool_alpha")
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootItem.lootTableItem(Items.COAL))
+                .build();
+        LootTable table = LootTable.lootTable().withPool(poolAlpha).build();
+
+        // 3. getPool (existing & missing)
+        JsonObject getRes = new JsonObject();
+        getRes.addProperty("foundAlpha", table.getPool("pool_alpha") == poolAlpha);
+        getRes.addProperty("missingIsNull", table.getPool("pool_missing") == null);
+        ctx.recordReturn("LootTable.getPool", getRes);
+
+        // 4. addPool: valid addition, duplicate-name rejection, duplicate-instance rejection
+        LootPool poolBeta = LootPool.lootPool()
+                .name("pool_beta")
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootItem.lootTableItem(Items.DIAMOND))
+                .build();
+        table.addPool(poolBeta);
+
+        LootPool dupNamePool = LootPool.lootPool()
+                .name("pool_beta")
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootItem.lootTableItem(Items.STICK))
+                .build();
+        String dupNameErr = catchRuntimeName(() -> table.addPool(dupNamePool));
+        String dupInstErr = catchRuntimeName(() -> table.addPool(poolAlpha));
+
+        JsonObject addRes = new JsonObject();
+        addRes.addProperty("foundBeta", table.getPool("pool_beta") == poolBeta);
+        addRes.addProperty("dupNameErr", dupNameErr);
+        addRes.addProperty("dupInstErr", dupInstErr);
+        addRes.add("rawDropsAfterAdd", rollRawSorted(level, table, 20261226L));
+        ctx.recordReturn("LootTable.addPool", addRes);
+
+        // 5. removePool (existing & missing) + verify getRandomItemsRaw reflects removal
+        LootPool removedAlpha = table.removePool("pool_alpha");
+        LootPool removedMissing = table.removePool("pool_missing");
+        JsonObject remRes = new JsonObject();
+        remRes.addProperty("removedMatchesAlpha", removedAlpha == poolAlpha);
+        remRes.addProperty("alphaGoneAfterRemove", table.getPool("pool_alpha") == null);
+        remRes.addProperty("betaStillPresent", table.getPool("pool_beta") == poolBeta);
+        remRes.addProperty("removedMissingIsNull", removedMissing == null);
+        remRes.add("rawDropsAfterRemove", rollRawSorted(level, table, 20261226L));
+        ctx.recordReturn("LootTable.removePool", remRes);
+
+        // 6. validate (m_79136_) on both valid table and table containing an invalid loot-table reference
+        ValidationContext validCtx = new ValidationContext(LootContextParamSets.EMPTY, server.getLootData());
+        table.validate(validCtx);
+        LootPool brokenPool = LootPool.lootPool()
+                .name("pool_broken")
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootTableReference.lootTableReference(new ResourceLocation(TestMod.MOD_ID, "nonexistent_loot_ref")))
+                .build();
+        LootTable brokenTable = LootTable.lootTable().withPool(brokenPool).build();
+        ValidationContext brokenCtx = new ValidationContext(LootContextParamSets.EMPTY, server.getLootData());
+        brokenTable.validate(brokenCtx);
+        JsonObject valRes = new JsonObject();
+        valRes.addProperty("validProblemCount", validCtx.getProblems().size());
+        valRes.addProperty("brokenProblemCount", brokenCtx.getProblems().size());
+        List<String> brokenEntries = new ArrayList<>();
+        brokenCtx.getProblems().forEach((k, v) -> brokenEntries.add(k + "=" + v));
+        brokenEntries.sort(String::compareTo);
+        JsonArray brokenArr = new JsonArray();
+        brokenEntries.forEach(brokenArr::add);
+        valRes.add("brokenProblems", brokenArr);
+        ctx.recordReturn("LootTable.validate", valRes);
+
+        // 7. LootTable$Serializer#serialize (non-empty and empty pool list)
+        Gson lootGson = Deserializers.createLootTableSerializer().create();
+        JsonElement nonEmptyJson = lootGson.toJsonTree(table);
+        JsonElement emptyJson = lootGson.toJsonTree(LootTable.lootTable().build());
+        JsonObject serRes = new JsonObject();
+        serRes.addProperty("nonEmptyHasPools", nonEmptyJson.isJsonObject() && nonEmptyJson.getAsJsonObject().has("pools"));
+        serRes.addProperty("nonEmptyPoolCount",
+                nonEmptyJson.isJsonObject() && nonEmptyJson.getAsJsonObject().has("pools")
+                        ? nonEmptyJson.getAsJsonObject().getAsJsonArray("pools").size()
+                        : -1);
+        serRes.addProperty("emptyHasPools", emptyJson.isJsonObject() && emptyJson.getAsJsonObject().has("pools"));
+        serRes.addProperty("nonEmptyJson", nonEmptyJson.toString());
+        serRes.addProperty("emptyJson", emptyJson.toString());
+        ctx.recordReturn("LootTable.Serializer.serialize", serRes);
+
+        // 8. freeze() -> sets table.isFrozen(), freezes every pool, and blocks addPool/removePool
+        boolean tableFrozenBefore = table.isFrozen();
+        boolean poolFrozenBefore = poolBeta.isFrozen();
+        table.freeze();
+        LootPool postFreezePool = LootPool.lootPool()
+                .name("pool_gamma")
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootItem.lootTableItem(Items.IRON_INGOT))
+                .build();
+        String addAfterFreezeErr = catchRuntimeName(() -> table.addPool(postFreezePool));
+        String removeAfterFreezeErr = catchRuntimeName(() -> table.removePool("pool_beta"));
+
+        JsonObject freezeRes = new JsonObject();
+        freezeRes.addProperty("tableFrozenBefore", tableFrozenBefore);
+        freezeRes.addProperty("poolFrozenBefore", poolFrozenBefore);
+        freezeRes.addProperty("tableFrozenAfter", table.isFrozen());
+        freezeRes.addProperty("poolFrozenAfter", poolBeta.isFrozen());
+        freezeRes.addProperty("addAfterFreezeErr", addAfterFreezeErr);
+        freezeRes.addProperty("removeAfterFreezeErr", removeAfterFreezeErr);
+        ctx.recordReturn("LootTable.freeze", freezeRes);
+    }
+
+    private static JsonArray rollRawSorted(ServerLevel level, LootTable table, long seed) {
+        LootParams params = new LootParams.Builder(level).create(LootContextParamSets.EMPTY);
+        LootContext lootCtx = new LootContext.Builder(params).withOptionalRandomSeed(seed).create(null);
+        List<ItemStack> drops = new ArrayList<>();
+        table.getRandomItemsRaw(lootCtx, drops::add);
+        List<String> names = new ArrayList<>(drops.size());
+        for (ItemStack st : drops) {
+            names.add(BuiltInRegistries.ITEM.getKey(st.getItem()) + "*" + st.getCount());
+        }
+        names.sort(String::compareTo);
+        JsonArray arr = new JsonArray();
+        names.forEach(arr::add);
+        return arr;
+    }
+
+    private static String catchRuntimeName(Runnable action) {
+        try {
+            action.run();
+            return "NONE";
+        } catch (RuntimeException ex) {
+            return ex.getClass().getSimpleName() + ":" + ex.getMessage();
+        }
     }
 
     // -------------------------------------------------------------------------

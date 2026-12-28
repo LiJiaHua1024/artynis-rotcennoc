@@ -10,6 +10,7 @@ on:
       - 'testmods/**'
       - 'verifier/**'
       - 'tools/verify_task11_*.py'
+      - 'tools/java/FabricMixinStripper.java'
       - 'tools/verify_task07_c5_top100_worldrun.py'
       - 'tools/test_tools.py'
       - '.github/workflows/11-data-conflicts.yml'
@@ -80,5 +81,57 @@ jobs:
             .cache/analysis/task11_d32_repro.json
             .cache/analysis/t11_d32_*.json
             .cache/logs/task11-d32/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  conflicts-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Run Group 1 (LootTable) Tests (Real Forge + D11 reverts + Fabric strip checks)
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/verify_task11_conflicts.py \
+            --group g1 --phase tests \
+            --out .cache/analysis/task11_conflicts_g1_tests.json
+
+      - name: Upload Task 11 conflicts report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task11-conflicts
+          path: |
+            .cache/analysis/task11_conflicts_*.json
+            .cache/analysis/t11_conflicts_*.json
+            .cache/logs/task11-conflicts/*.log
           if-no-files-found: warn
           retention-days: 7

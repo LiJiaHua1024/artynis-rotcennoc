@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_conflicts",
+  "version": "${version}",
+  "name": "Artynis Fabric API Conflicts Test Mod",
+  "description": "Exercises Fabric API features corresponding to the 28 server-side conflict methods in Task 11.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.conflicts.FabricConflictsTestMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

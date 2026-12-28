@@ -739,5 +739,158 @@
         "replaceWith": ""
       }
     ]
+  },
+  {
+    "id": "P44_s11_loottable_ctor_mutable_pools",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert mutable Lists.newArrayList(p_287700_) in LootTable.<init> to immutable List.of(p_287700_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_79109_ = Lists.newArrayList(p_287700_);",
+        "replaceWith": "      this.f_79109_ = java.util.List.of(p_287700_);"
+      }
+    ]
+  },
+  {
+    "id": "P45a_s11_loottable_addPool_checkFrozen",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert checkFrozen() guard in LootTable.addPool",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void addPool(LootPool pool) {\n      checkFrozen();\n      if (f_79109_.stream().anyMatch",
+        "replaceWith": "   public void addPool(LootPool pool) {\n      if (f_79109_.stream().anyMatch"
+      }
+    ]
+  },
+  {
+    "id": "P45b_s11_loottable_addPool_dupCheck",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert duplicate pool check in LootTable.addPool",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (f_79109_.stream().anyMatch(e -> e == pool || e.getName() != null && e.getName().equals(pool.getName())))\n         throw new RuntimeException(\"Attempted to add a duplicate pool to loot table: \" + pool.getName());\n      this.f_79109_.add(pool);",
+        "replaceWith": "      this.f_79109_.add(pool);"
+      }
+    ]
+  },
+  {
+    "id": "P45c_s11_loottable_addPool_add",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert adding pool to f_79109_ in LootTable.addPool",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (f_79109_.stream().anyMatch(e -> e == pool || e.getName() != null && e.getName().equals(pool.getName())))\n         throw new RuntimeException(\"Attempted to add a duplicate pool to loot table: \" + pool.getName());\n      this.f_79109_.add(pool);",
+        "replaceWith": "      if (f_79109_.stream().anyMatch(e -> e == pool || e.getName() != null && e.getName().equals(pool.getName())))\n         throw new RuntimeException(\"Attempted to add a duplicate pool to loot table: \" + pool.getName());"
+      }
+    ]
+  },
+  {
+    "id": "P46a_s11_loottable_freeze_flag",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert setting isFrozen = true in LootTable.freeze",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void freeze() {\n      this.isFrozen = true;\n      this.f_79109_.forEach(LootPool::freeze);\n   }",
+        "replaceWith": "   public void freeze() {\n      this.f_79109_.forEach(LootPool::freeze);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P46b_s11_loottable_freeze_pools",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert cascading LootPool::freeze in LootTable.freeze",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void freeze() {\n      this.isFrozen = true;\n      this.f_79109_.forEach(LootPool::freeze);\n   }",
+        "replaceWith": "   public void freeze() {\n      this.isFrozen = true;\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P47_s11_loottable_getPool",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert LootTable.getPool lookup to always return null",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public LootPool getPool(String name) {\n      return f_79109_.stream().filter(e -> name.equals(e.getName())).findFirst().orElse(null);\n   }",
+        "replaceWith": "   public LootPool getPool(String name) {\n      return null;\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P48a_s11_loottable_removePool_checkFrozen",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert checkFrozen() guard in LootTable.removePool",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public LootPool removePool(String name) {\n      checkFrozen();\n      for (LootPool pool : this.f_79109_) {",
+        "replaceWith": "   public LootPool removePool(String name) {\n      for (LootPool pool : this.f_79109_) {"
+      }
+    ]
+  },
+  {
+    "id": "P48b_s11_loottable_removePool_remove",
+    "scenario": "s11_loot_table",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/storage/loot/LootTable",
+    "description": "Revert removing matched pool from f_79109_ in LootTable.removePool",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (name.equals(pool.getName())) {\n            this.f_79109_.remove(pool);\n            return pool;\n         }",
+        "replaceWith": "         if (name.equals(pool.getName())) {\n            return pool;\n         }"
+      }
+    ]
   }
 ]
