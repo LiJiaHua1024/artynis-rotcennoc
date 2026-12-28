@@ -172,6 +172,40 @@ public final class Scenarios {
                 }
             }
         }
+        warmArenaEntityTicking(level,
+                new BlockPos(1100, 100, 1100),
+                new BlockPos(1104, 100, 1100));
+    }
+
+    /**
+     * Synchronously generates the 5x5 chunk neighborhood required for {@code TicketType.FORCED}
+     * (level 31) to promote each position to {@code ENTITY_TICKING} before tick 5, preventing
+     * standalone scenario runs from observing {@code Visibility.HIDDEN} entity sections.
+     */
+    private static void warmArenaEntityTicking(ServerLevel level, BlockPos... entityPositions) {
+        boolean anyPending = false;
+        for (BlockPos p : entityPositions) {
+            if (!level.isPositionEntityTicking(p)) {
+                anyPending = true;
+                int cx = p.getX() >> 4;
+                int cz = p.getZ() >> 4;
+                level.setChunkForced(cx, cz, true);
+                for (int dx = -2; dx <= 2; dx++) {
+                    for (int dz = -2; dz <= 2; dz++) {
+                        level.getChunk(cx + dx, cz + dz);
+                    }
+                }
+            }
+        }
+        if (anyPending) {
+            level.getChunkSource().tick(() -> true, false);
+            for (int i = 0; i < 2000; i++) {
+                boolean did = level.getChunkSource().pollTask() | level.getServer().pollTask();
+                if (!did) {
+                    break;
+                }
+            }
+        }
     }
 
     public static void runMain(String name, MinecraftServer server, ServerLevel level,
@@ -1723,6 +1757,9 @@ public final class Scenarios {
             ctx.recordReturn("Furnace.serverTickRemainder", remOut);
 
             // 3. BrewingStandBlockEntity#doBrew (m_155290_): Pre cancel, custom recipe + Post + count=1/2 remainders
+            if (!level.isPositionEntityTicking(brewPos)) {
+                throw new IllegalStateException("s13 brewPos chunk is not ENTITY_TICKING: " + brewPos);
+            }
             AABB brewBox = new AABB(brewPos).inflate(2.0);
             clearRegionEntities(level, brewBox);
             level.setBlock(brewPos, Blocks.BREWING_STAND.defaultBlockState(), 3);
