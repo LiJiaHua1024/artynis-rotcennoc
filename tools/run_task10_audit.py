@@ -574,7 +574,7 @@ def extract_mod_outcomes_from_pair(
             le_mods = {x.strip() for x in mods_str.split(",") if x.strip()}
             msg = (le.get("root_message") or "") + " " + (le.get("message") or "")
             attributed_mod = None
-            mm = re.search(r"from mod \[?([a-zA-Z0-9_.-]+)\]?", msg)
+            mm = re.search(r"from mod \[?([a-zA-Z0-9_.-]+?)\]?(?=->|\s|$)", msg)
             if mm:
                 attributed_mod = mm.group(1)
             if attributed_mod and attributed_mod in m_ids:
@@ -873,7 +873,7 @@ def classify_failure_type(
         return "OVERWRITE_OR_METHOD_COLLISION"
 
     msg = f"{runtime_exc} {runtime_msg} {static_detail}"
-    if "LocalCapture" in msg or "ModifyVariable" in msg or "Unable to locate local" in msg or "Local variable" in msg or "@Local" in msg:
+    if "LocalCapture" in msg or "LVT in " in msg or "ModifyVariable" in msg or "Unable to locate local" in msg or "Local variable" in msg or "@Local" in msg:
         return "LOCAL_VAR_OR_CAPTURE_CHANGED"
     if "@Shadow" in msg or "@Accessor" in msg or "shadow field" in msg.lower():
         return "FIELD_OR_SHADOW_CHANGED"
@@ -960,10 +960,11 @@ def merge_and_analyze(
     if static_json_path and static_json_path.is_file():
         static_findings = json.loads(static_json_path.read_text(encoding="utf-8")).get("findings", [])
 
-    # Index static findings by (mod_slug, mixin_class, handler_name) AND by (mod_slug, suffix, handler_name)
+    # Index static findings by (mod_slug, mixin_class, handler_name, target_class) AND by short mixin suffix
     # so runtime InjectionError messages (which use short mixin names and may fire on subclasses) merge 1:1.
     static_by_key: dict[tuple[str, str, str, str], list[dict]] = {}
     static_by_mod_short_handler: dict[tuple[str, str, str], list[dict]] = {}
+    static_by_global_short_handler: dict[tuple[str, str], list[dict]] = {}
     for sf_row in static_findings:
         k = (sf_row["mod_slug"], sf_row["mixin_class"], sf_row["handler_name"], sf_row["target_class"])
         static_by_key.setdefault(k, []).append(sf_row)
@@ -973,10 +974,11 @@ def merge_and_analyze(
         for i in range(len(parts)):
             suf = ".".join(parts[i:])
             static_by_mod_short_handler.setdefault((sf_row["mod_slug"], suf, sf_row["handler_name"]), []).append(sf_row)
+            static_by_global_short_handler.setdefault((suf, sf_row["handler_name"]), []).append(sf_row)
 
     # Combine runtime + static conflicts for all TESTED (non-excluded) mods,
-    # deduplicated by (mod_slug, full_mixin_class, handler_name, canonical_target_class).
-    all_conflicts: dict[tuple[str, str, str, str], dict] = {}
+    # deduplicated by (mod_slug, full_mixin_class, handler_name, handler_desc, canonical_target_class).
+    all_conflicts: dict[tuple[str, str, str, str, str], dict] = {}
 
     def record_conflict(
         *,
@@ -993,7 +995,18 @@ def merge_and_analyze(
         failure_type: str,
         detail: str,
     ) -> None:
-        key = (slug, mixin_class, handler_name, target_class)
+        key = (slug, mixin_class, handler_name, handler_desc, target_class)
+        # If handler_desc is empty, merge into an existing entry with the same 4-tuple if unique
+        if not handler_desc and key not in all_conflicts:
+            matches = [k for k in all_conflicts if k[0] == slug and k[1] == mixin_class and k[2] == handler_name and k[4] == target_class]
+            if len(matches) == 1:
+                key = matches[0]
+        elif handler_desc and key not in all_conflicts:
+            empty_key = (slug, mixin_class, handler_name, "", target_class)
+            if empty_key in all_conflicts:
+                rec = all_conflicts.pop(empty_key)
+                rec["handler_desc"] = handler_desc
+                all_conflicts[key] = rec
         if key not in all_conflicts:
             all_conflicts[key] = {
                 "mod_slug": slug,
@@ -1111,25 +1124,31 @@ def merge_and_analyze(
             )
 
         # 4. Runtime non-CNFE load errors — resolve short mixin name + collapse subclass cascades onto the true target class!
-        seen_le_keys: set[tuple[str, str, str]] = set()
+        seen_le_keys: set[tuple[str, str, str, str]] = set()
         for le in o.get("new_load_errors", []):
             tc = le.get("target_class", "")
             msg = le.get("root_message") or le.get("message", "")
             mc_short = _extract_mixin_from_msg(msg)
-            hm = _extract_handler_from_msg(msg)
+            hm, hdesc = _extract_handler_and_desc_from_msg(msg)
             msg_tc = _extract_target_class_from_msg(msg)
-            srows = static_by_mod_short_handler.get((slug, mc_short, hm), []) if mc_short else []
-            # Prefer exact static match on msg_tc, then tc, else first static row
+            srows = (
+                static_by_mod_short_handler.get((slug, mc_short, hm), [])
+                or static_by_global_short_handler.get((mc_short, hm), [])
+            ) if mc_short else []
+            # Prefer exact static match on handler_desc + msg_tc, then msg_tc, then tc, else first static row
             matched_row = (
-                next((r for r in srows if msg_tc and r["target_class"] == msg_tc), None)
+                next((r for r in srows if hdesc and r["handler_desc"] == hdesc and msg_tc and r["target_class"] == msg_tc), None)
+                or next((r for r in srows if hdesc and r["handler_desc"] == hdesc), None)
+                or next((r for r in srows if msg_tc and r["target_class"] == msg_tc), None)
                 or next((r for r in srows if r["target_class"] == tc), None)
                 or (srows[0] if srows else None)
             )
             canon_mc = matched_row["mixin_class"] if matched_row else (mc_short or f"<load_error:{tc}>")
             canon_tc = matched_row["target_class"] if matched_row else (msg_tc or tc)
-            # Collapse cascaded subclass load errors from the exact same (mixin, handler, canonical_target)
+            canon_hdesc = matched_row["handler_desc"] if matched_row else hdesc
+            # Collapse cascaded subclass load errors from the exact same (mixin, handler, desc, canonical_target)
             if mc_short and hm:
-                le_dedup = (mc_short, hm, canon_tc)
+                le_dedup = (mc_short, hm, canon_hdesc, canon_tc)
                 if le_dedup in seen_le_keys:
                     continue
                 seen_le_keys.add(le_dedup)
@@ -1144,7 +1163,7 @@ def merge_and_analyze(
             )
             record_conflict(
                 slug=slug, is_render=is_render,
-                mixin_class=canon_mc, handler_name=hm, handler_desc=matched_row["handler_desc"] if matched_row else "",
+                mixin_class=canon_mc, handler_name=hm, handler_desc=canon_hdesc,
                 target_class=canon_tc, target_method=t_meth, annotation=matched_row["annotation"] if matched_row else "",
                 detection_source="RUNTIME_LOAD_ERROR",
                 in_conflict_list=in_cl, failure_type=ftype,
@@ -1223,7 +1242,7 @@ def merge_and_analyze(
         by_type = Counter(c["failure_type"] for c in ool_conflicts)
         by_src = Counter(s for c in ool_conflicts for s in c["detection_sources"])
         mods_with_ool = sorted({c["mod_slug"] for c in ool_conflicts})
-        unique_ool_across_mods = len({(c["mixin_class"], c["handler_name"], c["target_class"]) for c in ool_conflicts})
+        unique_ool_across_mods = len({(c["mixin_class"], c["handler_name"], c["handler_desc"], c["target_class"]) for c in ool_conflicts})
 
         adapted_list = [
             {**a, "mod_slug": o["slug"]}
@@ -1273,14 +1292,18 @@ def merge_and_analyze(
         resolved_other = 0
         still_conflicting = 0
         details_cmp: list[dict] = []
+        # Build 4-tuple set of active conflicts for adapt comparison (matching with or without desc)
+        active_conflict_k5 = set(all_conflicts.keys())
+        active_conflict_k4 = {(k[0], k[1], k[2], k[4]) for k in all_conflicts.keys()}
         for c in off_ool:
+            k5 = (c["mod_slug"], c["mixin_class"], c["handler_name"], c.get("handler_desc", ""), c["target_class"])
             k4 = (c["mod_slug"], c["mixin_class"], c["handler_name"], c["target_class"])
             c_mkey = (
                 f"{c['target_class'].replace('.', '/')}#{c['target_method']}"
                 if c.get("target_class") and c.get("target_method")
                 else ""
             )
-            still_bad = k4 in all_conflicts
+            still_bad = (k5 in active_conflict_k5) if c.get("handler_desc") else (k4 in active_conflict_k4)
             was_adapted = k4 in adapted_keys
             was_fallback = (
                 (bool(c_mkey) and (c["mod_slug"], c_mkey) in fallback_methods)
@@ -1361,14 +1384,24 @@ def merge_and_analyze(
     return out
 
 
-def _extract_handler_from_msg(msg: str) -> str:
-    m = re.search(r"(?:Callback|Redirector|Redirect|Argument modifier|Arguments modifier|Variable modifier|Constant modifier|handler|Modify\w+|Wrap\w+)\s+method\s+([a-zA-Z0-9_$<>]+)", msg)
+def _extract_handler_and_desc_from_msg(msg: str) -> tuple[str, str]:
+    m_arrow = re.search(r"->@[A-Za-z0-9_]+(?:\[[^\]]*\])?::([a-zA-Z0-9_$<>]+)(\([^)]*\)[^\s\],;'\"]*)?", msg)
+    if m_arrow:
+        return m_arrow.group(1), (m_arrow.group(2) or "")
+    m = re.search(
+        r"(?:Callback|Redirector|Redirect|Multi-argument modifier|Argument modifier|Arguments modifier|Variable modifier|Constant modifier|handler|Modify\w+|Wrap\w+)(?:\s+method)?\s+([a-zA-Z0-9_$<>]+)(\([^)]*\)[^\s\],;'\"]*)?",
+        msg,
+    )
     if m:
-        return m.group(1)
-    m2 = re.search(r"::([a-zA-Z0-9_$<>]+)\(", msg)
+        return m.group(1), (m.group(2) or "")
+    m2 = re.search(r"::([a-zA-Z0-9_$<>]+)(\([^)]*\)[^\s\],;'\"]*)?", msg)
     if m2:
-        return m2.group(1)
-    return ""
+        return m2.group(1), (m2.group(2) or "")
+    return "", ""
+
+
+def _extract_handler_from_msg(msg: str) -> str:
+    return _extract_handler_and_desc_from_msg(msg)[0]
 
 
 def _extract_mixin_from_msg(msg: str) -> str:

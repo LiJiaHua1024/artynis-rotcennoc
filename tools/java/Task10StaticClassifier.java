@@ -732,8 +732,12 @@ public final class Task10StaticClassifier {
                 for (int k = 0; k < Math.min(vPicked.size(), fPicked.size()); k++) {
                     int vi = vPicked.get(k);
                     int fi = fPicked.get(k);
-                    // For STORE or shift=AFTER, the stored value is only live in the LVT at the next instruction
-                    if ("STORE".equals(at.value) || "AFTER".equals(at.shift)) {
+                    // For STORE or shift=AFTER, the stored value is only live in the LVT at the next instruction.
+                    // For INVOKE_ASSIGN, the value is only live in the LVT after the immediate *STORE following INVOKE.
+                    if ("INVOKE_ASSIGN".equals(at.value)) {
+                        vi = nextFrameAfterInvokeAssign(vanillaMn, vFrames, vi);
+                        fi = nextFrameAfterInvokeAssign(forgeMn, fFrames, fi);
+                    } else if ("STORE".equals(at.value) || "AFTER".equals(at.shift)) {
                         vi = nextFrameIndex(vFrames, vi);
                         fi = nextFrameIndex(fFrames, fi);
                     }
@@ -804,9 +808,21 @@ public final class Task10StaticClassifier {
                                     return new String[]{V_BROKEN, "LOCAL_VAR_CHANGED", "@Local index=" + lIndex + " slot changed"};
                                 }
                             } else {
+                                Integer lOrd = (Integer) getAnnValue(lann, "ordinal");
                                 int vCnt = countMatchingSlots(vFrames[vi], ldesc);
                                 int fCnt = countMatchingSlots(fFrames[fi], ldesc);
-                                if (vCnt != fCnt) {
+                                if (lOrd != null && lOrd >= 0) {
+                                    if (lOrd >= fCnt) {
+                                        return new String[]{V_BROKEN, "LOCAL_VAR_CHANGED", "@Local ordinal=" + lOrd + " out of range (" + fCnt + ") for " + ldesc};
+                                    }
+                                    if (vCnt != fCnt) {
+                                        int vSlot = nthMatchingSlot(vFrames[vi], ldesc, lOrd);
+                                        int fSlot = nthMatchingSlot(fFrames[fi], ldesc, lOrd);
+                                        if (!(vSlot >= 0 && vSlot == fSlot && vSlot < firstLocal)) {
+                                            return new String[]{V_POSITION_SHIFTED, "LOCAL_VAR_CHANGED", "@Local ordinal=" + lOrd + " count for " + ldesc + " changed: " + vCnt + "->" + fCnt + " (slot " + vSlot + "->" + fSlot + ")"};
+                                        }
+                                    }
+                                } else if (vCnt != fCnt && fCnt != 1) {
                                     return new String[]{V_BROKEN, "LOCAL_VAR_CHANGED", "@Local count for " + ldesc + " changed: " + vCnt + "->" + fCnt};
                                 }
                             }
@@ -825,6 +841,42 @@ public final class Task10StaticClassifier {
             if (frames[i] != null) return i;
         }
         return idx;
+    }
+
+    private static int nextFrameAfterInvokeAssign(MethodNode mn, Frame<BasicValue>[] frames, int idx) {
+        int realSteps = 0;
+        for (int i = idx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+            int op = mn.instructions.get(i).getOpcode();
+            if (op < 0) continue;
+            realSteps++;
+            if (op >= Opcodes.ISTORE && op <= Opcodes.ASTORE) {
+                return nextFrameIndex(frames, i);
+            }
+            if (op == Opcodes.RETURN || (op >= Opcodes.IRETURN && op <= Opcodes.ARETURN) || op == Opcodes.ATHROW) {
+                break;
+            }
+        }
+        return nextFrameIndex(frames, idx);
+    }
+
+    private static int nthMatchingSlot(Frame<BasicValue> f, String targetDesc, int ordinal) {
+        int count = 0;
+        for (int s = 0; s < f.getLocals(); s++) {
+            BasicValue v = f.getLocal(s);
+            if (v == null || v == BasicValue.UNINITIALIZED_VALUE) continue;
+            Type t = v.getType();
+            if (t != null) {
+                String d = t.getDescriptor();
+                boolean match = d.equals(targetDesc)
+                        || ("I".equals(d) && ("Z".equals(targetDesc) || "B".equals(targetDesc) || "C".equals(targetDesc) || "S".equals(targetDesc)));
+                if (match) {
+                    if (count == ordinal) return s;
+                    count++;
+                }
+                if (v.getSize() == 2) s++;
+            }
+        }
+        return -1;
     }
 
     private static boolean sameContextAnchor(MethodNode vmn, int vi, MethodNode fmn, int fi) {
