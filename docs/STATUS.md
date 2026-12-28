@@ -13,12 +13,13 @@
 
 | 任务 | 分支 | 文件夹 | 状态 |
 |---|---|---|---|
-| `tasks/12-verifier-gates.md`（D29 合并门槛） | `task/12` | `E:\artynis-12` | 未开始 |
+| `tasks/12-verifier-gates.md`（判分入口、随机输入） | `task/12` | `E:\artynis-12` | 未开始 |
+| `tasks/16-verifier-gates-rest.md`（其余合并门槛） | 未建 | 未建 | 等任务 12 合并 |
 | `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 未开始 |
 | `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
 | `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
 
-四个可以同时做。
+12 到 15 可以同时做。
 
 ## 之后
 
