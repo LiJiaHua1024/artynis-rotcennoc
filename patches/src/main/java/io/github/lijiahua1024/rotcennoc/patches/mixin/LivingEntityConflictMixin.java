@@ -65,4 +65,25 @@ public abstract class LivingEntityConflictMixin {
             ForgeRuntimeBridge.setBedOccupied(state, self.level(), pos, self, true);
         }
     }
+
+    @Inject(
+            method = "stopSleeping()V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/entity/LivingEntity;clearSleepingPos()V"
+            )
+    )
+    private void artynis$clearForgeBedOccupied(CallbackInfo ci) {
+        if (!KernelConfig.isEnabled()) {
+            return;
+        }
+        LivingEntity self = (LivingEntity) (Object) this;
+        self.getSleepingPos().filter(self.level()::hasChunkAt).ifPresent(pos -> {
+            BlockState state = self.level().getBlockState(pos);
+            if (!(state.getBlock() instanceof BedBlock)
+                    && ForgeRuntimeBridge.isBed(state, self.level(), pos, self)) {
+                ForgeRuntimeBridge.setBedOccupied(state, self.level(), pos, self, false);
+            }
+        });
+    }
 }
