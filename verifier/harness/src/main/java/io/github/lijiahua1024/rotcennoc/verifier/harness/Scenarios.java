@@ -1379,6 +1379,7 @@ public final class Scenarios {
             codecOut.addProperty("goodB", -1);
         }
         codecOut.add("partialKeys", partialKeys);
+        ctx.recordReturn("RegistryCodecs.fullCodec.mixed", codecOut);
 
         JsonObject validJson = new JsonObject();
         validJson.addProperty(TestMod.MOD_ID + ":only_good", 77);
@@ -1391,8 +1392,9 @@ public final class Scenarios {
                     && encoded.result().get().isJsonObject()
                     && encoded.result().get().getAsJsonObject().get(TestMod.MOD_ID + ":only_good").getAsInt() == 77;
         }
-        codecOut.addProperty("validRoundTripOk", roundTripOk);
-        ctx.recordReturn("RegistryCodecs.fullCodec", codecOut);
+        JsonObject validOut = new JsonObject();
+        validOut.addProperty("validRoundTripOk", roundTripOk);
+        ctx.recordReturn("RegistryCodecs.fullCodec.validRoundTrip", validOut);
     }
 
     // -------------------------------------------------------------------------
