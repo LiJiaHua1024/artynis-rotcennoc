@@ -9,3 +9,10 @@ s07_custom_payload_network
 s08_friendly_byte_buf
 s09_block_entity_save_reload
 s10_crop_random_tick
+s11_loot_table
+s12_tags
+s12b_registry_codecs
+s13_furnace_brewing_hopper
+s14_entities_sleep_dimension
+s15_items_recipes_chunk
+s15b_structures_fix

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_d32_repro",
+  "version": "${version}",
+  "name": "Artynis D32 Fabric Data & Model Repro",
+  "description": "Minimal Fabric test mod reproducing D32: recipe/advancement with Forge-only condition type, Fabric custom ingredient, Fabric load_conditions loot table, and block model with Forge-only loader field.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.d32.FabricD32ReproMod"
+    ],
+    "client": [
+      "io.github.lijiahua1024.rotcennoc.testmods.d32.FabricD32ReproClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

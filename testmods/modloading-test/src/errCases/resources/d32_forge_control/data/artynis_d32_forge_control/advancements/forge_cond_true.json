@@ -1,0 +1,27 @@
+{
+  "display": {
+    "icon": {
+      "item": "artynis_d32_forge_control:forge_empty_block"
+    },
+    "title": {
+      "text": "Forge True Condition Advancement"
+    },
+    "description": {
+      "text": "Must load when Forge conditions run"
+    },
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "impossible": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "conditions": [
+    {
+      "type": "forge:true"
+    }
+  ]
+}

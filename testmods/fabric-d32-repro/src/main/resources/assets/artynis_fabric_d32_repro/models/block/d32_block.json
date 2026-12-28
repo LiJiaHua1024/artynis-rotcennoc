@@ -1,0 +1,7 @@
+{
+  "loader": "artynis_fabric_d32_repro:forge_only_loader",
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "minecraft:block/stone"
+  }
+}

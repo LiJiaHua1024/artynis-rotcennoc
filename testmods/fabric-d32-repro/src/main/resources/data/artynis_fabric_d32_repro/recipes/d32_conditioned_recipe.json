@@ -1,0 +1,18 @@
+{
+  "conditions": [
+    {
+      "type": "artynis_fabric_d32_repro:forge_only_flag",
+      "flag": "d32_recipe"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "minecraft:cobblestone"
+    }
+  ],
+  "result": {
+    "item": "artynis_fabric_d32_repro:d32_block",
+    "count": 2
+  }
+}

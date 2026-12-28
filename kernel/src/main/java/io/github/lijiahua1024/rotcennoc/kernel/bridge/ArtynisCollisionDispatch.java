@@ -84,6 +84,18 @@ public final class ArtynisCollisionDispatch {
         return !FORGE_CODE_SOURCES.contains(codePath);
     }
 
+    /**
+     * Returns {@code true} if {@code cls} originates from any registered Forge runtime jar,
+     * remapped external Forge mod jar, or kernel code source.
+     */
+    public static boolean isForgeClass(Class<?> cls) {
+        if (cls == null) {
+            return false;
+        }
+        Path codePath = resolveCodeSourcePath(cls);
+        return codePath != null && FORGE_CODE_SOURCES.contains(codePath);
+    }
+
     private static boolean isJdkClass(Class<?> cls) {
         String name = cls.getName();
         return name.startsWith("java.")

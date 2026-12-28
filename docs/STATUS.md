@@ -5,33 +5,34 @@
 - 阶段 0 试路：过关
 - 阶段 1 微内核：30 个下载量最高的真实 Forge 模组里 29 个能启动并进入世界（功能没测）
 - 阶段 2 验证器：服务端、快速模式、客户端通过
-- 最近一次审阅：`reports/09-review.md`。任务 09 已合并（`c4e1608`），合并后的完整检查通过；任务 08 那一套在页面上显示失败，原因见审阅记录
-- 执行者：Gemini 4 Neon
+- 最近一次审阅：`reports/10-11-review.md`。任务 10、11 已合并，合并后的完整检查结果见该文件末尾
+- 执行者：按任务分派，见 D14（Gemini 4 Neon 额度已用完）
 - 仓库：https://github.com/LiJiaHua1024/artynis-rotcennoc ，公开
 
 ## 现在做
 
 | 任务 | 分支 | 文件夹 | 状态 |
 |---|---|---|---|
-| `tasks/10-auto-adapt.md`（D24） | `task/10` | `E:\artynis-10` | 进行中 |
-| `tasks/11-data-conflicts.md`（D32、28 个冲突方法） | `task/11` | `E:\artynis-11` | 进行中 |
+| `tasks/12-verifier-gates.md`（D29 合并门槛） | `task/12` | `E:\artynis-12` | 未开始 |
+| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 未开始 |
+| `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
+| `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
 
-两个可以同时做。
+四个可以同时做。
 
 ## 之后
 
-1. 手写客户端的 23 个 Fabric API 冲突方法
-2. 渲染摸底；定其余 77 个冲突方法怎么做（ROADMAP 阶段 1 第 10、11 条）
-3. 在用户电脑上生成 Forge 改好的类，发布物不含 Minecraft 代码
-4. 定单个模组的适配接口（D30），再按 D23 做微内核冻结前审查
-5. 阶段 3 拆题
+1. 按任务 14、15 的结果定渲染和其余冲突方法怎么做
+2. 在用户电脑上生成 Forge 改好的类，发布物不含 Minecraft 代码
+3. 定单个模组的适配接口（D30），再按 D23 做微内核冻结前审查
+4. 阶段 3 拆题
 
 ## 已知的坑
 
-- 装 Sodium 或 Embeddium 仍然启动不了（下一处在材质加载），渲染排在后面
-- Forge 版 Embeddium（以及依赖它的 Oculus）装不了
-- 多加载器的 Fabric 模组会丢配方和方块模型（实测 Supplementaries），任务 11 修
-- 冲突方法大部分还没手写（128 个里大约手写了七八个，没有清单），这些地方保持原版（实测：挖方块、爆炸两个场景和真 Forge 不一致）
-- 冲突方法的数量以 `patches/conflicts.json` 为准，现在生效的是 128 个
+- 装 Sodium 或 Embeddium 仍然启动不了（下一处在材质加载），Forge 版 Embeddium 和 Oculus 装不了
+- 考试半 141 个 Fabric 模组里 17 个受影响：9 个让某处 Forge 行为缺失，13 个有自己的注入悄悄失效
+- 128 个冲突方法里手写了三十多个，`patches/conflicts.json` 还没有逐项标记
+- 条件 5 的 `NR6` 组剩 9 条空路径 ERROR，整项显示失败（任务 15 修）
+- 任务 10 的考试半已经看过，再测通用适配要换新样本
 - 一台 `ubuntu-latest` 只开 1 个游戏实例最快
 - 任务 08 工作流重跑失败任务时，下游可能下载到第一次的旧产物，要开新运行

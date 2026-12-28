@@ -3,19 +3,32 @@ package io.github.lijiahua1024.rotcennoc.testmod;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.FlowingFluid;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.SoundActions;
+import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
 import net.minecraftforge.event.AttachCapabilitiesEvent;
 import net.minecraftforge.event.RegisterCommandsEvent;
+import net.minecraftforge.event.RegisterStructureConversionsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fluids.FluidType;
+import net.minecraftforge.fluids.ForgeFlowingFluid;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -30,6 +43,10 @@ public final class TestMod {
     public static final DeferredRegister<Item> ITEMS = DeferredRegister.create(ForgeRegistries.ITEMS, MOD_ID);
     public static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
             DeferredRegister.create(ForgeRegistries.BLOCK_ENTITY_TYPES, MOD_ID);
+    public static final DeferredRegister<FluidType> FLUID_TYPES =
+            DeferredRegister.create(ForgeRegistries.Keys.FLUID_TYPES, MOD_ID);
+    public static final DeferredRegister<Fluid> FLUIDS =
+            DeferredRegister.create(ForgeRegistries.FLUIDS, MOD_ID);
 
     public static final RegistryObject<TestBreakBlock> TEST_BREAK_BLOCK = BLOCKS.register("test_break_block",
             () -> new TestBreakBlock(BlockBehaviour.Properties.copy(Blocks.STONE).requiresCorrectToolForDrops()));
@@ -37,6 +54,10 @@ public final class TestMod {
             () -> new TestExplodeBlock(BlockBehaviour.Properties.copy(Blocks.STONE)));
     public static final RegistryObject<TestEntityBlock> TEST_ENTITY_BLOCK = BLOCKS.register("test_entity_block",
             () -> new TestEntityBlock(BlockBehaviour.Properties.copy(Blocks.STONE)));
+    public static final RegistryObject<TestItemHandlerBlock> TEST_ITEM_HANDLER_BLOCK = BLOCKS.register("test_item_handler_block",
+            () -> new TestItemHandlerBlock(BlockBehaviour.Properties.copy(Blocks.STONE)));
+    public static final RegistryObject<TestBedBlock> TEST_BED_BLOCK = BLOCKS.register("test_bed_block",
+            () -> new TestBedBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL)));
 
     public static final RegistryObject<Item> TEST_BREAK_BLOCK_ITEM = ITEMS.register("test_break_block",
             () -> new BlockItem(TEST_BREAK_BLOCK.get(), new Item.Properties()));
@@ -44,6 +65,10 @@ public final class TestMod {
             () -> new BlockItem(TEST_EXPLODE_BLOCK.get(), new Item.Properties()));
     public static final RegistryObject<Item> TEST_ENTITY_BLOCK_ITEM = ITEMS.register("test_entity_block",
             () -> new BlockItem(TEST_ENTITY_BLOCK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> TEST_ITEM_HANDLER_BLOCK_ITEM = ITEMS.register("test_item_handler_block",
+            () -> new BlockItem(TEST_ITEM_HANDLER_BLOCK.get(), new Item.Properties()));
+    public static final RegistryObject<Item> TEST_BED_BLOCK_ITEM = ITEMS.register("test_bed_block",
+            () -> new BlockItem(TEST_BED_BLOCK.get(), new Item.Properties()));
 
     public static final RegistryObject<TestBreakToolItem> TEST_BREAK_TOOL = ITEMS.register("test_break_tool",
             () -> new TestBreakToolItem(new Item.Properties().durability(10)));
@@ -53,22 +78,63 @@ public final class TestMod {
             () -> new TestNoBookItem(new Item.Properties()));
     public static final RegistryObject<TestShareTagItem> TEST_SHARE_TAG_ITEM = ITEMS.register("test_share_tag_item",
             () -> new TestShareTagItem(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<TestFuelRemainderItem> TEST_FUEL_REMAINDER_ITEM = ITEMS.register("test_fuel_remainder_item",
+            () -> new TestFuelRemainderItem(new Item.Properties()));
+    public static final RegistryObject<TestAttrToolItem> TEST_ATTR_TOOL = ITEMS.register("test_attr_tool",
+            () -> new TestAttrToolItem(new Item.Properties().stacksTo(1)));
+
+    public static final RegistryObject<FluidType> TEST_CUSTOM_FLUID_TYPE = FLUID_TYPES.register("test_custom_fluid",
+            () -> new FluidType(FluidType.Properties.create()
+                    .sound(SoundActions.BUCKET_EMPTY, SoundEvents.BELL_BLOCK)));
+    public static final RegistryObject<FlowingFluid> TEST_CUSTOM_FLUID = FLUIDS.register("test_custom_fluid",
+            () -> new ForgeFlowingFluid.Source(testFluidProps()));
+    public static final RegistryObject<FlowingFluid> TEST_CUSTOM_FLUID_FLOWING = FLUIDS.register("test_custom_fluid_flowing",
+            () -> new ForgeFlowingFluid.Flowing(testFluidProps()));
+    public static final RegistryObject<TestCustomBucketItem> TEST_CUSTOM_BUCKET = ITEMS.register("test_custom_bucket",
+            () -> new TestCustomBucketItem(TEST_CUSTOM_FLUID, new Item.Properties().stacksTo(1)));
+
+    private static ForgeFlowingFluid.Properties testFluidProps() {
+        return new ForgeFlowingFluid.Properties(TEST_CUSTOM_FLUID_TYPE, TEST_CUSTOM_FLUID, TEST_CUSTOM_FLUID_FLOWING)
+                .bucket(TEST_CUSTOM_BUCKET);
+    }
 
     public static final RegistryObject<BlockEntityType<TestBlockEntity>> TEST_BLOCK_ENTITY =
             BLOCK_ENTITIES.register("test_block_entity",
                     () -> BlockEntityType.Builder.of(TestBlockEntity::new, TEST_ENTITY_BLOCK.get()).build(null));
+    public static final RegistryObject<BlockEntityType<TestItemHandlerBlockEntity>> TEST_ITEM_HANDLER_BLOCK_ENTITY =
+            BLOCK_ENTITIES.register("test_item_handler_block_entity",
+                    () -> BlockEntityType.Builder.of(TestItemHandlerBlockEntity::new, TEST_ITEM_HANDLER_BLOCK.get()).build(null));
 
     public TestMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
+        FLUID_TYPES.register(modBus);
+        FLUIDS.register(modBus);
         modBus.addListener(this::onRegisterCapabilities);
+        modBus.addListener(this::onCommonSetup);
 
         TestNetwork.init();
 
         MinecraftForge.EVENT_BUS.addGenericListener(BlockEntity.class, this::onAttachBlockEntityCaps);
         MinecraftForge.EVENT_BUS.addListener(this::onRegisterCommands);
+        MinecraftForge.EVENT_BUS.addListener(this::onRegisterStructureConversions);
+    }
+
+    private void onRegisterStructureConversions(RegisterStructureConversionsEvent event) {
+        event.register(
+                "rotcennoc_testmod:legacy_keep",
+                StructuresBecomeConfiguredFix.Conversion.trivial("rotcennoc_testmod:modern_keep")
+        );
+    }
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
+        event.enqueueWork(() -> BrewingRecipeRegistry.addRecipe(
+                Ingredient.of(Items.GLASS_BOTTLE),
+                Ingredient.of(TEST_FUEL_REMAINDER_ITEM.get()),
+                new ItemStack(Items.HONEY_BOTTLE)
+        ));
     }
 
     private void onRegisterCapabilities(RegisterCapabilitiesEvent event) {
