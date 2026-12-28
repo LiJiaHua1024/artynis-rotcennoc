@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Slice;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.ArrayList;
@@ -33,7 +34,11 @@ import java.util.Map;
 public abstract class TagLoaderConflictMixin<T> {
     @ModifyVariable(
             method = "load(Lnet/minecraft/server/packs/resources/ResourceManager;)Ljava/util/Map;",
-            at = @At("STORE"),
+            slice = @Slice(to = @At(
+                    value = "INVOKE",
+                    target = "Ljava/util/List;forEach(Ljava/util/function/Consumer;)V"
+            )),
+            at = @At(value = "STORE", ordinal = 0),
             ordinal = 0
     )
     private List<TagLoader.EntryWithSource> artynis$captureLoadedList(List<TagLoader.EntryWithSource> list) {
@@ -46,7 +51,11 @@ public abstract class TagLoaderConflictMixin<T> {
 
     @ModifyVariable(
             method = "load(Lnet/minecraft/server/packs/resources/ResourceManager;)Ljava/util/Map;",
-            at = @At("STORE"),
+            slice = @Slice(to = @At(
+                    value = "INVOKE",
+                    target = "Ljava/util/List;forEach(Ljava/util/function/Consumer;)V"
+            )),
+            at = @At(value = "STORE", ordinal = 0),
             ordinal = 0
     )
     private TagFile artynis$captureTagFile(TagFile tagFile) {
@@ -58,7 +67,11 @@ public abstract class TagLoaderConflictMixin<T> {
 
     @ModifyVariable(
             method = "load(Lnet/minecraft/server/packs/resources/ResourceManager;)Ljava/util/Map;",
-            at = @At("STORE"),
+            slice = @Slice(to = @At(
+                    value = "INVOKE",
+                    target = "Ljava/util/List;forEach(Ljava/util/function/Consumer;)V"
+            )),
+            at = @At(value = "STORE", ordinal = 0),
             ordinal = 0
     )
     private String artynis$captureSourceId(String sourceId) {
