@@ -110,7 +110,7 @@ KNOWN_MODID_TO_SLUG: dict[str, str] = {
     "polymer": "polymer",
     "sgui": "sgui",
     "botarium": "botarium",
-    "athena": "athena",
+    "athena": "athena-ctm",
     "prism": "prism-lib",
     "framework": "framework",
     "flywheel": "flywheel",
@@ -137,10 +137,12 @@ KNOWN_MODID_TO_SLUG: dict[str, str] = {
     "wunderlib": "wunderlib",
     "ohthetreesyoullgrow": "oh-the-trees-youll-grow",
     "corgilib": "corgilib",
-    "octolib": "octo-lib",
+    "octolib": "shatterbyte-lib",
+    "shatterlib": "shatterbyte-lib",
     "obsidianui": "obsidianui",
     "mru": "mru",
-    "txni": "txni",
+    "txni": "txnilib",
+    "txnilib": "txnilib",
     "kuma_api": "kuma-api",
     "ftblibrary": "ftb-library",
     "ftbteams": "ftb-teams",
@@ -195,8 +197,23 @@ KNOWN_MODID_TO_SLUG: dict[str, str] = {
     "wilderwild": "wilder-wild",
     "frozenlib": "frozenlib",
     "polylib": "polylib",
-    "almanac": "almanac-lib",
+    "almanac": "almanac",
     "commonnetworking": "common-network",
+    "sound": "sound",
+    "configurable": "configurable",
+    "moogs_structures": "moogs-structure-lib",
+    "villagerstradingplus": "villagerstradingplus",
+    "toadlib": "toadlib",
+    "bento_box": "bento-box",
+    "modder_name_lib": "modder-name-lib",
+    "rpl": "rpl",
+    "cobblemontrainers": "cobblemontrainers",
+    "simply_tooltips": "simply-tooltips",
+    "obscure_api": "obscure-api",
+    "platform": "platform",
+    "unilib": "unilib",
+    "fusion": "fusion-connected-textures",
+    "nuit": "nuit",
     "pneumaticcraft": "pneumaticcraft-repressurized",
     "fabric-language-scala": "fabric-language-scala",
     "forgified-fabric-api": "forgified-fabric-api",
@@ -399,6 +416,35 @@ RENDER_PIPELINE_DEP_IDS = {
     "lambdynlights",
     "nvidium",
     "irisflw",
+}
+
+# Pre-run locked D3 rendering-pipeline classification for ranks 101..400, strictly aligned with
+# Task 01 / Task 07's D3 scope (Sodium/Iris/shader addons, rendering-engine/culling/baked-BER
+# pipeline optimizers, OptiFine/MCPatcher texture/model/skybox/CTM pipeline reimplementations,
+# and low-level 3D graphics engine replacements). Determined solely from Modrinth metadata prior
+# to running any audit on either split.
+RENDER_MOD_REASONS_TASK10: dict[str, str] = {
+    "sodium-shadowy-path-blocks": "D3 Sodium lighting/rendering addon",
+    "cit-resewn": "D3 OptiFine/MCPatcher CIT texture/model rendering pipeline",
+    "ebe": "D3 Block entity rendering pipeline replacement (baked models)",
+    "athena-ctm": "D3 Connected block textures (CTM) rendering pipeline",
+    "modern-ui": "D3 Low-level OpenGL/3D graphics & text rendering engine",
+    "sodium-options-api": "D3 Sodium addon (depends on sodium)",
+    "animatica": "D3 OptiFine/MCPatcher animated texture rendering pipeline",
+    "sodium-dynamic-lights": "D3 Sodium dynamic lighting addon (depends on sodium, port of lambdynamiclights)",
+    "polytone": "D3 OptiFine colormap/biome-color/dynamic-colored-light rendering pipeline",
+    "particle-core": "D3 Particle culling & rendering pipeline optimizer",
+    "bettergrassify": "D3 OptiFine Better Grass baked block model/rendering pipeline",
+    "fusion-connected-textures": "D3 Connected textures & custom model types rendering pipeline",
+    "nuit": "D3 Custom skybox rendering pipeline (formerly FabricSkyboxes)",
+    "sodium-extras": "D3 Sodium addon (depends on sodium)",
+    "cull-leaves": "D3 Leaf face culling rendering optimizer",
+    "nuit-interop": "D3 OptiFine/MCPatcher skybox rendering pipeline interop (depends on nuit)",
+    "fast-paintings": "D3 Painting rendering pipeline replacement (baked models)",
+    "asyncparticles": "D3 GPU-accelerated particle rendering pipeline",
+    "better-beds": "D3 Bed block entity rendering pipeline replacement (baked JSON models)",
+    "gputape": "D3 Low-level GPU/render-system DSA pipeline optimizer (Sodium/Iris/shader)",
+    "geckoanimfix": "D3 Iris/Oculus shader entity-shadow rendering compatibility",
 }
 
 BUILTIN_DEP_IDS = {
@@ -715,11 +761,17 @@ def main() -> None:
         if len(selected) % 25 == 0 or len(selected) == args.count:
             print(f"[fetch] Resolved {len(selected)}/{args.count} mods (last={rank}:{slug})", flush=True)
 
-    # Index all selected mods so self-contained deps can be found too
+    # Index ONLY top-level fmj_mod_id of selected mods (never JiJ sub-jar IDs!) so a mod that
+    # bundles cloth-config/midnightlib/prism in META-INF/jars never shadows the real library mod.
     selected_by_pid = {m["project_id"]: m for m in selected}
+    jij_fallback_modid_to_pid: dict[str, str] = {}
     for m in selected:
+        top_id = m["fmj_mod_id"]
+        if top_id:
+            dep_modid_to_pid.setdefault(top_id, m["project_id"])
         for mid in m["fmj_all_ids"]:
-            dep_modid_to_pid.setdefault(mid, m["project_id"])
+            if mid != top_id:
+                jij_fallback_modid_to_pid.setdefault(mid, m["project_id"])
 
     # Helper to register a dependency project (by Modrinth project_id or slug)
     def ensure_dep_by_pid_or_slug(pid: str | None, slug_hint: str | None, ver_id: str | None = None) -> str | None:
@@ -747,8 +799,11 @@ def main() -> None:
                 "fmj_environment": fmj_meta["environment"],
                 "modrinth_required_deps_raw": [],
             }
+            if fmj_meta["mod_id"]:
+                dep_modid_to_pid[fmj_meta["mod_id"]] = pid
             for mid in fmj_meta["all_ids"]:
-                dep_modid_to_pid.setdefault(mid, pid)
+                if mid != fmj_meta["mod_id"]:
+                    jij_fallback_modid_to_pid.setdefault(mid, pid)
             return pid
 
         if not pid and slug_hint and slug_hint in top100_by_slug:
@@ -807,8 +862,11 @@ def main() -> None:
             "fmj_environment": fmj_meta["environment"],
             "modrinth_required_deps_raw": mr_req,
         }
+        if fmj_meta["mod_id"]:
+            dep_modid_to_pid[fmj_meta["mod_id"]] = resolved_pid
         for mid in fmj_meta["all_ids"]:
-            dep_modid_to_pid.setdefault(mid, resolved_pid)
+            if mid != fmj_meta["mod_id"]:
+                jij_fallback_modid_to_pid.setdefault(mid, resolved_pid)
         return resolved_pid
 
     search_dep_cache: dict[str, str | None] = {}
@@ -816,38 +874,52 @@ def main() -> None:
     def resolve_modid_to_dep_pid(dep_id: str) -> str | None:
         if dep_id in builtin_ids:
             return None
-        if dep_id in dep_modid_to_pid:
-            return dep_modid_to_pid[dep_id]
         if dep_id in KNOWN_MODID_TO_SLUG:
             slug = KNOWN_MODID_TO_SLUG[dep_id]
             if slug in SKIP_DEP_SLUGS:
                 return None
-            return ensure_dep_by_pid_or_slug(None, slug)
+            pid = ensure_dep_by_pid_or_slug(None, slug)
+            if pid is not None:
+                return pid
+        if dep_id in dep_modid_to_pid:
+            return dep_modid_to_pid[dep_id]
         if dep_id in search_dep_cache:
             return search_dep_cache[dep_id]
         # Try direct slug lookup first
         pid = ensure_dep_by_pid_or_slug(None, dep_id)
-        if pid is not None:
+        if pid is not None and (dep_catalog[pid]["fmj_mod_id"] == dep_id or dep_id in dep_catalog[pid]["fmj_all_ids"]):
             search_dep_cache[dep_id] = pid
             return pid
-        # Fallback: Modrinth search by dep_id
+        # Fallback: Modrinth search by dep_id (prefer top-level mod_id match first)
         try:
             params = urllib.parse.urlencode({
                 "query": dep_id,
                 "facets": facets,
-                "limit": 5,
+                "limit": 8,
             })
             data = api_get_json(f"https://api.modrinth.com/v2/search?{params}")
+            jij_hit = None
             for hit in data.get("hits", []):
                 h_slug = hit.get("slug", "")
                 if h_slug in SKIP_DEP_SLUGS:
                     continue
                 cand_pid = ensure_dep_by_pid_or_slug(hit["project_id"], h_slug)
-                if cand_pid and dep_id in dep_catalog[cand_pid]["fmj_all_ids"]:
+                if not cand_pid:
+                    continue
+                if dep_catalog[cand_pid]["fmj_mod_id"] == dep_id:
                     search_dep_cache[dep_id] = cand_pid
                     return cand_pid
+                if jij_hit is None and dep_id in dep_catalog[cand_pid]["fmj_all_ids"]:
+                    jij_hit = cand_pid
+            if jij_hit is not None:
+                search_dep_cache[dep_id] = jij_hit
+                return jij_hit
         except Exception:
             pass
+        if dep_id in jij_fallback_modid_to_pid:
+            fb = jij_fallback_modid_to_pid[dep_id]
+            search_dep_cache[dep_id] = fb
+            return fb
         search_dep_cache[dep_id] = None
         return None
 
@@ -958,17 +1030,29 @@ def main() -> None:
         mod["unresolved_deps"] = sorted(set(unresolved_deps))
         all_dep_ids = set(mod["fmj_depends"]) | set(mod["resolved_dep_slugs"])
         mod["depends_on_render_mod"] = bool(all_dep_ids & RENDER_PIPELINE_DEP_IDS)
+        render_reason = RENDER_MOD_REASONS_TASK10.get(mod["slug"], "")
+        if not render_reason and mod["depends_on_render_mod"]:
+            render_reason = "D3 depends on rendering-pipeline mod"
+        mod["is_render_mod"] = bool(render_reason)
+        mod["render_reason"] = render_reason
         if idx % 50 == 0 or idx == len(selected):
             print(f"[fetch] Resolved deps for {idx}/{len(selected)} mods (dep_catalog={len(dep_catalog)})", flush=True)
 
     dev_cnt = sum(1 for m in selected if m["split"] == "dev")
     exam_cnt = sum(1 for m in selected if m["split"] == "exam")
+    render_cnt = sum(1 for m in selected if m["is_render_mod"])
+    render_dev_cnt = sum(1 for m in selected if m["is_render_mod"] and m["split"] == "dev")
+    render_exam_cnt = sum(1 for m in selected if m["is_render_mod"] and m["split"] == "exam")
     render_dep_cnt = sum(1 for m in selected if m["depends_on_render_mod"])
     unres_cnt = sum(1 for m in selected if m["unresolved_deps"])
 
     # Clean internal helper field from dep_catalog before saving
+    # Keep only deps actually referenced by at least one selected mod
+    used_dep_pids = {p for m in selected for p in m["resolved_dep_pids"]}
     clean_deps = {}
     for pid, d in sorted(dep_catalog.items(), key=lambda kv: kv[1]["slug"]):
+        if pid not in used_dep_pids:
+            continue
         cd = dict(d)
         cd.pop("modrinth_required_deps_raw", None)
         clean_deps[pid] = cd
@@ -984,6 +1068,11 @@ def main() -> None:
             "total_mods": len(selected),
             "dev_count": dev_cnt,
             "exam_count": exam_cnt,
+            "render_mod_count": render_cnt,
+            "render_dev_count": render_dev_cnt,
+            "render_exam_count": render_exam_cnt,
+            "non_render_dev_count": dev_cnt - render_dev_cnt,
+            "non_render_exam_count": exam_cnt - render_exam_cnt,
             "depends_on_render_mod_count": render_dep_cnt,
             "with_unresolved_deps": unres_cnt,
             "dep_catalog_count": len(clean_deps),
