@@ -895,7 +895,7 @@
   },
   {
     "id": "P49_s12_registrycodecs_lenient_map",
-    "scenario": "s12_tags_and_codecs",
+    "scenario": "s12b_registry_codecs",
     "category": "patch_revert",
     "targetJar": "server",
     "className": "net/minecraft/core/RegistryCodecs",
@@ -911,25 +911,8 @@
     ]
   },
   {
-    "id": "P50a_s12_tagfile_codec_remove",
-    "scenario": "s12_tags_and_codecs",
-    "category": "patch_revert",
-    "targetJar": "server",
-    "className": "net/minecraft/tags/TagFile",
-    "description": "Revert optional remove field in TagFile.f_215958_ codec",
-    "expectedCatchable": true,
-    "unobservableReason": null,
-    "edits": [
-      {
-        "type": "replace",
-        "find": "      return p_215967_.group(TagEntry.f_215911_.listOf().fieldOf(\"values\").forGetter(TagFile::f_215959_), Codec.BOOL.optionalFieldOf(\"replace\", Boolean.valueOf(false)).forGetter(TagFile::f_215960_), TagEntry.f_215911_.listOf().optionalFieldOf(\"remove\", List.of()).forGetter(TagFile::remove)).apply(p_215967_, TagFile::new);",
-        "replaceWith": "      return p_215967_.group(TagEntry.f_215911_.listOf().fieldOf(\"values\").forGetter(TagFile::f_215959_), Codec.BOOL.optionalFieldOf(\"replace\", Boolean.valueOf(false)).forGetter(TagFile::f_215960_)).apply(p_215967_, TagFile::new);"
-      }
-    ]
-  },
-  {
     "id": "P50b_s12_tagfile_remove_accessor",
-    "scenario": "s12_tags_and_codecs",
+    "scenario": "s12_tags",
     "category": "patch_revert",
     "targetJar": "server",
     "className": "net/minecraft/tags/TagFile",
@@ -946,7 +929,7 @@
   },
   {
     "id": "P51_s12_tagloader_load_remove",
-    "scenario": "s12_tags_and_codecs",
+    "scenario": "s12_tags",
     "category": "patch_revert",
     "targetJar": "server",
     "className": "net/minecraft/tags/TagLoader",

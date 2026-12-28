@@ -5,7 +5,7 @@
     "minecraft:dirt",
     "minecraft:gold_ingot"
   ],
-  "remove": [
+  "fabric:remove": [
     "minecraft:dirt"
   ]
 }

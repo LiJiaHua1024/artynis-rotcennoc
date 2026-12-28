@@ -139,7 +139,8 @@ public final class Scenarios {
             "s09_block_entity_save_reload",
             "s10_crop_random_tick",
             "s11_loot_table",
-            "s12_tags_and_codecs"
+            "s12_tags",
+            "s12b_registry_codecs"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -178,7 +179,8 @@ public final class Scenarios {
             case "s09_block_entity_save_reload" -> runS09SavePhase(server, level, ctx);
             case "s10_crop_random_tick" -> runS10CropRandomTick(level, ctx);
             case "s11_loot_table" -> runS11LootTable(server, level, ctx);
-            case "s12_tags_and_codecs" -> runS12TagsAndCodecs(ctx);
+            case "s12_tags" -> runS12Tags(ctx);
+            case "s12b_registry_codecs" -> runS12bRegistryCodecs(ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -1339,11 +1341,12 @@ public final class Scenarios {
     }
 
     // -------------------------------------------------------------------------
-    // S12: RegistryCodecs#m_246213_ (fullCodec), TagFile#remove,
-    //      TagLoader#m_144495_ (load) (Task 11 Group 2)
+    // S12b: RegistryCodecs#m_246213_ (fullCodec) (Task 11 Group 2)
     // -------------------------------------------------------------------------
-    private static void runS12TagsAndCodecs(ScenarioContext ctx) {
-        // 1. RegistryCodecs#m_246213_ (fullCodec): lenient decoding when an entry is invalid (MC-197860)
+    private static void runS12bRegistryCodecs(ScenarioContext ctx) {
+        // LenientUnboundedMapCodec (Forge MC-197860 fix) keeps valid entries that appear
+        // AFTER an invalid entry in resultOrPartial(), whereas vanilla UnboundedMapCodec stops
+        // adding subsequent entries once r becomes an error.
         ResourceKey<Registry<Integer>> testRegKey =
                 ResourceKey.createRegistryKey(new ResourceLocation(TestMod.MOD_ID, "s12_test_reg"));
         Codec<Registry<Integer>> fullCodec = RegistryCodecs.fullCodec(testRegKey, Lifecycle.stable(), Codec.INT);
@@ -1354,25 +1357,28 @@ public final class Scenarios {
         mixedJson.addProperty(TestMod.MOD_ID + ":good_b", 25);
 
         DataResult<Registry<Integer>> mixedRes = fullCodec.parse(JsonOps.INSTANCE, mixedJson);
-        Registry<Integer> decodedReg = mixedRes.result().orElse(null);
+        Registry<Integer> partialReg = mixedRes.resultOrPartial(msg -> {}).orElse(null);
         JsonObject codecOut = new JsonObject();
-        codecOut.addProperty("mixedIsSuccess", decodedReg != null);
+        codecOut.addProperty("mixedIsSuccess", mixedRes.result().isPresent());
         codecOut.addProperty("mixedHasError", mixedRes.error().isPresent());
-        JsonArray decodedKeys = new JsonArray();
-        if (decodedReg != null) {
+        codecOut.addProperty("mixedPartialPresent", partialReg != null);
+        JsonArray partialKeys = new JsonArray();
+        if (partialReg != null) {
             List<String> ks = new ArrayList<>();
-            for (ResourceLocation k : decodedReg.keySet()) {
+            for (ResourceLocation k : partialReg.keySet()) {
                 ks.add(k.toString());
             }
             ks.sort(String::compareTo);
-            ks.forEach(decodedKeys::add);
-            codecOut.addProperty("goodA", decodedReg.get(new ResourceLocation(TestMod.MOD_ID, "good_a")));
-            codecOut.addProperty("goodB", decodedReg.get(new ResourceLocation(TestMod.MOD_ID, "good_b")));
+            ks.forEach(partialKeys::add);
+            Integer aVal = partialReg.get(new ResourceLocation(TestMod.MOD_ID, "good_a"));
+            Integer bVal = partialReg.get(new ResourceLocation(TestMod.MOD_ID, "good_b"));
+            codecOut.addProperty("goodA", aVal == null ? -1 : aVal);
+            codecOut.addProperty("goodB", bVal == null ? -1 : bVal);
         } else {
             codecOut.addProperty("goodA", -1);
             codecOut.addProperty("goodB", -1);
         }
-        codecOut.add("decodedKeys", decodedKeys);
+        codecOut.add("partialKeys", partialKeys);
 
         JsonObject validJson = new JsonObject();
         validJson.addProperty(TestMod.MOD_ID + ":only_good", 77);
@@ -1387,8 +1393,13 @@ public final class Scenarios {
         }
         codecOut.addProperty("validRoundTripOk", roundTripOk);
         ctx.recordReturn("RegistryCodecs.fullCodec", codecOut);
+    }
 
-        // 2. TagFile#remove() (JSON decode with/without "remove", 3-arg ctor, 2-arg ctor, encode)
+    // -------------------------------------------------------------------------
+    // S12: TagFile#remove & TagLoader#m_144495_ (load) (Task 11 Group 2)
+    // -------------------------------------------------------------------------
+    private static void runS12Tags(ScenarioContext ctx) {
+        // 1. TagFile#remove() (JSON decode with/without "remove", 3-arg ctor, 2-arg ctor, encode)
         JsonObject tfJson = new JsonObject();
         JsonArray tfValues = new JsonArray();
         tfValues.add("minecraft:stone");

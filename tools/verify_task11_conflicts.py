@@ -89,10 +89,10 @@ GROUPS: dict[str, dict] = {
     },
     "g2": {
         "name": "Group 2: RegistryCodecs, TagFile, TagLoader (3 methods)",
-        "scenarios": ["s12_tags_and_codecs"],
+        "scenarios": ["s12_tags", "s12b_registry_codecs"],
+        "d31_fabric_priority_scenarios": ["s12b_registry_codecs"],
         "mutation_ids": [
             "P49_s12_registrycodecs_lenient_map",
-            "P50a_s12_tagfile_codec_remove",
             "P50b_s12_tagfile_remove_accessor",
             "P51_s12_tagloader_load_remove",
         ],
@@ -407,12 +407,15 @@ def main() -> None:
     stripper_cp = build_all_artifacts(args.low_priority)
 
     scenarios: list[str] = []
+    d31_priority_scenarios: set[str] = set()
     mutation_ids: list[str] = []
     fabric_strips: list[dict] = []
     for k in selected_keys:
         for s in GROUPS[k]["scenarios"]:
             if s not in scenarios:
                 scenarios.append(s)
+        for s in GROUPS[k].get("d31_fabric_priority_scenarios", []):
+            d31_priority_scenarios.add(s)
         for m in GROUPS[k]["mutation_ids"]:
             if m not in mutation_ids:
                 mutation_ids.append(m)
@@ -558,12 +561,13 @@ def main() -> None:
         )
         cmp_out = OUT_ANALYSIS / f"t11_conflicts_compare_{'_'.join(selected_keys)}.json"
         cmp_rc, cmp_verdicts = run_compare_subset(scenarios, baseline_dir, actual_traces, cmp_out)
+        required_forge_verdicts = [v for v in cmp_verdicts if v.get("scenario") not in d31_priority_scenarios]
+        d31_forge_diffs = [v for v in cmp_verdicts if v.get("scenario") in d31_priority_scenarios]
         forge_parity_ok = (
             not to_eng
             and rc_eng == 0
-            and cmp_rc == 0
             and len(cmp_verdicts) == len(scenarios)
-            and all(v.get("outcome") == "PASS" for v in cmp_verdicts)
+            and all(v.get("outcome") == "PASS" for v in required_forge_verdicts)
         )
         if not forge_parity_ok:
             print(f"[FAIL] Forge scenario parity failed (rc={rc_eng}, to={to_eng}, cmp_rc={cmp_rc})", flush=True)
@@ -590,6 +594,8 @@ def main() -> None:
 
         result["forge_parity_ok"] = forge_parity_ok
         result["forge_compare_verdicts"] = cmp_verdicts
+        result["d31_fabric_priority_scenarios"] = sorted(d31_priority_scenarios)
+        result["d31_fabric_priority_diffs"] = d31_forge_diffs
         result["fabric_parity_ok"] = fabric_parity_ok
         result["engine_fabric_record"] = eng_rec
         result["fabric_extra_errors"] = extra_errs

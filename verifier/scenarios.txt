@@ -10,4 +10,5 @@ s08_friendly_byte_buf
 s09_block_entity_save_reload
 s10_crop_random_tick
 s11_loot_table
-s12_tags_and_codecs
+s12_tags
+s12b_registry_codecs

@@ -213,7 +213,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
         g2.add("registry_codec_keys", toJsonArray(regKeys));
         g2.addProperty("registry_codec_good_val", goodVal);
 
-        // 2. fabric-tag-api-v1 TagFileMixin (TagFile.CODEC "remove" + FabricTagFile#remove())
+        // 2. fabric-tag-api-v1 TagFileMixin (TagFile.CODEC "fabric:remove" + FabricTagFile#remove())
         JsonObject tfJson = new JsonObject();
         JsonArray tfVals = new JsonArray();
         tfVals.add("minecraft:stone");
@@ -221,7 +221,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
         tfJson.add("values", tfVals);
         JsonArray tfRem = new JsonArray();
         tfRem.add("minecraft:dirt");
-        tfJson.add("remove", tfRem);
+        tfJson.add("fabric:remove", tfRem);
         TagFile tf = TagFile.CODEC.parse(JsonOps.INSTANCE, tfJson)
                 .getOrThrow(false, msg -> { throw new IllegalStateException(msg); });
         List<String> tfRemoveList = new ArrayList<>();
