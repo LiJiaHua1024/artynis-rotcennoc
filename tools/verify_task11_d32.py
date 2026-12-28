@@ -186,7 +186,7 @@ def run_d32_server(
             "online-mode=false",
             "server-port=0",
             "level-name=world",
-            "level-type=minecraft\\:flat",
+            "level-type=minecraft\\:normal",
             "level-seed=20261228",
             "difficulty=peaceful",
             "spawn-protection=0",

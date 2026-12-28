@@ -4,6 +4,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -19,6 +20,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -102,9 +104,15 @@ public final class FabricD32ReproClientMod implements ClientModInitializer {
         int quads = 0;
         if (model != null) {
             RandomSource rand = RandomSource.create(42L);
-            quads += model.getQuads(state, null, rand).size();
+            List<BakedQuad> unculled = model.getQuads(state, null, rand);
+            if (unculled != null) {
+                quads += unculled.size();
+            }
             for (Direction dir : Direction.values()) {
-                quads += model.getQuads(state, dir, rand).size();
+                List<BakedQuad> faceQuads = model.getQuads(state, dir, rand);
+                if (faceQuads != null) {
+                    quads += faceQuads.size();
+                }
             }
         }
         String particle = "";
