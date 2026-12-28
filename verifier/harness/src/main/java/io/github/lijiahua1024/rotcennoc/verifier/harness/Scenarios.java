@@ -8,6 +8,10 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
+import com.mojang.serialization.Lifecycle;
 import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
 import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
@@ -17,16 +21,28 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.packs.AbstractPackResources;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.resources.CloseableResourceManager;
+import net.minecraft.server.packs.resources.IoSupplier;
+import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.tags.TagEntry;
+import net.minecraft.tags.TagFile;
+import net.minecraft.tags.TagLoader;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -78,12 +94,18 @@ import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.IForgeRegistry;
 
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -116,7 +138,8 @@ public final class Scenarios {
             "s08_friendly_byte_buf",
             "s09_block_entity_save_reload",
             "s10_crop_random_tick",
-            "s11_loot_table"
+            "s11_loot_table",
+            "s12_tags_and_codecs"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -155,6 +178,7 @@ public final class Scenarios {
             case "s09_block_entity_save_reload" -> runS09SavePhase(server, level, ctx);
             case "s10_crop_random_tick" -> runS10CropRandomTick(level, ctx);
             case "s11_loot_table" -> runS11LootTable(server, level, ctx);
+            case "s12_tags_and_codecs" -> runS12TagsAndCodecs(ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -1311,6 +1335,236 @@ public final class Scenarios {
             return "NONE";
         } catch (RuntimeException ex) {
             return ex.getClass().getSimpleName() + ":" + ex.getMessage();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S12: RegistryCodecs#m_246213_ (fullCodec), TagFile#remove,
+    //      TagLoader#m_144495_ (load) (Task 11 Group 2)
+    // -------------------------------------------------------------------------
+    private static void runS12TagsAndCodecs(ScenarioContext ctx) {
+        // 1. RegistryCodecs#m_246213_ (fullCodec): lenient decoding when an entry is invalid (MC-197860)
+        ResourceKey<Registry<Integer>> testRegKey =
+                ResourceKey.createRegistryKey(new ResourceLocation(TestMod.MOD_ID, "s12_test_reg"));
+        Codec<Registry<Integer>> fullCodec = RegistryCodecs.fullCodec(testRegKey, Lifecycle.stable(), Codec.INT);
+
+        JsonObject mixedJson = new JsonObject();
+        mixedJson.addProperty(TestMod.MOD_ID + ":good_a", 10);
+        mixedJson.addProperty(TestMod.MOD_ID + ":bad_entry", "not_an_integer");
+        mixedJson.addProperty(TestMod.MOD_ID + ":good_b", 25);
+
+        DataResult<Registry<Integer>> mixedRes = fullCodec.parse(JsonOps.INSTANCE, mixedJson);
+        Registry<Integer> decodedReg = mixedRes.result().orElse(null);
+        JsonObject codecOut = new JsonObject();
+        codecOut.addProperty("mixedIsSuccess", decodedReg != null);
+        codecOut.addProperty("mixedHasError", mixedRes.error().isPresent());
+        JsonArray decodedKeys = new JsonArray();
+        if (decodedReg != null) {
+            List<String> ks = new ArrayList<>();
+            for (ResourceLocation k : decodedReg.keySet()) {
+                ks.add(k.toString());
+            }
+            ks.sort(String::compareTo);
+            ks.forEach(decodedKeys::add);
+            codecOut.addProperty("goodA", decodedReg.get(new ResourceLocation(TestMod.MOD_ID, "good_a")));
+            codecOut.addProperty("goodB", decodedReg.get(new ResourceLocation(TestMod.MOD_ID, "good_b")));
+        } else {
+            codecOut.addProperty("goodA", -1);
+            codecOut.addProperty("goodB", -1);
+        }
+        codecOut.add("decodedKeys", decodedKeys);
+
+        JsonObject validJson = new JsonObject();
+        validJson.addProperty(TestMod.MOD_ID + ":only_good", 77);
+        DataResult<Registry<Integer>> validRes = fullCodec.parse(JsonOps.INSTANCE, validJson);
+        Registry<Integer> validReg = validRes.result().orElse(null);
+        boolean roundTripOk = false;
+        if (validReg != null) {
+            DataResult<JsonElement> encoded = fullCodec.encodeStart(JsonOps.INSTANCE, validReg);
+            roundTripOk = encoded.result().isPresent()
+                    && encoded.result().get().isJsonObject()
+                    && encoded.result().get().getAsJsonObject().get(TestMod.MOD_ID + ":only_good").getAsInt() == 77;
+        }
+        codecOut.addProperty("validRoundTripOk", roundTripOk);
+        ctx.recordReturn("RegistryCodecs.fullCodec", codecOut);
+
+        // 2. TagFile#remove() (JSON decode with/without "remove", 3-arg ctor, 2-arg ctor, encode)
+        JsonObject tfJson = new JsonObject();
+        JsonArray tfValues = new JsonArray();
+        tfValues.add("minecraft:stone");
+        tfValues.add("minecraft:dirt");
+        tfJson.add("values", tfValues);
+        tfJson.addProperty("replace", false);
+        JsonArray tfRemove = new JsonArray();
+        tfRemove.add("minecraft:dirt");
+        tfJson.add("remove", tfRemove);
+
+        TagFile parsedWithRemove = TagFile.CODEC.parse(JsonOps.INSTANCE, tfJson)
+                .getOrThrow(false, msg -> { throw new IllegalStateException(msg); });
+
+        JsonObject tfNoRemJson = new JsonObject();
+        JsonArray tfNoRemVals = new JsonArray();
+        tfNoRemVals.add("minecraft:stone");
+        tfNoRemJson.add("values", tfNoRemVals);
+        TagFile parsedNoRemove = TagFile.CODEC.parse(JsonOps.INSTANCE, tfNoRemJson)
+                .getOrThrow(false, msg -> { throw new IllegalStateException(msg); });
+
+        TagEntry stoneEntry = TagEntry.element(new ResourceLocation("minecraft", "stone"));
+        TagEntry dirtEntry = TagEntry.element(new ResourceLocation("minecraft", "dirt"));
+        TagFile ctor3 = new TagFile(List.of(stoneEntry, dirtEntry), false, List.of(dirtEntry));
+        TagFile ctor2 = new TagFile(List.of(stoneEntry), true);
+
+        JsonElement encodedCtor3 = TagFile.CODEC.encodeStart(JsonOps.INSTANCE, ctor3)
+                .getOrThrow(false, msg -> { throw new IllegalStateException(msg); });
+
+        JsonObject tfOut = new JsonObject();
+        tfOut.add("parsedValues", tagEntryStrings(parsedWithRemove.entries()));
+        tfOut.addProperty("parsedReplace", parsedWithRemove.replace());
+        tfOut.add("parsedRemove", tagEntryStrings(parsedWithRemove.remove()));
+        tfOut.addProperty("parsedNoRemoveCount", parsedNoRemove.remove().size());
+        tfOut.add("ctor3Remove", tagEntryStrings(ctor3.remove()));
+        tfOut.addProperty("ctor2RemoveCount", ctor2.remove().size());
+        tfOut.addProperty("ctor3EncodedHasRemove",
+                encodedCtor3.isJsonObject() && encodedCtor3.getAsJsonObject().has("remove")
+                        && encodedCtor3.getAsJsonObject().getAsJsonArray("remove").size() == 1);
+        ctx.recordReturn("TagFile.remove", tfOut);
+
+        // 3. TagLoader#m_144495_ (load) + build with stacked in-memory packs and programmatic EntryWithSource
+        String dir = "tags/s12_items";
+        ResourceLocation samplePath = new ResourceLocation(TestMod.MOD_ID, dir + "/sample.json");
+        ResourceLocation readdPath = new ResourceLocation(TestMod.MOD_ID, dir + "/readd.json");
+
+        InMemoryTagPack packA = new InMemoryTagPack("s12_pack_a", Map.of(
+                samplePath, "{\"values\":[\"minecraft:stone\",\"minecraft:dirt\",\"minecraft:oak_planks\"]}",
+                readdPath, "{\"values\":[\"minecraft:coal\"]}"
+        ));
+        InMemoryTagPack packB = new InMemoryTagPack("s12_pack_b", Map.of(
+                samplePath, "{\"values\":[\"minecraft:gold_ingot\"],\"remove\":[\"minecraft:dirt\",\"minecraft:nonexistent_item\"]}",
+                readdPath, "{\"values\":[],\"remove\":[\"minecraft:coal\"]}"
+        ));
+        InMemoryTagPack packC = new InMemoryTagPack("s12_pack_c", Map.of(
+                samplePath, "{\"values\":[\"minecraft:sand\"],\"remove\":[\"minecraft:oak_planks\"]}",
+                readdPath, "{\"values\":[\"minecraft:coal\"]}"
+        ));
+
+        TagLoader<String> loader = new TagLoader<>(
+                id -> id.getPath().contains("nonexistent") ? Optional.empty() : Optional.of(id.toString()),
+                dir
+        );
+        Map<ResourceLocation, List<TagLoader.EntryWithSource>> loaded;
+        Map<ResourceLocation, Collection<String>> built;
+        try (CloseableResourceManager rm = new MultiPackResourceManager(PackType.SERVER_DATA, List.<PackResources>of(packA, packB, packC))) {
+            loaded = loader.load(rm);
+            built = loader.build(loaded);
+        }
+
+        JsonObject loadedObj = new JsonObject();
+        List<ResourceLocation> loadedIds = new ArrayList<>(loaded.keySet());
+        loadedIds.sort(Comparator.comparing(ResourceLocation::toString));
+        for (ResourceLocation id : loadedIds) {
+            JsonArray arr = new JsonArray();
+            for (TagLoader.EntryWithSource ews : loaded.get(id)) {
+                arr.add(ews.entry().toString() + "@" + ews.source() + "#rem=" + ews.remove());
+            }
+            loadedObj.add(id.toString(), arr);
+        }
+
+        JsonObject builtObj = new JsonObject();
+        List<ResourceLocation> builtIds = new ArrayList<>(built.keySet());
+        builtIds.sort(Comparator.comparing(ResourceLocation::toString));
+        for (ResourceLocation id : builtIds) {
+            JsonArray arr = new JsonArray();
+            for (String v : built.get(id)) {
+                arr.add(v);
+            }
+            builtObj.add(id.toString(), arr);
+        }
+
+        // Programmatic TagLoader.build using Forge 3-arg EntryWithSource(entry, source, remove=true)
+        ResourceLocation manualId = new ResourceLocation(TestMod.MOD_ID, "manual_remove");
+        TagEntry missingEntry = TagEntry.element(new ResourceLocation("minecraft", "nonexistent_manual"));
+        Map<ResourceLocation, List<TagLoader.EntryWithSource>> manualInput = new LinkedHashMap<>();
+        manualInput.put(manualId, List.of(
+                new TagLoader.EntryWithSource(stoneEntry, "m1"),
+                new TagLoader.EntryWithSource(dirtEntry, "m1"),
+                new TagLoader.EntryWithSource(dirtEntry, "m2", true),
+                new TagLoader.EntryWithSource(missingEntry, "m2", true)
+        ));
+        Map<ResourceLocation, Collection<String>> manualBuilt = loader.build(manualInput);
+        JsonArray manualArr = new JsonArray();
+        Collection<String> manualVals = manualBuilt.get(manualId);
+        if (manualVals != null) {
+            for (String v : manualVals) {
+                manualArr.add(v);
+            }
+        }
+
+        JsonObject loaderOut = new JsonObject();
+        loaderOut.add("loaded", loadedObj);
+        loaderOut.add("built", builtObj);
+        loaderOut.add("manualBuilt", manualArr);
+        ctx.recordReturn("TagLoader.loadAndBuild", loaderOut);
+    }
+
+    private static JsonArray tagEntryStrings(List<TagEntry> entries) {
+        JsonArray arr = new JsonArray();
+        for (TagEntry e : entries) {
+            arr.add(e.toString());
+        }
+        return arr;
+    }
+
+    private static final class InMemoryTagPack extends AbstractPackResources {
+        private final Map<ResourceLocation, byte[]> files;
+        private final Set<String> namespaces;
+
+        InMemoryTagPack(String id, Map<ResourceLocation, String> jsonFiles) {
+            super(id, true);
+            this.files = new LinkedHashMap<>();
+            TreeSet<String> ns = new TreeSet<>();
+            for (Map.Entry<ResourceLocation, String> e : jsonFiles.entrySet()) {
+                this.files.put(e.getKey(), e.getValue().getBytes(StandardCharsets.UTF_8));
+                ns.add(e.getKey().getNamespace());
+            }
+            this.namespaces = Set.copyOf(ns);
+        }
+
+        @Override
+        public IoSupplier<InputStream> getRootResource(String... elements) {
+            return null;
+        }
+
+        @Override
+        public IoSupplier<InputStream> getResource(PackType packType, ResourceLocation location) {
+            if (packType != PackType.SERVER_DATA) {
+                return null;
+            }
+            byte[] data = files.get(location);
+            return data == null ? null : () -> new ByteArrayInputStream(data);
+        }
+
+        @Override
+        public void listResources(PackType packType, String namespace, String path, ResourceOutput resourceOutput) {
+            if (packType != PackType.SERVER_DATA) {
+                return;
+            }
+            String prefix = path.isEmpty() ? "" : path + "/";
+            for (Map.Entry<ResourceLocation, byte[]> e : files.entrySet()) {
+                ResourceLocation loc = e.getKey();
+                if (loc.getNamespace().equals(namespace) && loc.getPath().startsWith(prefix)) {
+                    byte[] data = e.getValue();
+                    resourceOutput.accept(loc, () -> new ByteArrayInputStream(data));
+                }
+            }
+        }
+
+        @Override
+        public Set<String> getNamespaces(PackType packType) {
+            return packType == PackType.SERVER_DATA ? namespaces : Set.of();
+        }
+
+        @Override
+        public void close() {
         }
     }
 

@@ -3,13 +3,28 @@ package io.github.lijiahua1024.rotcennoc.testmods.conflicts;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.DataResult;
+import com.mojang.serialization.JsonOps;
+import com.mojang.serialization.Lifecycle;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.loot.v2.FabricLootTableBuilder;
 import net.fabricmc.fabric.api.loot.v2.LootTableEvents;
+import net.fabricmc.fabric.api.tag.v1.FabricTagFile;
+import net.minecraft.core.Holder;
+import net.minecraft.core.HolderSet;
+import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.tags.TagEntry;
+import net.minecraft.tags.TagFile;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -98,6 +113,9 @@ public final class FabricConflictsTestMod implements ModInitializer {
             if (groups.contains("all") || groups.contains("g1")) {
                 root.add("g1", runGroup1LootTable(server));
             }
+            if (groups.contains("all") || groups.contains("g2")) {
+                root.add("g2", runGroup2TagsAndCodecs(server));
+            }
             Path outPath = Path.of(outProp);
             if (outPath.getParent() != null) {
                 Files.createDirectories(outPath.getParent());
@@ -167,6 +185,70 @@ public final class FabricConflictsTestMod implements ModInitializer {
                         && copyOfDrops.equals(List.of("minecraft:coal*1", "minecraft:stick*1"))
         );
         return g1;
+    }
+
+    private JsonObject runGroup2TagsAndCodecs(MinecraftServer server) {
+        JsonObject g2 = new JsonObject();
+
+        // 1. fabric-dimensions-v1 RegistryCodecsMixin (FailSoftMapCodec on RegistryCodecs.fullCodec)
+        ResourceKey<Registry<Integer>> regKey =
+                ResourceKey.createRegistryKey(new ResourceLocation(MOD_ID, "g2_test_reg"));
+        Codec<Registry<Integer>> codec = RegistryCodecs.fullCodec(regKey, Lifecycle.stable(), Codec.INT);
+        JsonObject regJson = new JsonObject();
+        regJson.addProperty(MOD_ID + ":good", 42);
+        regJson.addProperty(MOD_ID + ":bad", "not_an_int");
+        DataResult<Registry<Integer>> parsed = codec.parse(JsonOps.INSTANCE, regJson);
+        Registry<Integer> reg = parsed.result().orElse(null);
+        List<String> regKeys = new ArrayList<>();
+        int goodVal = -1;
+        if (reg != null) {
+            for (ResourceLocation k : reg.keySet()) {
+                regKeys.add(k.toString());
+            }
+            Collections.sort(regKeys);
+            Integer v = reg.get(new ResourceLocation(MOD_ID, "good"));
+            goodVal = v == null ? -1 : v;
+        }
+        g2.addProperty("registry_codec_success", reg != null);
+        g2.add("registry_codec_keys", toJsonArray(regKeys));
+        g2.addProperty("registry_codec_good_val", goodVal);
+
+        // 2. fabric-tag-api-v1 TagFileMixin (TagFile.CODEC "remove" + FabricTagFile#remove())
+        JsonObject tfJson = new JsonObject();
+        JsonArray tfVals = new JsonArray();
+        tfVals.add("minecraft:stone");
+        tfVals.add("minecraft:dirt");
+        tfJson.add("values", tfVals);
+        JsonArray tfRem = new JsonArray();
+        tfRem.add("minecraft:dirt");
+        tfJson.add("remove", tfRem);
+        TagFile tf = TagFile.CODEC.parse(JsonOps.INSTANCE, tfJson)
+                .getOrThrow(false, msg -> { throw new IllegalStateException(msg); });
+        List<String> tfRemoveList = new ArrayList<>();
+        for (TagEntry e : ((FabricTagFile) (Object) tf).remove()) {
+            tfRemoveList.add(e.toString());
+        }
+        g2.add("tagfile_remove", toJsonArray(tfRemoveList));
+
+        // 3. fabric-tag-api-v1 TagGroupLoaderMixin (datapack tag JSON "remove" field)
+        TagKey<Item> tagKey = TagKey.create(Registries.ITEM, new ResourceLocation(MOD_ID, "g2_removal_test"));
+        List<String> resolvedTagItems = new ArrayList<>();
+        server.registryAccess().registryOrThrow(Registries.ITEM).getTag(tagKey).ifPresent((HolderSet.Named<Item> set) -> {
+            for (Holder<Item> h : set) {
+                resolvedTagItems.add(BuiltInRegistries.ITEM.getKey(h.value()).toString());
+            }
+        });
+        Collections.sort(resolvedTagItems);
+        g2.add("datapack_tag_items", toJsonArray(resolvedTagItems));
+
+        g2.addProperty("ok",
+                reg != null
+                        && regKeys.equals(List.of(MOD_ID + ":good"))
+                        && goodVal == 42
+                        && tfRemoveList.equals(List.of("minecraft:dirt"))
+                        && resolvedTagItems.equals(List.of("minecraft:gold_ingot", "minecraft:stone"))
+        );
+        return g2;
     }
 
     private static List<String> rollSorted(LootTable table, LootParams params, long seed) {

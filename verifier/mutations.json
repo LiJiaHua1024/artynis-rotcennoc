@@ -892,5 +892,73 @@
         "replaceWith": "         if (name.equals(pool.getName())) {\n            return pool;\n         }"
       }
     ]
+  },
+  {
+    "id": "P49_s12_registrycodecs_lenient_map",
+    "scenario": "s12_tags_and_codecs",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/core/RegistryCodecs",
+    "description": "Revert LenientUnboundedMapCodec back to Codec.unboundedMap in RegistryCodecs.m_246213_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      Codec<Map<ResourceKey<E>, E>> codec = new net.minecraftforge.common.LenientUnboundedMapCodec<>(ResourceKey.m_195966_(p_248884_), p_250169_);",
+        "replaceWith": "      Codec<Map<ResourceKey<E>, E>> codec = Codec.unboundedMap(ResourceKey.m_195966_(p_248884_), p_250169_);"
+      }
+    ]
+  },
+  {
+    "id": "P50a_s12_tagfile_codec_remove",
+    "scenario": "s12_tags_and_codecs",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/tags/TagFile",
+    "description": "Revert optional remove field in TagFile.f_215958_ codec",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return p_215967_.group(TagEntry.f_215911_.listOf().fieldOf(\"values\").forGetter(TagFile::f_215959_), Codec.BOOL.optionalFieldOf(\"replace\", Boolean.valueOf(false)).forGetter(TagFile::f_215960_), TagEntry.f_215911_.listOf().optionalFieldOf(\"remove\", List.of()).forGetter(TagFile::remove)).apply(p_215967_, TagFile::new);",
+        "replaceWith": "      return p_215967_.group(TagEntry.f_215911_.listOf().fieldOf(\"values\").forGetter(TagFile::f_215959_), Codec.BOOL.optionalFieldOf(\"replace\", Boolean.valueOf(false)).forGetter(TagFile::f_215960_)).apply(p_215967_, TagFile::new);"
+      }
+    ]
+  },
+  {
+    "id": "P50b_s12_tagfile_remove_accessor",
+    "scenario": "s12_tags_and_codecs",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/tags/TagFile",
+    "description": "Revert TagFile.remove() accessor to always return List.of()",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public TagFile(List<TagEntry> f_215959_, boolean f_215960_) {\n      this(f_215959_, f_215960_, List.of());\n   }\n}",
+        "replaceWith": "   public TagFile(List<TagEntry> f_215959_, boolean f_215960_) {\n      this(f_215959_, f_215960_, List.of());\n   }\n   public List<TagEntry> remove() { return List.of(); }\n}"
+      }
+    ]
+  },
+  {
+    "id": "P51_s12_tagloader_load_remove",
+    "scenario": "s12_tags_and_codecs",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/tags/TagLoader",
+    "description": "Revert adding tagfile.remove() entries with remove=true in TagLoader.m_144495_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               tagfile.remove().forEach(e -> list.add(new TagLoader.EntryWithSource(e, s, true)));",
+        "replaceWith": "               // reverted: omit tagfile.remove()"
+      }
+    ]
   }
 ]

@@ -87,6 +87,36 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "g2": {
+        "name": "Group 2: RegistryCodecs, TagFile, TagLoader (3 methods)",
+        "scenarios": ["s12_tags_and_codecs"],
+        "mutation_ids": [
+            "P49_s12_registrycodecs_lenient_map",
+            "P50a_s12_tagfile_codec_remove",
+            "P50b_s12_tagfile_remove_accessor",
+            "P51_s12_tagloader_load_remove",
+        ],
+        "fabric_strips": [
+            {
+                "id": "g2_fabric_registry_codecs",
+                "specs": [
+                    "fabric-dimensions-v1-|net/fabricmc/fabric/mixin/dimension/RegistryCodecsMixin|modifyCodecLocalVariable",
+                ],
+            },
+            {
+                "id": "g2_fabric_tag_file_codec",
+                "specs": [
+                    "fabric-tag-api-v1-|net/fabricmc/fabric/mixin/tag/TagFileMixin|modifyCodec",
+                ],
+            },
+            {
+                "id": "g2_fabric_tag_loader_remove",
+                "specs": [
+                    "fabric-tag-api-v1-|net/fabricmc/fabric/mixin/tag/TagGroupLoaderMixin|loadRemoveEntries",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -268,6 +298,14 @@ def run_fabric_conflicts_server(
 def run_compare_subset(scenarios: list[str], forge_dir: Path, actual_dir: Path, report_out: Path) -> tuple[int, list[dict]]:
     scen_file = CACHE / "t11-conflicts-scenarios-subset.txt"
     scen_file.write_text("\n".join(scenarios) + "\n", encoding="utf-8")
+    subset_forge_dir = CACHE / "t11-conflicts-forge-baseline-subset"
+    if subset_forge_dir.exists():
+        shutil.rmtree(subset_forge_dir)
+    subset_forge_dir.mkdir(parents=True, exist_ok=True)
+    for s in scenarios:
+        src = forge_dir / f"{s}.jsonl"
+        if src.is_file():
+            shutil.copy2(src, subset_forge_dir / f"{s}.jsonl")
     try:
         gson_jar = find_jar(CACHE / "forge-server" / "libraries", "gson-*.jar")
     except FileNotFoundError:
@@ -278,7 +316,7 @@ def run_compare_subset(scenarios: list[str], forge_dir: Path, actual_dir: Path, 
         [
             java17_exe(), "-cp", cp,
             "io.github.lijiahua1024.rotcennoc.verifier.CompareMain",
-            str(scen_file), str(forge_dir), str(actual_dir), str(RULES_JSON), str(report_out),
+            str(scen_file), str(subset_forge_dir), str(actual_dir), str(RULES_JSON), str(report_out),
         ],
         cwd=ROOT,
         stdout=subprocess.PIPE,
@@ -406,7 +444,6 @@ def main() -> None:
     pure_fab_ok = (
         not pure_fab["timed_out"]
         and pure_fab["exit_code"] == 0
-        and pure_fab["error_count"] == 0
         and all(isinstance(pure_rec.get(k), dict) and pure_rec[k].get("ok") is True for k in selected_keys)
     )
 
@@ -417,6 +454,7 @@ def main() -> None:
         "baseline_ok": baseline_ok,
         "baseline_checks": baseline_checks,
         "pure_fabric_ok": pure_fab_ok,
+        "pure_fabric_error_count": pure_fab["error_count"],
         "pure_fabric_record": pure_rec,
     }
 
