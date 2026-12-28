@@ -8,11 +8,20 @@
     "BlockStateAppearanceMixin",
     "BootstrapMixin",
     "BuiltInRegistriesMixin",
+    "D32FallbackResourceManagerMixin",
+    "D32IngredientMixin",
+    "D32LootDataManagerMixin",
+    "D32RecipeManagerMixin",
+    "D32RegistryDataLoaderMixin",
+    "D32ResourceMixin",
+    "D32ServerAdvancementManagerMixin",
+    "D32ShapedRecipeMixin",
     "LootDataTypeMixin",
     "LootTableMixin"
   ],
   "client": [
     "BuiltInRegistriesAccessor",
+    "D32BlockModelMixin",
     "MinecraftMixin",
     "ScreenEffectRendererMixin",
     "WindowMixin"

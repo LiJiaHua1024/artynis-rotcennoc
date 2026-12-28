@@ -59,7 +59,7 @@ jobs:
             xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
             libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
 
-      - name: Run Python unit tests and D32 pre-fix repro (expecting failure before D32 fix)
+      - name: Run Python unit tests and D32 post-fix parity + revert verification
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
@@ -69,7 +69,7 @@ jobs:
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
           xvfb-run -a -s "-screen 0 1280x720x24" \
-            uv run --project tools python tools/verify_task11_d32.py --expect-fail --out .cache/analysis/task11_d32_repro.json
+            uv run --project tools python tools/verify_task11_d32.py --verify-reverts --out .cache/analysis/task11_d32_repro.json
 
       - name: Upload Task 11 D32 report and logs
         if: always()

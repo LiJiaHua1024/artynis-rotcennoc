@@ -14,11 +14,14 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.level.storage.LevelStorageSource;
+import net.minecraft.world.level.storage.loot.LootDataManager;
 import net.minecraft.world.level.storage.loot.LootDataType;
 import org.apache.commons.lang3.Validate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -45,6 +48,8 @@ public final class ArtynisForgeBootstrap {
     private static volatile Field namespacedWrapperLockedField;
     private static volatile Method readAdditionalLevelSaveDataMethod;
     private static volatile Method lootDataTypeDeserializeMethod;
+    private static volatile MethodHandle lootDataManagerVanillaBodyHandle;
+    private static final ThreadLocal<ResourceManager> CURRENT_LOOT_RESOURCE_MANAGER = new ThreadLocal<>();
 
     private static final String[] FORGE_DEFERRED_REGISTRY_FIELDS = {
             "DEFERRED_ENTITY_DATA_SERIALIZERS",
@@ -517,6 +522,50 @@ public final class ArtynisForgeBootstrap {
     }
 
     /**
+     * Binds the active {@link ResourceManager} for the current async loot-table worker thread so
+     * vanilla {@code LootDataManager#method_51189} (which runs Fabric API's
+     * {@code fabric:load_conditions} check in {@code method_51195}) forwards the real
+     * {@link ResourceManager} to Forge's 3-arg {@code LootDataType#deserialize}.
+     */
+    public static void runWithLootResourceManager(ResourceManager resourceManager, Runnable action) {
+        ResourceManager prev = CURRENT_LOOT_RESOURCE_MANAGER.get();
+        CURRENT_LOOT_RESOURCE_MANAGER.set(resourceManager);
+        try {
+            action.run();
+        } finally {
+            if (prev != null) {
+                CURRENT_LOOT_RESOURCE_MANAGER.set(prev);
+            } else {
+                CURRENT_LOOT_RESOURCE_MANAGER.remove();
+            }
+        }
+    }
+
+    /**
+     * Invokes vanilla {@code LootDataManager#method_51189(ResourceManager, LootDataType, Map)}
+     * (the lambda body targeted by Fabric API's {@code fabric-resource-conditions-api-v1}
+     * {@code LootManagerMixin}) via a cached {@link MethodHandle}.
+     */
+    public static void invokeLootDataManagerVanillaBody(
+            ResourceManager resourceManager, LootDataType<?> type, Map<?, ?> map
+    ) {
+        try {
+            MethodHandle mh = lootDataManagerVanillaBodyHandle;
+            if (mh == null) {
+                Method m = LootDataManager.class.getDeclaredMethod(
+                        "method_51189", ResourceManager.class, LootDataType.class, Map.class
+                );
+                m.setAccessible(true);
+                mh = MethodHandles.lookup().unreflect(m);
+                lootDataManagerVanillaBodyHandle = mh;
+            }
+            mh.invoke(resourceManager, type, map);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    /**
      * Backward-compatible vanilla 2-arg LootDataType.deserialize(ResourceLocation, JsonElement) bridge
      * delegating to Forge's 3-arg deserialize(ResourceLocation, JsonElement, ResourceManager).
      */
@@ -529,7 +578,7 @@ public final class ArtynisForgeBootstrap {
                 m = LootDataType.class.getMethod("deserialize", ResourceLocation.class, JsonElement.class, ResourceManager.class);
                 lootDataTypeDeserializeMethod = m;
             }
-            return (Optional<?>) m.invoke(lootDataType, id, json, null);
+            return (Optional<?>) m.invoke(lootDataType, id, json, CURRENT_LOOT_RESOURCE_MANAGER.get());
         } catch (InvocationTargetException ite) {
             throw unwrap(ite.getCause());
         } catch (Throwable t) {
