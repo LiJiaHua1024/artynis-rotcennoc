@@ -117,12 +117,12 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Run Group 4 (Remaining 12 conflicts) Tests (Forge D11 reverts + Fabric strips)
+      - name: Run All 28 Conflicts Implementation Verification (Groups 1-4 Forge parity + Fabric parity)
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           uv run --project tools python tools/verify_task11_conflicts.py \
-            --group g4 --phase tests \
-            --out .cache/analysis/task11_conflicts_g4_tests.json
+            --group all --phase impl \
+            --out .cache/analysis/task11_conflicts_all_impl.json
 
       - name: Upload Task 11 conflicts report and logs
         if: always()
