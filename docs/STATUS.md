@@ -14,7 +14,7 @@
 | 任务 | 分支 | 文件夹 | 状态 |
 |---|---|---|---|
 | `tasks/10-auto-adapt.md`（D24） | `task/10` | `E:\artynis-10` | 未开始 |
-| `tasks/11-data-conflicts.md`（D32、28 个冲突方法） | `task/11` | `E:\artynis-11` | 未开始 |
+| `tasks/11-data-conflicts.md`（D32、28 个冲突方法） | `task/11` | `E:\artynis-11` | 待审阅（报告：`reports/11-data-conflicts.md`） |
 
 两个可以同时做。
 
