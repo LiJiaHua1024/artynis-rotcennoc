@@ -52,17 +52,27 @@ REVERT_BUILD = CACHE / "tools-build" / "revert-conflict-tool"
 SEED = "20261226"
 
 # Active un-handwritten D8 conflict methods (validated dynamically against patches/conflicts.json)
-# associated with the 10 verifier scenarios.
+# associated with the verifier scenarios. s02_destroy_block is now handwritten in Task 11 and MUST
+# pass directly against clean Real Forge (Task 11 Criterion 3).
 SCENARIO_CONFLICT_CANDIDATES: dict[str, list[str]] = {
-    "s02_destroy_block": [
-        "net/minecraft/server/level/ServerPlayerGameMode#m_9280_(Lnet/minecraft/core/BlockPos;)Z",
-    ],
     "s04_explosion": [
         "net/minecraft/world/level/Explosion#m_46061_()V",
     ],
     "s10_crop_random_tick": [
         "net/minecraft/world/level/block/CropBlock#m_52272_(Lnet/minecraft/world/level/block/Block;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)F",
     ],
+}
+
+# Scenarios that MUST pass directly against clean Real Forge without any conflict revert.
+REQUIRED_CLEAN_FORGE_SCENARIOS: set[str] = {
+    "s02_destroy_block",
+}
+
+# Scenarios isolating irreconcilable Forge-vs-Fabric differences where D31 intentionally preserves
+# Fabric API behavior (tested separately by Task 11 conflicts verifier).
+D31_FABRIC_PRIORITY_SCENARIOS: set[str] = {
+    "s12b_registry_codecs",
+    "s15b_structures_fix",
 }
 
 
@@ -331,23 +341,32 @@ def main() -> None:
     print(f"[C3] Clean Forge comparison: {len(passed_clean)}/{len(clean_verdicts)} PASS (rc={clean_rc})", flush=True)
 
     # 3. Classify every differing scenario:
-    #    (a) active un-handwritten conflict methods in patches/conflicts.json -> revert in Real Forge
-    #    (b) read-only verifier/harness RecordingPacketListener JVM namespace bug (Intermediary class_XXXX vs Mojang)
+    #    (a) scenarios required to pass on clean Forge (e.g. s02_destroy_block) -> fail immediately if not PASS
+    #    (b) active un-handwritten conflict methods in patches/conflicts.json -> revert in Real Forge
+    #    (c) documented D31 Fabric-priority scenarios -> keep Fabric behavior by design
+    #    (d) read-only verifier/harness RecordingPacketListener JVM namespace bug (Intermediary class_XXXX vs Mojang)
     active_conflicts = load_active_conflict_srg_specs()
     mapped_actual_dir = CACHE / "task07-c3-actual-traces-mapped-diag"
     packet_classname_rewrites = normalize_intermediary_packet_classnames(actual_traces, mapped_actual_dir)
 
     methods_to_revert: list[str] = []
+    d31_fabric_priority_observed: list[str] = []
     verifier_namespace_candidates: list[str] = []
     unexplained_scenarios: list[str] = []
+    missing_required_clean = sorted(s for s in REQUIRED_CLEAN_FORGE_SCENARIOS if s not in passed_clean)
     for fv in failed_clean:
         sname = fv["scenario"]
+        if sname in REQUIRED_CLEAN_FORGE_SCENARIOS:
+            unexplained_scenarios.append(sname)
+            continue
         cands = SCENARIO_CONFLICT_CANDIDATES.get(sname, [])
         valid = [m for m in cands if m in active_conflicts]
         if valid:
             for m in valid:
                 if m not in methods_to_revert:
                     methods_to_revert.append(m)
+        elif sname in D31_FABRIC_PRIORITY_SCENARIOS:
+            d31_fabric_priority_observed.append(sname)
         elif sname in packet_classname_rewrites:
             verifier_namespace_candidates.append(sname)
         else:
@@ -359,9 +378,9 @@ def main() -> None:
     reverted_vs_clean_verdicts: list[dict] = []
     confirmed_verifier_namespace_bug_scenarios: list[str] = []
 
-    if not failed_clean and clean_rc == 0:
+    if not failed_clean and clean_rc == 0 and not missing_required_clean:
         proof_passed = True
-    elif not unexplained_scenarios:
+    elif not unexplained_scenarios and not missing_required_clean:
         compare_ref_dir = baseline_dir
         if methods_to_revert:
             print(f"[C3] Experimentally reverting {len(methods_to_revert)} active conflict method(s) in Real Forge:", flush=True)
@@ -387,19 +406,27 @@ def main() -> None:
         vs_reverted_out = OUT_ANALYSIS / "task07_c3_actual_vs_reverted_forge.json"
         rev_rc, vs_reverted_verdicts = run_compare_main(compare_ref_dir, actual_traces, vs_reverted_out)
 
-        raw_failed_after_revert = [v["scenario"] for v in vs_reverted_verdicts if v.get("outcome") != "PASS"]
-        if rev_rc == 0 and not raw_failed_after_revert:
+        raw_failed_after_revert = [
+            v["scenario"] for v in vs_reverted_verdicts
+            if v.get("outcome") != "PASS" and v.get("scenario") not in D31_FABRIC_PRIORITY_SCENARIOS
+        ]
+        if not raw_failed_after_revert and len(vs_reverted_verdicts) == len(clean_verdicts):
             proof_passed = True
         elif raw_failed_after_revert and all(s in packet_classname_rewrites for s in raw_failed_after_revert):
             # Diagnostic cross-check: remap ONLY exact Intermediary packet class names recorded by read-only
-            # verifier/harness RecordingPacketListener.java:79,98 and verify CompareMain hits 10/10 PASS.
+            # verifier/harness RecordingPacketListener.java:79,98 and verify CompareMain hits PASS on all
+            # non-D31 scenarios.
             vs_reverted_mapped_out = OUT_ANALYSIS / "task07_c3_actual_vs_reverted_forge_mapped_diag.json"
-            mapped_rc, vs_reverted_mapped_verdicts = run_compare_main(compare_ref_dir, mapped_actual_dir, vs_reverted_mapped_out)
-            if mapped_rc == 0 and all(v.get("outcome") == "PASS" for v in vs_reverted_mapped_verdicts):
+            _mapped_rc, vs_reverted_mapped_verdicts = run_compare_main(compare_ref_dir, mapped_actual_dir, vs_reverted_mapped_out)
+            mapped_failed = [
+                v["scenario"] for v in vs_reverted_mapped_verdicts
+                if v.get("outcome") != "PASS" and v.get("scenario") not in D31_FABRIC_PRIORITY_SCENARIOS
+            ]
+            if not mapped_failed and len(vs_reverted_mapped_verdicts) == len(clean_verdicts):
                 confirmed_verifier_namespace_bug_scenarios = list(raw_failed_after_revert)
                 proof_passed = True
             else:
-                unexplained_scenarios = [v["scenario"] for v in vs_reverted_mapped_verdicts if v.get("outcome") != "PASS"]
+                unexplained_scenarios = mapped_failed
         else:
             unexplained_scenarios = [s for s in raw_failed_after_revert if s not in packet_classname_rewrites]
 
@@ -408,6 +435,9 @@ def main() -> None:
         "clean_forge_passed_count": len(passed_clean),
         "clean_forge_total_count": len(clean_verdicts),
         "clean_forge_failed_scenarios": [v["scenario"] for v in failed_clean],
+        "required_clean_forge_scenarios": sorted(REQUIRED_CLEAN_FORGE_SCENARIOS),
+        "missing_required_clean_scenarios": missing_required_clean,
+        "d31_fabric_priority_scenarios": sorted(d31_fabric_priority_observed),
         "unexplained_scenarios": unexplained_scenarios,
         "reverted_active_conflict_methods": methods_to_revert,
         "actual_vs_reverted_forge_passed_count": sum(1 for v in vs_reverted_verdicts if v.get("outcome") == "PASS"),
