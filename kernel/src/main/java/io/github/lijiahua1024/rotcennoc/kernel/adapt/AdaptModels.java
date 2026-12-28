@@ -202,6 +202,13 @@ public final class AdaptModels {
 
         public void addAdapted(AdaptedRecord rec) { adapted.add(rec); }
 
+        public void removeAdaptedForMixin(String mixinClassDot) {
+            if (mixinClassDot == null) return;
+            synchronized (adapted) {
+                adapted.removeIf(a -> mixinClassDot.equals(a.mixinClass()));
+            }
+        }
+
         public void addFallback(FallbackRecord rec) {
             String k = rec.layer() + "|" + rec.modId() + "|" + rec.mixinClass() + "|" + rec.methodKey();
             if (seenFallbackKeys.add(k)) {
@@ -539,6 +546,38 @@ public final class AdaptModels {
             end = tm.get(pick);
         }
         return new int[]{start, end};
+    }
+
+    /**
+     * Context-aware @At matching: for {@code @ModifyVariable} with {@code LOAD}/{@code STORE} and no
+     * explicit opcode, Sponge Mixin filters strictly by the load/store opcode matching the handler's
+     * target variable type (e.g. FLOAD for float, DLOAD for double, ALOAD for reference).
+     */
+    public static List<Integer> findAtMatches(
+            MethodNode mn,
+            AtSpec at,
+            int startIdx,
+            int endIdx,
+            String annType,
+            MethodNode handlerMn
+    ) {
+        if (at != null && at.opcode < 0 && "@ModifyVariable".equals(annType) && handlerMn != null
+                && ("LOAD".equals(at.value) || "STORE".equals(at.value))) {
+            Type targetType = Type.getReturnType(handlerMn.desc);
+            if (targetType != null && targetType.getSort() != Type.VOID) {
+                int typedOp = targetType.getOpcode("STORE".equals(at.value) ? Opcodes.ISTORE : Opcodes.ILOAD);
+                List<Integer> out = new ArrayList<>();
+                int lo = Math.max(0, startIdx);
+                int hi = Math.min(mn.instructions.size() - 1, endIdx);
+                for (int i = lo; i <= hi; i++) {
+                    if (mn.instructions.get(i).getOpcode() == typedOp) {
+                        out.add(i);
+                    }
+                }
+                return out;
+            }
+        }
+        return findAtMatches(mn, at, startIdx, endIdx);
     }
 
     public static List<Integer> findAtMatches(MethodNode mn, AtSpec at, int startIdx, int endIdx) {

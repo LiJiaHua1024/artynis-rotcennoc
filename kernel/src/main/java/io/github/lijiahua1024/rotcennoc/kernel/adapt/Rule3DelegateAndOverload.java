@@ -26,13 +26,13 @@ public final class Rule3DelegateAndOverload {
     public record DelegateInfo(MethodNode delegateMethod, int[] delegateArgFromVanillaArg) {}
 
     /**
-     * Checks if {@code forgeMn} is a thin wrapper (<= 16 real instructions, no branches) delegating
+     * Checks if {@code forgeMn} is a thin wrapper (<= 24 real instructions, no branches) delegating
      * directly to another method in {@code forgeCn} with matching staticness and return type.
      */
     public static DelegateInfo findThinDelegate(ClassNode forgeCn, MethodNode vanillaMn, MethodNode forgeMn) {
         if (forgeCn == null || forgeMn == null || forgeMn.instructions == null) return null;
         List<AbstractInsnNode> real = AdaptModels.realInsns(forgeMn.instructions);
-        if (real.isEmpty() || real.size() > 18) return null;
+        if (real.isEmpty() || real.size() > 24) return null;
 
         MethodInsnNode call = null;
         for (AbstractInsnNode insn : real) {
@@ -91,7 +91,7 @@ public final class Rule3DelegateAndOverload {
         // 3A: Thin delegate redirect when Forge turned vanillaMn into a thin wrapper calling an overload
         DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
         if (del != null) {
-            boolean needsDelegate = needsDelegateRedirect(vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, refmap, mixinCn.name, remap);
+            boolean needsDelegate = needsDelegateRedirect(vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, handlerMn, refmap, mixinCn.name, remap);
             if (needsDelegate) {
                 return applyDelegateRedirect(mixinCn, handlerMn, injectorAnn, annType, vanillaMn, del, refmap, defaultRemap);
             }
@@ -142,10 +142,15 @@ public final class Rule3DelegateAndOverload {
             MethodNode delegateMn,
             AnnotationNode injectorAnn,
             String annType,
+            MethodNode handlerMn,
             AdaptModels.Refmap refmap,
             String mixinInternal,
             boolean remap
     ) {
+        int fReal = AdaptModels.realInsns(forgeMn.instructions).size();
+        int dReal = AdaptModels.realInsns(delegateMn.instructions).size();
+        boolean delegateHoldsBody = dReal >= fReal + 4;
+
         Map<String, AdaptModels.SliceSpec> slices = AdaptModels.parseSlices(injectorAnn, refmap, mixinInternal, remap);
         if ("@ModifyConstant".equals(annType)) {
             Object cObj = AdaptModels.getAnnValue(injectorAnn, "constant");
@@ -160,7 +165,7 @@ public final class Rule3DelegateAndOverload {
                 List<Integer> vm = AdaptModels.findConstantMatches(vanillaMn, cs, vr[0], vr[1]);
                 List<Integer> fm = (fr != null && fr[0] >= 0) ? AdaptModels.findConstantMatches(forgeMn, cs, fr[0], fr[1]) : List.of();
                 List<Integer> dm = (dr != null && dr[0] >= 0) ? AdaptModels.findConstantMatches(delegateMn, cs, dr[0], dr[1]) : List.of();
-                if (vm != null && !vm.isEmpty() && (fm == null || fm.isEmpty()) && dm != null && !dm.isEmpty()) {
+                if (vm != null && !vm.isEmpty() && (fm == null || fm.isEmpty()) && ((dm != null && !dm.isEmpty()) || delegateHoldsBody)) {
                     return true;
                 }
             }
@@ -168,6 +173,11 @@ public final class Rule3DelegateAndOverload {
         }
 
         List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(injectorAnn, refmap, mixinInternal, remap);
+        if ("@ModifyReturnValue".equals(annType) && ats.isEmpty()) {
+            AdaptModels.AtSpec retAt = new AdaptModels.AtSpec();
+            retAt.value = "RETURN";
+            ats.add(retAt);
+        }
         for (AdaptModels.AtSpec at : ats) {
             if ("HEAD".equals(at.value) || "TAIL".equals(at.value)) continue;
             AdaptModels.SliceSpec sp = slices.get(at.sliceId);
@@ -175,12 +185,12 @@ public final class Rule3DelegateAndOverload {
             int[] fr = AdaptModels.resolveSliceRange(forgeMn, sp);
             int[] dr = AdaptModels.resolveSliceRange(delegateMn, sp);
             if (vr == null || vr[0] < 0) continue;
-            List<Integer> vm = AdaptModels.findAtMatches(vanillaMn, at, vr[0], vr[1]);
-            List<Integer> fm = (fr != null && fr[0] >= 0) ? AdaptModels.findAtMatches(forgeMn, at, fr[0], fr[1]) : List.of();
-            List<Integer> dm = (dr != null && dr[0] >= 0) ? AdaptModels.findAtMatches(delegateMn, at, dr[0], dr[1]) : List.of();
+            List<Integer> vm = AdaptModels.findAtMatches(vanillaMn, at, vr[0], vr[1], annType, handlerMn);
+            List<Integer> fm = (fr != null && fr[0] >= 0) ? AdaptModels.findAtMatches(forgeMn, at, fr[0], fr[1], annType, handlerMn) : List.of();
+            List<Integer> dm = (dr != null && dr[0] >= 0) ? AdaptModels.findAtMatches(delegateMn, at, dr[0], dr[1], annType, handlerMn) : List.of();
             if (vm == null || vm.isEmpty()) continue;
             if (fm == null || fm.isEmpty()) {
-                if (dm != null && !dm.isEmpty()) return true;
+                if ((dm != null && !dm.isEmpty()) || delegateHoldsBody) return true;
             } else if ("RETURN".equals(at.value) && vm.size() != fm.size() && dm != null && dm.size() == vm.size()) {
                 return true;
             }

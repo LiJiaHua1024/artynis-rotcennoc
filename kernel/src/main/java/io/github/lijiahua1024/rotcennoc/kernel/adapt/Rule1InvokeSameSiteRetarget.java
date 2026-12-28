@@ -46,64 +46,174 @@ public final class Rule1InvokeSameSiteRetarget {
         StringBuilder detail = new StringBuilder();
         String effHandlerName = handlerMn.name;
         String effHandlerDesc = handlerMn.desc;
+        List<AnnotationNode> expandedAts = null;
 
-        for (AdaptModels.AtSpec at : ats) {
+        for (int atIdx = 0; atIdx < ats.size(); atIdx++) {
+            AdaptModels.AtSpec at = ats.get(atIdx);
             if (!("INVOKE".equals(at.value) || "INVOKE_ASSIGN".equals(at.value) || "FIELD".equals(at.value))) {
+                if (expandedAts != null) expandedAts.add(at.node);
                 continue;
             }
             AdaptModels.SliceSpec sp = slices.get(at.sliceId);
             int[] vr = AdaptModels.resolveSliceRange(aligner.vanillaMn(), sp);
             int[] fr = AdaptModels.resolveSliceRange(aligner.forgeMn(), sp);
-            if (vr == null || fr == null || vr[0] < 0 || fr[0] < 0) continue;
+            if (vr == null || fr == null || vr[0] < 0 || fr[0] < 0) {
+                if (expandedAts != null) expandedAts.add(at.node);
+                continue;
+            }
 
             List<Integer> vm = AdaptModels.findAtMatches(aligner.vanillaMn(), at, vr[0], vr[1]);
             List<Integer> fm = AdaptModels.findAtMatches(aligner.forgeMn(), at, fr[0], fr[1]);
-            if (vm == null || fm == null || vm.isEmpty() || !fm.isEmpty()) continue;
+            if (vm == null || fm == null || vm.isEmpty()) {
+                if (expandedAts != null) expandedAts.add(at.node);
+                continue;
+            }
 
-            // Pick the vanilla occurrence(s) to replace
+            // Determine whether the targeted vanilla occurrence(s) disappeared completely OR partially
+            boolean fullDisappeared = fm.isEmpty();
+            boolean partialDisappeared = false;
+            if (!fullDisappeared && fm.size() < vm.size() && at.ordinal >= 0 && at.ordinal < vm.size()) {
+                int[] mapped = aligner.alignOccurrences(vm, fm, false);
+                if (mapped[at.ordinal] < 0) {
+                    partialDisappeared = true;
+                }
+            }
+            if (!fullDisappeared && !partialDisappeared) {
+                if (expandedAts != null) expandedAts.add(at.node);
+                continue;
+            }
+
+            // Handle multi-occurrence un-indexed @At (e.g. 2 vanished calls in vanilla, no ordinal):
+            // Map EVERY vanilla occurrence so we never silently drop sites (2->1 bug!).
+            if (fullDisappeared && at.ordinal < 0 && vm.size() > 1) {
+                List<BytecodeAligner.ReplacementCandidate> cands = new ArrayList<>();
+                for (int vSite : vm) {
+                    BytecodeAligner.ReplacementCandidate c = aligner.findReplacementInHunk(vSite, fr[0], fr[1]);
+                    if (c == null) return null;
+                    if ("INVOKE_ASSIGN".equals(at.value) && !hasImmediateStoreAfter(aligner.forgeMn(), c.fRawIdx())) {
+                        return null;
+                    }
+                    cands.add(c);
+                }
+                String firstTarget = formatTarget(cands.get(0).insn());
+                boolean allSameTarget = true;
+                for (BytecodeAligner.ReplacementCandidate c : cands) {
+                    if (!firstTarget.equals(formatTarget(c.insn()))) {
+                        allSameTarget = false;
+                        break;
+                    }
+                }
+                if (allSameTarget && cands.get(0).totalInSlice() == vm.size()) {
+                    // All N vanilla occurrences mapped 1:1 to all N Forge occurrences of the same target!
+                    int vIdx0 = vm.get(0);
+                    AbstractInsnNode vInsn = aligner.vanillaMn().instructions.get(vIdx0);
+                    AbstractInsnNode fInsn = cands.get(0).insn();
+                    if ("@Inject".equals(annType) || "@ModifyExpressionValue".equals(annType) || "@ModifyVariable".equals(annType)) {
+                        rewriteAtNode(at.node, at.value, fInsn, -1);
+                        anyRetargeted = true;
+                        appendDetail(detail, at.target, formatTarget(fInsn), -1, false);
+                        if (expandedAts != null) expandedAts.add(at.node);
+                        continue;
+                    } else if ("@WrapOperation".equals(annType) || "@Redirect".equals(annType)
+                            || "@WrapWithCondition".equals(annType) || "@ModifyReceiver".equals(annType)) {
+                        if (ats.size() != 1) return null;
+                        MethodNode adapted = adaptSignatureBearingInjector(
+                                mixinCn, handlerMn, injectorAnn, annType, at, vIdx0, vInsn, fInsn, -1, aligner
+                        );
+                        if (adapted == null) return null;
+                        effHandlerName = adapted.name;
+                        effHandlerDesc = adapted.desc;
+                        anyRetargeted = true;
+                        appendDetail(detail, at.target, formatTarget(fInsn), -1, adapted != handlerMn);
+                        continue;
+                    }
+                } else if ("@Inject".equals(annType)) {
+                    // Expand into explicit @At per mapped Forge site
+                    if (expandedAts == null) {
+                        expandedAts = new ArrayList<>();
+                        for (int p = 0; p < atIdx; p++) expandedAts.add(ats.get(p).node);
+                    }
+                    for (BytecodeAligner.ReplacementCandidate c : cands) {
+                        AnnotationNode cloned = AdaptModels.cloneAnnotation(at.node);
+                        rewriteAtNode(cloned, at.value, c.insn(), c.totalInSlice() > 1 ? c.ordinalInSlice() : -1);
+                        expandedAts.add(cloned);
+                    }
+                    anyRetargeted = true;
+                    appendDetail(detail, at.target, firstTarget + "(x" + cands.size() + ")", -1, false);
+                    continue;
+                }
+                return null;
+            }
+
+            // Pick the single vanilla occurrence to replace
             int vIdx = (at.ordinal >= 0 && at.ordinal < vm.size()) ? vm.get(at.ordinal) : vm.get(0);
             BytecodeAligner.ReplacementCandidate cand = aligner.findReplacementInHunk(vIdx, fr[0], fr[1]);
             if (cand == null) return null;
+            if ("INVOKE_ASSIGN".equals(at.value) && !hasImmediateStoreAfter(aligner.forgeMn(), cand.fRawIdx())) {
+                return null;
+            }
 
             AbstractInsnNode vInsn = aligner.vanillaMn().instructions.get(vIdx);
             AbstractInsnNode fInsn = cand.insn();
+            // Omit ordinal when the Forge replacement is unique in the slice and original @At had no ordinal
+            int targetOrdinal = (at.ordinal < 0 && cand.totalInSlice() == 1) ? -1 : cand.ordinalInSlice();
 
             // Determine whether direct annotation rewrite or bridge adaptation is needed
             if ("@Inject".equals(annType) || "@ModifyExpressionValue".equals(annType) || "@ModifyVariable".equals(annType)) {
-                rewriteAtNode(at.node, at.value, fInsn, cand.ordinalInSlice());
+                rewriteAtNode(at.node, at.value, fInsn, targetOrdinal);
                 anyRetargeted = true;
-                appendDetail(detail, at.target, formatTarget(fInsn), cand.ordinalInSlice(), false);
+                appendDetail(detail, at.target, formatTarget(fInsn), targetOrdinal, false);
+                if (expandedAts != null) expandedAts.add(at.node);
             } else if ("@ModifyArg".equals(annType)) {
-                if (!adaptModifyArg(handlerMn, injectorAnn, at, vInsn, fInsn, cand.ordinalInSlice(), aligner)) {
+                if (!adaptModifyArg(handlerMn, injectorAnn, at, vInsn, fInsn, targetOrdinal, aligner)) {
                     return null;
                 }
                 anyRetargeted = true;
-                appendDetail(detail, at.target, formatTarget(fInsn), cand.ordinalInSlice(), false);
+                appendDetail(detail, at.target, formatTarget(fInsn), targetOrdinal, false);
+                if (expandedAts != null) expandedAts.add(at.node);
             } else if ("@ModifyArgs".equals(annType)) {
-                if (!adaptModifyArgs(handlerMn, at, vInsn, fInsn, cand.ordinalInSlice())) {
+                if (!adaptModifyArgs(handlerMn, at, vInsn, fInsn, targetOrdinal)) {
                     return null;
                 }
                 anyRetargeted = true;
-                appendDetail(detail, at.target, formatTarget(fInsn), cand.ordinalInSlice(), false);
+                appendDetail(detail, at.target, formatTarget(fInsn), targetOrdinal, false);
+                if (expandedAts != null) expandedAts.add(at.node);
             } else if ("@WrapOperation".equals(annType) || "@Redirect".equals(annType)
                     || "@WrapWithCondition".equals(annType) || "@ModifyReceiver".equals(annType)) {
                 // Only bridge single-@At signature-bearing injectors cleanly
                 if (ats.size() != 1) return null;
                 MethodNode adapted = adaptSignatureBearingInjector(
-                        mixinCn, handlerMn, injectorAnn, annType, at, vIdx, vInsn, fInsn, cand.ordinalInSlice(), aligner
+                        mixinCn, handlerMn, injectorAnn, annType, at, vIdx, vInsn, fInsn, targetOrdinal, aligner
                 );
                 if (adapted == null) return null;
                 effHandlerName = adapted.name;
                 effHandlerDesc = adapted.desc;
                 anyRetargeted = true;
-                appendDetail(detail, at.target, formatTarget(fInsn), cand.ordinalInSlice(), adapted != handlerMn);
+                appendDetail(detail, at.target, formatTarget(fInsn), targetOrdinal, adapted != handlerMn);
             } else {
                 return null;
             }
         }
 
         if (!anyRetargeted) return null;
+        if (expandedAts != null) {
+            AdaptModels.setAnnValue(injectorAnn, "at", expandedAts);
+        }
         return new AdaptModels.RuleOutcome(RULE_ID, detail.toString(), effHandlerName, effHandlerDesc);
+    }
+
+    private static boolean hasImmediateStoreAfter(MethodNode mn, int rawIdx) {
+        int realSteps = 0;
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+            int op = mn.instructions.get(i).getOpcode();
+            if (op < 0) continue;
+            realSteps++;
+            if (op >= Opcodes.ISTORE && op <= Opcodes.ASTORE) return true;
+            if (op == Opcodes.RETURN || (op >= Opcodes.IRETURN && op <= Opcodes.ARETURN) || op == Opcodes.ATHROW) {
+                return false;
+            }
+        }
+        return false;
     }
 
     private static void rewriteAtNode(AnnotationNode atNode, String origAtValue, AbstractInsnNode fInsn, int fOrdinal) {
@@ -117,7 +227,11 @@ public final class Rule1InvokeSameSiteRetarget {
             AdaptModels.setAnnValue(atNode, "target", AdaptModels.formatFieldTarget(ff));
             AdaptModels.setAnnValue(atNode, "opcode", ff.getOpcode());
         }
-        AdaptModels.setAnnValue(atNode, "ordinal", fOrdinal);
+        if (fOrdinal >= 0) {
+            AdaptModels.setAnnValue(atNode, "ordinal", fOrdinal);
+        } else {
+            AdaptModels.removeAnnValue(atNode, "ordinal");
+        }
         AdaptModels.setAnnValue(atNode, "remap", Boolean.FALSE);
     }
 
@@ -322,7 +436,18 @@ public final class Rule1InvokeSameSiteRetarget {
             bridgeArgs.add(hArgs[i]);
         }
 
-        Type bridgeRet = Type.getReturnType(handlerMn.desc);
+        Type handlerRet = Type.getReturnType(handlerMn.desc);
+        Type bridgeRet = handlerRet;
+        boolean needReturnCast = false;
+        if ((isWrapOp || "@Redirect".equals(annType)) && !handlerRet.equals(fRet)) {
+            if ((fRet.getSort() == Type.OBJECT || fRet.getSort() == Type.ARRAY)
+                    && aligner.isCompatibleType(fRet.getDescriptor(), handlerRet.getDescriptor())) {
+                bridgeRet = fRet;
+                needReturnCast = true;
+            } else {
+                return null;
+            }
+        }
         String bridgeDesc = Type.getMethodDescriptor(bridgeRet, bridgeArgs.toArray(new Type[0]));
 
         // Rewrite @At on the injector annotation BEFORE transferring it onto the bridge
@@ -429,6 +554,9 @@ public final class Rule1InvokeSameSiteRetarget {
         }
 
         BridgeEmitter.emitCallHelper(insns, mixinCn, handlerMn);
+        if (needReturnCast) {
+            insns.add(new TypeInsnNode(Opcodes.CHECKCAST, bridgeRet.getInternalName()));
+        }
         BridgeEmitter.emitReturn(insns, bridgeRet);
 
         mixinCn.methods.add(bridge);

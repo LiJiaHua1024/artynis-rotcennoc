@@ -16,6 +16,7 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import java.lang.reflect.Field;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -51,6 +52,7 @@ public final class VanillaFallbackManager {
     private final Set<String> revertedMethods = ConcurrentHashMap.newKeySet();
     private final Set<String> revertedFields = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> reactiveClassRetries = new ConcurrentHashMap<>();
+    private volatile Consumer<Set<String>> onMethodsRevertedListener;
 
     public VanillaFallbackManager(
             Map<String, byte[]> vanillaBytesByInter,
@@ -82,6 +84,25 @@ public final class VanillaFallbackManager {
 
     public AdaptModels.AdaptReport report() {
         return report;
+    }
+
+    public boolean isMethodReverted(String methodKey) {
+        return methodKey != null && revertedMethods.contains(methodKey);
+    }
+
+    public Set<String> revertedMethods() {
+        return Collections.unmodifiableSet(revertedMethods);
+    }
+
+    public void setOnMethodsRevertedListener(Consumer<Set<String>> listener) {
+        this.onMethodsRevertedListener = listener;
+    }
+
+    private void notifyReverted(Collection<String> keys) {
+        Consumer<Set<String>> l = this.onMethodsRevertedListener;
+        if (l != null && keys != null && !keys.isEmpty()) {
+            l.accept(Set.copyOf(keys));
+        }
     }
 
     /**
@@ -151,6 +172,7 @@ public final class VanillaFallbackManager {
 
         String methodMoj = formatMojangMethod(targetInter, methodSig, cp, mapper);
         logAndRecordFallback(layer, modId, mixinClass, methodKey, methodMoj, reason, revertedList, missingFeatures);
+        notifyReverted(revertedList);
         return currentBytes;
     }
 
@@ -250,6 +272,7 @@ public final class VanillaFallbackManager {
                 mojClass + "#" + fieldName,
                 reason, revertedList, new ArrayList<>(missingFeatures)
         );
+        notifyReverted(revertedList);
         return currentBytes;
     }
 
@@ -298,10 +321,9 @@ public final class VanillaFallbackManager {
             }
         }
 
-        // 2. Try to identify the exact failing target method from the exception message
+        // 2. Try to identify the exact failing target method from the exception message or Mixin bytecode
         String methodSig = extractTargetMethodSig(targetInter, msg);
         if (methodSig == null) {
-            // Fall back to ArtynisMixinErrorHandler's classifier hint
             ArtynisMixinErrorHandler.FailureClassification fc =
                     ArtynisMixinErrorHandler.classifyFailure(targetDot, msg, Collections.emptySet());
             if (fc != null && fc.targetMethodHint() != null && fc.targetMethodHint().contains("#")) {
@@ -310,6 +332,29 @@ public final class VanillaFallbackManager {
                 String hintMeth = hint.substring(hint.indexOf('#') + 1);
                 if (targetInter.equals(hintOwner) && hintMeth.contains("(")) {
                     methodSig = hintMeth;
+                }
+            }
+        }
+        if (methodSig == null && cl != null) {
+            String inspectedHint = ArtynisMixinErrorHandler.resolveTargetMethodFromError(targetDot, msg, cl);
+            if (inspectedHint != null && inspectedHint.contains("#")) {
+                String hintOwner = inspectedHint.substring(0, inspectedHint.indexOf('#'));
+                String hintMeth = inspectedHint.substring(inspectedHint.indexOf('#') + 1);
+                if (targetInter.equals(hintOwner)) {
+                    if (hintMeth.contains("(")) {
+                        methodSig = hintMeth;
+                    } else {
+                        // Resolve unique method by name on vanilla target class
+                        byte[] vb = vanillaBytesByInter.get(targetInter);
+                        if (vb != null) {
+                            ClassNode vcn = new ClassNode();
+                            new ClassReader(vb).accept(vcn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                            List<MethodNode> matches = AdaptModels.resolveTargetMethods(vcn, hintMeth, null);
+                            if (matches.size() == 1) {
+                                methodSig = matches.get(0).name + matches.get(0).desc;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -386,6 +431,7 @@ public final class VanillaFallbackManager {
                 mojClass + "#*",
                 reason, revertedList, new ArrayList<>(missingFeatures)
         );
+        notifyReverted(revertedList);
         return updatedBytes;
     }
 

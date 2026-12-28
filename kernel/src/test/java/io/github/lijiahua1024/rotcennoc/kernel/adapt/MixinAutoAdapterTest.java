@@ -123,7 +123,7 @@ final class MixinAutoAdapterTest {
         AnnotationNode resAnn = AdaptModels.findAnnotation(resH.visibleAnnotations, resH.invisibleAnnotations, AdaptModels.ME_MODIFY_EXPR_DESC);
         List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(resAnn, AdaptModels.Refmap.empty(), resCn.name, false);
         assertEquals("Lnet/minecraft/class_1799;canPerformAction(Lnet/minecraftforge/common/ToolAction;)Z", ats.get(0).target);
-        assertEquals(0, ats.get(0).ordinal);
+        assertEquals(-1, ats.get(0).ordinal);
         assertEquals(Boolean.FALSE, AdaptModels.getAnnValue(ats.get(0).node, "remap"));
     }
 
@@ -365,9 +365,10 @@ final class MixinAutoAdapterTest {
         AnnotationNode resAnn = AdaptModels.findAnnotation(bridge.visibleAnnotations, bridge.invisibleAnnotations, AdaptModels.INJECT_DESC);
         String[] locs = (String[]) AdaptModels.getAnnValue(resAnn, "locals");
         assertEquals("NO_CAPTURE", locs[1]);
-        assertNotNull(bridge.visibleParameterAnnotations);
-        assertNotNull(bridge.visibleParameterAnnotations[1]);
-        AnnotationNode localAnn = bridge.visibleParameterAnnotations[1].get(0);
+        assertNull(bridge.visibleParameterAnnotations, "@Local has RetentionPolicy.CLASS and must NOT be in visibleParameterAnnotations");
+        assertNotNull(bridge.invisibleParameterAnnotations);
+        assertNotNull(bridge.invisibleParameterAnnotations[1]);
+        AnnotationNode localAnn = bridge.invisibleParameterAnnotations[1].get(0);
         assertEquals(AdaptModels.ME_LOCAL_DESC, localAnn.desc);
         assertEquals(3, AdaptModels.getAnnValue(localAnn, "index"));
     }
@@ -482,10 +483,11 @@ final class MixinAutoAdapterTest {
         assertEquals("FIELD", ats.get(0).value);
         assertEquals("L" + target + ";MAX_WIDTH:I", ats.get(0).target);
         assertEquals(Opcodes.GETSTATIC, ats.get(0).opcode);
-        // Trailing target method parameter must now carry @Local(index = 0)
-        assertNotNull(resH.visibleParameterAnnotations);
-        assertEquals(AdaptModels.ME_LOCAL_DESC, resH.visibleParameterAnnotations[1].get(0).desc);
-        assertEquals(0, AdaptModels.getAnnValue(resH.visibleParameterAnnotations[1].get(0), "index"));
+        // Trailing target method parameter must now carry @Local(index = 0) in invisibleParameterAnnotations
+        assertNull(resH.visibleParameterAnnotations);
+        assertNotNull(resH.invisibleParameterAnnotations);
+        assertEquals(AdaptModels.ME_LOCAL_DESC, resH.invisibleParameterAnnotations[1].get(0).desc);
+        assertEquals(0, AdaptModels.getAnnValue(resH.invisibleParameterAnnotations[1].get(0), "index"));
     }
 
     // ---- Fallback: Unadaptable conflict reverts ONLY that method and reports missing Forge features ----
@@ -573,5 +575,216 @@ final class MixinAutoAdapterTest {
         String res = bound.call("modifiedStack", "Items.SHEARS");
         assertEquals("modifiedStack:forgeLevel:forgePos", res);
         assertArrayEquals(new Object[]{"modifiedStack", "forgeLevel", "forgePos"}, received.get());
+    }
+
+    // ---- Regression tests for Dev-On v1 Bugs B, C, D, E, F, G ----
+
+    @Test
+    void bugBIntraMixinFallbackCancelsEarlierAdaptationOnSameRevertedMethod() {
+        String target = "net/minecraft/class_1869";
+        String mSig = "method_8145(I)I";
+
+        // Vanilla: uses constant 3 AND System.nanoTime()J
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_8145", "(I)I", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        vmn.instructions.add(new InsnNode(Opcodes.ICONST_3));
+        vmn.instructions.add(new InsnNode(Opcodes.IADD));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/System", "nanoTime", "()J", false));
+        vmn.instructions.add(new InsnNode(Opcodes.POP2));
+        vmn.instructions.add(new InsnNode(Opcodes.IRETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: replaces 3 with MAX_HEIGHT and removes System.nanoTime completely
+        ClassNode fcn = makeClass(target);
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "MAX_HEIGHT", "I", null, 3));
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_8145", "(I)I", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        fmn.instructions.add(new FieldInsnNode(Opcodes.GETSTATIC, target, "MAX_HEIGHT", "I"));
+        fmn.instructions.add(new InsnNode(Opcodes.IADD));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraftforge/common/ForgeHooks", "dummy", "()V", false));
+        fmn.instructions.add(new InsnNode(Opcodes.IRETURN));
+        fcn.methods.add(fmn);
+
+        // Mixin has handler #1 (adaptable by R6) AND handler #2 (unadaptable -> reverts method_8145)
+        ClassNode mcn = makeMixinClass("example/CoordinatedMixin", target);
+        MethodNode h1 = new MethodNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "modMax", "(I)I", null, null);
+        h1.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        h1.instructions.add(new InsnNode(Opcodes.IRETURN));
+        AnnotationNode cAnn = new AnnotationNode(Opcodes.ASM9, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        AdaptModels.setAnnValue(cAnn, "intValue", 3);
+        AnnotationNode mc = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_CONSTANT_DESC);
+        AdaptModels.setAnnValue(mc, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mc, "constant", Collections.singletonList(cAnn));
+        h1.visibleAnnotations = new ArrayList<>(List.of(mc));
+        mcn.methods.add(h1);
+
+        MethodNode h2 = new MethodNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "onNano", "(ILorg/spongepowered/asm/mixin/injection/callback/CallbackInfoReturnable;)V", null, null);
+        h2.instructions.add(new InsnNode(Opcodes.RETURN));
+        AnnotationNode inj = new AnnotationNode(Opcodes.ASM9, AdaptModels.INJECT_DESC);
+        AdaptModels.setAnnValue(inj, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(inj, "at", Collections.singletonList(makeAt("INVOKE", "Ljava/lang/System;nanoTime()J", null)));
+        h2.visibleAnnotations = new ArrayList<>(List.of(inj));
+        mcn.methods.add(h2);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNull(out, "Mixin must remain untouched once its target method is reverted to vanilla");
+        assertEquals(0, adapter.report().adapted().size(), "Stale R6 adaptation must be rolled back");
+        assertEquals(1, adapter.report().fallbacks().size());
+    }
+
+    @Test
+    void bugCModifyVariableLoadFiltersByTargetTypeOpcode() {
+        String target = "net/minecraft/class_1309";
+        String mSig = "method_6074(FLjava/lang/Object;)F";
+
+        // Vanilla: 1 ALOAD + 1 FLOAD
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6074", "(FLjava/lang/Object;)F", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        vmn.instructions.add(new InsnNode(Opcodes.POP));
+        vmn.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        vmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: inserts extra ALOADs (count of all loads grows 2->4), but FLOAD count stays 1!
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6074", "(FLjava/lang/Object;)F", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fmn.instructions.add(new InsnNode(Opcodes.POP));
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        fmn.instructions.add(new InsnNode(Opcodes.POP));
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        fmn.instructions.add(new InsnNode(Opcodes.POP));
+        fmn.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        fmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/DamageLoadMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modDmg", "(F)F", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.FRETURN));
+        AnnotationNode mv = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_VARIABLE_DESC);
+        AdaptModels.setAnnValue(mv, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mv, "at", makeAt("LOAD", null, 0));
+        h.visibleAnnotations = new ArrayList<>(List.of(mv));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNull(out, "@ModifyVariable(LOAD) on float must ignore unrelated ALOAD changes and stay untouched");
+        assertEquals(0, adapter.report().adapted().size());
+        assertEquals(0, adapter.report().fallbacks().size());
+    }
+
+    @Test
+    void bugDWrapOperationBridgeNarrowsReturnTypeToSubtypeWithCheckcast() {
+        String target = "net/minecraft/class_881";
+        String mSig = "method_3888(Ljava/util/Map;Ljava/lang/String;)Ljava/lang/String;";
+
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_3888", "(Ljava/util/Map;Ljava/lang/String;)Ljava/lang/String;", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEINTERFACE, "java/util/Map", "get", "(Ljava/lang/Object;)Ljava/lang/Object;", true));
+        vmn.instructions.add(new TypeInsnNode(Opcodes.CHECKCAST, "java/lang/String"));
+        vmn.instructions.add(new InsnNode(Opcodes.ARETURN));
+        vcn.methods.add(vmn);
+
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_3888", "(Ljava/util/Map;Ljava/lang/String;)Ljava/lang/String;", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, target, "getModelWithLocation", "(Ljava/lang/String;)Ljava/lang/String;", false));
+        fmn.instructions.add(new InsnNode(Opcodes.ARETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/BoatModelMixin", target);
+        String origDesc = "(Ljava/util/Map;Ljava/lang/Object;L" + AdaptModels.ME_OPERATION_INTERNAL + ";)Ljava/lang/Object;";
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "wrapGet", origDesc, null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+        h.instructions.add(new InsnNode(Opcodes.ARETURN));
+        AnnotationNode wrap = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_WRAP_OP_DESC);
+        AdaptModels.setAnnValue(wrap, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(wrap, "at", Collections.singletonList(
+                makeAt("INVOKE", "Ljava/util/Map;get(Ljava/lang/Object;)Ljava/lang/Object;", null)
+        ));
+        h.visibleAnnotations = new ArrayList<>(List.of(wrap));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        ClassNode resCn = fromBytes(out);
+        String expectedBridgeDesc = "(L" + target + ";Ljava/lang/String;L" + AdaptModels.ME_OPERATION_INTERNAL + ";)Ljava/lang/String;";
+        MethodNode bridge = AdaptModels.findMethod(resCn, "wrapGet", expectedBridgeDesc);
+        assertNotNull(bridge, "Bridge return type must be narrowed to Forge return subtype java/lang/String");
+        boolean hasCast = false;
+        for (AbstractInsnNode insn : bridge.instructions) {
+            if (insn instanceof TypeInsnNode tin && tin.getOpcode() == Opcodes.CHECKCAST && "java/lang/String".equals(tin.desc)) {
+                hasCast = true;
+            }
+        }
+        assertTrue(hasCast, "Bridge must emit CHECKCAST to narrowed subtype before ARETURN");
+    }
+
+    @Test
+    void rule6SupportsPrefixTargetParamsAndD2FConversionBridge() {
+        String target = "net/minecraft/class_636";
+        String mSig = "method_2904(II)F";
+
+        // Vanilla: return 4.5F;
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_2904", "(II)F", null, null);
+        vmn.instructions.add(new LdcInsnNode(4.5f));
+        vmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: return (float) this.getBlockReach();
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_2904", "(II)F", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "net/minecraft/class_1657", "getBlockReach", "()D", false));
+        fmn.instructions.add(new InsnNode(Opcodes.D2F));
+        fmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        fcn.methods.add(fmn);
+
+        // Mixin: @ModifyConstant(floatValue=4.5f) accepting (float orig, int firstParamOnly)
+        ClassNode mcn = makeMixinClass("example/ReachFloatMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modReach", "(FI)F", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.FRETURN));
+        AnnotationNode cAnn = new AnnotationNode(Opcodes.ASM9, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        AdaptModels.setAnnValue(cAnn, "floatValue", 4.5f);
+        AnnotationNode mc = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_CONSTANT_DESC);
+        AdaptModels.setAnnValue(mc, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mc, "constant", Collections.singletonList(cAnn));
+        h.visibleAnnotations = new ArrayList<>(List.of(mc));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals(Rule6ConstantToExpr.RULE_ID, adapter.report().adapted().get(0).ruleId());
+
+        ClassNode resCn = fromBytes(out);
+        MethodNode bridge = AdaptModels.findMethod(resCn, "modReach", "(DI)D");
+        assertNotNull(bridge, "D2F conversion bridge (DI)D must be generated for float @ModifyConstant on double getter");
+        assertNotNull(bridge.invisibleParameterAnnotations);
+        assertEquals(AdaptModels.ME_LOCAL_DESC, bridge.invisibleParameterAnnotations[1].get(0).desc);
+        assertEquals(1, AdaptModels.getAnnValue(bridge.invisibleParameterAnnotations[1].get(0), "index"));
     }
 }

@@ -360,6 +360,27 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         return mixinShort;
     }
 
+    /**
+     * Resolves an exact Intermediary {@code owner#method(desc)} hint from a Mixin error message by
+     * inspecting the failing Mixin's bytecode and refmap (used by VanillaFallbackManager Layer B
+     * so reactive fallback reverts only the single failing method rather than the entire class).
+     */
+    public static String resolveTargetMethodFromError(String targetClassName, String msg, ClassLoader cl) {
+        if (msg == null || cl == null) return null;
+        Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);
+        if (!cm.find()) return null;
+        String cfgName = cm.group(1);
+        String mixinShort = cm.group(2);
+        IMixinConfig matchedCfg = findMixinConfig(cfgName);
+        String mixinFull = resolveFullMixinClass(matchedCfg, cfgName, mixinShort, cl);
+        if (mixinFull == null || mixinFull.startsWith("<")) return null;
+        FailureClassification fc = classifyFromMixinBytecode(
+                targetClassName, mixinFull, cfgName, msg, cl, Collections.emptySet()
+        );
+        return (fc != null && fc.targetMethodHint() != null && !fc.targetMethodHint().isEmpty())
+                ? fc.targetMethodHint() : null;
+    }
+
     static FailureClassification classifyFromMixinBytecode(
             String targetClassName,
             String mixinFullClass,

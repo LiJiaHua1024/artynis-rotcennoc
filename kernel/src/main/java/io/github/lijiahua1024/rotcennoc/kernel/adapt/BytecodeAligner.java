@@ -27,8 +27,14 @@ public final class BytecodeAligner {
             AbstractInsnNode insn,
             boolean isField,
             int score,
-            int ordinalInSlice
-    ) {}
+            int ordinalInSlice,
+            int totalInSlice,
+            int conversionOpcode
+    ) {
+        public ReplacementCandidate(int fRawIdx, AbstractInsnNode insn, boolean isField, int score, int ordinalInSlice) {
+            this(fRawIdx, insn, isField, score, ordinalInSlice, 1, 0);
+        }
+    }
 
     public enum ArgProducerKind {
         PURE_CONSTANT_OR_GETSTATIC,
@@ -246,7 +252,7 @@ public final class BytecodeAligner {
         if (insn instanceof LdcInsnNode l) return "L:" + l.cst;
         if (insn instanceof IntInsnNode i) return "C:" + i.getOpcode() + ":" + i.operand;
         if (insn instanceof JumpInsnNode j) return "J:" + j.getOpcode();
-        if (insn instanceof VarInsnNode v) return "V:" + v.getOpcode();
+        if (insn instanceof VarInsnNode v) return v.var == 0 ? ("V:" + v.getOpcode() + ":0") : ("V:" + v.getOpcode());
         if (insn instanceof InvokeDynamicInsnNode d) return "IDY:" + d.name + d.desc;
         return "I:" + insn.getOpcode();
     }
@@ -338,8 +344,8 @@ public final class BytecodeAligner {
         int strictLo = Math.max(fSliceLo, h.fRawLo());
         int strictHi = Math.min(fSliceHi, h.fRawHi());
 
-        int expFRealLo = Math.max(0, h.fRealLo() - 10);
-        int expFRealHi = Math.min(Math.max(0, fRealToRaw.size() - 1), h.fRealHi() + 10);
+        int expFRealLo = Math.max(0, h.fRealLo() - 18);
+        int expFRealHi = Math.min(Math.max(0, fRealToRaw.size() - 1), h.fRealHi() + 18);
         int searchLo = fRealToRaw.isEmpty() ? fSliceLo : Math.max(fSliceLo, fRealToRaw.get(expFRealLo));
         int searchHi = fRealToRaw.isEmpty() ? fSliceHi : Math.min(fSliceHi, fRealToRaw.get(expFRealHi));
 
@@ -421,9 +427,14 @@ public final class BytecodeAligner {
                 if (overlap > 0) score += Math.min(24, overlap * 10);
             }
 
-            if (fOwner.startsWith("net/minecraftforge/")) {
+            boolean isForgeMcExtension = !fIsField
+                    && fOwner.startsWith("net/minecraft/")
+                    && !fName.startsWith("method_")
+                    && !fName.startsWith("<");
+            if (fOwner.startsWith("net/minecraftforge/") || isForgeMcExtension) {
                 score += 20;
-            } else if (fOwner.equals(vOwner) || isRelatedOwner(fOwner, vOwner)) {
+            }
+            if (fOwner.equals(vOwner) || isRelatedOwner(fOwner, vOwner)) {
                 score += 18;
             }
 
@@ -441,7 +452,8 @@ public final class BytecodeAligner {
             if (best == null || score > best.score()) {
                 if (best != null) secondBestScore = best.score();
                 int ord = computeOrdinalInSlice(forgeMn, fInsn, fi, fSliceLo, fSliceHi);
-                best = new ReplacementCandidate(fi, fInsn, fIsField, score, ord);
+                int total = countMatchesInSlice(forgeMn, fInsn, fSliceLo, fSliceHi);
+                best = new ReplacementCandidate(fi, fInsn, fIsField, score, ord, total, 0);
             } else if (score > secondBestScore) {
                 secondBestScore = score;
             }
@@ -467,8 +479,8 @@ public final class BytecodeAligner {
         int strictLo = Math.max(fSliceLo, h.fRawLo());
         int strictHi = Math.min(fSliceHi, h.fRawHi());
 
-        int expFRealLo = Math.max(0, h.fRealLo() - 6);
-        int expFRealHi = Math.min(Math.max(0, fRealToRaw.size() - 1), h.fRealHi() + 6);
+        int expFRealLo = Math.max(0, h.fRealLo() - 16);
+        int expFRealHi = Math.min(Math.max(0, fRealToRaw.size() - 1), h.fRealHi() + 16);
         int searchLo = fRealToRaw.isEmpty() ? fSliceLo : Math.max(fSliceLo, fRealToRaw.get(expFRealLo));
         int searchHi = fRealToRaw.isEmpty() ? fSliceHi : Math.min(fSliceHi, fRealToRaw.get(expFRealHi));
 
@@ -480,19 +492,42 @@ public final class BytecodeAligner {
             boolean isField;
             String producedDesc;
             String owner;
+            String fName;
             if (fInsn instanceof FieldInsnNode ff
                     && (ff.getOpcode() == Opcodes.GETSTATIC || ff.getOpcode() == Opcodes.GETFIELD)) {
                 isField = true;
                 producedDesc = ff.desc;
                 owner = ff.owner;
+                fName = ff.name;
             } else if (fInsn instanceof MethodInsnNode fm) {
                 isField = false;
                 producedDesc = Type.getReturnType(fm.desc).getDescriptor();
                 owner = fm.owner;
+                fName = fm.name;
             } else {
                 continue;
             }
-            if (!constDesc.equals(producedDesc)) continue;
+
+            int convOp = 0;
+            int consumerFromIdx = fi;
+            if (!constDesc.equals(producedDesc)) {
+                // Support numeric widening/narrowing right after a Forge getter (e.g. (float) player.getBlockReach() -> D2F)
+                int nextReal = nextRealInsnIdx(forgeMn, fi);
+                if (nextReal >= 0) {
+                    int nop = forgeMn.instructions.get(nextReal).getOpcode();
+                    if ("F".equals(constDesc) && "D".equals(producedDesc) && nop == Opcodes.D2F) {
+                        convOp = Opcodes.D2F;
+                        consumerFromIdx = nextReal;
+                    } else if ("D".equals(constDesc) && "F".equals(producedDesc) && nop == Opcodes.F2D) {
+                        convOp = Opcodes.F2D;
+                        consumerFromIdx = nextReal;
+                    } else {
+                        continue;
+                    }
+                } else {
+                    continue;
+                }
+            }
 
             Integer fReal = fRawToReal.get(fi);
             if (fReal != null && fToVReal[fReal] >= 0) continue;
@@ -500,7 +535,7 @@ public final class BytecodeAligner {
             int score = 50;
             if (fi >= strictLo && fi <= strictHi) score += 18;
 
-            String fConsumer = immediateConsumerSignature(forgeMn, fi);
+            String fConsumer = immediateConsumerSignature(forgeMn, consumerFromIdx);
             if (!vConsumer.isEmpty() && vConsumer.equals(fConsumer)) {
                 score += 32;
             } else if (!vConsumer.isEmpty() && consumerCategoryMatch(vConsumer, fConsumer)) {
@@ -510,17 +545,20 @@ public final class BytecodeAligner {
             if (isField && fInsn.getOpcode() == Opcodes.GETSTATIC) {
                 score += 18;
             }
-            if (owner.startsWith("net/minecraftforge/") || owner.equals(ownerInter)) {
-                score += 15;
+            boolean isForgeMcExt = !isField && owner.startsWith("net/minecraft/")
+                    && !fName.startsWith("method_") && !fName.startsWith("<");
+            if (owner.startsWith("net/minecraftforge/") || owner.equals(ownerInter) || isForgeMcExt) {
+                score += 18;
             }
 
             if (best == null || score > best.score()) {
                 int ord = computeOrdinalInSlice(forgeMn, fInsn, fi, fSliceLo, fSliceHi);
-                best = new ReplacementCandidate(fi, fInsn, isField, score, ord);
+                int total = countMatchesInSlice(forgeMn, fInsn, fSliceLo, fSliceHi);
+                best = new ReplacementCandidate(fi, fInsn, isField, score, ord, total, convOp);
             }
         }
 
-        if (best == null || best.score() < 75) return null;
+        if (best == null || best.score() < 70) return null;
         return best;
     }
 
@@ -596,6 +634,58 @@ public final class BytecodeAligner {
             if (bestFi >= 0 && bestScore >= 15) {
                 result[vi] = bestFi;
                 fUsed[bestFi] = true;
+            }
+        }
+
+        // Pass 3: Monotone pigeonhole completion when Forge inserted exactly one extra RETURN (e.g. 29->30)
+        // and every remaining unmatched vanilla RETURN uniquely pairs with a non-Forge-event unused RETURN.
+        if (isReturn && vn > 0 && fn == vn + 1) {
+            List<Integer> unmatchedV = new ArrayList<>();
+            for (int vi = 0; vi < vn; vi++) if (result[vi] < 0) unmatchedV.add(vi);
+            List<Integer> unusedF = new ArrayList<>();
+            for (int fi = 0; fi < fn; fi++) if (!fUsed[fi]) unusedF.add(fi);
+            if (!unmatchedV.isEmpty() && unmatchedV.size() <= 3 && unusedF.size() == unmatchedV.size() + 1) {
+                // Identify the single Forge-added return (preferring Forge event return or non-matching producer)
+                int dropFIdx = -1;
+                int forgeRetHits = 0;
+                for (int fi : unusedF) {
+                    if (isForgeEventReturn(forgeMn, fMatches.get(fi))) {
+                        dropFIdx = fi;
+                        forgeRetHits++;
+                    }
+                }
+                if (forgeRetHits != 1) {
+                    // Fall back: pick the unusedF that has no matching return producer among unmatchedV, or sits inside a Forge-only hunk
+                    dropFIdx = -1;
+                    int nonLcsHits = 0;
+                    for (int fi : unusedF) {
+                        Integer fReal = fRawToReal.get(fMatches.get(fi));
+                        if (fReal != null && fToVReal[fReal] < 0) {
+                            dropFIdx = fi;
+                            nonLcsHits++;
+                        }
+                    }
+                    if (nonLcsHits != 1) dropFIdx = -1;
+                }
+                if (dropFIdx >= 0) {
+                    List<Integer> remainingF = new ArrayList<>();
+                    for (int fi : unusedF) if (fi != dropFIdx) remainingF.add(fi);
+                    if (remainingF.size() == unmatchedV.size()) {
+                        boolean monotoneOk = true;
+                        for (int k = 0; k < unmatchedV.size(); k++) {
+                            int vi = unmatchedV.get(k);
+                            int fi = remainingF.get(k);
+                            for (int p = vi - 1; p >= 0; p--) if (result[p] >= 0 && result[p] >= fi) monotoneOk = false;
+                            for (int p = vi + 1; p < vn; p++) if (result[p] >= 0 && result[p] <= fi) monotoneOk = false;
+                        }
+                        if (monotoneOk) {
+                            for (int k = 0; k < unmatchedV.size(); k++) {
+                                result[unmatchedV.get(k)] = remainingF.get(k);
+                                fUsed[remainingF.get(k)] = true;
+                            }
+                        }
+                    }
+                }
             }
         }
         return result;
@@ -898,7 +988,7 @@ public final class BytecodeAligner {
         List<Integer> vSlots = matchingSlots(vFrames[vFrameIdx], wantedDesc, firstLocal);
         List<Integer> fSlots = matchingSlots(fFrames[fFrameIdx], wantedDesc, firstLocal);
         if (fSlots.isEmpty()) return -1;
-        if (vSlots.size() == 1 && fSlots.size() == 1) {
+        if (fSlots.size() == 1) {
             return fSlots.get(0);
         }
 
@@ -924,6 +1014,12 @@ public final class BytecodeAligner {
                     Hunk sh = hunkForVanillaRawIdx(vStoreIdx);
                     if (fStoreIdx >= sh.fRawLo() && fStoreIdx <= sh.fRawHi()) {
                         score += 35;
+                    } else {
+                        double vFrac = vanillaMn.instructions.size() > 1 ? (double) vStoreIdx / vanillaMn.instructions.size() : 0.0;
+                        double fFrac = forgeMn.instructions.size() > 1 ? (double) fStoreIdx / forgeMn.instructions.size() : 0.0;
+                        if (Math.abs(vFrac - fFrac) <= 0.12) {
+                            score += 18;
+                        }
                     }
                 }
                 String fStoreRhs = storeProducerSignature(forgeMn, fStoreIdx);
@@ -933,8 +1029,8 @@ public final class BytecodeAligner {
                     score += 25;
                 }
             }
-            if (fSlot == vSlot) score += 8;
-            if (vOrd >= 0 && idx == vOrd) score += 6;
+            if (fSlot == vSlot) score += 12;
+            if (vOrd >= 0 && idx == vOrd) score += 10;
             if (vOrd >= 0 && vSlots.size() > 0 && fSlots.size() > 0) {
                 // Distance from end of list (handles locals inserted earlier in method)
                 int vFromEnd = vSlots.size() - 1 - vOrd;
@@ -971,16 +1067,21 @@ public final class BytecodeAligner {
 
     private static String storeProducerSignature(MethodNode mn, int storeIdx) {
         int steps = 0;
-        for (int i = storeIdx - 1; i >= 0 && steps < 6; i--) {
+        StringBuilder arith = new StringBuilder();
+        for (int i = storeIdx - 1; i >= 0 && steps < 10; i--) {
             AbstractInsnNode insn = mn.instructions.get(i);
-            if (insn.getOpcode() < 0) continue;
+            int op = insn.getOpcode();
+            if (op < 0) continue;
             steps++;
             if (insn instanceof MethodInsnNode m) return "M:" + m.owner + "#" + m.name + m.desc;
             if (insn instanceof FieldInsnNode f) return "F:" + f.owner + "." + f.name + ":" + f.desc;
             if (insn instanceof TypeInsnNode t) return "T:" + t.getOpcode() + ":" + t.desc;
             if (insn instanceof LdcInsnNode l) return "L:" + l.cst;
+            if (op >= Opcodes.IADD && op <= Opcodes.D2F) {
+                if (arith.length() < 24) arith.append(op).append(',');
+            }
         }
-        return "";
+        return arith.length() > 0 ? ("A:" + arith) : "";
     }
 
     private static boolean sharedMemberPrefix(String a, String b) {
@@ -1002,14 +1103,36 @@ public final class BytecodeAligner {
         int ord = 0;
         for (int i = Math.max(0, lo); i < targetRawIdx && i <= hi; i++) {
             AbstractInsnNode cur = mn.instructions.get(i);
-            if (targetInsn instanceof MethodInsnNode tm && cur instanceof MethodInsnNode cm) {
-                if (tm.owner.equals(cm.owner) && tm.name.equals(cm.name) && tm.desc.equals(cm.desc)) ord++;
-            } else if (targetInsn instanceof FieldInsnNode tf && cur instanceof FieldInsnNode cf) {
-                if (tf.getOpcode() == cf.getOpcode() && tf.owner.equals(cf.owner)
-                        && tf.name.equals(cf.name) && tf.desc.equals(cf.desc)) ord++;
-            }
+            if (sameTargetMemberInsn(targetInsn, cur)) ord++;
         }
         return ord;
+    }
+
+    public static int countMatchesInSlice(MethodNode mn, AbstractInsnNode targetInsn, int lo, int hi) {
+        int cnt = 0;
+        int end = Math.min(hi, mn.instructions.size() - 1);
+        for (int i = Math.max(0, lo); i <= end; i++) {
+            if (sameTargetMemberInsn(targetInsn, mn.instructions.get(i))) cnt++;
+        }
+        return cnt;
+    }
+
+    private static boolean sameTargetMemberInsn(AbstractInsnNode a, AbstractInsnNode b) {
+        if (a instanceof MethodInsnNode tm && b instanceof MethodInsnNode cm) {
+            return tm.owner.equals(cm.owner) && tm.name.equals(cm.name) && tm.desc.equals(cm.desc);
+        }
+        if (a instanceof FieldInsnNode tf && b instanceof FieldInsnNode cf) {
+            return tf.getOpcode() == cf.getOpcode() && tf.owner.equals(cf.owner)
+                    && tf.name.equals(cf.name) && tf.desc.equals(cf.desc);
+        }
+        return false;
+    }
+
+    private static int nextRealInsnIdx(MethodNode mn, int rawIdx) {
+        for (int i = rawIdx + 1; i < mn.instructions.size(); i++) {
+            if (mn.instructions.get(i).getOpcode() >= 0) return i;
+        }
+        return -1;
     }
 
     private static String immediateConsumerSignature(MethodNode mn, int rawIdx) {

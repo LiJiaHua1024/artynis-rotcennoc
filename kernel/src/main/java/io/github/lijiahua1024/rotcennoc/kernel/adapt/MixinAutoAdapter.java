@@ -46,6 +46,18 @@ public final class MixinAutoAdapter {
     private final boolean mixinExtrasAvailable;
     private final Set<String> processedConfigs = new HashSet<>();
     private final Set<String> modifiedMixinInternals = new HashSet<>();
+    private final Map<String, MixinMeta> adaptedMixinMeta = new LinkedHashMap<>();
+    private final Map<String, Set<String>> mixinToAdaptedMethodKeys = new LinkedHashMap<>();
+    private boolean inBatchPass = false;
+
+    private record MixinMeta(
+            String modId,
+            String configName,
+            String mixinInternal,
+            byte[] origBytes,
+            boolean existedInPatched,
+            AdaptModels.Refmap refmap
+    ) {}
 
     public MixinAutoAdapter(
             Map<String, byte[]> vanillaBytesByInter,
@@ -65,6 +77,34 @@ public final class MixinAutoAdapter {
         this.fallbackManager = new VanillaFallbackManager(
                 vanillaBytesByInter, patchedClassesByDot, manifest, mapper, byteSource, report
         );
+        this.fallbackManager.setOnMethodsRevertedListener(this::onExternalMethodsReverted);
+    }
+
+    private void onExternalMethodsReverted(Set<String> newlyReverted) {
+        if (inBatchPass || newlyReverted == null || newlyReverted.isEmpty()) return;
+        // Reactive Layer B fallback occurred after batch adaptation: restore any adapted Mixin that
+        // depended on a now-reverted method so it never runs Forge-retargeted @At against vanilla bytes.
+        for (Map.Entry<String, Set<String>> e : new ArrayList<>(mixinToAdaptedMethodKeys.entrySet())) {
+            String mixinDot = e.getKey();
+            boolean overlaps = false;
+            for (String dep : e.getValue()) {
+                if (newlyReverted.contains(dep)) {
+                    overlaps = true;
+                    break;
+                }
+            }
+            if (!overlaps) continue;
+            MixinMeta meta = adaptedMixinMeta.get(mixinDot);
+            if (meta == null) continue;
+            report.removeAdaptedForMixin(mixinDot);
+            mixinToAdaptedMethodKeys.remove(mixinDot);
+            if (meta.existedInPatched()) {
+                patchedClassesByDot.put(mixinDot, meta.origBytes());
+            } else {
+                patchedClassesByDot.remove(mixinDot);
+            }
+            LOGGER.info("[ArtynisAdapt] Rolled back adapted mixin {} after reactive fallback on {}", mixinDot, newlyReverted);
+        }
     }
 
     public VanillaFallbackManager fallbackManager() { return fallbackManager; }
@@ -87,56 +127,66 @@ public final class MixinAutoAdapter {
         int beforeAdapted = report.adapted().size();
         int beforeFallbacks = report.fallbacks().size();
 
-        List<Config> configs = new ArrayList<>(Mixins.getConfigs());
-        for (Config wrapper : configs) {
-            IMixinConfig cfg = wrapper.getConfig();
-            if (cfg == null) continue;
-            String cfgName = cfg.getName();
-            if (cfgName == null || !processedConfigs.add(cfgName)) continue;
-            if (isInternalOrForgeConfig(cfgName, cfg)) continue;
+        inBatchPass = true;
+        try {
+            List<Config> configs = new ArrayList<>(Mixins.getConfigs());
+            for (Config wrapper : configs) {
+                IMixinConfig cfg = wrapper.getConfig();
+                if (cfg == null) continue;
+                String cfgName = cfg.getName();
+                if (cfgName == null || !processedConfigs.add(cfgName)) continue;
+                if (isInternalOrForgeConfig(cfgName, cfg)) continue;
 
-            String modId = resolveFabricModId(cfg);
-            JsonObject cfgObj = readJsonResource(cl, cfgName);
-            if (cfgObj == null) continue;
-            configsScanned++;
+                String modId = resolveFabricModId(cfg);
+                JsonObject cfgObj = readJsonResource(cl, cfgName);
+                if (cfgObj == null) continue;
+                configsScanned++;
 
-            String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
-                    ? cfgObj.get("package").getAsString().replace('.', '/') : "";
-            AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
-            if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                String rmPath = cfgObj.get("refmap").getAsString();
-                if (rmPath.startsWith("/")) rmPath = rmPath.substring(1);
-                String rmText = readTextResource(cl, rmPath);
-                if (rmText != null) {
-                    try {
-                        refmap = AdaptModels.Refmap.parse(rmText);
-                    } catch (Throwable t) {
-                        LOGGER.debug("Failed to parse refmap {} for {}: {}", rmPath, cfgName, t.toString());
+                String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
+                        ? cfgObj.get("package").getAsString().replace('.', '/') : "";
+                AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
+                if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
+                    String rmPath = cfgObj.get("refmap").getAsString();
+                    if (rmPath.startsWith("/")) rmPath = rmPath.substring(1);
+                    String rmText = readTextResource(cl, rmPath);
+                    if (rmText != null) {
+                        try {
+                            refmap = AdaptModels.Refmap.parse(rmText);
+                        } catch (Throwable t) {
+                            LOGGER.debug("Failed to parse refmap {} for {}: {}", rmPath, cfgName, t.toString());
+                        }
+                    }
+                }
+
+                List<String> relMixins = new ArrayList<>();
+                collectConfigSection(cfgObj, "mixins", relMixins);
+                if (envType == EnvType.CLIENT) collectConfigSection(cfgObj, "client", relMixins);
+                else if (envType == EnvType.SERVER) collectConfigSection(cfgObj, "server", relMixins);
+
+                for (String rel : relMixins) {
+                    String mixinInternal = (pkg.isEmpty() ? "" : pkg + "/") + rel.replace('.', '/');
+                    String mixinDot = mixinInternal.replace('/', '.');
+                    boolean existedInPatched = patchedClassesByDot.containsKey(mixinDot);
+                    byte[] mixinBytes = existedInPatched ? patchedClassesByDot.get(mixinDot) : readClassBytes(cl, mixinInternal);
+                    if (mixinBytes == null) continue;
+                    mixinsScanned++;
+
+                    byte[] rewritten = adaptMixinClassBytes(modId, cfgName, mixinBytes, refmap);
+                    if (rewritten != null) {
+                        adaptedMixinMeta.put(mixinDot, new MixinMeta(modId, cfgName, mixinInternal, mixinBytes, existedInPatched, refmap));
+                        patchedClassesByDot.put(mixinDot, rewritten);
+                        modifiedMixinInternals.add(mixinInternal);
                     }
                 }
             }
 
-            List<String> relMixins = new ArrayList<>();
-            collectConfigSection(cfgObj, "mixins", relMixins);
-            if (envType == EnvType.CLIENT) collectConfigSection(cfgObj, "client", relMixins);
-            else if (envType == EnvType.SERVER) collectConfigSection(cfgObj, "server", relMixins);
-
-            for (String rel : relMixins) {
-                String mixinInternal = (pkg.isEmpty() ? "" : pkg + "/") + rel.replace('.', '/');
-                String mixinDot = mixinInternal.replace('/', '.');
-                byte[] mixinBytes = patchedClassesByDot.get(mixinDot);
-                if (mixinBytes == null) {
-                    mixinBytes = readClassBytes(cl, mixinInternal);
-                }
-                if (mixinBytes == null) continue;
-                mixinsScanned++;
-
-                byte[] rewritten = adaptMixinClassBytes(modId, cfgName, mixinBytes, refmap);
-                if (rewritten != null) {
-                    patchedClassesByDot.put(mixinDot, rewritten);
-                    modifiedMixinInternals.add(mixinInternal);
-                }
-            }
+            // Fixed-point coordination pass: if any Mixin was adapted against a method that was
+            // subsequently reverted to vanilla by another Mixin's Layer A fallback (including coupled
+            // changed_field fallbacks), re-adapt that Mixin from its original bytes skipping all
+            // reverted methods so no adapted @At ever targets reverted vanilla bytecode.
+            reconcileAdaptedWithFallbacks();
+        } finally {
+            inBatchPass = false;
         }
 
         report.writeIfConfigured();
@@ -149,6 +199,47 @@ public final class MixinAutoAdapter {
         );
     }
 
+    private void reconcileAdaptedWithFallbacks() {
+        for (int round = 0; round < 4; round++) {
+            Set<String> reverted = fallbackManager.revertedMethods();
+            if (reverted.isEmpty()) return;
+
+            List<String> staleMixins = new ArrayList<>();
+            for (Map.Entry<String, Set<String>> e : mixinToAdaptedMethodKeys.entrySet()) {
+                for (String dep : e.getValue()) {
+                    if (reverted.contains(dep)) {
+                        staleMixins.add(e.getKey());
+                        break;
+                    }
+                }
+            }
+            if (staleMixins.isEmpty()) return;
+
+            for (String mixinDot : staleMixins) {
+                MixinMeta meta = adaptedMixinMeta.get(mixinDot);
+                if (meta == null) continue;
+                report.removeAdaptedForMixin(mixinDot);
+                mixinToAdaptedMethodKeys.remove(mixinDot);
+                if (meta.existedInPatched()) {
+                    patchedClassesByDot.put(mixinDot, meta.origBytes());
+                } else {
+                    patchedClassesByDot.remove(mixinDot);
+                }
+
+                byte[] reAdapted = adaptMixinClassBytes(meta.modId(), meta.configName(), meta.origBytes(), meta.refmap());
+                if (reAdapted != null) {
+                    patchedClassesByDot.put(mixinDot, reAdapted);
+                    modifiedMixinInternals.add(meta.mixinInternal());
+                    LOGGER.info("[ArtynisAdapt] Reconciled mixin {} (kept non-reverted adaptations only)", mixinDot);
+                } else {
+                    adaptedMixinMeta.remove(mixinDot);
+                    modifiedMixinInternals.remove(meta.mixinInternal());
+                    LOGGER.info("[ArtynisAdapt] Reverted mixin {} to original bytes after target method fallback", mixinDot);
+                }
+            }
+        }
+    }
+
     /**
      * Core unit-testable entry point: analyzes and adapts a single Mixin class byte array against
      * the paired vanilla/Forge target classes. Returns rewritten Mixin class bytes if modified,
@@ -159,6 +250,16 @@ public final class MixinAutoAdapter {
             String configName,
             byte[] mixinBytes,
             AdaptModels.Refmap refmap
+    ) {
+        return adaptMixinClassBytesInternal(modId, configName, mixinBytes, refmap, 0);
+    }
+
+    private byte[] adaptMixinClassBytesInternal(
+            String modId,
+            String configName,
+            byte[] mixinBytes,
+            AdaptModels.Refmap refmap,
+            int depth
     ) {
         ClassNode mixinCn = new ClassNode();
         new ClassReader(mixinBytes).accept(mixinCn, 0);
@@ -192,6 +293,7 @@ public final class MixinAutoAdapter {
         }
 
         boolean mixinModified = false;
+        Set<String> adaptedKeysForThisMixin = new LinkedHashSet<>();
         // Snapshot methods list so synthetic bridge methods added during adaptation are not re-scanned
         List<MethodNode> origMethods = new ArrayList<>(mixinCn.methods);
 
@@ -203,7 +305,7 @@ public final class MixinAutoAdapter {
 
                 boolean changed = processInjector(
                         modId, configName, mixinDot, mixinCn, handlerMn, ann, annType,
-                        targetClasses, refmap, defaultRemap
+                        targetClasses, refmap, defaultRemap, adaptedKeysForThisMixin
                 );
                 if (changed) {
                     mixinModified = true;
@@ -211,7 +313,29 @@ public final class MixinAutoAdapter {
             }
         }
 
-        if (!mixinModified) return null;
+        // Intra-class reconciliation: if a later handler in this same Mixin triggered a Layer A
+        // fallback on a method that an earlier handler had already adapted, discard the stale
+        // adaptation and re-run cleanly once so reverted methods keep untouched original handlers.
+        if (mixinModified && depth < 2) {
+            boolean anyDepReverted = false;
+            for (String dep : adaptedKeysForThisMixin) {
+                if (fallbackManager.isMethodReverted(dep)) {
+                    anyDepReverted = true;
+                    break;
+                }
+            }
+            if (anyDepReverted) {
+                report.removeAdaptedForMixin(mixinDot);
+                mixinToAdaptedMethodKeys.remove(mixinDot);
+                return adaptMixinClassBytesInternal(modId, configName, mixinBytes, refmap, depth + 1);
+            }
+        }
+
+        if (!mixinModified) {
+            mixinToAdaptedMethodKeys.remove(mixinDot);
+            return null;
+        }
+        mixinToAdaptedMethodKeys.put(mixinDot, adaptedKeysForThisMixin);
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         mixinCn.accept(cw);
         return cw.toByteArray();
@@ -308,7 +432,8 @@ public final class MixinAutoAdapter {
             String annType,
             List<String> targetClasses,
             AdaptModels.Refmap refmap,
-            boolean defaultRemap
+            boolean defaultRemap,
+            Set<String> adaptedKeysOut
     ) {
         Boolean mRemapObj = (Boolean) AdaptModels.getAnnValue(injectorAnn, "remap");
         boolean mRemap = mRemapObj != null ? mRemapObj : defaultRemap;
@@ -336,6 +461,8 @@ public final class MixinAutoAdapter {
                     String sig = vmn.name + vmn.desc;
                     String mKey = targetInter + "#" + sig;
                     if (activeConflicts.contains(mKey)) continue;
+                    // Never adapt an injector targeting a method already reverted to vanilla!
+                    if (fallbackManager.isMethodReverted(mKey)) continue;
                     MethodNode fmn = AdaptModels.findMethod(fcn, vmn.name, vmn.desc);
                     boolean methodChanged = (fmn == null) || !AdaptModels.sameInsnList(vmn, fmn);
                     // Also check if overload count increased in Forge (Rule 3B)
@@ -380,47 +507,40 @@ public final class MixinAutoAdapter {
             return false;
         }
 
-        // Multi-target agreement check when targeting >1 Forge-modified methods:
-        // Verify all targets succeed with the same rule chain before mutating the real mixinCn.
-        if (targets.size() > 1) {
-            // Test adaptation on a clone of mixinCn against target #0, then validate resulting annotation on targets #1..k
-            ClassNode probeCn = cloneClassNode(mixinCn);
-            MethodNode probeMn = findSameMethod(probeCn, handlerMn);
-            AnnotationNode probeAnn = findMatchingAnnotation(probeMn, injectorAnn);
-            TargetMatch first = targets.get(0);
-            if (probeMn == null || probeAnn == null || first.fmn() == null) {
-                triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
-                return false;
-            }
-            ChainResult probeRes = runRuleChain(
-                    probeCn, probeMn, probeAnn, annType, first.vcn(), first.fcn(), first.vmn(), first.fmn(), refmap, defaultRemap
-            );
-            if (probeRes == null) {
-                triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
-                return false;
-            }
-            // Validate adapted annotation on all other targets
-            boolean allValid = true;
-            for (int i = 1; i < targets.size(); i++) {
-                TargetMatch other = targets.get(i);
-                if (other.fmn() == null || !validateAdaptedOnTarget(probeRes.effectiveAnn(), probeRes.effectiveAnnType(), other.fcn(), other.fmn(), refmap, mixinCn.name, defaultRemap)) {
-                    allValid = false;
-                    break;
-                }
-            }
-            if (!allValid) {
-                triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
-                return false;
-            }
-        }
-
-        // Apply rule chain on the real mixinCn using primary target
+        // Atomic transactional probe on a clone of mixinCn BEFORE mutating the real mixinCn,
+        // so failed or partial rule chains (including LVT post-validation failures) never leave
+        // corrupted annotations or orphan bridge methods on mixinCn!
         TargetMatch primary = targets.get(0);
         if (primary.fmn() == null) {
             triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
             return false;
         }
+        ClassNode probeCn = cloneClassNode(mixinCn);
+        MethodNode probeMn = findSameMethod(probeCn, handlerMn);
+        AnnotationNode probeAnn = findMatchingAnnotation(probeMn, injectorAnn);
+        if (probeMn == null || probeAnn == null) {
+            triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
+            return false;
+        }
+        ChainResult probeRes = runRuleChain(
+                probeCn, probeMn, probeAnn, annType,
+                primary.vcn(), primary.fcn(), primary.vmn(), primary.fmn(), refmap, defaultRemap
+        );
+        if (probeRes == null) {
+            triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
+            return false;
+        }
+        for (int i = 1; i < targets.size(); i++) {
+            TargetMatch other = targets.get(i);
+            if (other.fmn() == null || !validateAdaptedOnTarget(
+                    probeRes.effectiveHandler(), probeRes.effectiveAnn(), probeRes.effectiveAnnType(),
+                    other.fcn(), other.fmn(), refmap, mixinCn.name, defaultRemap)) {
+                triggerFallbackForBrokenTargets(modId, mixinDot, targets, injectorAnn, annType, handlerMn, refmap, mixinCn.name, mRemap);
+                return false;
+            }
+        }
 
+        // Probe succeeded cleanly on all targets -> commit rule chain on real mixinCn
         String origHandlerName = handlerMn.name;
         String origHandlerDesc = handlerMn.desc;
 
@@ -445,6 +565,7 @@ public final class MixinAutoAdapter {
         for (TargetMatch tm : targets) {
             String tDot = tm.targetInter().replace('/', '.');
             String tSig = tm.vmn().name + tm.vmn().desc;
+            adaptedKeysOut.add(tm.targetInter() + "#" + tSig);
             report.addAdapted(new AdaptModels.AdaptedRecord(
                     modId, configName, mixinDot,
                     origHandlerName, origHandlerDesc,
@@ -484,7 +605,7 @@ public final class MixinAutoAdapter {
         // Snapshot original vanilla anchor index BEFORE any @At rewrite (needed for chained Rule 4)
         Boolean mRemapObj = (Boolean) AdaptModels.getAnnValue(injectorAnn, "remap");
         boolean initRemap = mRemapObj != null ? mRemapObj : defaultRemap;
-        int vOrigRawIdx = firstVanillaMatchIdx(vanillaMn, injectorAnn, annType, refmap, mixinCn.name, initRemap);
+        int vOrigRawIdx = firstVanillaMatchIdx(vanillaMn, injectorAnn, annType, handlerMn, refmap, mixinCn.name, initRemap);
         String origAtVal = firstAtValue(injectorAnn, refmap, mixinCn.name, initRemap);
         String origShift = firstAtShift(injectorAnn, refmap, mixinCn.name, initRemap);
 
@@ -555,6 +676,7 @@ public final class MixinAutoAdapter {
         if (r6 != null) {
             firedRules.add(r6.ruleId());
             appendDetail(details, r6.detail());
+            curHandler = findMethodByNameDesc(mixinCn, r6.effectiveHandlerName(), r6.effectiveHandlerDesc(), curHandler);
             AnnotationNode newMev = AdaptModels.findAnnotation(curHandler.visibleAnnotations, curHandler.invisibleAnnotations, AdaptModels.ME_MODIFY_EXPR_DESC);
             if (newMev != null) {
                 curAnn = newMev;
@@ -565,7 +687,7 @@ public final class MixinAutoAdapter {
         // Rule 4: LocalCapture -> @Local bridge and @ModifyVariable / @Local slot pinning
         Boolean curRemapObj = (Boolean) AdaptModels.getAnnValue(curAnn, "remap");
         boolean curRemap = curRemapObj != null ? curRemapObj : defaultRemap;
-        int fCurRawIdx = firstForgeMatchIdx(curForgeMn, curAnn, curAnnType, refmap, mixinCn.name, curRemap);
+        int fCurRawIdx = firstForgeMatchIdx(curForgeMn, curAnn, curAnnType, curHandler, refmap, mixinCn.name, curRemap);
         if (vOrigRawIdx >= 0 && fCurRawIdx >= 0) {
             AdaptModels.RuleOutcome r4 = Rule4LocalCaptureAndLvt.apply(
                     mixinCn, curHandler, curAnn, curAnnType, aligner, refmap, defaultRemap, mixinExtrasAvailable,
@@ -581,8 +703,8 @@ public final class MixinAutoAdapter {
 
         if (firedRules.isEmpty()) return null;
 
-        // Post-validation: ensure the adapted annotation actually resolves cleanly on curForgeMn!
-        if (!validateAdaptedOnTarget(curAnn, curAnnType, forgeCn, curForgeMn, refmap, mixinCn.name, defaultRemap)) {
+        // Post-validation: ensure the adapted annotation AND LVT/LocalCapture resolve cleanly on curForgeMn!
+        if (!validateAdaptedOnTarget(curHandler, curAnn, curAnnType, forgeCn, curForgeMn, refmap, mixinCn.name, defaultRemap)) {
             return null;
         }
         return new ChainResult(firedRules, details.toString(), curHandler, curAnn, curAnnType);
@@ -690,12 +812,19 @@ public final class MixinAutoAdapter {
             if (vr == null || fr == null || vr[0] < 0) continue;
             if (fr[0] < 0) return "BROKEN:SLICE_DISAPPEARED";
 
-            List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1]);
-            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1]);
+            List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1], annType, handlerMn);
+            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn);
             if (vm == null || fm == null || vm.isEmpty()) continue;
             if (fm.isEmpty()) return "BROKEN:TARGET_DISAPPEARED";
             if (at.ordinal >= 0 && at.ordinal >= fm.size()) return "BROKEN:ORDINAL_OOB";
             if (!"HEAD".equals(at.value) && !"TAIL".equals(at.value) && vm.size() != fm.size()) {
+                if (vm.size() > fm.size() && at.ordinal >= 0 && at.ordinal < vm.size()) {
+                    BytecodeAligner al = new BytecodeAligner(vcn.name, vmn, fmn, hierarchyParents);
+                    int[] mapped = al.alignOccurrences(vm, fm, "RETURN".equals(at.value));
+                    if (mapped[at.ordinal] < 0) {
+                        return "RETURN".equals(at.value) ? "BROKEN:RETURN_REMOVED" : "BROKEN:TARGET_PARTIAL_DISAPPEARED";
+                    }
+                }
                 return "SHIFTED:COUNT_CHANGED";
             }
 
@@ -792,7 +921,8 @@ public final class MixinAutoAdapter {
         return null;
     }
 
-    private static boolean validateAdaptedOnTarget(
+    private boolean validateAdaptedOnTarget(
+            MethodNode handlerMn,
             AnnotationNode ann,
             String annType,
             ClassNode fcn,
@@ -818,15 +948,144 @@ public final class MixinAutoAdapter {
             }
             return true;
         }
+
         List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(ann, refmap, mixinInternal, remap);
+        boolean capturesLocals = false;
+        if ("@Inject".equals(annType)) {
+            Object locObj = AdaptModels.getAnnValue(ann, "locals");
+            if (locObj instanceof String[] arr && arr.length == 2 && !"NO_CAPTURE".equals(arr[1])) {
+                capturesLocals = true;
+            }
+        }
+        boolean hasLocalAnns = hasAnyLocalParamAnn(handlerMn);
+        boolean needLvtCheck = capturesLocals || "@ModifyVariable".equals(annType) || hasLocalAnns;
+        Frame<BasicValue>[] fFrames = needLvtCheck ? BytecodeAligner.analyzeFrames(fcn.name, fmn, hierarchyParents) : null;
+
         for (AdaptModels.AtSpec at : ats) {
             int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
             if (fr == null || fr[0] < 0) return false;
-            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1]);
+            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn);
             if (fm == null || fm.isEmpty()) return false;
             if (at.ordinal >= 0 && at.ordinal >= fm.size()) return false;
+
+            int fRawIdx = (at.ordinal >= 0 && at.ordinal < fm.size()) ? fm.get(at.ordinal) : fm.get(0);
+            if ("INVOKE_ASSIGN".equals(at.value) && !hasStoreSoonAfter(fmn, fRawIdx)) {
+                return false;
+            }
+
+            if (needLvtCheck && fFrames != null) {
+                int fi = BytecodeAligner.frameIndexForAt(fmn, fFrames, fRawIdx, at.value, at.shift);
+                if (fi < 0 || fi >= fFrames.length || fFrames[fi] == null) return false;
+                if (!validateHandlerLvtAtFrame(fmn, handlerMn, ann, annType, capturesLocals, fFrames[fi])) {
+                    return false;
+                }
+            }
         }
         return true;
+    }
+
+    private static boolean hasStoreSoonAfter(MethodNode mn, int rawIdx) {
+        int realSteps = 0;
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+            int op = mn.instructions.get(i).getOpcode();
+            if (op < 0) continue;
+            realSteps++;
+            if (op >= Opcodes.ISTORE && op <= Opcodes.ASTORE) return true;
+            if (op == Opcodes.RETURN || (op >= Opcodes.IRETURN && op <= Opcodes.ARETURN) || op == Opcodes.ATHROW) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private boolean validateHandlerLvtAtFrame(
+            MethodNode fmn,
+            MethodNode handlerMn,
+            AnnotationNode ann,
+            String annType,
+            boolean capturesLocals,
+            Frame<BasicValue> ff
+    ) {
+        Type[] hArgs = Type.getArgumentTypes(handlerMn.desc);
+        int firstLocal = AdaptModels.firstNonParamSlot(fmn);
+        if (capturesLocals) {
+            int ciIdx = -1;
+            for (int i = 0; i < hArgs.length; i++) {
+                if (hArgs[i].getDescriptor().contains("CallbackInfo")) { ciIdx = i; break; }
+            }
+            if (ciIdx >= 0) {
+                List<String> expectedTypes = new ArrayList<>();
+                for (int i = ciIdx + 1; i < hArgs.length; i++) {
+                    if (hasLocalParamAnnAt(handlerMn, i)) break;
+                    expectedTypes.add(hArgs[i].getDescriptor());
+                }
+                if (!expectedTypes.isEmpty()) {
+                    List<String> foundPrefix = nonTopPrefix(ff, firstLocal, expectedTypes.size());
+                    if (foundPrefix.size() < expectedTypes.size()) return false;
+                    for (int i = 0; i < expectedTypes.size(); i++) {
+                        if (!isLvtDescCompatible(foundPrefix.get(i), expectedTypes.get(i))) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        if ("@ModifyVariable".equals(annType) && !Boolean.TRUE.equals(AdaptModels.getAnnValue(ann, "argsOnly"))
+                && AdaptModels.getAnnValue(ann, "name") == null) {
+            String desc = Type.getReturnType(handlerMn.desc).getDescriptor();
+            Integer idx = (Integer) AdaptModels.getAnnValue(ann, "index");
+            Integer ord = (Integer) AdaptModels.getAnnValue(ann, "ordinal");
+            if (idx != null && idx >= 0) {
+                if (!isLvtDescCompatible(BytecodeAligner.slotType(ff, idx), desc)) {
+                    return false;
+                }
+            } else {
+                List<Integer> fs = BytecodeAligner.matchingSlots(ff, desc, 0);
+                if (fs.isEmpty()) return false;
+                if (ord != null && ord >= 0 && ord >= fs.size()) return false;
+            }
+        }
+        for (int p = 0; p < hArgs.length; p++) {
+            AnnotationNode lann = findLocalParamAnnAt(handlerMn, p);
+            if (lann == null || Boolean.TRUE.equals(AdaptModels.getAnnValue(lann, "argsOnly"))) continue;
+            String d = hArgs[p].getDescriptor();
+            if (d.contains("mixinextras/sugar/ref/")) continue;
+            Integer lIdx = (Integer) AdaptModels.getAnnValue(lann, "index");
+            if (lIdx != null && lIdx >= 0) {
+                if (!isLvtDescCompatible(BytecodeAligner.slotType(ff, lIdx), d)) {
+                    return false;
+                }
+            } else {
+                Integer lOrd = (Integer) AdaptModels.getAnnValue(lann, "ordinal");
+                List<Integer> fs = BytecodeAligner.matchingSlots(ff, d, 0);
+                if (lOrd != null && lOrd >= 0 && lOrd >= fs.size()) return false;
+                if ((lOrd == null || lOrd < 0) && fs.size() != 1) return false;
+            }
+        }
+        return true;
+    }
+
+    private boolean isLvtDescCompatible(String actualDesc, String expectedDesc) {
+        if (BytecodeAligner.localTypeMatches(actualDesc, expectedDesc)) return true;
+        if ("REF".equals(actualDesc) && (expectedDesc.startsWith("L") || expectedDesc.startsWith("["))) return true;
+        if (actualDesc == null || expectedDesc == null) return false;
+        if (expectedDesc.equals("Ljava/lang/Object;") && (actualDesc.startsWith("L") || actualDesc.startsWith("["))) return true;
+        if (actualDesc.startsWith("L") && actualDesc.endsWith(";")
+                && expectedDesc.startsWith("L") && expectedDesc.endsWith(";")) {
+            String sub = actualDesc.substring(1, actualDesc.length() - 1);
+            String sup = expectedDesc.substring(1, expectedDesc.length() - 1);
+            Deque<String> q = new ArrayDeque<>();
+            Set<String> seen = new HashSet<>();
+            q.add(sub);
+            while (!q.isEmpty()) {
+                String cur = q.poll();
+                if (!seen.add(cur)) continue;
+                if (cur.equals(sup)) return true;
+                List<String> ps = hierarchyParents.get(cur);
+                if (ps != null) q.addAll(ps);
+            }
+        }
+        return false;
     }
 
     private static void injectTraceSafe(MethodNode mn, String traceId) {
@@ -939,26 +1198,26 @@ public final class MixinAutoAdapter {
         return out;
     }
 
-    private static int firstVanillaMatchIdx(MethodNode vmn, AnnotationNode ann, String annType, AdaptModels.Refmap refmap, String mixinInternal, boolean remap) {
+    private static int firstVanillaMatchIdx(MethodNode vmn, AnnotationNode ann, String annType, MethodNode handlerMn, AdaptModels.Refmap refmap, String mixinInternal, boolean remap) {
         List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(ann, refmap, mixinInternal, remap);
         if (ats.isEmpty()) return -1;
         AdaptModels.AtSpec at = ats.get(0);
         Map<String, AdaptModels.SliceSpec> slices = AdaptModels.parseSlices(ann, refmap, mixinInternal, remap);
         int[] vr = AdaptModels.resolveSliceRange(vmn, slices.get(at.sliceId));
         if (vr == null || vr[0] < 0) return -1;
-        List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1]);
+        List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1], annType, handlerMn);
         if (vm == null || vm.isEmpty()) return -1;
         return (at.ordinal >= 0 && at.ordinal < vm.size()) ? vm.get(at.ordinal) : vm.get(0);
     }
 
-    private static int firstForgeMatchIdx(MethodNode fmn, AnnotationNode ann, String annType, AdaptModels.Refmap refmap, String mixinInternal, boolean remap) {
+    private static int firstForgeMatchIdx(MethodNode fmn, AnnotationNode ann, String annType, MethodNode handlerMn, AdaptModels.Refmap refmap, String mixinInternal, boolean remap) {
         List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(ann, refmap, mixinInternal, remap);
         if (ats.isEmpty()) return -1;
         AdaptModels.AtSpec at = ats.get(0);
         Map<String, AdaptModels.SliceSpec> slices = AdaptModels.parseSlices(ann, refmap, mixinInternal, remap);
         int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
         if (fr == null || fr[0] < 0) return -1;
-        List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1]);
+        List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn);
         if (fm == null || fm.isEmpty()) return -1;
         return (at.ordinal >= 0 && at.ordinal < fm.size()) ? fm.get(at.ordinal) : fm.get(0);
     }

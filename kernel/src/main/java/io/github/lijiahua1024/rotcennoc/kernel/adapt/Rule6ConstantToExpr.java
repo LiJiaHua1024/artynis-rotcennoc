@@ -46,6 +46,7 @@ public final class Rule6ConstantToExpr {
         List<AnnotationNode> newAtNodes = new ArrayList<>();
         StringBuilder detail = new StringBuilder();
         boolean anyConverted = false;
+        int commonConvOp = -1; // -1 = unset, 0 = exact type match, Opcodes.D2F / Opcodes.F2D = bridged conversion
 
         for (AdaptModels.ConstantSpec cs : cspecs) {
             // Do not rewrite branch-folding expandZeroConditions (hooks IFLE/IFGE jump, not value push)
@@ -77,6 +78,11 @@ public final class Rule6ConstantToExpr {
             for (int vIdx : pickedVanilla) {
                 BytecodeAligner.ReplacementCandidate cand = aligner.findConstantReplacementInHunk(vIdx, constDesc, fr[0], fr[1]);
                 if (cand == null) return null;
+                if (commonConvOp == -1) {
+                    commonConvOp = cand.conversionOpcode();
+                } else if (commonConvOp != cand.conversionOpcode()) {
+                    return null;
+                }
 
                 AnnotationNode atNode = new AnnotationNode(Opcodes.ASM9, AdaptModels.AT_DESC);
                 if (cand.insn() instanceof FieldInsnNode ff) {
@@ -89,7 +95,9 @@ public final class Rule6ConstantToExpr {
                 } else {
                     return null;
                 }
-                AdaptModels.setAnnValue(atNode, "ordinal", cand.ordinalInSlice());
+                if (cand.totalInSlice() > 1 || cs.ordinal >= 0) {
+                    AdaptModels.setAnnValue(atNode, "ordinal", cand.ordinalInSlice());
+                }
                 AdaptModels.setAnnValue(atNode, "remap", Boolean.FALSE);
                 if (cs.sliceId != null && !cs.sliceId.isEmpty()) {
                     AdaptModels.setAnnValue(atNode, "slice", cs.sliceId);
@@ -101,17 +109,23 @@ public final class Rule6ConstantToExpr {
                         .append(AdaptModels.getAnnValue(atNode, "value")).append(" ")
                         .append(AdaptModels.getAnnValue(atNode, "target"))
                         .append(" [ordinal=").append(cand.ordinalInSlice()).append("]");
+                if (cand.conversionOpcode() != 0) {
+                    detail.append(" (conv=").append(cand.conversionOpcode() == Opcodes.D2F ? "D2F" : "F2D").append(")");
+                }
             }
         }
 
         if (!anyConverted || newAtNodes.isEmpty()) return null;
 
         // Verify handler signature compatibility with @ModifyExpressionValue:
-        // First param must match return type; any trailing target method params must be annotated with @Local(index=slot)
+        // First param must match return type; any trailing target method params may be any prefix of
+        // the enclosing method's parameters, bound via @Local(index=slot) in invisibleParameterAnnotations.
         Type[] hArgs = Type.getArgumentTypes(handlerMn.desc);
         Type hRet = Type.getReturnType(handlerMn.desc);
         if (hArgs.length < 1 || !hArgs[0].equals(hRet)) return null;
 
+        List<Integer> unannotatedTrailing = new ArrayList<>();
+        int[] trailingLocalSlots = null;
         if (hArgs.length > 1) {
             Type[] tParams = Type.getArgumentTypes(aligner.vanillaMn().desc);
             int[] tSlots = new int[tParams.length];
@@ -121,40 +135,24 @@ public final class Rule6ConstantToExpr {
                 slot += tParams[i].getSize();
             }
 
-            // Ensure every un-annotated trailing parameter matches the target method's parameter list in order
-            List<Integer> unannotatedTrailing = new ArrayList<>();
             for (int p = 1; p < hArgs.length; p++) {
                 if (!hasSugarParamAnn(handlerMn, p)) {
                     unannotatedTrailing.add(p);
                 }
             }
             if (!unannotatedTrailing.isEmpty()) {
-                if (unannotatedTrailing.size() != tParams.length) return null;
-                for (int i = 0; i < tParams.length; i++) {
+                // Sponge Mixin allows receiving any leading prefix of enclosing method parameters
+                if (unannotatedTrailing.size() > tParams.length) return null;
+                trailingLocalSlots = new int[unannotatedTrailing.size()];
+                for (int i = 0; i < unannotatedTrailing.size(); i++) {
                     if (!hArgs[unannotatedTrailing.get(i)].equals(tParams[i])) return null;
-                }
-                // Annotate those trailing target params with @Local(index = paramSlot) for MixinExtras
-                if (handlerMn.visibleParameterAnnotations == null) {
-                    @SuppressWarnings("unchecked")
-                    List<AnnotationNode>[] vis = new List[hArgs.length];
-                    handlerMn.visibleParameterAnnotations = vis;
-                    handlerMn.visibleAnnotableParameterCount = hArgs.length;
-                }
-                for (int i = 0; i < tParams.length; i++) {
-                    int pIdx = unannotatedTrailing.get(i);
-                    if (handlerMn.visibleParameterAnnotations[pIdx] == null) {
-                        handlerMn.visibleParameterAnnotations[pIdx] = new ArrayList<>();
-                    }
-                    AnnotationNode localAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_LOCAL_DESC);
-                    AdaptModels.setAnnValue(localAnn, "index", tSlots[i]);
-                    handlerMn.visibleParameterAnnotations[pIdx].add(localAnn);
+                    trailingLocalSlots[i] = tSlots[i];
                 }
             }
         }
 
         // Build replacement @ModifyExpressionValue annotation
         AnnotationNode mev = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_MODIFY_EXPR_DESC);
-        // Resolve method and slice to Intermediary first
         AnnotationNode clonedOrig = AdaptModels.cloneAnnotation(injectorAnn);
         BridgeEmitter.resolveAllToIntermediaryAndDisableRemap(clonedOrig, refmap, mixinCn.name, defaultRemap);
 
@@ -177,10 +175,88 @@ public final class Rule6ConstantToExpr {
         AdaptModels.setAnnValue(mev, "at", newAtNodes);
         AdaptModels.setAnnValue(mev, "remap", Boolean.FALSE);
 
+        // Case 1: Conversion bridge needed (e.g. float @ModifyConstant on (float) player.getBlockReach()D -> D2F)
+        if (commonConvOp == Opcodes.D2F || commonConvOp == Opcodes.F2D) {
+            Type exprType = (commonConvOp == Opcodes.D2F) ? Type.DOUBLE_TYPE : Type.FLOAT_TYPE;
+            int backConvOp = (commonConvOp == Opcodes.D2F) ? Opcodes.F2D : Opcodes.D2F;
+            Type[] bridgeArgs = hArgs.clone();
+            bridgeArgs[0] = exprType;
+            String bridgeDesc = Type.getMethodDescriptor(exprType, bridgeArgs);
+
+            String origName = handlerMn.name;
+            int origAccess = handlerMn.access;
+            String renamedOrig = BridgeEmitter.allocateOrigName(mixinCn, origName, handlerMn.desc);
+
+            MethodNode bridge = new MethodNode(Opcodes.ASM9, origAccess, "", bridgeDesc, null,
+                    handlerMn.exceptions != null ? handlerMn.exceptions.toArray(new String[0]) : null);
+            int[] b2o = new int[bridgeArgs.length];
+            for (int i = 0; i < b2o.length; i++) b2o[i] = i;
+            BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, b2o);
+            attachInvisibleLocalAnns(bridge, bridgeArgs.length, unannotatedTrailing, trailingLocalSlots);
+
+            BridgeEmitter.demoteOriginalToUniqueHelper(handlerMn, renamedOrig, injectorAnn);
+            bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
+            AdaptModels.addAnnotation(bridge, mev, true);
+
+            int[] bSlots = new int[bridgeArgs.length];
+            int slot = ((bridge.access & Opcodes.ACC_STATIC) != 0) ? 0 : 1;
+            for (int i = 0; i < bridgeArgs.length; i++) {
+                bSlots[i] = slot;
+                slot += bridgeArgs[i].getSize();
+            }
+            InsnList insns = bridge.instructions;
+            if ((bridge.access & Opcodes.ACC_STATIC) == 0) {
+                insns.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            }
+            BridgeEmitter.emitLoad(insns, exprType, bSlots[0]);
+            insns.add(new InsnNode(commonConvOp));
+            for (int i = 1; i < bridgeArgs.length; i++) {
+                BridgeEmitter.emitLoad(insns, bridgeArgs[i], bSlots[i]);
+            }
+            BridgeEmitter.emitCallHelper(insns, mixinCn, handlerMn);
+            insns.add(new InsnNode(backConvOp));
+            BridgeEmitter.emitReturn(insns, exprType);
+            mixinCn.methods.add(bridge);
+
+            return new AdaptModels.RuleOutcome(RULE_ID, detail.toString(), bridge.name, bridge.desc);
+        }
+
+        // Case 2: Exact type match — mutate handler annotations in place
+        attachInvisibleLocalAnns(handlerMn, hArgs.length, unannotatedTrailing, trailingLocalSlots);
         AdaptModels.removeAnnotation(handlerMn, injectorAnn);
         AdaptModels.addAnnotation(handlerMn, mev, true);
 
         return new AdaptModels.RuleOutcome(RULE_ID, detail.toString(), handlerMn.name, handlerMn.desc);
+    }
+
+    private static void attachInvisibleLocalAnns(
+            MethodNode mn,
+            int paramCount,
+            List<Integer> unannotatedTrailing,
+            int[] trailingLocalSlots
+    ) {
+        if (unannotatedTrailing == null || unannotatedTrailing.isEmpty() || trailingLocalSlots == null) return;
+        if (mn.invisibleParameterAnnotations == null) {
+            @SuppressWarnings("unchecked")
+            List<AnnotationNode>[] invis = new List[paramCount];
+            mn.invisibleParameterAnnotations = invis;
+            mn.invisibleAnnotableParameterCount = paramCount;
+        } else if (mn.invisibleParameterAnnotations.length < paramCount) {
+            @SuppressWarnings("unchecked")
+            List<AnnotationNode>[] expanded = new List[paramCount];
+            System.arraycopy(mn.invisibleParameterAnnotations, 0, expanded, 0, mn.invisibleParameterAnnotations.length);
+            mn.invisibleParameterAnnotations = expanded;
+            mn.invisibleAnnotableParameterCount = paramCount;
+        }
+        for (int i = 0; i < unannotatedTrailing.size(); i++) {
+            int pIdx = unannotatedTrailing.get(i);
+            if (mn.invisibleParameterAnnotations[pIdx] == null) {
+                mn.invisibleParameterAnnotations[pIdx] = new ArrayList<>();
+            }
+            AnnotationNode localAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_LOCAL_DESC);
+            AdaptModels.setAnnValue(localAnn, "index", trailingLocalSlots[i]);
+            mn.invisibleParameterAnnotations[pIdx].add(localAnn);
+        }
     }
 
     private static boolean hasSugarParamAnn(MethodNode mn, int paramIdx) {

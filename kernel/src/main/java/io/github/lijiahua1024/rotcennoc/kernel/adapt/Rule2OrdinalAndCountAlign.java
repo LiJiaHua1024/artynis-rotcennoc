@@ -62,8 +62,8 @@ public final class Rule2OrdinalAndCountAlign {
                 if (newAtList != null) newAtList.add(at.node);
                 continue;
             }
-            List<Integer> vm = AdaptModels.findAtMatches(aligner.vanillaMn(), at, vr[0], vr[1]);
-            List<Integer> fm = AdaptModels.findAtMatches(aligner.forgeMn(), at, fr[0], fr[1]);
+            List<Integer> vm = AdaptModels.findAtMatches(aligner.vanillaMn(), at, vr[0], vr[1], annType, handlerMn);
+            List<Integer> fm = AdaptModels.findAtMatches(aligner.forgeMn(), at, fr[0], fr[1], annType, handlerMn);
             if (vm == null || fm == null || vm.isEmpty() || fm.isEmpty()) {
                 if (newAtList != null) newAtList.add(at.node);
                 continue;

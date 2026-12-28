@@ -694,10 +694,14 @@ def _extract_adapt_summary(adapt_report: dict | None, modid_to_primary: dict[str
         return {"adapted": [], "fallbacks": [], "run_fallback_methods": []}
     adapted = [a for a in adapt_report.get("adapted", []) if modid_to_primary.get(a.get("mod_id", "")) == slug]
     fallbacks = [fb for fb in adapt_report.get("fallbacks", []) if modid_to_primary.get(fb.get("mod_id", "")) == slug]
-    run_fb_methods = sorted({
-        fb.get("method_key", "") for fb in adapt_report.get("fallbacks", []) if fb.get("method_key")
-    })
-    return {"adapted": adapted, "fallbacks": fallbacks, "run_fallback_methods": run_fb_methods}
+    run_fb_set: set[str] = set()
+    for fb in adapt_report.get("fallbacks", []):
+        if fb.get("method_key"):
+            run_fb_set.add(fb["method_key"])
+        for rm in fb.get("reverted_methods", []) or []:
+            if rm:
+                run_fb_set.add(rm)
+    return {"adapted": adapted, "fallbacks": fallbacks, "run_fallback_methods": sorted(run_fb_set)}
 
 
 def audit_mod_subset(
@@ -946,6 +950,9 @@ def merge_and_analyze(
                 prev["site_count_changes"].extend(o.get("site_count_changes", []))
                 prev["adapt_summary"]["adapted"].extend(o.get("adapt_summary", {}).get("adapted", []))
                 prev["adapt_summary"]["fallbacks"].extend(o.get("adapt_summary", {}).get("fallbacks", []))
+                prev_rfb = set(prev["adapt_summary"].get("run_fallback_methods", []))
+                prev_rfb.update(o.get("adapt_summary", {}).get("run_fallback_methods", []))
+                prev["adapt_summary"]["run_fallback_methods"] = sorted(prev_rfb)
             else:
                 mod_outcomes[slug] = o
 

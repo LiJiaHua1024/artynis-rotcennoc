@@ -202,22 +202,30 @@ public final class Rule4LocalCaptureAndLvt {
         int[] b2o = bridgeToOrig.stream().mapToInt(Integer::intValue).toArray();
         BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, b2o);
 
-        // Attach @Local(index = fSlot) on every bound local parameter
+        // Attach @Local(index = fSlot) on every bound local parameter.
+        // MixinExtras @Local has @Retention(RetentionPolicy.CLASS), and SugarInjector reads
+        // MethodNode.invisibleParameterAnnotations exclusively (never visibleParameterAnnotations).
         if (!bridgeParamToLocalIndex.isEmpty()) {
-            if (bridge.visibleParameterAnnotations == null) {
+            if (bridge.invisibleParameterAnnotations == null) {
                 @SuppressWarnings("unchecked")
-                List<AnnotationNode>[] vis = new List[bridgeArgs.size()];
-                bridge.visibleParameterAnnotations = vis;
-                bridge.visibleAnnotableParameterCount = bridgeArgs.size();
+                List<AnnotationNode>[] invis = new List[bridgeArgs.size()];
+                bridge.invisibleParameterAnnotations = invis;
+                bridge.invisibleAnnotableParameterCount = bridgeArgs.size();
+            } else if (bridge.invisibleParameterAnnotations.length < bridgeArgs.size()) {
+                @SuppressWarnings("unchecked")
+                List<AnnotationNode>[] expanded = new List[bridgeArgs.size()];
+                System.arraycopy(bridge.invisibleParameterAnnotations, 0, expanded, 0, bridge.invisibleParameterAnnotations.length);
+                bridge.invisibleParameterAnnotations = expanded;
+                bridge.invisibleAnnotableParameterCount = bridgeArgs.size();
             }
             for (Map.Entry<Integer, Integer> e : bridgeParamToLocalIndex.entrySet()) {
                 int bi = e.getKey();
-                if (bridge.visibleParameterAnnotations[bi] == null) {
-                    bridge.visibleParameterAnnotations[bi] = new ArrayList<>();
+                if (bridge.invisibleParameterAnnotations[bi] == null) {
+                    bridge.invisibleParameterAnnotations[bi] = new ArrayList<>();
                 }
                 AnnotationNode localAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.ME_LOCAL_DESC);
                 AdaptModels.setAnnValue(localAnn, "index", e.getValue());
-                bridge.visibleParameterAnnotations[bi].add(localAnn);
+                bridge.invisibleParameterAnnotations[bi].add(localAnn);
             }
         }
 
@@ -293,20 +301,48 @@ public final class Rule4LocalCaptureAndLvt {
         } else {
             List<Integer> vAll = BytecodeAligner.matchingSlots(vFrame, targetDesc, 0);
             List<Integer> fAll = BytecodeAligner.matchingSlots(fFrame, targetDesc, 0);
-            if (vAll.size() != fAll.size() || (varOrdinal != null && varOrdinal >= 0 && varOrdinal >= fAll.size())) {
-                if (varOrdinal != null && varOrdinal >= 0 && varOrdinal < vAll.size()) {
+            if (varOrdinal != null && varOrdinal >= 0) {
+                // Skip if the same ordinal already resolves to the exact same slot in Forge
+                if (varOrdinal < vAll.size() && varOrdinal < fAll.size() && vAll.get(varOrdinal).equals(fAll.get(varOrdinal))) {
+                    return null;
+                }
+                if (varOrdinal < vAll.size() && (vAll.size() != fAll.size() || varOrdinal >= fAll.size())) {
                     vSlot = vAll.get(varOrdinal);
                     needsAdapt = true;
-                } else if (vAll.size() == 1) {
-                    vSlot = vAll.get(0);
-                    needsAdapt = true;
                 }
+            } else if (vAll.size() == 1 && fAll.size() != 1) {
+                vSlot = vAll.get(0);
+                needsAdapt = true;
             }
         }
         if (!needsAdapt || vSlot < 0) return null;
 
         int fSlot = aligner.matchLocalSlot(vFrameIdx, fFrameIdx, vSlot, targetDesc);
         if (fSlot < 0) return null;
+
+        // Avoid pinning a single index when the @At has no ordinal and matches multiple sites in the
+        // target method (different sites may store into different LVT slots, causing 2->1 drops).
+        if (varIndex == null) {
+            List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(injectorAnn, AdaptModels.Refmap.empty(), "", false);
+            if (ats.size() == 1 && ats.get(0).ordinal < 0) {
+                List<Integer> fAtSites = AdaptModels.findAtMatches(
+                        aligner.forgeMn(), ats.get(0), 0, aligner.forgeMn().instructions.size() - 1, "@ModifyVariable", handlerMn
+                );
+                if (fAtSites != null && fAtSites.size() > 1) {
+                    // Only pin if fSlot has the target type at EVERY matching injection site in Forge
+                    Frame<BasicValue>[] fFramesAll = aligner.forgeFrames();
+                    if (fFramesAll != null) {
+                        for (int siteRaw : fAtSites) {
+                            int fiSite = BytecodeAligner.frameIndexForAt(aligner.forgeMn(), fFramesAll, siteRaw, ats.get(0).value, ats.get(0).shift);
+                            if (fiSite < 0 || fiSite >= fFramesAll.length || fFramesAll[fiSite] == null
+                                    || !BytecodeAligner.localTypeMatches(BytecodeAligner.slotType(fFramesAll[fiSite], fSlot), targetDesc)) {
+                                return null;
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         AdaptModels.setAnnValue(injectorAnn, "index", fSlot);
         AdaptModels.removeAnnValue(injectorAnn, "ordinal");
