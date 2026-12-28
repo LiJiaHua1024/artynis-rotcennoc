@@ -5,24 +5,21 @@ on:
     branches:
       - task/11
     paths:
-      - 'tools/probe_task11.py'
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/**'
+      - 'verifier/**'
+      - 'tools/verify_task11_*.py'
+      - 'tools/verify_task07_c5_top100_worldrun.py'
+      - 'tools/test_tools.py'
       - '.github/workflows/11-data-conflicts.yml'
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: 'Task 11 job mode (probe)'
-        type: choice
-        default: probe
-        options:
-          - probe
 
 concurrency:
-  group: task11-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  group: task11-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  probe:
-    if: github.event_name == 'push' || inputs.mode == 'probe'
+  d32-repro:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -34,8 +31,9 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore MC/Forge/Fabric/Mod cache
+      - name: Restore MC/Forge/Fabric cache
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -47,23 +45,40 @@ jobs:
             .cache/mc-client-libs
             .cache/mc-natives-linux
             .cache/mc-assets
-            .cache/mods
-            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
           key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Setup cache and run Task 11 probe
+      - name: Install Xvfb and Mesa software renderer
         run: |
-          uv run --project tools python tools/setup_cache.py
-          uv run --project tools python tools/probe_task11.py
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
 
-      - name: Upload Task 11 probe outputs (text only, no jars)
+      - name: Run Python unit tests and D32 pre-fix repro (expecting failure before D32 fix)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python -m unittest tools/test_tools.py
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task11_d32.py --expect-fail --out .cache/analysis/task11_d32_repro.json
+
+      - name: Upload Task 11 D32 report and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task11-probe-outputs
-          path: .cache/probe-task11/*
+          name: task11-d32-repro
+          path: |
+            .cache/analysis/task11_d32_repro.json
+            .cache/analysis/t11_d32_*.json
+            .cache/logs/task11-d32/*.log
           if-no-files-found: warn
           retention-days: 7

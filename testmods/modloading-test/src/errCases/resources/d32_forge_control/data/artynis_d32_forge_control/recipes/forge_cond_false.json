@@ -1,0 +1,17 @@
+{
+  "conditions": [
+    {
+      "type": "forge:false"
+    }
+  ],
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "item": "minecraft:gravel"
+    }
+  ],
+  "result": {
+    "item": "artynis_d32_forge_control:forge_empty_block",
+    "count": 1
+  }
+}

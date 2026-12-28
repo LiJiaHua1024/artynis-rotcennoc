@@ -1,0 +1,33 @@
+{
+  "display": {
+    "icon": {
+      "item": "artynis_fabric_d32_repro:d32_block"
+    },
+    "title": {
+      "text": "D32 Repro Advancement"
+    },
+    "description": {
+      "text": "Advancement carrying a Forge-only condition type"
+    },
+    "frame": "task",
+    "show_toast": false,
+    "announce_to_chat": false,
+    "hidden": true
+  },
+  "criteria": {
+    "impossible": {
+      "trigger": "minecraft:impossible"
+    }
+  },
+  "requirements": [
+    [
+      "impossible"
+    ]
+  ],
+  "conditions": [
+    {
+      "type": "artynis_fabric_d32_repro:forge_only_flag",
+      "flag": "d32_advancement"
+    }
+  ]
+}

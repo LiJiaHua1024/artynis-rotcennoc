@@ -1,0 +1,20 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    {
+      "fabric:type": "fabric:any",
+      "ingredients": [
+        {
+          "item": "minecraft:oak_planks"
+        },
+        {
+          "item": "minecraft:spruce_planks"
+        }
+      ]
+    }
+  ],
+  "result": {
+    "item": "artynis_fabric_d32_repro:d32_block",
+    "count": 1
+  }
+}

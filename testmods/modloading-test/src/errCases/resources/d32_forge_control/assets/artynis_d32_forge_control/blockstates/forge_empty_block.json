@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "artynis_d32_forge_control:block/forge_empty_block"
+    }
+  }
+}

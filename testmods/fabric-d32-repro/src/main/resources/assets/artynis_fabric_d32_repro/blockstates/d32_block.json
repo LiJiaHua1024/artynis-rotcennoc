@@ -1,0 +1,7 @@
+{
+  "variants": {
+    "": {
+      "model": "artynis_fabric_d32_repro:block/d32_block"
+    }
+  }
+}

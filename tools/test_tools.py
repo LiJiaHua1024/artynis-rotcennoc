@@ -16,6 +16,7 @@ if str(TOOLS_DIR) not in sys.path:
 
 import env_utils
 import run_top100_audit
+import verify_task07_c5_top100_worldrun as c5_worldrun
 
 
 def _make_group_result(name: str, crashed: bool = False, new_non_render_fail: bool = False) -> dict:
@@ -137,6 +138,103 @@ class ToolsUnitTests(unittest.TestCase):
             miss_out = run_top100_audit.merge_shards(td, 3, td / "merged_miss.json", expected_group_names=all_names)
             self.assertFalse(miss_out["merge"]["passed"])
             self.assertEqual(miss_out["merge"]["found_shards"], 2)
+
+    def test_c5_error_diff_hardening_and_exact_env_ignore(self) -> None:
+        env_ignored_msg = next(iter(c5_worldrun.IGNORED_TEST_ENV_ERRORS))
+
+        def make_c5_group(name: str, extra_errors: list[dict], *, is_render: bool = False) -> dict:
+            unignored, ignored = c5_worldrun.filter_extra_errors(extra_errors)
+            is_err_fail = len(unignored) > 0
+            return {
+                "name": name,
+                "side": "client",
+                "category": "render" if is_render else "non_render",
+                "is_render_group": is_render,
+                "primary_slugs": [],
+                "added_dep_slugs": [],
+                "external_deps": [],
+                "excluded_baseline_broken": [],
+                "status": "NEW_ERROR_DIFF" if is_err_fail else "BOTH_PASSED",
+                "is_new_group_failure": False,
+                "is_new_error_failure": is_err_fail,
+                "new_failure_class": "NEW_ERROR_LOG" if is_err_fail else "",
+                "new_failure_detail": "new errors" if is_err_fail else "",
+                "baseline_error_count": 0,
+                "engine_error_count": sum(x["count"] for x in extra_errors),
+                "extra_error_unique": len(extra_errors),
+                "extra_error_total": sum(x["count"] for x in extra_errors),
+                "extra_errors": extra_errors,
+                "ignored_extra_error_unique": len(ignored),
+                "ignored_extra_error_total": sum(x["count"] for x in ignored),
+                "ignored_extra_errors": ignored,
+                "unignored_extra_error_unique": len(unignored),
+                "unignored_extra_error_total": sum(x["count"] for x in unignored),
+                "unignored_extra_errors": unignored,
+                "baseline": {"passed": True},
+                "engine": {"passed": True},
+            }
+
+        # 1. Exact test-env error only -> ignored with explicit reason, passes
+        g_env_only = make_c5_group(
+            "NR2",
+            [{"normalized": env_ignored_msg, "count": 1, "sample_raw": env_ignored_msg}],
+        )
+        res_env = c5_worldrun.summarize_results([g_env_only], 1200)
+        self.assertTrue(res_env["passed"])
+        self.assertEqual(res_env["summary"]["ignored_extra_errors_non_render_total"], 1)
+        self.assertEqual(res_env["summary"]["unignored_extra_errors_non_render_total"], 0)
+        self.assertTrue(g_env_only["ignored_extra_errors"][0]["ignore_reason"])
+
+        # 2. Substring/modified variant of ignored text must NOT be ignored -> fails
+        g_near_miss = make_c5_group(
+            "NR2",
+            [{"normalized": env_ignored_msg + " extra", "count": 1, "sample_raw": env_ignored_msg + " extra"}],
+        )
+        res_near = c5_worldrun.summarize_results([g_near_miss], 1200)
+        self.assertFalse(res_near["passed"])
+        self.assertEqual(res_near["summary"]["new_error_groups_non_render"], 1)
+
+        # 3. Real mod error on non-render group -> fails even if both worlds ran 1200 ticks
+        g_mod_err = make_c5_group(
+            "NR1",
+            [{
+                "normalized": "[Render thread/ERROR]: Parsing error loading recipe foo:bar | JsonSyntaxException: Unknown condition type: foo:flag",
+                "count": 2,
+                "sample_raw": "[12:00:00] [Render thread/ERROR]: Parsing error loading recipe foo:bar",
+            }],
+        )
+        res_fail = c5_worldrun.summarize_results([g_env_only, g_mod_err], 1200)
+        self.assertFalse(res_fail["passed"])
+        self.assertEqual(res_fail["summary"]["new_error_groups_non_render"], 1)
+        self.assertEqual(res_fail["summary"]["unignored_extra_errors_non_render_total"], 2)
+        self.assertEqual(res_fail["new_non_render_error_failures"][0]["group"], "NR1")
+
+        # 4. Render-group extra errors do not fail non-render gate (D3)
+        g_render_err = make_c5_group(
+            "R1_sodium_stack",
+            [{"normalized": "[Render thread/ERROR]: Shader compile error", "count": 1, "sample_raw": "err"}],
+            is_render=True,
+        )
+        res_render = c5_worldrun.summarize_results([g_env_only, g_render_err], 1200)
+        self.assertTrue(res_render["passed"])
+
+        # 5. Shard merge must fail when any non-render group has unignored extra errors
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            shard1 = {
+                "schema_version": 1,
+                "shard_index": 1,
+                "shard_total": 1,
+                "ticks": 1200,
+                "all_group_names": ["NR1", "NR2"],
+                "expected_group_names": ["NR1", "NR2"],
+                "groups": [g_mod_err, g_env_only],
+            }
+            (td / "shard-1-of-1.json").write_text(json.dumps(shard1), encoding="utf-8")
+            merged = c5_worldrun.merge_shards(td, 1, td / "merged.json")
+            self.assertFalse(merged["passed"])
+            self.assertFalse(merged["merge"]["passed"])
+            self.assertTrue(any("unignored new ERROR" in e for e in merged["merge"]["errors"]))
 
 
 if __name__ == "__main__":

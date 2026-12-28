@@ -77,6 +77,34 @@ BASELINE_BROKEN_WORLDRUN_SLUGS: dict[str, str] = {
     "veinminer": "NR2 baseline crash on JDK 17 (compiled for Java 21 / classfile major version 65)",
 }
 
+# Exact normalized ERROR log lines strictly caused by the headless/offline CI test environment
+# (never mod or compatibility errors). Matched by exact equality against normalized log lines.
+IGNORED_TEST_ENV_ERRORS: dict[str, str] = {
+    "[Render thread/ERROR]: Failed to verify username!": (
+        "Offline test launch uses dummy --accessToken 0 without Mojang session authentication"
+    ),
+    "[Authlib/ERROR]: Couldn't connect to auth servers": (
+        "Headless CI test environment runs offline without Mojang authentication servers"
+    ),
+    "[Render thread/ERROR]: Couldn't connect to realms": (
+        "Headless CI test environment runs offline with dummy credentials; Minecraft Realms is unreachable"
+    ),
+}
+
+
+def filter_extra_errors(extra_errors: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Splits new ERROR diffs into (unignored, ignored) using exact normalized text match."""
+    unignored: list[dict] = []
+    ignored: list[dict] = []
+    for item in extra_errors:
+        norm = str(item.get("normalized", ""))
+        reason = IGNORED_TEST_ENV_ERRORS.get(norm)
+        if reason is not None:
+            ignored.append({**item, "ignore_reason": reason})
+        else:
+            unignored.append(item)
+    return unignored, ignored
+
 MIXIN_FAILURE_RE = re.compile(r"MIXIN_FAILURE\s+category=([A-Z_]+)\s+(.*)")
 EXCEPTION_DETAIL_RE = re.compile(
     r"(?:Caused by:\s*)?([a-zA-Z0-9_$.]+(?:Exception|Error|Throwable))(?::\s*(.*))?$"
@@ -379,15 +407,42 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
     )
 
     extra_errors = diff_records(base["errors"], eng["errors"])
+    unignored_extra_errors, ignored_extra_errors = filter_extra_errors(extra_errors)
+    unignored_total = sum(x["count"] for x in unignored_extra_errors)
+    ignored_total = sum(x["count"] for x in ignored_extra_errors)
+
     is_new_group_failure = base["passed"] and not eng["passed"]
+    is_new_error_failure = base["passed"] and eng["passed"] and len(unignored_extra_errors) > 0
+
     if base["passed"] and eng["passed"]:
-        status = "BOTH_PASSED"
+        status = "NEW_ERROR_DIFF" if is_new_error_failure else "BOTH_PASSED"
     elif is_new_group_failure:
         status = "NEW_FAILURE"
     elif not base["passed"] and not eng["passed"]:
         status = "BASELINE_ALREADY_FAILED"
     else:
         status = "ENGINE_PASSED_BASELINE_FAILED"
+
+    new_failure_class = ""
+    new_failure_detail = ""
+    if is_new_group_failure:
+        new_failure_class = eng["failure_class"]
+        new_failure_detail = eng["failure_detail"]
+    elif is_new_error_failure:
+        new_failure_class = "NEW_ERROR_LOG"
+        first_err = unignored_extra_errors[0]["normalized"][:180]
+        new_failure_detail = (
+            f"{len(unignored_extra_errors)} unique ({unignored_total} total) new ERROR log(s), e.g.: {first_err}"
+        )
+
+    if is_new_error_failure:
+        print(
+            f"[c5] {group['name']:18s} ERROR DIFF FAIL: {len(unignored_extra_errors)} unique "
+            f"({unignored_total} total) unignored new ERROR(s), {ignored_total} env-ignored",
+            flush=True,
+        )
+        for item in unignored_extra_errors[:10]:
+            print(f"     [+ERR x{item['count']}] {item['normalized'][:220]}", flush=True)
 
     return {
         "name": group["name"],
@@ -400,11 +455,20 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
         "excluded_baseline_broken": group.get("excluded_baseline_broken", []),
         "status": status,
         "is_new_group_failure": is_new_group_failure,
-        "new_failure_class": eng["failure_class"] if is_new_group_failure else "",
-        "new_failure_detail": eng["failure_detail"] if is_new_group_failure else "",
+        "is_new_error_failure": is_new_error_failure,
+        "new_failure_class": new_failure_class,
+        "new_failure_detail": new_failure_detail,
+        "baseline_error_count": base["error_count"],
+        "engine_error_count": eng["error_count"],
         "extra_error_unique": len(extra_errors),
         "extra_error_total": sum(x["count"] for x in extra_errors),
         "extra_errors": extra_errors,
+        "ignored_extra_error_unique": len(ignored_extra_errors),
+        "ignored_extra_error_total": ignored_total,
+        "ignored_extra_errors": ignored_extra_errors,
+        "unignored_extra_error_unique": len(unignored_extra_errors),
+        "unignored_extra_error_total": unignored_total,
+        "unignored_extra_errors": unignored_extra_errors,
         "baseline": {k: v for k, v in base.items() if k != "errors"},
         "engine": {k: v for k, v in eng.items() if k != "errors"},
     }
@@ -413,25 +477,37 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
 def summarize_results(group_results: list[dict], ticks: int) -> dict:
     new_non_render = [g for g in group_results if g["is_new_group_failure"] and not g["is_render_group"]]
     new_render = [g for g in group_results if g["is_new_group_failure"] and g["is_render_group"]]
+    new_error_non_render = [
+        g for g in group_results
+        if (not g["is_render_group"]) and (not g["is_new_group_failure"]) and g.get("unignored_extra_error_total", 0) > 0
+    ]
     baseline_failed = [g for g in group_results if g["status"] == "BASELINE_ALREADY_FAILED"]
 
     class_counts: Counter[str] = Counter()
-    for g in new_non_render + new_render:
+    for g in new_non_render + new_render + new_error_non_render:
         class_counts[g["new_failure_class"] or "OTHER"] += 1
 
-    # Criterion 5 requires running all Top-100 Fabric groups with Forge testmods for 1,200 ticks,
-    # counting only NEW failures vs baseline, and failing on ANY new non-render failure (no whitelist).
-    passed = len(new_non_render) == 0
+    unignored_nr_unique = sum(g.get("unignored_extra_error_unique", 0) for g in group_results if not g["is_render_group"])
+    unignored_nr_total = sum(g.get("unignored_extra_error_total", 0) for g in group_results if not g["is_render_group"])
+    ignored_nr_total = sum(g.get("ignored_extra_error_total", 0) for g in group_results if not g["is_render_group"])
+
+    # Criterion 5 (+ Task 11 tightening): fail on ANY new non-render world-run failure OR ANY unignored new ERROR log.
+    passed = len(new_non_render) == 0 and len(new_error_non_render) == 0
 
     return {
         "passed": passed,
         "ticks": ticks,
+        "ignored_test_env_errors_policy": IGNORED_TEST_ENV_ERRORS,
         "summary": {
             "groups_total": len(group_results),
             "both_passed": sum(1 for g in group_results if g["status"] == "BOTH_PASSED"),
             "baseline_already_failed": len(baseline_failed),
-            "new_failures_total": len(new_non_render) + len(new_render),
+            "new_failures_total": len(new_non_render) + len(new_render) + len(new_error_non_render),
             "new_failures_non_render": len(new_non_render),
+            "new_error_groups_non_render": len(new_error_non_render),
+            "unignored_extra_errors_non_render_unique": unignored_nr_unique,
+            "unignored_extra_errors_non_render_total": unignored_nr_total,
+            "ignored_extra_errors_non_render_total": ignored_nr_total,
             "new_failures_render_d3": len(new_render),
             "failure_class_counts": dict(sorted(class_counts.items())),
         },
@@ -444,6 +520,18 @@ def summarize_results(group_results: list[dict], ticks: int) -> dict:
                 "primary_slugs": g["primary_slugs"],
             }
             for g in new_non_render
+        ],
+        "new_non_render_error_failures": [
+            {
+                "group": g["name"],
+                "side": g["side"],
+                "unignored_extra_error_unique": g.get("unignored_extra_error_unique", 0),
+                "unignored_extra_error_total": g.get("unignored_extra_error_total", 0),
+                "ignored_extra_error_total": g.get("ignored_extra_error_total", 0),
+                "sample_errors": [x["normalized"] for x in g.get("unignored_extra_errors", [])[:10]],
+                "primary_slugs": g["primary_slugs"],
+            }
+            for g in new_error_non_render
         ],
         "new_render_d3_failures": [
             {
@@ -504,6 +592,11 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> dict:
     out = summarize_results(merged_groups, ticks)
     if out["summary"]["new_failures_non_render"] != 0:
         errors.append(f"{out['summary']['new_failures_non_render']} new non-render group failure(s)")
+    if out["summary"]["new_error_groups_non_render"] != 0:
+        errors.append(
+            f"{out['summary']['new_error_groups_non_render']} non-render group(s) with "
+            f"{out['summary']['unignored_extra_errors_non_render_total']} unignored new ERROR log(s)"
+        )
     out["merge"] = {
         "expected_shards": expected_shards,
         "found_shards": found,
@@ -518,8 +611,20 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> dict:
     print(f"  Shards: {found}/{expected_shards} | Groups: {out['summary']['groups_total']}")
     print(f"  Both passed: {out['summary']['both_passed']} | Baseline failed: {out['summary']['baseline_already_failed']}")
     print(f"  NEW non-render failures: {out['summary']['new_failures_non_render']}")
+    print(
+        f"  NEW non-render ERROR-diff groups: {out['summary']['new_error_groups_non_render']} "
+        f"(unignored={out['summary']['unignored_extra_errors_non_render_total']}, "
+        f"env-ignored={out['summary']['ignored_extra_errors_non_render_total']})"
+    )
     print(f"  NEW render (D3) failures: {out['summary']['new_failures_render_d3']}")
     print(f"  Failure classes: {out['summary']['failure_class_counts']}")
+    for ef in out.get("new_non_render_error_failures", []):
+        print(
+            f"  [ERR-DIFF] {ef['group']}: {ef['unignored_extra_error_unique']} unique "
+            f"({ef['unignored_extra_error_total']} total) unignored new ERRORs"
+        )
+        for sample in ef.get("sample_errors", [])[:5]:
+            print(f"    - {sample[:220]}")
     for err in errors:
         print(f"  [FAIL] {err}")
     return out
