@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.kernel;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AnnotationNode;
@@ -48,7 +49,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static final String CATEGORY_OTHER = "OTHER";
 
     private static final Pattern CLASS_COLON_METHOD_RE =
-            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
+            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)\\[*(?:L[^\\s\\],;'\"]+;|[ZBCSIJFDV]))?");
     private static final Pattern TARGET_METHOD_QUOTE_RE =
             Pattern.compile("(?:target method|target|@Shadow method|@Overwrite method|@Invoker|@Accessor)\\s+'?([a-zA-Z0-9_$<>]+(?:\\([^)]*\\)[^\\s\\],;'\"]*)?)'?");
     private static final Pattern TARGET_CLASS_NOT_FOUND_RE =
@@ -322,13 +323,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static IMixinConfig findMixinConfig(String cfgName) {
         if (cfgName == null || cfgName.startsWith("<")) return null;
         try {
-            for (Config c : Mixins.getConfigs()) {
+            for (IMixinConfig c : MixinAutoAdapter.collectAllRegisteredConfigs()) {
                 if (cfgName.equals(c.getName())) {
-                    return c.getConfig();
+                    return c;
                 }
             }
         } catch (Throwable t) {
-            LOGGER.debug("Failed to inspect Mixins.getConfigs() for {}: {}", cfgName, t.toString());
+            LOGGER.debug("Failed to inspect registered Mixin configs for {}: {}", cfgName, t.toString());
         }
         return null;
     }
@@ -691,8 +692,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                 if (sup != null && sup.getMessage() != null && !sup.getMessage().isEmpty()) {
                     if (!sb.isEmpty()) sb.append(" | suppressed: ");
                     sb.append(sup.getClass().getSimpleName()).append(": ").append(sup.getMessage());
-                    if (sup.getCause() != null && sup.getCause().getMessage() != null && !sup.getCause().getMessage().isEmpty()) {
-                        sb.append(" (").append(sup.getCause().getMessage()).append(")");
+                    Throwable sc = sup.getCause();
+                    int sDepth = 0;
+                    while (sc != null && sDepth++ < 4) {
+                        if (sc.getMessage() != null && !sc.getMessage().isEmpty()) {
+                            sb.append(" -> ").append(sc.getClass().getSimpleName()).append(": ").append(sc.getMessage());
+                        }
+                        sc = sc.getCause();
                     }
                 }
             }

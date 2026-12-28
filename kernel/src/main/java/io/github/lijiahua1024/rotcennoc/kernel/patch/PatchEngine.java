@@ -577,6 +577,9 @@ public final class PatchEngine {
         for (int i = 0; i < target.methods.size(); i++) {
             MethodNode existing = target.methods.get(i);
             if (existing.name.equals(src.name) && existing.desc.equals(src.desc)) {
+                if (existing.localVariables == null || existing.localVariables.isEmpty()) {
+                    copy.localVariables = null;
+                }
                 target.methods.set(i, copy);
                 return;
             }
@@ -623,6 +626,13 @@ public final class PatchEngine {
                 // Never narrow extensibility: if vanilla method was non-final, do not add ACC_FINAL
                 if ((existing.access & Opcodes.ACC_FINAL) == 0 && (copy.access & Opcodes.ACC_FINAL) != 0) {
                     copy.access &= ~Opcodes.ACC_FINAL;
+                }
+                // Match Mojang's vanilla bytecode LVT convention: strip javac -g LocalVariableTable
+                // from Forge-replaced methods when the vanilla method had no LVT so Sponge Mixin's
+                // Locals.getLocalVariableTable computes liveness/frame-consistent locals instead of
+                // keeping dead lexical variables alive to method end.
+                if (existing.localVariables == null || existing.localVariables.isEmpty()) {
+                    copy.localVariables = null;
                 }
                 target.methods.set(i, copy);
                 return;

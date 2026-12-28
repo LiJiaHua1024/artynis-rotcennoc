@@ -17,6 +17,7 @@ import org.objectweb.asm.tree.analysis.BasicValue;
 import org.objectweb.asm.tree.analysis.Frame;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.transformer.Config;
@@ -108,13 +109,79 @@ public final class MixinAutoAdapter {
         }
     }
 
+    /**
+     * Collects every registered Mixin config across all Sponge Mixin registries:
+     * 1) {@code MixinProcessor.pendingConfigs} (configs already selected by {@code selectConfigs}
+     *    before our {@code IMixinConfigPlugin.onLoad} ran, e.g. mods sorting alphabetically before
+     *    {@code artynis_rotcennoc}),
+     * 2) {@code MixinProcessor.configs} (configs already prepared/active at runtime),
+     * 3) {@code Mixins.getConfigs()} (configs still pending selection).
+     */
+    public static List<IMixinConfig> collectAllRegisteredConfigs() {
+        Map<String, IMixinConfig> byName = new LinkedHashMap<>();
+        try {
+            Object activeTransformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
+            if (activeTransformer != null) {
+                Object processor = readReflectField(activeTransformer, "processor");
+                if (processor != null) {
+                    addConfigsFromReflectList(processor, "pendingConfigs", byName);
+                    addConfigsFromReflectList(processor, "configs", byName);
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("[ArtynisAdapt] Could not inspect MixinProcessor config lists: {}", t.toString());
+        }
+        try {
+            for (Config wrapper : new ArrayList<>(Mixins.getConfigs())) {
+                IMixinConfig cfg = wrapper != null ? wrapper.getConfig() : null;
+                if (cfg != null && cfg.getName() != null) {
+                    byName.putIfAbsent(cfg.getName(), cfg);
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("[ArtynisAdapt] Could not inspect Mixins.getConfigs(): {}", t.toString());
+        }
+        return new ArrayList<>(byName.values());
+    }
+
+    private static Object readReflectField(Object obj, String fieldName) {
+        Class<?> cls = obj.getClass();
+        while (cls != null) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField(fieldName);
+                f.setAccessible(true);
+                return f.get(obj);
+            } catch (NoSuchFieldException e) {
+                cls = cls.getSuperclass();
+            } catch (Throwable t) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private static void addConfigsFromReflectList(Object processor, String fieldName, Map<String, IMixinConfig> out) {
+        Object listObj = readReflectField(processor, fieldName);
+        if (!(listObj instanceof Iterable<?> iterable)) return;
+        for (Object item : iterable) {
+            IMixinConfig cfg = null;
+            if (item instanceof IMixinConfig mc) {
+                cfg = mc;
+            } else if (item instanceof Config wrapper) {
+                cfg = wrapper.getConfig();
+            }
+            if (cfg != null && cfg.getName() != null) {
+                out.putIfAbsent(cfg.getName(), cfg);
+            }
+        }
+    }
+
     private static void reloadMixinInSponge(String configName, String mixinDot, byte[] origBytes) {
         if (mixinDot == null || origBytes == null) return;
         try {
             ClassNode origCn = new ClassNode();
             new ClassReader(origBytes).accept(origCn, 0);
-            for (Config wrapper : Mixins.getConfigs()) {
-                IMixinConfig cfg = wrapper.getConfig();
+            for (IMixinConfig cfg : collectAllRegisteredConfigs()) {
                 if (cfg == null) continue;
                 if (configName != null && !configName.equals(cfg.getName())) continue;
                 java.lang.reflect.Method reload;
@@ -154,9 +221,8 @@ public final class MixinAutoAdapter {
 
         inBatchPass = true;
         try {
-            List<Config> configs = new ArrayList<>(Mixins.getConfigs());
-            for (Config wrapper : configs) {
-                IMixinConfig cfg = wrapper.getConfig();
+            List<IMixinConfig> configs = collectAllRegisteredConfigs();
+            for (IMixinConfig cfg : configs) {
                 if (cfg == null) continue;
                 String cfgName = cfg.getName();
                 if (cfgName == null || !processedConfigs.add(cfgName)) continue;

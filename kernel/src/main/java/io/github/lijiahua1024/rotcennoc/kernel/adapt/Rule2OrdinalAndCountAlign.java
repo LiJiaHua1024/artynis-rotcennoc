@@ -119,8 +119,8 @@ public final class Rule2OrdinalAndCountAlign {
                     changed = true;
                     append(detail, at.value + " pinned ordinal=" + fOrds.get(0) + " (count " + vm.size() + "->" + fm.size() + ")");
                     if (newAtList != null) newAtList.add(at.node);
-                } else if ("@Inject".equals(annType)) {
-                    // @Inject supports At[] at() — expand to exact aligned ordinals!
+                } else if ("@Inject".equals(annType) || "@ModifyReturnValue".equals(annType)) {
+                    // @Inject and MixinExtras @ModifyReturnValue support At[] at() — expand to exact aligned ordinals!
                     if (newAtList == null) {
                         newAtList = new ArrayList<>();
                         for (int p = 0; p < i; p++) newAtList.add(ats.get(p).node);

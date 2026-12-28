@@ -34,7 +34,7 @@ public final class VanillaFallbackManager {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-adapt");
 
     private static final Pattern CLASS_COLON_METHOD_RE =
-            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
+            Pattern.compile("([a-zA-Z0-9_/$\\.]+)::([a-zA-Z0-9_$<>]+)(\\([^)]*\\)\\[*(?:L[^\\s\\],;'\"]+;|[ZBCSIJFDV]))?");
     private static final Pattern ACCESSOR_FIELD_RE =
             Pattern.compile("matching\\s+([a-zA-Z0-9_$]+):([^\\s]+)");
     private static final Pattern IN_CONFIG_MIXIN_RE =
@@ -164,7 +164,7 @@ public final class VanillaFallbackManager {
             replaceWithVanillaMethod(currentCn, vanillaCn, vanillaMn, revertedList);
             byte[] updatedBytes = writeClassBytes(currentCn, false);
             patchedClassesByDot.put(targetDot, updatedBytes);
-            evictClassInfo(targetInter);
+            evictClassInfo(targetInter, "REACTIVE".equals(layer));
             currentBytes = updatedBytes;
         } else if ("REACTIVE".equals(layer)) {
             // Method was already reverted to vanilla on a prior attempt; return null so
@@ -265,7 +265,7 @@ public final class VanillaFallbackManager {
 
             byte[] updatedBytes = writeClassBytes(currentCn, true);
             patchedClassesByDot.put(targetDot, updatedBytes);
-            evictClassInfo(targetInter);
+            evictClassInfo(targetInter, "REACTIVE".equals(layer));
             currentBytes = updatedBytes;
         } else {
             revertedList.add(fieldKey);
@@ -414,7 +414,7 @@ public final class VanillaFallbackManager {
             revertedList.add(mk);
         }
         patchedClassesByDot.put(targetDot, vanillaBytes);
-        evictClassInfo(targetInter);
+        evictClassInfo(targetInter, "REACTIVE".equals(layer));
         String mojClass = mapper != null ? mapper.interToMoj(targetInter) : targetInter;
         logAndRecordFallback(
                 layer, modId, mixinClass, wholeKey, mojClass + "#<class>",
@@ -473,7 +473,7 @@ public final class VanillaFallbackManager {
 
         byte[] updatedBytes = writeClassBytes(currentCn, false);
         patchedClassesByDot.put(targetDot, updatedBytes);
-        evictClassInfo(targetInter);
+        evictClassInfo(targetInter, "REACTIVE".equals(layer));
 
         String mojClass = mapper != null ? mapper.interToMoj(targetInter) : targetInter;
         logAndRecordFallback(
@@ -663,7 +663,7 @@ public final class VanillaFallbackManager {
     }
 
     @SuppressWarnings("unchecked")
-    private static void evictClassInfo(String internalName) {
+    private static void evictClassInfo(String internalName, boolean repopulateCompressed) {
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);
@@ -686,6 +686,17 @@ public final class VanillaFallbackManager {
             }
         } catch (Throwable t) {
             LOGGER.debug("Failed to evict Locals.calculatedLocalVariables for {}: {}", internalName, t.toString());
+        }
+        // During REACTIVE retries, immediately repopulate ClassInfo via ClassInfo.forName() which
+        // reads bytes with flags=0 (preserving compressed F_CHOP / F_APPEND FrameData). Without
+        // this, TargetClassContext calls ClassInfo.fromClassNode(expandedClassNode) on the retry,
+        // turning every frame into F_NEW and breaking Locals.getLocalsAt F_CHOP pruning!
+        if (repopulateCompressed) {
+            try {
+                ClassInfo.forName(internalName);
+            } catch (Throwable t) {
+                LOGGER.debug("Failed to repopulate compressed ClassInfo for {}: {}", internalName, t.toString());
+            }
         }
     }
 
@@ -775,8 +786,13 @@ public final class VanillaFallbackManager {
                 if (sup != null && sup.getMessage() != null && !sup.getMessage().isEmpty()) {
                     if (!sb.isEmpty()) sb.append(" | suppressed: ");
                     sb.append(sup.getClass().getSimpleName()).append(": ").append(sup.getMessage());
-                    if (sup.getCause() != null && sup.getCause().getMessage() != null && !sup.getCause().getMessage().isEmpty()) {
-                        sb.append(" (").append(sup.getCause().getMessage()).append(")");
+                    Throwable sc = sup.getCause();
+                    int sDepth = 0;
+                    while (sc != null && sDepth++ < 4) {
+                        if (sc.getMessage() != null && !sc.getMessage().isEmpty()) {
+                            sb.append(" -> ").append(sc.getClass().getSimpleName()).append(": ").append(sc.getMessage());
+                        }
+                        sc = sc.getCause();
                     }
                 }
             }
