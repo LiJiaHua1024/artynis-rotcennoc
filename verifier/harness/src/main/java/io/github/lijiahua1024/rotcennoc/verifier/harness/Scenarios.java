@@ -15,6 +15,7 @@ import com.mojang.serialization.Lifecycle;
 import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
 import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
+import io.github.lijiahua1024.rotcennoc.testmod.TestItemHandlerBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
 import io.netty.buffer.Unpooled;
@@ -66,7 +67,12 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.storage.loot.Deserializers;
@@ -85,9 +91,11 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.CommandEvent;
+import net.minecraftforge.event.brewing.PotionBrewEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -140,7 +148,8 @@ public final class Scenarios {
             "s10_crop_random_tick",
             "s11_loot_table",
             "s12_tags",
-            "s12b_registry_codecs"
+            "s12b_registry_codecs",
+            "s13_furnace_brewing_hopper"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -152,7 +161,7 @@ public final class Scenarios {
     public static void forceLoadArenaChunks(ServerLevel level) {
         int[][] centers = {
                 {100, 100}, {200, 200}, {214, 200}, {400, 400},
-                {600, 600}, {900, 900}, {1000, 1000}
+                {600, 600}, {900, 900}, {1000, 1000}, {1100, 1100}
         };
         for (int[] c : centers) {
             int cx = c[0] >> 4;
@@ -181,6 +190,7 @@ public final class Scenarios {
             case "s11_loot_table" -> runS11LootTable(server, level, ctx);
             case "s12_tags" -> runS12Tags(ctx);
             case "s12b_registry_codecs" -> runS12bRegistryCodecs(ctx);
+            case "s13_furnace_brewing_hopper" -> runS13FurnaceBrewingHopper(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -1579,6 +1589,255 @@ public final class Scenarios {
         @Override
         public void close() {
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // S13: AbstractFurnaceBlockEntity (m_7743_, m_58399_, m_155013_),
+    //      BrewingStandBlockEntity (m_155290_), HopperBlockEntity (m_155552_)
+    //      (Task 11 Group 3)
+    // -------------------------------------------------------------------------
+    private static void runS13FurnaceBrewingHopper(ServerLevel level, ScenarioContext ctx) {
+        BlockPos furnacePos = new BlockPos(1100, 100, 1100);
+        BlockPos blastPos = new BlockPos(1102, 100, 1100);
+        BlockPos brewPos = new BlockPos(1104, 100, 1100);
+        BlockPos hopperPos = new BlockPos(1106, 100, 1100);
+        BlockPos handlerPos = hopperPos.above();
+
+        final boolean[] watchingFuel = new boolean[1];
+        final boolean[] zeroCoal = new boolean[1];
+        final String[] fuelPhase = new String[1];
+        final boolean[] watchingBrew = new boolean[1];
+        final boolean[] cancelBrew = new boolean[1];
+        final String[] brewPhase = new String[1];
+
+        Consumer<FurnaceFuelBurnTimeEvent> fuelListener = event -> {
+            if (!watchingFuel[0]) {
+                return;
+            }
+            ItemStack st = event.getItemStack();
+            if (st.is(Items.FEATHER)) {
+                event.setBurnTime(250);
+            } else if (zeroCoal[0] && st.is(Items.COAL)) {
+                event.setBurnTime(0);
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("phase", fuelPhase[0]);
+            ev.addProperty("item", BuiltInRegistries.ITEM.getKey(st.getItem()).toString());
+            ev.addProperty("recipeType", event.getRecipeType() == null ? "null" : String.valueOf(event.getRecipeType()));
+            ev.addProperty("burnTime", event.getBurnTime());
+            ctx.recordEvent("FurnaceFuelBurnTimeEvent", ev);
+        };
+
+        Consumer<PotionBrewEvent.Pre> brewPreListener = event -> {
+            if (!watchingBrew[0]) {
+                return;
+            }
+            if (cancelBrew[0]) {
+                event.setCanceled(true);
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("phase", brewPhase[0]);
+            ev.addProperty("canceled", event.isCanceled());
+            ev.add("slot0", NbtJson.itemStack(event.getItem(0)));
+            ev.add("slot3", NbtJson.itemStack(event.getItem(3)));
+            ctx.recordEvent("PotionBrewEvent.Pre", ev);
+        };
+
+        Consumer<PotionBrewEvent.Post> brewPostListener = event -> {
+            if (!watchingBrew[0]) {
+                return;
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("phase", brewPhase[0]);
+            ev.add("slot0", NbtJson.itemStack(event.getItem(0)));
+            ev.add("slot3", NbtJson.itemStack(event.getItem(3)));
+            ctx.recordEvent("PotionBrewEvent.Post", ev);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(fuelListener);
+        MinecraftForge.EVENT_BUS.addListener(brewPreListener);
+        MinecraftForge.EVENT_BUS.addListener(brewPostListener);
+        try {
+            // 1. AbstractFurnaceBlockEntity#isFuel (m_58399_) & getBurnDuration (m_7743_)
+            watchingFuel[0] = true;
+            fuelPhase[0] = "isFuel";
+            boolean customIsFuel = AbstractFurnaceBlockEntity.isFuel(new ItemStack(TestMod.TEST_FUEL_REMAINDER_ITEM.get()));
+            boolean featherIsFuel = AbstractFurnaceBlockEntity.isFuel(new ItemStack(Items.FEATHER));
+            zeroCoal[0] = true;
+            boolean coalZeroedIsFuel = AbstractFurnaceBlockEntity.isFuel(new ItemStack(Items.COAL));
+            zeroCoal[0] = false;
+            boolean coalNormalIsFuel = AbstractFurnaceBlockEntity.isFuel(new ItemStack(Items.COAL));
+
+            // Smelting vs Blasting burn time on TestFuelRemainderItem + event-overridden Feather
+            fuelPhase[0] = "furnace_smelting";
+            level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+            FurnaceBlockEntity furnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+            furnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            furnace.setItem(1, taggedFuelRemainder(1, "f1"));
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos, level.getBlockState(furnacePos), furnace);
+            int smeltingBurn = furnace.saveWithoutMetadata().getInt("BurnTime");
+            ItemStack furnaceSlot1Count1 = furnace.getItem(1).copy();
+
+            fuelPhase[0] = "blast_furnace";
+            level.setBlock(blastPos, Blocks.BLAST_FURNACE.defaultBlockState(), 3);
+            BlastFurnaceBlockEntity blast = (BlastFurnaceBlockEntity) level.getBlockEntity(blastPos);
+            blast.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            blast.setItem(1, taggedFuelRemainder(1, "b_blast"));
+            AbstractFurnaceBlockEntity.serverTick(level, blastPos, level.getBlockState(blastPos), blast);
+            int blastingBurn = blast.saveWithoutMetadata().getInt("BurnTime");
+            ItemStack blastSlot1 = blast.getItem(1).copy();
+
+            fuelPhase[0] = "furnace_feather_event";
+            level.setBlock(furnacePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+            furnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+            furnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            furnace.setItem(1, new ItemStack(Items.FEATHER, 1));
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos, level.getBlockState(furnacePos), furnace);
+            int featherBurn = furnace.saveWithoutMetadata().getInt("BurnTime");
+            watchingFuel[0] = false;
+
+            JsonObject fuelOut = new JsonObject();
+            fuelOut.addProperty("customIsFuel", customIsFuel);
+            fuelOut.addProperty("featherIsFuel", featherIsFuel);
+            fuelOut.addProperty("coalZeroedIsFuel", coalZeroedIsFuel);
+            fuelOut.addProperty("coalNormalIsFuel", coalNormalIsFuel);
+            fuelOut.addProperty("smeltingBurn", smeltingBurn);
+            fuelOut.addProperty("blastingBurn", blastingBurn);
+            fuelOut.addProperty("featherBurn", featherBurn);
+            ctx.recordReturn("Furnace.isFuelAndBurnDuration", fuelOut);
+
+            // 2. AbstractFurnaceBlockEntity#serverTick (m_155013_) crafting remainder (count=1 & count=2)
+            level.setBlock(furnacePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+            furnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+            furnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            furnace.setItem(1, taggedFuelRemainder(2, "f2"));
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos, level.getBlockState(furnacePos), furnace);
+            ItemStack furnaceSlot1Count2 = furnace.getItem(1).copy();
+
+            JsonObject remOut = new JsonObject();
+            remOut.add("slot1AfterCount1", NbtJson.itemStack(furnaceSlot1Count1));
+            remOut.add("blastSlot1AfterCount1", NbtJson.itemStack(blastSlot1));
+            remOut.add("slot1AfterCount2", NbtJson.itemStack(furnaceSlot1Count2));
+            ctx.recordReturn("Furnace.serverTickRemainder", remOut);
+
+            // 3. BrewingStandBlockEntity#doBrew (m_155290_): Pre cancel, custom recipe + Post + count=1/2 remainders
+            AABB brewBox = new AABB(brewPos).inflate(2.0);
+            clearRegionEntities(level, brewBox);
+            level.setBlock(brewPos, Blocks.BREWING_STAND.defaultBlockState(), 3);
+            BrewingStandBlockEntity stand = (BrewingStandBlockEntity) level.getBlockEntity(brewPos);
+
+            watchingBrew[0] = true;
+            // Case A: PotionBrewEvent.Pre cancels
+            brewPhase[0] = "A_pre_cancel";
+            cancelBrew[0] = true;
+            prepareBrewStand(stand, new ItemStack(Items.GLASS_BOTTLE), taggedFuelRemainder(1, "brew_cancel"));
+            BrewingStandBlockEntity.serverTick(level, brewPos, level.getBlockState(brewPos), stand);
+            JsonObject brewA = new JsonObject();
+            brewA.add("slot0", NbtJson.itemStack(stand.getItem(0)));
+            brewA.add("slot3", NbtJson.itemStack(stand.getItem(3)));
+
+            // Case B: Custom BrewingRecipeRegistry + Post + count=1 remainder in slot 3
+            brewPhase[0] = "B_brew_count1";
+            cancelBrew[0] = false;
+            prepareBrewStand(stand, new ItemStack(Items.GLASS_BOTTLE), taggedFuelRemainder(1, "brew_c1"));
+            BrewingStandBlockEntity.serverTick(level, brewPos, level.getBlockState(brewPos), stand);
+            JsonObject brewB = new JsonObject();
+            brewB.add("slot0", NbtJson.itemStack(stand.getItem(0)));
+            brewB.add("slot3", NbtJson.itemStack(stand.getItem(3)));
+
+            // Case C: count=2 ingredient -> drops remainder ItemEntity into world
+            brewPhase[0] = "C_brew_count2_drop";
+            clearRegionEntities(level, brewBox);
+            prepareBrewStand(stand, new ItemStack(Items.GLASS_BOTTLE), taggedFuelRemainder(2, "brew_c2"));
+            BrewingStandBlockEntity.serverTick(level, brewPos, level.getBlockState(brewPos), stand);
+            JsonArray brewDrops = new JsonArray();
+            List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, brewBox);
+            dropped.sort(Comparator.comparing(e -> BuiltInRegistries.ITEM.getKey(e.getItem().getItem()).toString()));
+            for (ItemEntity ie : dropped) {
+                brewDrops.add(NbtJson.itemStack(ie.getItem()));
+            }
+            JsonObject brewC = new JsonObject();
+            brewC.add("slot0", NbtJson.itemStack(stand.getItem(0)));
+            brewC.add("slot3", NbtJson.itemStack(stand.getItem(3)));
+            brewC.add("dropped", brewDrops);
+            watchingBrew[0] = false;
+
+            JsonObject brewOut = new JsonObject();
+            brewOut.add("caseA", brewA);
+            brewOut.add("caseB", brewB);
+            brewOut.add("caseC", brewC);
+            ctx.recordReturn("BrewingStand.doBrew", brewOut);
+
+            // 4. HopperBlockEntity#suckInItems (m_155552_): Forge IItemHandler extractHook + short-circuit
+            AABB hopperBox = new AABB(handlerPos).inflate(1.5);
+            clearRegionEntities(level, hopperBox);
+            level.setBlock(hopperPos, Blocks.HOPPER.defaultBlockState(), 3);
+            level.setBlock(handlerPos, TestMod.TEST_ITEM_HANDLER_BLOCK.get().defaultBlockState(), 3);
+            HopperBlockEntity hopper = (HopperBlockEntity) level.getBlockEntity(hopperPos);
+            TestItemHandlerBlockEntity handlerBe = (TestItemHandlerBlockEntity) level.getBlockEntity(handlerPos);
+            handlerBe.getHandler().setStackInSlot(0, new ItemStack(Items.EMERALD, 3));
+
+            boolean suckedFromCap = HopperBlockEntity.suckInItems(level, hopper);
+            ItemStack hopperAfterCap = hopper.getItem(0).copy();
+            ItemStack handlerAfterCap = handlerBe.getHandler().getStackInSlot(0).copy();
+
+            // Clear both and spawn loose ItemEntity inside handlerPos; extractHook must return false (short-circuit)
+            hopper.setItem(0, ItemStack.EMPTY);
+            handlerBe.getHandler().setStackInSlot(0, ItemStack.EMPTY);
+            ItemEntity loose = new ItemEntity(level,
+                    handlerPos.getX() + 0.5, handlerPos.getY() + 0.25, handlerPos.getZ() + 0.5,
+                    new ItemStack(Items.GOLD_NUGGET, 1));
+            loose.setNoGravity(true);
+            loose.setDeltaMovement(Vec3.ZERO);
+            level.addFreshEntity(loose);
+            boolean suckedEmptyCap = HopperBlockEntity.suckInItems(level, hopper);
+            ItemStack hopperAfterEmptyCap = hopper.getItem(0).copy();
+            boolean looseStillAlive = !loose.isRemoved();
+            loose.discard();
+
+            JsonObject hopperOut = new JsonObject();
+            hopperOut.addProperty("suckedFromCap", suckedFromCap);
+            hopperOut.add("hopperAfterCap", NbtJson.itemStack(hopperAfterCap));
+            hopperOut.add("handlerAfterCap", NbtJson.itemStack(handlerAfterCap));
+            hopperOut.addProperty("suckedEmptyCap", suckedEmptyCap);
+            hopperOut.add("hopperAfterEmptyCap", NbtJson.itemStack(hopperAfterEmptyCap));
+            hopperOut.addProperty("looseStillAlive", looseStillAlive);
+            ctx.recordReturn("Hopper.suckInItems", hopperOut);
+        } finally {
+            watchingFuel[0] = false;
+            watchingBrew[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(fuelListener);
+            MinecraftForge.EVENT_BUS.unregister(brewPreListener);
+            MinecraftForge.EVENT_BUS.unregister(brewPostListener);
+            clearRegionEntities(level, new AABB(brewPos).inflate(2.0));
+            clearRegionEntities(level, new AABB(handlerPos).inflate(1.5));
+            level.setBlock(furnacePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(blastPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(brewPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(handlerPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(hopperPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    private static ItemStack taggedFuelRemainder(int count, String remTag) {
+        ItemStack stack = new ItemStack(TestMod.TEST_FUEL_REMAINDER_ITEM.get(), count);
+        CompoundTag tag = new CompoundTag();
+        tag.putString("rem_tag", remTag);
+        stack.setTag(tag);
+        return stack;
+    }
+
+    private static void prepareBrewStand(BrewingStandBlockEntity stand, ItemStack bottle, ItemStack ingredient) {
+        CompoundTag tag = new CompoundTag();
+        tag.putShort("BrewTime", (short) 1);
+        tag.putByte("Fuel", (byte) 20);
+        stand.load(tag);
+        stand.setItem(0, bottle);
+        stand.setItem(1, ItemStack.EMPTY);
+        stand.setItem(2, ItemStack.EMPTY);
+        stand.setItem(3, ingredient);
     }
 
     // -------------------------------------------------------------------------

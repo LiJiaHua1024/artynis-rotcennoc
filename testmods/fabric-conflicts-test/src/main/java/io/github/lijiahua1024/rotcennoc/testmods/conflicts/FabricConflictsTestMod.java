@@ -11,22 +11,41 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.loot.v2.FabricLootTableBuilder;
 import net.fabricmc.fabric.api.loot.v2.LootTableEvents;
+import net.fabricmc.fabric.api.registry.FabricBrewingRecipeRegistry;
+import net.fabricmc.fabric.api.registry.FuelRegistry;
 import net.fabricmc.fabric.api.tag.v1.FabricTagFile;
+import net.fabricmc.fabric.api.transfer.v1.item.InventoryStorage;
+import net.fabricmc.fabric.api.transfer.v1.item.ItemStorage;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagKey;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
+import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
@@ -65,11 +84,74 @@ public final class FabricConflictsTestMod implements ModInitializer {
     private final AtomicInteger g1ReplaceCalls = new AtomicInteger(0);
     private final AtomicInteger g1AllLoadedCalls = new AtomicInteger(0);
 
+    private Item g3FabricFuel;
+    private Item g3FabricFuelRemainder;
+    private Item g3FabricBrewIngredient;
+    private Block g3FabricStorageBlock;
+    private final SimpleContainer g3FabricStorageInv = new SimpleContainer(1);
+
     @Override
     public void onInitialize() {
         registerGroup1Listeners();
+        registerGroup3Content();
 
         ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
+    }
+
+    private void registerGroup3Content() {
+        g3FabricFuel = Registry.register(
+                BuiltInRegistries.ITEM,
+                new ResourceLocation(MOD_ID, "g3_fabric_fuel"),
+                new Item(new Item.Properties())
+        );
+        FuelRegistry.INSTANCE.add(g3FabricFuel, 333);
+
+        g3FabricFuelRemainder = Registry.register(
+                BuiltInRegistries.ITEM,
+                new ResourceLocation(MOD_ID, "g3_fabric_fuel_remainder"),
+                new Item(new Item.Properties()) {
+                    @Override
+                    public ItemStack getRecipeRemainder(ItemStack stack) {
+                        ItemStack rem = new ItemStack(Items.BOWL);
+                        CompoundTag tag = new CompoundTag();
+                        tag.putString("fabric_rem", "furnace");
+                        rem.setTag(tag);
+                        return rem;
+                    }
+                }
+        );
+        FuelRegistry.INSTANCE.add(g3FabricFuelRemainder, 200);
+
+        g3FabricBrewIngredient = Registry.register(
+                BuiltInRegistries.ITEM,
+                new ResourceLocation(MOD_ID, "g3_fabric_brew_ingredient"),
+                new Item(new Item.Properties()) {
+                    @Override
+                    public ItemStack getRecipeRemainder(ItemStack stack) {
+                        ItemStack rem = new ItemStack(Items.GLASS_BOTTLE);
+                        CompoundTag tag = new CompoundTag();
+                        tag.putString("fabric_rem", "brewing");
+                        rem.setTag(tag);
+                        return rem;
+                    }
+                }
+        );
+        FabricBrewingRecipeRegistry.registerPotionRecipe(
+                Potions.WATER,
+                Ingredient.of(g3FabricBrewIngredient),
+                Potions.NIGHT_VISION
+        );
+
+        g3FabricStorageBlock = Registry.register(
+                BuiltInRegistries.BLOCK,
+                new ResourceLocation(MOD_ID, "g3_fabric_storage_block"),
+                new Block(BlockBehaviour.Properties.copy(Blocks.STONE))
+        );
+        ItemStorage.SIDED.registerForBlocks(
+                (world, pos, state, blockEntity, context) ->
+                        context == Direction.DOWN ? InventoryStorage.of(g3FabricStorageInv, Direction.DOWN) : null,
+                g3FabricStorageBlock
+        );
     }
 
     private void registerGroup1Listeners() {
@@ -115,6 +197,9 @@ public final class FabricConflictsTestMod implements ModInitializer {
             }
             if (groups.contains("all") || groups.contains("g2")) {
                 root.add("g2", runGroup2TagsAndCodecs(server));
+            }
+            if (groups.contains("all") || groups.contains("g3")) {
+                root.add("g3", runGroup3FurnaceBrewingHopper(server));
             }
             Path outPath = Path.of(outProp);
             if (outPath.getParent() != null) {
@@ -249,6 +334,94 @@ public final class FabricConflictsTestMod implements ModInitializer {
                         && resolvedTagItems.equals(List.of("minecraft:gold_ingot", "minecraft:stone"))
         );
         return g2;
+    }
+
+    private JsonObject runGroup3FurnaceBrewingHopper(MinecraftServer server) {
+        JsonObject g3 = new JsonObject();
+        ServerLevel level = server.overworld();
+        BlockPos furnacePos = new BlockPos(1150, 100, 1150);
+        BlockPos remFurnacePos = new BlockPos(1152, 100, 1150);
+        BlockPos brewPos = new BlockPos(1154, 100, 1150);
+        BlockPos hopperPos = new BlockPos(1156, 100, 1150);
+        BlockPos storagePos = hopperPos.above();
+
+        try {
+            // 1. fabric-content-registries-v0 FuelRegistry (isFuel + getBurnDuration)
+            boolean fabricFuelIsFuel = AbstractFurnaceBlockEntity.isFuel(new ItemStack(g3FabricFuel));
+            level.setBlock(furnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+            FurnaceBlockEntity fuelFurnace = (FurnaceBlockEntity) level.getBlockEntity(furnacePos);
+            fuelFurnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            fuelFurnace.setItem(1, new ItemStack(g3FabricFuel, 1));
+            AbstractFurnaceBlockEntity.serverTick(level, furnacePos, level.getBlockState(furnacePos), fuelFurnace);
+            int fabricFuelBurnTime = fuelFurnace.saveWithoutMetadata().getInt("BurnTime");
+
+            // 2. fabric-item-api-v1 AbstractFurnaceBlockEntityMixin (FabricItem#getRecipeRemainder)
+            level.setBlock(remFurnacePos, Blocks.FURNACE.defaultBlockState(), 3);
+            FurnaceBlockEntity remFurnace = (FurnaceBlockEntity) level.getBlockEntity(remFurnacePos);
+            remFurnace.setItem(0, new ItemStack(Items.RAW_IRON, 1));
+            remFurnace.setItem(1, new ItemStack(g3FabricFuelRemainder, 1));
+            AbstractFurnaceBlockEntity.serverTick(level, remFurnacePos, level.getBlockState(remFurnacePos), remFurnace);
+            ItemStack furnaceRem = remFurnace.getItem(1).copy();
+            String furnaceRemId = BuiltInRegistries.ITEM.getKey(furnaceRem.getItem()).toString();
+            String furnaceRemTag = furnaceRem.hasTag() ? furnaceRem.getTag().getString("fabric_rem") : "";
+
+            // 3. fabric-item-api-v1 BrewingStandBlockEntityMixin (FabricItem#getRecipeRemainder)
+            level.setBlock(brewPos, Blocks.BREWING_STAND.defaultBlockState(), 3);
+            BrewingStandBlockEntity stand = (BrewingStandBlockEntity) level.getBlockEntity(brewPos);
+            CompoundTag brewTag = new CompoundTag();
+            brewTag.putShort("BrewTime", (short) 1);
+            brewTag.putByte("Fuel", (byte) 20);
+            stand.load(brewTag);
+            stand.setItem(0, PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
+            stand.setItem(3, new ItemStack(g3FabricBrewIngredient, 1));
+            BrewingStandBlockEntity.serverTick(level, brewPos, level.getBlockState(brewPos), stand);
+            String brewedPotion = BuiltInRegistries.POTION.getKey(PotionUtils.getPotion(stand.getItem(0))).toString();
+            ItemStack brewRem = stand.getItem(3).copy();
+            String brewRemId = BuiltInRegistries.ITEM.getKey(brewRem.getItem()).toString();
+            String brewRemTag = brewRem.hasTag() ? brewRem.getTag().getString("fabric_rem") : "";
+
+            // 4. fabric-transfer-api-v1 HopperBlockEntityMixin (ItemStorage.SIDED extract)
+            g3FabricStorageInv.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 2));
+            level.setBlock(hopperPos, Blocks.HOPPER.defaultBlockState(), 3);
+            level.setBlock(storagePos, g3FabricStorageBlock.defaultBlockState(), 3);
+            HopperBlockEntity hopper = (HopperBlockEntity) level.getBlockEntity(hopperPos);
+            boolean hopperExtracted = HopperBlockEntity.suckInItems(level, hopper);
+            ItemStack hopperSlot0 = hopper.getItem(0).copy();
+            ItemStack storageLeft = g3FabricStorageInv.getItem(0).copy();
+            String hopperItem = BuiltInRegistries.ITEM.getKey(hopperSlot0.getItem()) + "*" + hopperSlot0.getCount();
+            String storageLeftStr = BuiltInRegistries.ITEM.getKey(storageLeft.getItem()) + "*" + storageLeft.getCount();
+
+            g3.addProperty("fabric_fuel_is_fuel", fabricFuelIsFuel);
+            g3.addProperty("fabric_fuel_burn_time", fabricFuelBurnTime);
+            g3.addProperty("furnace_rem_item", furnaceRemId);
+            g3.addProperty("furnace_rem_tag", furnaceRemTag);
+            g3.addProperty("brewed_potion", brewedPotion);
+            g3.addProperty("brew_rem_item", brewRemId);
+            g3.addProperty("brew_rem_tag", brewRemTag);
+            g3.addProperty("hopper_extracted", hopperExtracted);
+            g3.addProperty("hopper_item", hopperItem);
+            g3.addProperty("storage_left", storageLeftStr);
+            g3.addProperty("ok",
+                    fabricFuelIsFuel
+                            && fabricFuelBurnTime == 333
+                            && "minecraft:bowl".equals(furnaceRemId)
+                            && "furnace".equals(furnaceRemTag)
+                            && "minecraft:night_vision".equals(brewedPotion)
+                            && "minecraft:glass_bottle".equals(brewRemId)
+                            && "brewing".equals(brewRemTag)
+                            && hopperExtracted
+                            && "minecraft:lapis_lazuli*1".equals(hopperItem)
+                            && "minecraft:lapis_lazuli*1".equals(storageLeftStr)
+            );
+        } finally {
+            g3FabricStorageInv.clearContent();
+            level.setBlock(furnacePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(remFurnacePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(brewPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(storagePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(hopperPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+        return g3;
     }
 
     private static List<String> rollSorted(LootTable table, LootParams params, long seed) {

@@ -943,5 +943,141 @@
         "replaceWith": "               // reverted: omit tagfile.remove()"
       }
     ]
+  },
+  {
+    "id": "P52_s13_furnace_getBurnDuration",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+    "description": "Revert ForgeHooks.getBurnTime in AbstractFurnaceBlockEntity.m_7743_ (getBurnDuration)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         return net.minecraftforge.common.ForgeHooks.getBurnTime(p_58343_, this.recipeType);",
+        "replaceWith": "         return m_58423_().getOrDefault(item, 0);"
+      }
+    ]
+  },
+  {
+    "id": "P53_s13_furnace_isFuel",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+    "description": "Revert ForgeHooks.getBurnTime in AbstractFurnaceBlockEntity.m_58399_ (isFuel)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return net.minecraftforge.common.ForgeHooks.getBurnTime(p_58400_, null) > 0;",
+        "replaceWith": "      return m_58423_().containsKey(p_58400_.m_41720_());"
+      }
+    ]
+  },
+  {
+    "id": "P54_s13_furnace_serverTick_crafting_remainder",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity",
+    "description": "Revert stack-sensitive hasCraftingRemainingItem/getCraftingRemainingItem in AbstractFurnaceBlockEntity.m_155013_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (itemstack.hasCraftingRemainingItem())\n                  p_155017_.f_58310_.set(1, itemstack.getCraftingRemainingItem());\n               else\n               if (flag3) {\n                  Item item = itemstack.m_41720_();\n                  itemstack.m_41774_(1);\n                  if (itemstack.m_41619_()) {\n                     p_155017_.f_58310_.set(1, itemstack.getCraftingRemainingItem());\n                  }\n               }",
+        "replaceWith": "               if (flag3) {\n                  Item item = itemstack.m_41720_();\n                  itemstack.m_41774_(1);\n                  if (itemstack.m_41619_()) {\n                     Item item1 = item.m_41469_();\n                     p_155017_.f_58310_.set(1, item1 == null ? ItemStack.f_41583_ : new ItemStack(item1));\n                  }\n               }"
+      }
+    ]
+  },
+  {
+    "id": "P55a_s13_brewing_attempt_event",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity",
+    "description": "Revert ForgeEventFactory.onPotionAttemptBrew in BrewingStandBlockEntity.m_155290_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (net.minecraftforge.event.ForgeEventFactory.onPotionAttemptBrew(p_155293_)) return;",
+        "replaceWith": "      // reverted: omit onPotionAttemptBrew"
+      }
+    ]
+  },
+  {
+    "id": "P55b_s13_brewing_recipe_registry",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity",
+    "description": "Revert BrewingRecipeRegistry.brewPotions back to vanilla PotionBrewing.mix loop in BrewingStandBlockEntity.m_155290_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.common.brewing.BrewingRecipeRegistry.brewPotions(p_155293_, itemstack, f_58974_);",
+        "replaceWith": "      for(int i = 0; i < 3; ++i) {\n         p_155293_.set(i, PotionBrewing.m_43529_(itemstack, p_155293_.get(i)));\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P55c_s13_brewing_post_event",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity",
+    "description": "Revert ForgeEventFactory.onPotionBrewed in BrewingStandBlockEntity.m_155290_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.event.ForgeEventFactory.onPotionBrewed(p_155293_);",
+        "replaceWith": "      // reverted: omit onPotionBrewed"
+      }
+    ]
+  },
+  {
+    "id": "P55d_s13_brewing_crafting_remainder",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity",
+    "description": "Revert stack-sensitive hasCraftingRemainingItem/getCraftingRemainingItem in BrewingStandBlockEntity.m_155290_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (itemstack.hasCraftingRemainingItem()) {\n         ItemStack itemstack1 = itemstack.getCraftingRemainingItem();\n         itemstack.m_41774_(1);\n         if (itemstack.m_41619_()) {\n            itemstack = itemstack1;\n         } else {\n            Containers.m_18992_(p_155291_, (double)p_155292_.m_123341_(), (double)p_155292_.m_123342_(), (double)p_155292_.m_123343_(), itemstack1);\n         }\n      }\n      else itemstack.m_41774_(1);",
+        "replaceWith": "      itemstack.m_41774_(1);\n      if (itemstack.m_41720_().m_41470_()) {\n         ItemStack itemstack1 = new ItemStack(itemstack.m_41720_().m_41469_());\n         if (itemstack.m_41619_()) {\n            itemstack = itemstack1;\n         } else {\n            Containers.m_18992_(p_155291_, (double)p_155292_.m_123341_(), (double)p_155292_.m_123342_(), (double)p_155292_.m_123343_(), itemstack1);\n         }\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P56_s13_hopper_extract_hook",
+    "scenario": "s13_furnace_brewing_hopper",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/HopperBlockEntity",
+    "description": "Revert VanillaInventoryCodeHooks.extractHook in HopperBlockEntity.m_155552_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      Boolean ret = net.minecraftforge.items.VanillaInventoryCodeHooks.extractHook(p_155553_, p_155554_);\n      if (ret != null) return ret;",
+        "replaceWith": "      // reverted: omit VanillaInventoryCodeHooks.extractHook"
+      }
+    ]
   }
 ]

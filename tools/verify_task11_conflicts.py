@@ -117,6 +117,46 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "g3": {
+        "name": "Group 3: AbstractFurnaceBlockEntity, BrewingStandBlockEntity, HopperBlockEntity (5 methods)",
+        "scenarios": ["s13_furnace_brewing_hopper"],
+        "mutation_ids": [
+            "P52_s13_furnace_getBurnDuration",
+            "P53_s13_furnace_isFuel",
+            "P54_s13_furnace_serverTick_crafting_remainder",
+            "P55a_s13_brewing_attempt_event",
+            "P55b_s13_brewing_recipe_registry",
+            "P55c_s13_brewing_post_event",
+            "P55d_s13_brewing_crafting_remainder",
+            "P56_s13_hopper_extract_hook",
+        ],
+        "fabric_strips": [
+            {
+                "id": "g3_fabric_fuel_registry",
+                "specs": [
+                    "fabric-content-registries-v0-|net/fabricmc/fabric/mixin/content/registry/AbstractFurnaceBlockEntityMixin|*REMOVE_MIXIN*",
+                ],
+            },
+            {
+                "id": "g3_fabric_furnace_remainder",
+                "specs": [
+                    "fabric-item-api-v1-|net/fabricmc/fabric/mixin/item/AbstractFurnaceBlockEntityMixin|*REMOVE_MIXIN*",
+                ],
+            },
+            {
+                "id": "g3_fabric_brewing_remainder",
+                "specs": [
+                    "fabric-item-api-v1-|net/fabricmc/fabric/mixin/item/BrewingStandBlockEntityMixin|*REMOVE_MIXIN*",
+                ],
+            },
+            {
+                "id": "g3_fabric_hopper_extract",
+                "specs": [
+                    "fabric-transfer-api-v1-|net/fabricmc/fabric/mixin/transfer/HopperBlockEntityMixin|hookExtract",
+                ],
+            },
+        ],
+    },
 }
 
 
