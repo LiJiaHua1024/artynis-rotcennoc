@@ -732,6 +732,11 @@ public final class Task10StaticClassifier {
                 for (int k = 0; k < Math.min(vPicked.size(), fPicked.size()); k++) {
                     int vi = vPicked.get(k);
                     int fi = fPicked.get(k);
+                    // For STORE or shift=AFTER, the stored value is only live in the LVT at the next instruction
+                    if ("STORE".equals(at.value) || "AFTER".equals(at.shift)) {
+                        vi = nextFrameIndex(vFrames, vi);
+                        fi = nextFrameIndex(fFrames, fi);
+                    }
                     List<String> vLocs = getLocalTypesAt(vFrames, vi, firstLocal);
                     List<String> fLocs = getLocalTypesAt(fFrames, fi, firstLocal);
                     if (vLocs == null || fLocs == null) return new String[]{V_UNKNOWN, "UNKNOWN", "Unreachable frame at injection point"};
@@ -813,6 +818,13 @@ public final class Task10StaticClassifier {
         }
 
         return new String[]{V_UNAFFECTED, "NONE", "OK: " + String.join("; ", notes)};
+    }
+
+    private static int nextFrameIndex(Frame<BasicValue>[] frames, int idx) {
+        for (int i = idx + 1; i < frames.length; i++) {
+            if (frames[i] != null) return i;
+        }
+        return idx;
     }
 
     private static boolean sameContextAnchor(MethodNode vmn, int vi, MethodNode fmn, int fi) {
@@ -1000,6 +1012,9 @@ public final class Task10StaticClassifier {
     private static TargetMember parseTargetSelector(String s) {
         if (s == null || s.isEmpty()) return null;
         s = s.trim().replaceAll("\\s*:\\s*", ":");
+        // Strip Mixin regex/quantifier suffixes such as {,1}, {1,}, *, + on field/method names
+        s = s.replaceAll("\\{\\d*,?\\d*\\}(?=:|\\(|$)", "");
+        s = s.replaceAll("[*+](?=:|\\(|$)", "");
         TargetMember tm = new TargetMember();
         if (s.startsWith("L") && s.contains(";")) {
             int semi = s.indexOf(';');

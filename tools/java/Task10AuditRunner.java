@@ -140,6 +140,9 @@ public final class Task10AuditRunner {
             }
         }
 
+        // Check if auditException was merely an optional uninstalled third-party mod class
+        boolean auditExOptionalDep = isOptionalExternalDepError(auditException, null);
+
         int loadedOk = 0;
         List<JsonObject> loadErrors = new ArrayList<>();
         for (String targetDot : allTargets) {
@@ -156,13 +159,16 @@ public final class Task10AuditRunner {
             } catch (Throwable t) {
                 Throwable root = t;
                 while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+                String rootKind = root.getClass().getName();
+                String rootMsg = String.valueOf(root.getMessage());
+                boolean optionalDep = isOptionalExternalDepError(rootKind + ": " + rootMsg, targetDot);
                 JsonObject le = new JsonObject();
                 le.addProperty("target_class", targetDot);
-                le.addProperty("kind", t.getClass().getName());
-                le.addProperty("root_kind", root.getClass().getName());
+                le.addProperty("kind", optionalDep ? "OptionalDepMissing" : t.getClass().getName());
+                le.addProperty("root_kind", rootKind);
                 le.addProperty("mods", String.join(",", targetToMods.getOrDefault(targetDot, Set.of())));
                 le.addProperty("message", String.valueOf(t.getMessage()));
-                le.addProperty("root_message", String.valueOf(root.getMessage()));
+                le.addProperty("root_message", rootMsg);
                 loadErrors.add(le);
             }
         }
@@ -177,6 +183,7 @@ public final class Task10AuditRunner {
         root.addProperty("post_applied_targets_count", ext.postAppliedTargets().size());
         root.addProperty("loaded_ok", loadedOk);
         root.addProperty("audit_top_exception", auditException != null ? auditException : "");
+        root.addProperty("audit_top_exception_optional_dep", auditExOptionalDep);
 
         JsonArray failArr = new JsonArray();
         for (Task10AuditErrorHandler.Failure f : Task10AuditErrorHandler.failures()) {
@@ -197,7 +204,8 @@ public final class Task10AuditRunner {
         JsonArray leArr = new JsonArray();
         int nonCnfeLoadErrors = 0;
         for (JsonObject le : loadErrors) {
-            if (!"ClassNotFoundException".equals(le.get("kind").getAsString())) nonCnfeLoadErrors++;
+            String k = le.get("kind").getAsString();
+            if (!"ClassNotFoundException".equals(k) && !"OptionalDepMissing".equals(k)) nonCnfeLoadErrors++;
             leArr.add(le);
         }
         root.addProperty("non_cnfe_load_error_count", nonCnfeLoadErrors);
@@ -237,5 +245,22 @@ public final class Task10AuditRunner {
                 extInstalled, configCount, allTargets.size(), ext.postAppliedTargets().size(),
                 loadedOk, injArr.size(), failArr.size(), nonCnfeLoadErrors, System.currentTimeMillis() - t0
         );
+    }
+
+    private static boolean isOptionalExternalDepError(String errText, String targetDot) {
+        if (errText == null || errText.isEmpty()) return false;
+        if (!errText.contains("NoClassDefFoundError") && !errText.contains("ClassNotFoundException")) {
+            return false;
+        }
+        if (targetDot != null && (targetDot.startsWith("net.minecraft.") || targetDot.startsWith("com.mojang."))) {
+            return false;
+        }
+        int colon = errText.lastIndexOf(": ");
+        String missing = colon >= 0 ? errText.substring(colon + 2).trim() : errText;
+        String norm = missing.replace('.', '/');
+        if (norm.startsWith("net/minecraft/") || norm.startsWith("com/mojang/") || norm.startsWith("net/minecraftforge/")) {
+            return false;
+        }
+        return true;
     }
 }

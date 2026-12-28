@@ -385,16 +385,43 @@ def collect_jars_for_subset(
     return jars
 
 
+def collect_fabric_api_ids() -> set[str]:
+    ids: set[str] = {"fabric", "fabric-api"}
+    if not FABRIC_API_JAR.is_file():
+        return ids
+    def _walk(raw: bytes) -> None:
+        with zipfile.ZipFile(io.BytesIO(raw), "r") as zf:
+            names = zf.namelist()
+            if "fabric.mod.json" in names:
+                try:
+                    fmj = json.loads(zf.read("fabric.mod.json").decode("utf-8", errors="replace"), strict=False)
+                    if fmj.get("id"):
+                        ids.add(str(fmj["id"]))
+                    for p in fmj.get("provides", []) or []:
+                        if isinstance(p, str):
+                            ids.add(p)
+                except Exception:
+                    pass
+            for n in names:
+                if n.startswith("META-INF/jars/") and n.endswith(".jar"):
+                    _walk(zf.read(n))
+    try:
+        _walk(FABRIC_API_JAR.read_bytes())
+    except Exception:
+        pass
+    return ids
+
+
 def is_baseline_unhealthy(run: dict) -> tuple[bool, str]:
     if run["timed_out"]:
         return True, "baseline timed out"
     if run["exit_code"] != 0 or run["result"] is None:
         return True, f"baseline crashed (exit={run['exit_code']}): {' | '.join(run['log_tail'][-4:])}"
     res = run["result"]
-    if res.get("audit_top_exception"):
+    if res.get("audit_top_exception") and not res.get("audit_top_exception_optional_dep"):
         return True, f"baseline audit_top_exception: {res['audit_top_exception']}"
     if res.get("non_cnfe_load_error_count", 0) > 0:
-        le = next(x for x in res["load_errors"] if x.get("kind") != "ClassNotFoundException")
+        le = next(x for x in res["load_errors"] if x.get("kind") not in ("ClassNotFoundException", "OptionalDepMissing"))
         return True, f"baseline load error on {le['target_class']}: {le.get('root_kind', le['kind'])}: {le.get('root_message', le.get('message', ''))[:200]}"
     fatal_mf = [f for f in res.get("mixin_failures", []) if f.get("original_action") == "ERROR"]
     if fatal_mf:
@@ -410,7 +437,7 @@ def engine_needs_bisection(base_run: dict, eng_run: dict, strict_errors: bool) -
         return True, f"engine crashed (exit={eng_run['exit_code']})"
     br = base_run["result"]
     er = eng_run["result"]
-    if er.get("audit_top_exception"):
+    if er.get("audit_top_exception") and not er.get("audit_top_exception_optional_dep"):
         return True, f"engine audit_top_exception: {er['audit_top_exception']}"
     if er.get("non_cnfe_load_error_count", 0) > br.get("non_cnfe_load_error_count", 0):
         return True, "engine had new non-CNFE class load error(s)"
@@ -459,14 +486,17 @@ def extract_mod_outcomes_from_pair(
     er = eng_run["result"]
     assert br is not None
 
-    # Build mod_id -> primary mod slug lookup (ONLY for mods in this subset; deps stay tagged separately)
+    fapi_ids = collect_fabric_api_ids()
+
+    # Build mod_id -> primary mod slug lookup (excluding bundled Fabric API sub-modules!)
     modid_to_primary: dict[str, str] = {}
     for m in mods:
         top_id = m.get("fmj_mod_id", "")
-        if top_id:
+        if top_id and top_id not in fapi_ids:
             modid_to_primary[top_id] = m["slug"]
         for mid in m.get("fmj_all_ids", []):
-            modid_to_primary.setdefault(mid, m["slug"])
+            if mid not in fapi_ids:
+                modid_to_primary.setdefault(mid, m["slug"])
 
     # If engine crashed on a solo mod (er is None or non-zero exit), report crash directly
     if er is None or eng_run["exit_code"] != 0 or eng_run["timed_out"]:
@@ -497,14 +527,21 @@ def extract_mod_outcomes_from_pair(
     base_mf_sigs = {_mf_sig(f) for f in br.get("mixin_failures", [])}
     new_mfs = [f for f in er.get("mixin_failures", []) if _mf_sig(f) not in base_mf_sigs]
 
-    base_le_sigs = {_le_sig(x) for x in br.get("load_errors", []) if x.get("kind") != "ClassNotFoundException"}
+    base_le_sigs = {
+        _le_sig(x) for x in br.get("load_errors", [])
+        if x.get("kind") not in ("ClassNotFoundException", "OptionalDepMissing")
+    }
     new_les = [
         x for x in er.get("load_errors", [])
-        if x.get("kind") != "ClassNotFoundException" and _le_sig(x) not in base_le_sigs
+        if x.get("kind") not in ("ClassNotFoundException", "OptionalDepMissing") and _le_sig(x) not in base_le_sigs
     ]
 
     base_inj_by_key = {_inj_key(x): x for x in br.get("injections", [])}
     eng_inj_by_key = {_inj_key(x): x for x in er.get("injections", [])}
+    eng_inj_by_3: dict[tuple[str, str, str], dict] = {
+        (x.get("mixin_class", ""), x.get("handler_name", ""), x.get("target_class", "")): x
+        for x in er.get("injections", [])
+    }
 
     # Index failed target classes (those that threw in load_errors before postApply ran)
     failed_targets = {x["target_class"] for x in new_les}
@@ -512,12 +549,23 @@ def extract_mod_outcomes_from_pair(
     outcomes: list[dict] = []
     for m in mods:
         slug = m["slug"]
-        m_ids = set(m.get("fmj_all_ids", []))
-        if m.get("fmj_mod_id"):
+        m_ids = {mid for mid in m.get("fmj_all_ids", []) if mid not in fapi_ids}
+        if m.get("fmj_mod_id") and m["fmj_mod_id"] not in fapi_ids:
             m_ids.add(m["fmj_mod_id"])
 
-        m_new_mfs = [f for f in new_mfs if f.get("mod_id") in m_ids]
-        dep_new_mfs = [f for f in new_mfs if f.get("mod_id") not in m_ids]
+        m_adapt_summary = _extract_adapt_summary(eng_run.get("adapt_report"), modid_to_primary, slug)
+        adapted_by_orig: dict[tuple[str, str, str], dict] = {}
+        for a in m_adapt_summary.get("adapted", []):
+            adapted_by_orig[(a.get("mixin_class", ""), a.get("handler_name", ""), a.get("target_class", ""))] = a
+
+        m_new_mfs = [
+            f for f in new_mfs
+            if f.get("mod_id") in m_ids and not f.get("mixin_class", "").startswith("net.fabricmc.fabric.mixin.")
+        ]
+        dep_new_mfs = [
+            f for f in new_mfs
+            if f.get("mod_id") not in m_ids and not f.get("mixin_class", "").startswith("net.fabricmc.fabric.mixin.")
+        ]
 
         m_new_les = []
         dep_new_les = []
@@ -526,10 +574,12 @@ def extract_mod_outcomes_from_pair(
             le_mods = {x.strip() for x in mods_str.split(",") if x.strip()}
             msg = (le.get("root_message") or "") + " " + (le.get("message") or "")
             attributed_mod = None
-            mm = re.search(r"from mod ([a-zA-Z0-9_.-]+)", msg)
+            mm = re.search(r"from mod \[?([a-zA-Z0-9_.-]+)\]?", msg)
             if mm:
                 attributed_mod = mm.group(1)
-            if (attributed_mod and attributed_mod in m_ids) or (not attributed_mod and (le_mods & m_ids)):
+            if attributed_mod and attributed_mod in m_ids:
+                m_new_les.append(le)
+            elif not attributed_mod and (le_mods & m_ids):
                 m_new_les.append(le)
             elif len(mods) == 1:
                 dep_new_les.append(le)
@@ -539,23 +589,26 @@ def extract_mod_outcomes_from_pair(
         baseline_applied_cnt = 0
 
         for k, bi in base_inj_by_key.items():
-            if bi.get("mod_id") not in m_ids:
+            if bi.get("mod_id") not in m_ids or bi.get("mixin_class", "").startswith("net.fabricmc.fabric.mixin."):
                 continue
             b_sites = int(bi.get("applied_total_sites", 0))
             if b_sites <= 0:
                 continue
             baseline_applied_cnt += 1
             ei = eng_inj_by_key.get(k)
+            if ei is None and adapt_on:
+                a_rec = adapted_by_orig.get((bi["mixin_class"], bi["handler_name"], bi["target_class"]))
+                if a_rec:
+                    eff_h = a_rec.get("effective_handler_name") or bi["handler_name"]
+                    eff_d = a_rec.get("effective_handler_desc") or ""
+                    if eff_d:
+                        ei = eng_inj_by_key.get((bi["mixin_class"], eff_h, eff_d, bi["target_class"]))
+                    if ei is None:
+                        ei = eng_inj_by_3.get((bi["mixin_class"], eff_h, bi["target_class"]))
             if ei is None:
-                # Target class failed to reach postApply (crashed) OR mixin disappeared
-                if bi["target_class"] in failed_targets:
-                    silent_misses.append({
-                        **bi,
-                        "baseline_sites": b_sites,
-                        "engine_sites": 0,
-                        "reason": "target_class_failed_load",
-                    })
-                else:
+                # Target class failed to reach postApply (crashed) -> tracked separately so healthy
+                # sibling injections on the same class are never falsely inflated as conflicts.
+                if bi["target_class"] not in failed_targets:
                     silent_misses.append({
                         **bi,
                         "baseline_sites": b_sites,
@@ -582,7 +635,12 @@ def extract_mod_outcomes_from_pair(
                     })
 
         fatal_mfs = [f for f in m_new_mfs if f.get("original_action") == "ERROR"]
+        dep_fatal_mixin = [
+            x for x in dep_new_les
+            if _is_mixin_conflict_crash([str(x.get("root_kind", "")), str(x.get("root_message", "")), str(x.get("message", ""))])
+        ]
         has_crash = bool(m_new_les or fatal_mfs or (len(mods) == 1 and dep_new_les))
+        has_mixin_crash = bool(m_new_les or fatal_mfs or (len(mods) == 1 and dep_fatal_mixin))
         has_any_runtime_issue = bool(has_crash or m_new_mfs or silent_misses or site_changes)
         status = "FAIL" if has_any_runtime_issue else "PASS"
 
@@ -597,7 +655,7 @@ def extract_mod_outcomes_from_pair(
             "status": status,
             "excluded_reason": "",
             "engine_crashed": has_crash,
-            "engine_crash_is_mixin_conflict": bool(m_new_les or fatal_mfs),
+            "engine_crash_is_mixin_conflict": has_mixin_crash,
             "crash_detail": _summarize_crash(m_new_les, fatal_mfs, dep_new_les),
             "baseline_injection_count": baseline_applied_cnt,
             "new_mixin_failures": m_new_mfs,
@@ -605,7 +663,7 @@ def extract_mod_outcomes_from_pair(
             "silent_misses": silent_misses,
             "site_count_changes": site_changes,
             "dep_new_failures": (dep_new_mfs + dep_new_les) if len(mods) == 1 else [],
-            "adapt_summary": _extract_adapt_summary(eng_run.get("adapt_report"), modid_to_primary, slug),
+            "adapt_summary": m_adapt_summary,
         })
     return outcomes
 
@@ -633,10 +691,13 @@ def _summarize_crash(new_les: list[dict], fatal_mfs: list[dict], dep_les: list[d
 
 def _extract_adapt_summary(adapt_report: dict | None, modid_to_primary: dict[str, str], slug: str) -> dict:
     if not adapt_report:
-        return {"adapted": [], "fallbacks": []}
+        return {"adapted": [], "fallbacks": [], "run_fallback_methods": []}
     adapted = [a for a in adapt_report.get("adapted", []) if modid_to_primary.get(a.get("mod_id", "")) == slug]
     fallbacks = [fb for fb in adapt_report.get("fallbacks", []) if modid_to_primary.get(fb.get("mod_id", "")) == slug]
-    return {"adapted": adapted, "fallbacks": fallbacks}
+    run_fb_methods = sorted({
+        fb.get("method_key", "") for fb in adapt_report.get("fallbacks", []) if fb.get("method_key")
+    })
+    return {"adapted": adapted, "fallbacks": fallbacks, "run_fallback_methods": run_fb_methods}
 
 
 def audit_mod_subset(
@@ -899,13 +960,22 @@ def merge_and_analyze(
     if static_json_path and static_json_path.is_file():
         static_findings = json.loads(static_json_path.read_text(encoding="utf-8")).get("findings", [])
 
-    # Index static findings by (mod_slug, mixin_class, handler_name, target_class)
+    # Index static findings by (mod_slug, mixin_class, handler_name) AND by (mod_slug, suffix, handler_name)
+    # so runtime InjectionError messages (which use short mixin names and may fire on subclasses) merge 1:1.
     static_by_key: dict[tuple[str, str, str, str], list[dict]] = {}
+    static_by_mod_short_handler: dict[tuple[str, str, str], list[dict]] = {}
     for sf_row in static_findings:
         k = (sf_row["mod_slug"], sf_row["mixin_class"], sf_row["handler_name"], sf_row["target_class"])
         static_by_key.setdefault(k, []).append(sf_row)
+        mc = sf_row["mixin_class"]
+        # Match any trailing dotted suffix (e.g. "client.entity.FabricClientEntityMixin")
+        parts = mc.split(".")
+        for i in range(len(parts)):
+            suf = ".".join(parts[i:])
+            static_by_mod_short_handler.setdefault((sf_row["mod_slug"], suf, sf_row["handler_name"]), []).append(sf_row)
 
-    # Combine runtime + static conflicts for all TESTED (non-excluded) mods
+    # Combine runtime + static conflicts for all TESTED (non-excluded) mods,
+    # deduplicated by (mod_slug, full_mixin_class, handler_name, canonical_target_class).
     all_conflicts: dict[tuple[str, str, str, str], dict] = {}
 
     def record_conflict(
@@ -945,6 +1015,10 @@ def merge_and_analyze(
                 rec["detection_sources"].append(detection_source)
             if in_conflict_list:
                 rec["in_active_conflict_list"] = True
+            if not rec["target_method"] and target_method:
+                rec["target_method"] = target_method
+            if not rec["annotation"] and annotation:
+                rec["annotation"] = annotation
 
     tested_slugs = {s for s, o in mod_outcomes.items() if o["status"] != "EXCLUDED"}
 
@@ -953,8 +1027,12 @@ def merge_and_analyze(
             continue
         is_render = bool(o["is_render_mod"])
 
-        # 1. Runtime silent misses (including require=0 and crashed target classes)
+        # 1. Runtime silent misses (only true silent_zero_sites / missing_in_engine_postapply, NOT collateral target_class_failed_load)
         for sm in o.get("silent_misses", []):
+            if sm.get("reason") == "target_class_failed_load":
+                continue
+            if sm.get("mixin_class", "").startswith("net.fabricmc.fabric.mixin."):
+                continue
             k4 = (slug, sm["mixin_class"], sm["handler_name"], sm["target_class"])
             srows = static_by_key.get(k4, [])
             in_cl = any(r["in_active_conflict_list"] for r in srows)
@@ -974,13 +1052,15 @@ def merge_and_analyze(
                 slug=slug, is_render=is_render,
                 mixin_class=sm["mixin_class"], handler_name=sm["handler_name"], handler_desc=sm.get("handler_desc", ""),
                 target_class=sm["target_class"], target_method=t_meth, annotation=sm.get("annotation", ""),
-                detection_source="RUNTIME_SILENT_MISS" if sm.get("reason") == "silent_zero_sites" else "RUNTIME_TARGET_LOAD_FAIL",
+                detection_source="RUNTIME_SILENT_MISS",
                 in_conflict_list=in_cl, failure_type=ftype,
                 detail=f"{sm.get('reason')} (base={sm.get('baseline_sites')}->eng=0) {s_det}",
             )
 
-        # 2. Runtime site count changes
+        # 2. Runtime site count changes (excluding Fabric API)
         for sc in o.get("site_count_changes", []):
+            if sc.get("mixin_class", "").startswith("net.fabricmc.fabric.mixin."):
+                continue
             k4 = (slug, sc["mixin_class"], sc["handler_name"], sc["target_class"])
             srows = static_by_key.get(k4, [])
             in_cl = any(r["in_active_conflict_list"] for r in srows)
@@ -1003,52 +1083,69 @@ def merge_and_analyze(
         # 3. Runtime explicit Mixin failures (prepare/apply)
         for mf in o.get("new_mixin_failures", []):
             mc = mf.get("mixin_class", "")
+            if mc.startswith("net.fabricmc.fabric.mixin."):
+                continue
             tc = mf.get("target_class", "")
             msg = mf.get("message", "")
             hm = _extract_handler_from_msg(msg)
-            k4 = (slug, mc, hm, tc)
-            srows = static_by_key.get(k4, [])
+            srows = static_by_key.get((slug, mc, hm, tc)) or static_by_mod_short_handler.get((slug, mc, hm), [])
             in_cl = any(r["in_active_conflict_list"] for r in srows)
             if not in_cl:
                 in_cl = _msg_matches_active_conflict(tc, msg, active_conflicts)
             s_cat = srows[0]["failure_category"] if srows else ""
             s_det = srows[0]["detail"] if srows else ""
             t_meth = srows[0]["target_method"] if srows else ""
+            canon_mc = srows[0]["mixin_class"] if srows else mc
+            canon_tc = srows[0]["target_class"] if srows else tc
             ftype = classify_failure_type(
                 static_cat=s_cat, static_detail=s_det,
                 runtime_msg=msg, runtime_exc=mf.get("exception", ""), annotation="",
             )
             record_conflict(
                 slug=slug, is_render=is_render,
-                mixin_class=mc, handler_name=hm, handler_desc="",
-                target_class=tc, target_method=t_meth, annotation="",
+                mixin_class=canon_mc, handler_name=hm, handler_desc=srows[0]["handler_desc"] if srows else "",
+                target_class=canon_tc, target_method=t_meth, annotation=srows[0]["annotation"] if srows else "",
                 detection_source="RUNTIME_MIXIN_FAILURE",
                 in_conflict_list=in_cl, failure_type=ftype,
                 detail=f"{mf.get('exception')}: {msg[:240]}",
             )
 
-        # 4. Runtime non-CNFE load errors not already captured above
+        # 4. Runtime non-CNFE load errors — resolve short mixin name + collapse subclass cascades onto the true target class!
+        seen_le_keys: set[tuple[str, str, str]] = set()
         for le in o.get("new_load_errors", []):
             tc = le.get("target_class", "")
             msg = le.get("root_message") or le.get("message", "")
-            mc = _extract_mixin_from_msg(msg) or f"<load_error:{tc}>"
+            mc_short = _extract_mixin_from_msg(msg)
             hm = _extract_handler_from_msg(msg)
-            k4 = (slug, mc, hm, tc)
-            if k4 in all_conflicts:
-                continue
-            srows = static_by_key.get(k4, [])
-            in_cl = any(r["in_active_conflict_list"] for r in srows) or _msg_matches_active_conflict(tc, msg, active_conflicts)
-            s_cat = srows[0]["failure_category"] if srows else ""
-            s_det = srows[0]["detail"] if srows else ""
-            t_meth = srows[0]["target_method"] if srows else ""
+            msg_tc = _extract_target_class_from_msg(msg)
+            srows = static_by_mod_short_handler.get((slug, mc_short, hm), []) if mc_short else []
+            # Prefer exact static match on msg_tc, then tc, else first static row
+            matched_row = (
+                next((r for r in srows if msg_tc and r["target_class"] == msg_tc), None)
+                or next((r for r in srows if r["target_class"] == tc), None)
+                or (srows[0] if srows else None)
+            )
+            canon_mc = matched_row["mixin_class"] if matched_row else (mc_short or f"<load_error:{tc}>")
+            canon_tc = matched_row["target_class"] if matched_row else (msg_tc or tc)
+            # Collapse cascaded subclass load errors from the exact same (mixin, handler, canonical_target)
+            if mc_short and hm:
+                le_dedup = (mc_short, hm, canon_tc)
+                if le_dedup in seen_le_keys:
+                    continue
+                seen_le_keys.add(le_dedup)
+            in_cl = (matched_row["in_active_conflict_list"] if matched_row else False) or _msg_matches_active_conflict(canon_tc, msg, active_conflicts)
+            s_cat = matched_row["failure_category"] if matched_row else ""
+            s_det = matched_row["detail"] if matched_row else ""
+            t_meth = matched_row["target_method"] if matched_row else ""
             ftype = classify_failure_type(
                 static_cat=s_cat, static_detail=s_det,
-                runtime_msg=msg, runtime_exc=le.get("root_kind", le.get("kind", "")), annotation="",
+                runtime_msg=msg, runtime_exc=le.get("root_kind", le.get("kind", "")),
+                annotation=matched_row["annotation"] if matched_row else "",
             )
             record_conflict(
                 slug=slug, is_render=is_render,
-                mixin_class=mc, handler_name=hm, handler_desc="",
-                target_class=tc, target_method=t_meth, annotation="",
+                mixin_class=canon_mc, handler_name=hm, handler_desc=matched_row["handler_desc"] if matched_row else "",
+                target_class=canon_tc, target_method=t_meth, annotation=matched_row["annotation"] if matched_row else "",
                 detection_source="RUNTIME_LOAD_ERROR",
                 in_conflict_list=in_cl, failure_type=ftype,
                 detail=f"{le.get('root_kind', le.get('kind'))}: {msg[:240]}",
@@ -1058,11 +1155,20 @@ def merge_and_analyze(
     #    ONLY when adapt_on=False (or when not adapted by a rule when adapt_on=True)
     adapted_keys: set[tuple[str, str, str, str]] = set()
     fallback_methods: set[tuple[str, str]] = set()
+    fallback_classes: set[tuple[str, str]] = set()
     for slug, o in mod_outcomes.items():
-        for a in o.get("adapt_summary", {}).get("adapted", []):
+        asum = o.get("adapt_summary", {})
+        for a in asum.get("adapted", []):
             adapted_keys.add((slug, a.get("mixin_class", ""), a.get("handler_name", ""), a.get("target_class", "")))
-        for fb in o.get("adapt_summary", {}).get("fallbacks", []):
-            fallback_methods.add((slug, fb.get("method_key", "")))
+        for fb in asum.get("fallbacks", []):
+            mk = fb.get("method_key", "")
+            if mk:
+                fallback_methods.add((slug, mk))
+                fallback_classes.add((slug, mk.split("#", 1)[0].replace("/", ".")))
+        for mk in asum.get("run_fallback_methods", []):
+            if mk:
+                fallback_methods.add((slug, mk))
+                fallback_classes.add((slug, mk.split("#", 1)[0].replace("/", ".")))
 
     for sf_row in static_findings:
         slug = sf_row["mod_slug"]
@@ -1117,6 +1223,7 @@ def merge_and_analyze(
         by_type = Counter(c["failure_type"] for c in ool_conflicts)
         by_src = Counter(s for c in ool_conflicts for s in c["detection_sources"])
         mods_with_ool = sorted({c["mod_slug"] for c in ool_conflicts})
+        unique_ool_across_mods = len({(c["mixin_class"], c["handler_name"], c["target_class"]) for c in ool_conflicts})
 
         adapted_list = [
             {**a, "mod_slug": o["slug"]}
@@ -1140,6 +1247,7 @@ def merge_and_analyze(
             "mods_crashed_mixin_conflict": len(crashed_mixin),
             "mixin_crash_rate_pct": round(100.0 * len(crashed_mixin) / len(tested), 2) if tested else 0.0,
             "out_of_list_conflict_injections": len(ool_conflicts),
+            "out_of_list_unique_mixin_injections": unique_ool_across_mods,
             "out_of_list_conflict_mods": len(mods_with_ool),
             "in_list_conflict_injections": len(inlist_conflicts),
             "failure_types": dict(sorted(by_type.items(), key=lambda kv: (-kv[1], kv[0]))),
@@ -1162,26 +1270,31 @@ def merge_and_analyze(
         ]
         resolved_by_rule = 0
         resolved_by_fallback = 0
+        resolved_other = 0
         still_conflicting = 0
         details_cmp: list[dict] = []
         for c in off_ool:
             k4 = (c["mod_slug"], c["mixin_class"], c["handler_name"], c["target_class"])
+            c_mkey = (
+                f"{c['target_class'].replace('.', '/')}#{c['target_method']}"
+                if c.get("target_class") and c.get("target_method")
+                else ""
+            )
             still_bad = k4 in all_conflicts
             was_adapted = k4 in adapted_keys
-            if was_adapted and not still_bad:
+            was_fallback = (
+                (bool(c_mkey) and (c["mod_slug"], c_mkey) in fallback_methods)
+                or (not c_mkey and (c["mod_slug"], c["target_class"]) in fallback_classes)
+            )
+            if was_adapted and not still_bad and not was_fallback:
                 resolved_by_rule += 1
                 outcome = "RESOLVED_BY_RULE"
+            elif not still_bad and was_fallback:
+                resolved_by_fallback += 1
+                outcome = "FALLBACK_TO_VANILLA"
             elif not still_bad:
-                # Check if fallback handled it
-                o = mod_outcomes.get(c["mod_slug"], {})
-                fbs = o.get("adapt_summary", {}).get("fallbacks", [])
-                if fbs:
-                    resolved_by_fallback += 1
-                    outcome = "FALLBACK_TO_VANILLA"
-                else:
-                    # Applied cleanly without fallback (e.g. rule adapted target class/handler under different handler_name key)
-                    resolved_by_rule += 1
-                    outcome = "RESOLVED_BY_RULE"
+                resolved_other += 1
+                outcome = "RESOLVED_OTHER"
             else:
                 still_conflicting += 1
                 outcome = "UNRESOLVED"
@@ -1191,6 +1304,7 @@ def merge_and_analyze(
             "total_off_out_of_list_conflicts": total_ool,
             "resolved_by_rule": resolved_by_rule,
             "resolved_by_fallback": resolved_by_fallback,
+            "resolved_other": resolved_other,
             "still_unresolved": still_conflicting,
             "rule_resolution_rate_pct": round(100.0 * resolved_by_rule / total_ool, 2) if total_ool else 0.0,
             "crash_rate_pct": non_render_sum["mixin_crash_rate_pct"],
@@ -1251,15 +1365,29 @@ def _extract_handler_from_msg(msg: str) -> str:
     m = re.search(r"(?:Callback|Redirector|Redirect|Argument modifier|Arguments modifier|Variable modifier|Constant modifier|handler|Modify\w+|Wrap\w+)\s+method\s+([a-zA-Z0-9_$<>]+)", msg)
     if m:
         return m.group(1)
-    m2 = re.search(r"->\s+([a-zA-Z0-9_$<>]+)\(", msg)
+    m2 = re.search(r"::([a-zA-Z0-9_$<>]+)\(", msg)
     if m2:
         return m2.group(1)
     return ""
 
 
 def _extract_mixin_from_msg(msg: str) -> str:
-    m = re.search(r"\bin\s+[^\s:\]]+\.json:([A-Za-z0-9_$.]+)", msg)
+    m = re.search(r"(?:\bin\s+|callback\s+)[^\s:\]]+\.json:([A-Za-z0-9_$.]+)", msg)
     return m.group(1) if m else ""
+
+
+def _extract_target_class_from_msg(msg: str) -> str:
+    for pat in (
+        r"LVT in ([a-zA-Z0-9_/$]+)::",
+        r"(?:in|for|on)\s+([a-zA-Z0-9_/$]+)::[a-zA-Z0-9_$<>]+\(",
+        r"target(?:ing)?\s+([a-zA-Z0-9_/$]+)(?:::|\b)",
+    ):
+        m = re.search(pat, msg)
+        if m:
+            cls = m.group(1).replace("/", ".")
+            if cls.startswith("net.minecraft.") or cls.startswith("com.mojang."):
+                return cls
+    return ""
 
 
 def _msg_matches_active_conflict(target_dot: str, msg: str, active_conflicts: set[str]) -> bool:
