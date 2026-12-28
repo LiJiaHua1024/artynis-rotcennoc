@@ -117,12 +117,12 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Run Group 3 (Furnace, BrewingStand, Hopper) Impl (Forge + Fabric parity)
+      - name: Run Group 4 (Remaining 12 conflicts) Tests (Forge D11 reverts + Fabric strips)
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           uv run --project tools python tools/verify_task11_conflicts.py \
-            --group g3 --phase impl \
-            --out .cache/analysis/task11_conflicts_g3_impl.json
+            --group g4 --phase tests \
+            --out .cache/analysis/task11_conflicts_g4_tests.json
 
       - name: Upload Task 11 conflicts report and logs
         if: always()

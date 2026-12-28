@@ -157,6 +157,144 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "g4": {
+        "name": "Group 4: Remaining 12 server-side Fabric API conflicts",
+        "scenarios": [
+            "s02_destroy_block",
+            "s14_entities_sleep_dimension",
+            "s15_items_recipes_chunk",
+            "s15b_structures_fix",
+        ],
+        "d31_fabric_priority_scenarios": ["s15b_structures_fix"],
+        "mutation_ids": [
+            "P03_s02_onBlockBreakEvent",
+            "P04_s02_onBlockStartBreak",
+            "P05_s02_creative_removeBlock",
+            "P06_s02_canHarvestBlock",
+            "P07_s02_onPlayerDestroyItem",
+            "P08_s02_mineBlock_removeBlock_order",
+            "P09_s02_onDestroyedByPlayer",
+            "P10_s02_popExperience",
+            "P57a_s14_serverplayer_onPlayerSleepInBed",
+            "P57b_s14_serverplayer_fireSleepingTimeCheck",
+            "P58a_s14_player_onPlayerPreTick",
+            "P58b_s14_player_fireSleepingTimeCheck",
+            "P58c_s14_player_onPlayerPostTick",
+            "P59a_s14_living_bedOrientation_null",
+            "P59b_s14_living_bedOrientation_isBed",
+            "P60a_s14_living_startSleeping_isBed",
+            "P60b_s14_living_startSleeping_setBedOccupied",
+            "P61_s14_entity_changeDimension_delegate",
+            "P62_s15_bucket_playEmptySound",
+            "P63a_s15_itemstack_itemGetAttributeModifiers",
+            "P63b_s15_itemstack_forgeHooksGetAttributeModifiers",
+            "P64_s15_itemstack_isCorrectToolForDrops",
+            "P65_s15_recipe_getRemainingItems",
+            "P66_s15_levelchunk_getBlockEntity_removed",
+            "P67a_s15_structuresfix_getStructureConversion",
+            "P67b_s15_structuresfix_checkStructureNamespace",
+            "P67c_s15b_structuresfix_unknownPrefix",
+        ],
+        "fabric_strips": [
+            {
+                "id": "g4_fabric_block_break_before",
+                "specs": [
+                    "fabric-events-interaction-v0-|net/fabricmc/fabric/mixin/event/interaction/ServerPlayerInteractionManagerMixin|breakBlock",
+                ],
+            },
+            {
+                "id": "g4_fabric_block_break_after",
+                "specs": [
+                    "fabric-events-interaction-v0-|net/fabricmc/fabric/mixin/event/interaction/ServerPlayerInteractionManagerMixin|onBlockBroken",
+                ],
+            },
+            {
+                "id": "g4_fabric_server_player_sleep_time",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/ServerPlayerEntityMixin|redirectDaySleepCheck",
+                ],
+            },
+            {
+                "id": "g4_fabric_server_player_set_spawn",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/ServerPlayerEntityMixin|onSetSpawnPoint",
+                ],
+            },
+            {
+                "id": "g4_fabric_server_player_sleep_dir",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/ServerPlayerEntityMixin|redirectSleepDirection",
+                ],
+            },
+            {
+                "id": "g4_fabric_player_tick_sleep_time",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/PlayerEntityMixin|redirectDaySleepCheck",
+                ],
+            },
+            {
+                "id": "g4_fabric_living_sleep_dir",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/LivingEntityMixin|onGetSleepingDirection",
+                ],
+            },
+            {
+                "id": "g4_fabric_living_sleep_occupied",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/LivingEntityMixin|modifyBedForOccupiedState",
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/LivingEntityMixin|setOccupiedState",
+                ],
+            },
+            {
+                "id": "g4_fabric_living_start_sleeping",
+                "specs": [
+                    "fabric-entity-events-v1-|net/fabricmc/fabric/mixin/entity/event/LivingEntityMixin|onSleep",
+                ],
+            },
+            {
+                "id": "g4_fabric_dimensions_end",
+                "specs": [
+                    "fabric-dimensions-v1-|net/fabricmc/fabric/mixin/dimension/EntityMixin|stopEndSpecificBehavior",
+                ],
+            },
+            {
+                "id": "g4_fabric_bucket_sound",
+                "specs": [
+                    "fabric-transfer-api-v1-|net/fabricmc/fabric/mixin/transfer/BucketItemMixin|hookEmptyingSound",
+                ],
+            },
+            {
+                "id": "g4_fabric_itemstack_attrs",
+                "specs": [
+                    "fabric-item-api-v1-|net/fabricmc/fabric/mixin/item/ItemStackMixin|hookGetAttributeModifiers",
+                ],
+            },
+            {
+                "id": "g4_fabric_itemstack_suitable",
+                "specs": [
+                    "fabric-item-api-v1-|net/fabricmc/fabric/mixin/item/ItemStackMixin|hookIsSuitableFor",
+                ],
+            },
+            {
+                "id": "g4_fabric_recipe_remainder",
+                "specs": [
+                    "fabric-item-api-v1-|net/fabricmc/fabric/mixin/item/RecipeMixin|*REMOVE_MIXIN*",
+                ],
+            },
+            {
+                "id": "g4_fabric_chunk_be_unload",
+                "specs": [
+                    "fabric-lifecycle-events-v1-|net/fabricmc/fabric/mixin/event/lifecycle/server/WorldChunkMixin|onRemoveBlockEntity:(Ljava/util/Map;Ljava/lang/Object;)Ljava/lang/Object;",
+                ],
+            },
+            {
+                "id": "g4_fabric_structures_fix",
+                "specs": [
+                    "fabric-registry-sync-v0-|net/fabricmc/fabric/mixin/registry/sync/StructuresToConfiguredStructuresFixMixin|method_41022",
+                ],
+            },
+        ],
+    },
 }
 
 

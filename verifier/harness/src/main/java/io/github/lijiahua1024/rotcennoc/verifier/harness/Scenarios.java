@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness;
 
+import com.google.common.collect.Multimap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -8,10 +9,18 @@ import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.datafixers.DSL;
+import com.mojang.datafixers.DataFixer;
+import com.mojang.datafixers.DataFixerBuilder;
+import com.mojang.datafixers.schemas.Schema;
+import com.mojang.datafixers.types.templates.TypeTemplate;
+import com.mojang.datafixers.util.Either;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.DataResult;
+import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
+import io.github.lijiahua1024.rotcennoc.testmod.TestBedBlock;
 import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
 import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
@@ -21,11 +30,16 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
 import io.netty.buffer.Unpooled;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
+import net.minecraft.core.NonNullList;
 import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -45,25 +59,39 @@ import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagLoader;
 import net.minecraft.util.RandomSource;
+import net.minecraft.util.Unit;
+import net.minecraft.util.datafix.fixes.References;
+import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.ai.attributes.Attribute;
+import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.RecipeSerializer;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
@@ -74,6 +102,8 @@ import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.storage.loot.Deserializers;
 import net.minecraft.world.level.storage.loot.LootContext;
@@ -91,10 +121,16 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.CommandEvent;
+import net.minecraftforge.event.ItemAttributeModifierEvent;
+import net.minecraftforge.event.PlayLevelSoundEvent;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
+import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
 import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
 import net.minecraftforge.event.level.BlockEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
@@ -108,6 +144,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -118,6 +155,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Supplier;
 
 /**
  * First batch of 10 server-side scenarios spanning 10 distinct Minecraft packages:
@@ -149,7 +187,10 @@ public final class Scenarios {
             "s11_loot_table",
             "s12_tags",
             "s12b_registry_codecs",
-            "s13_furnace_brewing_hopper"
+            "s13_furnace_brewing_hopper",
+            "s14_entities_sleep_dimension",
+            "s15_items_recipes_chunk",
+            "s15b_structures_fix"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -161,7 +202,8 @@ public final class Scenarios {
     public static void forceLoadArenaChunks(ServerLevel level) {
         int[][] centers = {
                 {100, 100}, {200, 200}, {214, 200}, {400, 400},
-                {600, 600}, {900, 900}, {1000, 1000}, {1100, 1100}
+                {600, 600}, {900, 900}, {1000, 1000}, {1100, 1100},
+                {1200, 1200}, {1300, 1300}
         };
         for (int[] c : centers) {
             int cx = c[0] >> 4;
@@ -174,7 +216,9 @@ public final class Scenarios {
         }
         warmArenaEntityTicking(level,
                 new BlockPos(1100, 100, 1100),
-                new BlockPos(1104, 100, 1100));
+                new BlockPos(1104, 100, 1100),
+                new BlockPos(1200, 100, 1200),
+                new BlockPos(1300, 100, 1300));
     }
 
     /**
@@ -225,6 +269,9 @@ public final class Scenarios {
             case "s12_tags" -> runS12Tags(ctx);
             case "s12b_registry_codecs" -> runS12bRegistryCodecs(ctx);
             case "s13_furnace_brewing_hopper" -> runS13FurnaceBrewingHopper(level, ctx);
+            case "s14_entities_sleep_dimension" -> runS14EntitiesSleepDimension(server, level, ctx);
+            case "s15_items_recipes_chunk" -> runS15ItemsRecipesChunk(level, ctx);
+            case "s15b_structures_fix" -> runS15bStructuresFix(ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -1875,6 +1922,519 @@ public final class Scenarios {
         stand.setItem(1, ItemStack.EMPTY);
         stand.setItem(2, ItemStack.EMPTY);
         stand.setItem(3, ingredient);
+    }
+
+    // -------------------------------------------------------------------------
+    // S14: Group 4 entity sleep & dimension conflicts:
+    //   ServerPlayer#m_7720_, Player#m_8119_, LivingEntity#m_21259_, LivingEntity#m_5802_, Entity#m_5489_
+    // -------------------------------------------------------------------------
+    private static void runS14EntitiesSleepDimension(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        BlockPos bedHeadPos = new BlockPos(1200, 100, 1200);
+        BlockPos bedFootPos = bedHeadPos.south();
+        BlockPos customBedPos = new BlockPos(1203, 100, 1200);
+        BlockPos stoneBedPos = new BlockPos(1205, 100, 1200);
+        BlockPos pigPos = new BlockPos(1207, 100, 1200);
+
+        ServerPlayer sleepPlayer = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000014"), "VerifierPlayer14"));
+        RecordingPacketListener.attach(server, sleepPlayer, ctx, false);
+        sleepPlayer.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+
+        Player tickPlayer = new Player(level, bedHeadPos, 0.0F,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000114"), "VerifierTickPlayer14")) {
+            @Override
+            public boolean isSpectator() {
+                return false;
+            }
+
+            @Override
+            public boolean isCreative() {
+                return false;
+            }
+        };
+        tickPlayer.setNoGravity(true);
+
+        final boolean[] watchingSleepInBed = new boolean[]{false};
+        final boolean[] cancelSleepInBed = new boolean[]{false};
+        final boolean[] watchingSleepTime = new boolean[]{false};
+        final Event.Result[] sleepTimeResult = new Event.Result[]{Event.Result.DEFAULT};
+        final boolean[] watchingPlayerTick = new boolean[]{false};
+        final boolean[] watchingTravel = new boolean[]{false};
+        final boolean[] cancelTravel = new boolean[]{false};
+        final UUID[] activeTravelUuid = new UUID[1];
+
+        Consumer<PlayerSleepInBedEvent> sleepInBedListener = event -> {
+            if (!watchingSleepInBed[0] || event.getEntity() != sleepPlayer) {
+                return;
+            }
+            if (cancelSleepInBed[0]) {
+                event.setResult(Player.BedSleepingProblem.OTHER_PROBLEM);
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("cancel", cancelSleepInBed[0]);
+            ev.addProperty("result", event.getResultStatus() == null ? "null" : event.getResultStatus().name());
+            ctx.recordEvent("PlayerSleepInBedEvent", ev);
+        };
+
+        Consumer<SleepingTimeCheckEvent> sleepTimeListener = event -> {
+            if (!watchingSleepTime[0]) {
+                return;
+            }
+            if (event.getEntity() != sleepPlayer && event.getEntity() != tickPlayer) {
+                return;
+            }
+            event.setResult(sleepTimeResult[0]);
+            JsonObject ev = new JsonObject();
+            ev.addProperty("player", event.getEntity().getGameProfile().getName());
+            ev.addProperty("result", sleepTimeResult[0].name());
+            ev.addProperty("hasPos", event.getSleepingLocation().isPresent());
+            ctx.recordEvent("SleepingTimeCheckEvent", ev);
+        };
+
+        Consumer<TickEvent.PlayerTickEvent> playerTickListener = event -> {
+            if (!watchingPlayerTick[0] || event.player != tickPlayer) {
+                return;
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("phase", event.phase.name());
+            ev.addProperty("sleeping", event.player.isSleeping());
+            ctx.recordEvent("TickEvent.PlayerTickEvent", ev);
+        };
+
+        Consumer<EntityTravelToDimensionEvent> travelListener = event -> {
+            if (!watchingTravel[0] || activeTravelUuid[0] == null || !activeTravelUuid[0].equals(event.getEntity().getUUID())) {
+                return;
+            }
+            if (cancelTravel[0]) {
+                event.setCanceled(true);
+            }
+            JsonObject ev = new JsonObject();
+            ev.addProperty("dimension", event.getDimension().location().toString());
+            ev.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("EntityTravelToDimensionEvent", ev);
+        };
+
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> ctx.recordEvent(hookName, NbtJson.fromMap(fields)));
+        MinecraftForge.EVENT_BUS.addListener(sleepInBedListener);
+        MinecraftForge.EVENT_BUS.addListener(sleepTimeListener);
+        MinecraftForge.EVENT_BUS.addListener(playerTickListener);
+        MinecraftForge.EVENT_BUS.addListener(travelListener);
+
+        long savedDayTime = level.getDayTime();
+        List<Entity> toCleanup = new ArrayList<>();
+        ServerLevel endLevel = server.getLevel(Level.END);
+        try {
+            // Prepare arena floor & clear air
+            for (int x = 1198; x <= 1210; x++) {
+                for (int z = 1198; z <= 1204; z++) {
+                    level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
+                    for (int y = 100; y <= 103; y++) {
+                        level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
+            }
+            for (Entity m : level.getEntities((Entity) null, new AABB(bedHeadPos).inflate(16.0), e -> e instanceof Monster)) {
+                m.discard();
+            }
+
+            // Place vanilla RED_BED (HEAD at bedHeadPos facing NORTH, FOOT at bedHeadPos.south())
+            level.setBlock(bedFootPos, Blocks.RED_BED.defaultBlockState()
+                    .setValue(BedBlock.FACING, Direction.NORTH)
+                    .setValue(BedBlock.PART, BedPart.FOOT)
+                    .setValue(BedBlock.OCCUPIED, false), 3);
+            level.setBlock(bedHeadPos, Blocks.RED_BED.defaultBlockState()
+                    .setValue(BedBlock.FACING, Direction.NORTH)
+                    .setValue(BedBlock.PART, BedPart.HEAD)
+                    .setValue(BedBlock.OCCUPIED, false), 3);
+
+            // 1. ServerPlayer#startSleepInBed (m_7720_): P57a (onPlayerSleepInBed) & P57b (fireSleepingTimeCheck)
+            sleepPlayer.setPos(bedHeadPos.getX() + 0.5, bedHeadPos.getY() + 0.5, bedHeadPos.getZ() + 0.5);
+            watchingSleepInBed[0] = true;
+            watchingSleepTime[0] = true;
+
+            // Case A: night + PlayerSleepInBedEvent cancels -> OTHER_PROBLEM
+            level.setDayTime(18000L);
+            cancelSleepInBed[0] = true;
+            sleepTimeResult[0] = Event.Result.DEFAULT;
+            Either<Player.BedSleepingProblem, Unit> resCancel = sleepPlayer.startSleepInBed(bedHeadPos);
+
+            // Case B: day + SleepingTimeCheckEvent ALLOW -> succeeds
+            level.setDayTime(6000L);
+            cancelSleepInBed[0] = false;
+            sleepTimeResult[0] = Event.Result.ALLOW;
+            Either<Player.BedSleepingProblem, Unit> resDayAllow = sleepPlayer.startSleepInBed(bedHeadPos);
+            boolean sleptInDay = sleepPlayer.isSleeping();
+            if (sleptInDay) {
+                sleepPlayer.stopSleepInBed(true, false);
+            }
+
+            // Case C: night + SleepingTimeCheckEvent DENY -> NOT_POSSIBLE_NOW
+            level.setDayTime(18000L);
+            sleepTimeResult[0] = Event.Result.DENY;
+            Either<Player.BedSleepingProblem, Unit> resNightDeny = sleepPlayer.startSleepInBed(bedHeadPos);
+
+            watchingSleepInBed[0] = false;
+            JsonObject spSleepOut = new JsonObject();
+            spSleepOut.addProperty("nightCancel", formatSleepEither(resCancel));
+            spSleepOut.addProperty("dayAllow", formatSleepEither(resDayAllow));
+            spSleepOut.addProperty("sleptInDay", sleptInDay);
+            spSleepOut.addProperty("nightDeny", formatSleepEither(resNightDeny));
+            ctx.recordReturn("ServerPlayer.startSleepInBed", spSleepOut);
+
+            // 2. Player#tick (m_8119_): P58a (PreTick), P58b (fireSleepingTimeCheck), P58c (PostTick)
+            level.setDayTime(6000L);
+            tickPlayer.setPos(bedHeadPos.getX() + 0.5, bedHeadPos.getY() + 0.5, bedHeadPos.getZ() + 0.5);
+            tickPlayer.startSleeping(bedHeadPos);
+            watchingPlayerTick[0] = true;
+
+            sleepTimeResult[0] = Event.Result.ALLOW;
+            tickPlayer.tick();
+            boolean stillSleepingDayAllow = tickPlayer.isSleeping();
+
+            sleepTimeResult[0] = Event.Result.DEFAULT;
+            tickPlayer.tick();
+            boolean stillSleepingDayDefault = tickPlayer.isSleeping();
+
+            watchingPlayerTick[0] = false;
+            watchingSleepTime[0] = false;
+            JsonObject pTickOut = new JsonObject();
+            pTickOut.addProperty("stillSleepingDayAllow", stillSleepingDayAllow);
+            pTickOut.addProperty("stillSleepingDayDefault", stillSleepingDayDefault);
+            ctx.recordReturn("Player.tick", pTickOut);
+
+            // 3. LivingEntity#getBedOrientation (m_21259_) & startSleeping (m_5802_): P59a, P59b, P60a, P60b
+            level.setBlock(customBedPos, TestMod.TEST_BED_BLOCK.get().defaultBlockState()
+                    .setValue(TestBedBlock.FACING, Direction.WEST)
+                    .setValue(TestBedBlock.OCCUPIED, false), 3);
+            level.setBlock(stoneBedPos, Blocks.STONE.defaultBlockState(), 3);
+
+            Pig bedPig = EntityType.PIG.create(level);
+            bedPig.setPos(customBedPos.getX() + 0.5, customBedPos.getY() + 0.5, customBedPos.getZ() + 0.5);
+            bedPig.setNoAi(true);
+            bedPig.setNoGravity(true);
+            level.addFreshEntity(bedPig);
+            toCleanup.add(bedPig);
+
+            Direction dirNotSleeping = bedPig.getBedOrientation();
+
+            bedPig.startSleeping(customBedPos);
+            boolean customBedOccupied = level.getBlockState(customBedPos).getValue(TestBedBlock.OCCUPIED);
+            Direction dirCustomBed = bedPig.getBedOrientation();
+            bedPig.stopSleeping();
+
+            bedPig.startSleeping(stoneBedPos);
+            Direction dirStoneBlock = bedPig.getBedOrientation();
+            bedPig.stopSleeping();
+
+            JsonObject livingSleepOut = new JsonObject();
+            livingSleepOut.addProperty("dirNotSleeping", dirNotSleeping == null ? "null" : dirNotSleeping.getName());
+            livingSleepOut.addProperty("customBedOccupied", customBedOccupied);
+            livingSleepOut.addProperty("dirCustomBed", dirCustomBed == null ? "null" : dirCustomBed.getName());
+            livingSleepOut.addProperty("dirStoneBlock", dirStoneBlock == null ? "null" : dirStoneBlock.getName());
+            ctx.recordReturn("LivingEntity.sleepHooks", livingSleepOut);
+
+            // 4. Entity#changeDimension (m_5489_): P61 (delegation to Forge changeDimension -> EntityTravelToDimensionEvent)
+            Pig travelPig = EntityType.PIG.create(level);
+            travelPig.setPos(pigPos.getX() + 0.5, pigPos.getY() + 0.5, pigPos.getZ() + 0.5);
+            travelPig.setNoAi(true);
+            travelPig.setNoGravity(true);
+            level.addFreshEntity(travelPig);
+            toCleanup.add(travelPig);
+
+            activeTravelUuid[0] = travelPig.getUUID();
+            watchingTravel[0] = true;
+            cancelTravel[0] = true;
+            Entity canceledResult = travelPig.changeDimension(endLevel);
+            boolean aliveAfterCancel = !travelPig.isRemoved();
+
+            cancelTravel[0] = false;
+            Entity allowedResult = travelPig.changeDimension(endLevel);
+            if (allowedResult != null) {
+                toCleanup.add(allowedResult);
+            }
+            watchingTravel[0] = false;
+            activeTravelUuid[0] = null;
+
+            JsonObject dimOut = new JsonObject();
+            dimOut.addProperty("canceledReturnedNull", canceledResult == null);
+            dimOut.addProperty("aliveAfterCancel", aliveAfterCancel);
+            dimOut.addProperty("allowedReturnedNonNull", allowedResult != null);
+            dimOut.addProperty("allowedDestDim", allowedResult == null ? "null" : allowedResult.level().dimension().location().toString());
+            dimOut.addProperty("originalRemovedAfterAllow", travelPig.isRemoved());
+            ctx.recordReturn("Entity.changeDimension", dimOut);
+        } finally {
+            watchingSleepInBed[0] = false;
+            watchingSleepTime[0] = false;
+            watchingPlayerTick[0] = false;
+            watchingTravel[0] = false;
+            activeTravelUuid[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(sleepInBedListener);
+            MinecraftForge.EVENT_BUS.unregister(sleepTimeListener);
+            MinecraftForge.EVENT_BUS.unregister(playerTickListener);
+            MinecraftForge.EVENT_BUS.unregister(travelListener);
+            TestHooks.reset();
+            level.setDayTime(savedDayTime);
+            for (Entity e : toCleanup) {
+                if (!e.isRemoved()) {
+                    e.discard();
+                }
+            }
+            if (endLevel != null) {
+                for (Entity e : endLevel.getEntities((Entity) null,
+                        new AABB(ServerLevel.END_SPAWN_POINT).inflate(8.0), ent -> ent instanceof Pig)) {
+                    e.discard();
+                }
+            }
+            level.setBlock(bedHeadPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(bedFootPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(customBedPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(stoneBedPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    private static String formatSleepEither(Either<Player.BedSleepingProblem, Unit> either) {
+        return either.map(p -> "LEFT:" + p.name(), u -> "RIGHT:OK");
+    }
+
+    // -------------------------------------------------------------------------
+    // S15: Group 4 item/recipe/chunk/structure-fix conflicts:
+    //   BucketItem#m_7718_, ItemStack#m_41638_, ItemStack#m_41735_,
+    //   Recipe#m_7457_, LevelChunk#m_5685_, StructuresBecomeConfiguredFix#m_207723_ (P67a, P67b)
+    // -------------------------------------------------------------------------
+    private static void runS15ItemsRecipesChunk(ServerLevel level, ScenarioContext ctx) {
+        BlockPos bucketPos = new BlockPos(1300, 100, 1300);
+        BlockPos chunkBePos = new BlockPos(1302, 100, 1300);
+        UUID eventArmorUuid = UUID.fromString("33333333-3333-4333-8333-333333333301");
+        UUID nbtSpeedUuid = UUID.fromString("33333333-3333-4333-8333-333333333302");
+
+        final boolean[] watchingSound = new boolean[]{false};
+        final boolean[] watchingAttr = new boolean[]{false};
+
+        Consumer<PlayLevelSoundEvent.AtPosition> soundListener = event -> {
+            if (!watchingSound[0] || event.getLevel() != level) {
+                return;
+            }
+            if (event.getPosition().distanceToSqr(Vec3.atCenterOf(bucketPos)) > 2.0D) {
+                return;
+            }
+            JsonObject ev = new JsonObject();
+            String soundId = event.getSound() == null ? "null" : event.getSound().value().getLocation().toString();
+            ev.addProperty("sound", soundId);
+            ev.addProperty("source", event.getSource().getName());
+            ctx.recordEvent("PlayLevelSoundEvent.AtPosition", ev);
+        };
+
+        Consumer<ItemAttributeModifierEvent> attrListener = event -> {
+            if (!watchingAttr[0] || event.getSlotType() != EquipmentSlot.MAINHAND) {
+                return;
+            }
+            ItemStack st = event.getItemStack();
+            if (st.is(TestMod.TEST_ATTR_TOOL.get())
+                    || (st.is(Items.STICK) && st.hasTag() && st.getTag().contains("AttributeModifiers"))) {
+                event.addModifier(
+                        Attributes.ARMOR,
+                        new AttributeModifier(eventArmorUuid, "forge_event_armor", 2.0D, AttributeModifier.Operation.ADDITION)
+                );
+            }
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(soundListener);
+        MinecraftForge.EVENT_BUS.addListener(attrListener);
+        try {
+            // 1. BucketItem#playEmptySound (m_7718_): P62 (FluidType.getSound BUCKET_EMPTY)
+            watchingSound[0] = true;
+            TestMod.TEST_CUSTOM_BUCKET.get().triggerPlayEmptySound(null, level, bucketPos);
+            watchingSound[0] = false;
+            JsonObject bucketOut = new JsonObject();
+            bucketOut.addProperty("bucketFluid",
+                    BuiltInRegistries.FLUID.getKey(TestMod.TEST_CUSTOM_BUCKET.get().getFluid()).toString());
+            ctx.recordReturn("BucketItem.playEmptySound", bucketOut);
+
+            // 2. ItemStack#getAttributeModifiers (m_41638_) & isCorrectToolForDrops (m_41735_): P63a, P63b, P64
+            watchingAttr[0] = true;
+            ItemStack boostedTool = new ItemStack(TestMod.TEST_ATTR_TOOL.get());
+            boostedTool.getOrCreateTag().putBoolean("boost", true);
+            boostedTool.getOrCreateTag().putBoolean("obsidian_ok", true);
+
+            ItemStack plainTool = new ItemStack(TestMod.TEST_ATTR_TOOL.get());
+
+            ItemStack stickWithNbt = new ItemStack(Items.STICK);
+            stickWithNbt.addAttributeModifier(
+                    Attributes.ATTACK_SPEED,
+                    new AttributeModifier(nbtSpeedUuid, "nbt_speed", 1.0D, AttributeModifier.Operation.ADDITION),
+                    EquipmentSlot.MAINHAND
+            );
+
+            JsonObject attrOut = new JsonObject();
+            attrOut.add("boosted", summarizeAttributeModifiers(boostedTool.getAttributeModifiers(EquipmentSlot.MAINHAND)));
+            attrOut.add("plain", summarizeAttributeModifiers(plainTool.getAttributeModifiers(EquipmentSlot.MAINHAND)));
+            attrOut.add("nbtStick", summarizeAttributeModifiers(stickWithNbt.getAttributeModifiers(EquipmentSlot.MAINHAND)));
+            attrOut.addProperty("obsidianOkTagged", boostedTool.isCorrectToolForDrops(Blocks.OBSIDIAN.defaultBlockState()));
+            attrOut.addProperty("obsidianOkPlain", plainTool.isCorrectToolForDrops(Blocks.OBSIDIAN.defaultBlockState()));
+            watchingAttr[0] = false;
+            ctx.recordReturn("ItemStack.attrsAndTool", attrOut);
+
+            // 3. Recipe#getRemainingItems (m_7457_): P65 (stack-sensitive crafting remainder)
+            Recipe<SimpleContainer> dummyRecipe = new Recipe<>() {
+                @Override
+                public boolean matches(SimpleContainer container, Level lvl) {
+                    return false;
+                }
+
+                @Override
+                public ItemStack assemble(SimpleContainer container, RegistryAccess registryAccess) {
+                    return ItemStack.EMPTY;
+                }
+
+                @Override
+                public boolean canCraftInDimensions(int w, int h) {
+                    return true;
+                }
+
+                @Override
+                public ItemStack getResultItem(RegistryAccess registryAccess) {
+                    return ItemStack.EMPTY;
+                }
+
+                @Override
+                public ResourceLocation getId() {
+                    return new ResourceLocation(TestMod.MOD_ID, "s15_dummy_recipe");
+                }
+
+                @Override
+                public RecipeSerializer<?> getSerializer() {
+                    return RecipeSerializer.SHAPELESS_RECIPE;
+                }
+
+                @Override
+                public RecipeType<?> getType() {
+                    return RecipeType.CRAFTING;
+                }
+            };
+            SimpleContainer craftInv = new SimpleContainer(2);
+            craftInv.setItem(0, taggedFuelRemainder(1, "recipe_r"));
+            craftInv.setItem(1, new ItemStack(Items.WATER_BUCKET));
+            NonNullList<ItemStack> remaining = dummyRecipe.getRemainingItems(craftInv);
+            JsonObject recipeOut = new JsonObject();
+            recipeOut.add("slot0", NbtJson.itemStack(remaining.get(0)));
+            recipeOut.add("slot1", NbtJson.itemStack(remaining.get(1)));
+            ctx.recordReturn("Recipe.getRemainingItems", recipeOut);
+
+            // 4. LevelChunk#getBlockEntity (m_5685_): P66 (evict removed BE before IMMEDIATE creation)
+            level.setBlock(chunkBePos, TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState(), 3);
+            LevelChunk chunk = level.getChunkAt(chunkBePos);
+            BlockEntity be1 = chunk.getBlockEntity(chunkBePos, LevelChunk.EntityCreationType.IMMEDIATE);
+            be1.setRemoved();
+            BlockEntity be2 = chunk.getBlockEntity(chunkBePos, LevelChunk.EntityCreationType.IMMEDIATE);
+            boolean recreatedNonNull = be2 != null;
+            boolean recreatedFreshInstance = be2 != null && be2 != be1 && !be2.isRemoved();
+            if (be2 != null) {
+                be2.setRemoved();
+            }
+            BlockEntity be3Check = chunk.getBlockEntity(chunkBePos, LevelChunk.EntityCreationType.CHECK);
+
+            JsonObject chunkOut = new JsonObject();
+            chunkOut.addProperty("recreatedNonNull", recreatedNonNull);
+            chunkOut.addProperty("recreatedFreshInstance", recreatedFreshInstance);
+            chunkOut.addProperty("checkAfterRemovedIsNull", be3Check == null);
+            ctx.recordReturn("LevelChunk.getBlockEntity", chunkOut);
+
+            // 5. StructuresBecomeConfiguredFix#m_207723_: P67a (getStructureConversion) & P67b (checkStructureNamespace)
+            JsonObject structOut = new JsonObject();
+            structOut.addProperty("registeredConversion", runSingleStructureFix("rotcennoc_testmod:legacy_keep"));
+            structOut.addProperty("moddedNamespacePassthrough", runSingleStructureFix("other_mod:custom_struct"));
+            structOut.addProperty("vanillaTrivial", runSingleStructureFix("fortress"));
+            ctx.recordReturn("StructuresBecomeConfiguredFix.forgeHooks", structOut);
+        } finally {
+            watchingSound[0] = false;
+            watchingAttr[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(soundListener);
+            MinecraftForge.EVENT_BUS.unregister(attrListener);
+            level.setBlock(chunkBePos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S15b: StructuresBecomeConfiguredFix#m_207723_ P67c (D31 Fabric-priority conflict)
+    // Forge prefixes unnamespaced unknown structure IDs with "unknown.";
+    // Fabric passes them through bare. Isolated so D11 verifies P67c on Forge while
+    // s15_items_recipes_chunk stays 100% PASS on Fabric+Artynis.
+    // -------------------------------------------------------------------------
+    private static void runS15bStructuresFix(ScenarioContext ctx) {
+        JsonObject entryA = new JsonObject();
+        entryA.addProperty("input", "unknown_unnamespaced_a");
+        entryA.addProperty("output", runSingleStructureFix("unknown_unnamespaced_a"));
+        ctx.recordReturn("StructuresBecomeConfiguredFix.unnamespacedA", entryA);
+
+        JsonObject entryB = new JsonObject();
+        entryB.addProperty("input", "unknown_unnamespaced_b");
+        entryB.addProperty("output", runSingleStructureFix("unknown_unnamespaced_b"));
+        ctx.recordReturn("StructuresBecomeConfiguredFix.unnamespacedB", entryB);
+    }
+
+    private static JsonArray summarizeAttributeModifiers(Multimap<Attribute, AttributeModifier> map) {
+        List<String> rows = new ArrayList<>();
+        for (Map.Entry<Attribute, AttributeModifier> e : map.entries()) {
+            ResourceLocation attrId = BuiltInRegistries.ATTRIBUTE.getKey(e.getKey());
+            AttributeModifier m = e.getValue();
+            rows.add(attrId + "|" + m.getName() + "|" + m.getOperation().name() + "|" + NbtJson.d(m.getAmount()));
+        }
+        Collections.sort(rows);
+        JsonArray arr = new JsonArray();
+        for (String r : rows) {
+            arr.add(r);
+        }
+        return arr;
+    }
+
+    private static String runSingleStructureFix(String inputId) {
+        DataFixerBuilder builder = new DataFixerBuilder(2);
+        builder.addSchema(1, (v, p) -> new Schema(v, p) {
+            @Override
+            public void registerTypes(Schema schema, Map<String, Supplier<TypeTemplate>> entityTypes,
+                                      Map<String, Supplier<TypeTemplate>> blockEntityTypes) {
+                schema.registerType(true, References.CHUNK, DSL::remainder);
+            }
+
+            @Override
+            public Map<String, Supplier<TypeTemplate>> registerEntities(Schema schema) {
+                return Map.of();
+            }
+
+            @Override
+            public Map<String, Supplier<TypeTemplate>> registerBlockEntities(Schema schema) {
+                return Map.of();
+            }
+        });
+        Schema s2 = builder.addSchema(2, Schema::new);
+        builder.addFixer(new StructuresBecomeConfiguredFix(s2));
+        DataFixer fixer = builder.buildUnoptimized();
+
+        CompoundTag start = new CompoundTag();
+        start.putString("id", inputId);
+        CompoundTag starts = new CompoundTag();
+        starts.put(inputId, start);
+        CompoundTag structures = new CompoundTag();
+        structures.put("starts", starts);
+        structures.put("References", new CompoundTag());
+        CompoundTag chunk = new CompoundTag();
+        chunk.put("structures", structures);
+        try {
+            Dynamic<Tag> out = fixer.update(References.CHUNK, new Dynamic<>(NbtOps.INSTANCE, chunk), 1, 2);
+            CompoundTag outChunk = (CompoundTag) out.getValue();
+            CompoundTag outStarts = outChunk.getCompound("structures").getCompound("starts");
+            List<String> keys = new ArrayList<>(outStarts.getAllKeys());
+            Collections.sort(keys);
+            if (keys.isEmpty()) {
+                return "EMPTY";
+            }
+            String k = keys.get(0);
+            String innerId = outStarts.getCompound(k).getString("id");
+            return k + "|" + innerId;
+        } catch (IllegalStateException ex) {
+            return "THREW:" + ex.getMessage();
+        }
     }
 
     // -------------------------------------------------------------------------

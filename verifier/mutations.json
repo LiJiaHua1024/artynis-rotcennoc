@@ -1079,5 +1079,333 @@
         "replaceWith": "      // reverted: omit VanillaInventoryCodeHooks.extractHook"
       }
     ]
+  },
+  {
+    "id": "P57a_s14_serverplayer_onPlayerSleepInBed",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayer",
+    "description": "Revert ForgeEventFactory.onPlayerSleepInBed in ServerPlayer.m_7720_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      java.util.Optional<BlockPos> optAt = java.util.Optional.of(p_9115_);\n      Player.BedSleepingProblem ret = net.minecraftforge.event.ForgeEventFactory.onPlayerSleepInBed(this, optAt);\n      if (ret != null) return Either.left(ret);",
+        "replaceWith": "      java.util.Optional<BlockPos> optAt = java.util.Optional.of(p_9115_);"
+      }
+    ]
+  },
+  {
+    "id": "P57b_s14_serverplayer_fireSleepingTimeCheck",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ServerPlayer",
+    "description": "Revert ForgeEventFactory.fireSleepingTimeCheck in ServerPlayer.m_7720_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (!net.minecraftforge.event.ForgeEventFactory.fireSleepingTimeCheck(this, optAt)) {",
+        "replaceWith": "            if (this.m_9236_().m_46461_()) {"
+      }
+    ]
+  },
+  {
+    "id": "P58a_s14_player_onPlayerPreTick",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/player/Player",
+    "description": "Revert ForgeEventFactory.onPlayerPreTick in Player.m_8119_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public void m_8119_() {\n      net.minecraftforge.event.ForgeEventFactory.onPlayerPreTick(this);",
+        "replaceWith": "   public void m_8119_() {"
+      }
+    ]
+  },
+  {
+    "id": "P58b_s14_player_fireSleepingTimeCheck",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/player/Player",
+    "description": "Revert ForgeEventFactory.fireSleepingTimeCheck in Player.m_8119_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!this.m_9236_().f_46443_ && !net.minecraftforge.event.ForgeEventFactory.fireSleepingTimeCheck(this, m_21257_())) {",
+        "replaceWith": "         if (!this.m_9236_().f_46443_ && this.m_9236_().m_46461_()) {"
+      }
+    ]
+  },
+  {
+    "id": "P58c_s14_player_onPlayerPostTick",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/player/Player",
+    "description": "Revert ForgeEventFactory.onPlayerPostTick in Player.m_8119_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.m_7594_();\n      net.minecraftforge.event.ForgeEventFactory.onPlayerPostTick(this);\n   }",
+        "replaceWith": "      this.m_7594_();\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P59a_s14_living_bedOrientation_null",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert null sleepingPos returning Direction.UP in LivingEntity.m_21259_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      BlockPos blockpos = this.m_21257_().orElse((BlockPos)null);\n      if (blockpos == null) return Direction.UP;",
+        "replaceWith": "      BlockPos blockpos = this.m_21257_().orElse((BlockPos)null);\n      if (blockpos == null) return null;"
+      }
+    ]
+  },
+  {
+    "id": "P59b_s14_living_bedOrientation_isBed",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert state.isBed/getBedDirection back to BedBlock.getBedOrientation in LivingEntity.m_21259_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      BlockState state = this.m_9236_().m_8055_(blockpos);\n      return !state.isBed(m_9236_(), blockpos, this) ? Direction.UP : state.getBedDirection(m_9236_(), blockpos);",
+        "replaceWith": "      return BedBlock.m_49485_(this.m_9236_(), blockpos);"
+      }
+    ]
+  },
+  {
+    "id": "P60a_s14_living_startSleeping_isBed",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert blockstate.isBed back to instanceof BedBlock in LivingEntity.m_5802_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      BlockState blockstate = this.m_9236_().m_8055_(p_21141_);\n      if (blockstate.isBed(m_9236_(), p_21141_, this)) {\n         blockstate.setBedOccupied(m_9236_(), p_21141_, this, true);\n      }",
+        "replaceWith": "      BlockState blockstate = this.m_9236_().m_8055_(p_21141_);\n      if (blockstate.m_60734_() instanceof BedBlock) {\n         blockstate.setBedOccupied(m_9236_(), p_21141_, this, true);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P60b_s14_living_startSleeping_setBedOccupied",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert blockstate.setBedOccupied back to level.setBlock in LivingEntity.m_5802_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      BlockState blockstate = this.m_9236_().m_8055_(p_21141_);\n      if (blockstate.isBed(m_9236_(), p_21141_, this)) {\n         blockstate.setBedOccupied(m_9236_(), p_21141_, this, true);\n      }",
+        "replaceWith": "      BlockState blockstate = this.m_9236_().m_8055_(p_21141_);\n      if (blockstate.isBed(m_9236_(), p_21141_, this)) {\n         this.m_9236_().m_7731_(p_21141_, blockstate.m_61124_(BedBlock.f_49441_, Boolean.valueOf(true)), 3);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P61_s14_entity_changeDimension_delegate",
+    "scenario": "s14_entities_sleep_dimension",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/Entity",
+    "description": "Revert Entity.m_5489_ delegation to Forge changeDimension(ServerLevel, ITeleporter) back to vanilla",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   @Nullable\n   public Entity m_5489_(ServerLevel p_20118_) {\n      return this.changeDimension(p_20118_, p_20118_.m_8871_());\n   }",
+        "replaceWith": "   @Nullable\n   public Entity m_5489_(ServerLevel p_20118_) {\n      if (this.m_9236_() instanceof ServerLevel && !this.m_213877_()) {\n         this.m_9236_().m_46473_().m_6180_(\"changeDimension\");\n         this.m_19877_();\n         this.m_9236_().m_46473_().m_6180_(\"reposition\");\n         PortalInfo portalinfo = this.m_7937_(p_20118_);\n         if (portalinfo == null) {\n            return null;\n         } else {\n            this.m_9236_().m_46473_().m_6182_(\"reloading\");\n            Entity entity = this.m_6095_().m_20615_(p_20118_);\n            if (entity != null) {\n               entity.m_20361_(this);\n               entity.m_7678_(portalinfo.f_77676_.f_82479_, portalinfo.f_77676_.f_82480_, portalinfo.f_77676_.f_82481_, portalinfo.f_77678_, entity.m_146909_());\n               entity.m_20256_(portalinfo.f_77677_);\n               p_20118_.m_143334_(entity);\n               if (p_20118_.m_46472_() == Level.f_46430_) {\n                  ServerLevel.m_8617_(p_20118_);\n               }\n            }\n            this.m_6089_();\n            this.m_9236_().m_46473_().m_7238_();\n            ((ServerLevel)this.m_9236_()).m_8886_();\n            p_20118_.m_8886_();\n            this.m_9236_().m_46473_().m_7238_();\n            return entity;\n         }\n      } else {\n         return null;\n      }\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P62_s15_bucket_playEmptySound",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/BucketItem",
+    "description": "Revert FluidType.getSound(BUCKET_EMPTY) in BucketItem.m_7718_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      SoundEvent soundevent = this.f_40687_.getFluidType().getSound(p_40696_, p_40697_, p_40698_, net.minecraftforge.common.SoundActions.BUCKET_EMPTY);\n      if(soundevent == null) soundevent = this.f_40687_.m_205067_(FluidTags.f_13132_) ? SoundEvents.f_11780_ : SoundEvents.f_11778_;",
+        "replaceWith": "      SoundEvent soundevent = this.getFluid().m_205067_(FluidTags.f_13132_) ? SoundEvents.f_11780_ : SoundEvents.f_11778_;"
+      }
+    ]
+  },
+  {
+    "id": "P63a_s15_itemstack_itemGetAttributeModifiers",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert stack-sensitive item.getAttributeModifiers(slot, this) in ItemStack.m_41638_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      } else {\n         multimap = this.m_41720_().getAttributeModifiers(p_41639_, this);\n      }",
+        "replaceWith": "      } else {\n         multimap = this.m_41720_().m_7167_(p_41639_);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "P63b_s15_itemstack_forgeHooksGetAttributeModifiers",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert ForgeHooks.getAttributeModifiers event hook in ItemStack.m_41638_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      multimap = net.minecraftforge.common.ForgeHooks.getAttributeModifiers(this, p_41639_, multimap);\n      return multimap;",
+        "replaceWith": "      return multimap;"
+      }
+    ]
+  },
+  {
+    "id": "P64_s15_itemstack_isCorrectToolForDrops",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/ItemStack",
+    "description": "Revert stack-sensitive item.isCorrectToolForDrops(this, state) in ItemStack.m_41735_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public boolean m_41735_(BlockState p_41736_) {\n      return this.m_41720_().isCorrectToolForDrops(this, p_41736_);\n   }",
+        "replaceWith": "   public boolean m_41735_(BlockState p_41736_) {\n      return this.m_41720_().m_8096_(p_41736_);\n   }"
+      }
+    ]
+  },
+  {
+    "id": "P65_s15_recipe_getRemainingItems",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/crafting/Recipe",
+    "description": "Revert stack-sensitive hasCraftingRemainingItem/getCraftingRemainingItem in Recipe.m_7457_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         ItemStack item = p_44004_.m_8020_(i);\n         if (item.hasCraftingRemainingItem()) {\n            nonnulllist.set(i, item.getCraftingRemainingItem());\n         }",
+        "replaceWith": "         Item item = p_44004_.m_8020_(i).m_41720_();\n         if (item.m_41470_()) {\n            nonnulllist.set(i, new ItemStack(item.m_41469_()));\n         }"
+      }
+    ]
+  },
+  {
+    "id": "P66_s15_levelchunk_getBlockEntity_removed",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/chunk/LevelChunk",
+    "description": "Revert early removal of isRemoved() BlockEntity in LevelChunk.m_5685_ back to vanilla else-if return null",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      BlockEntity blockentity = this.f_187610_.get(p_62868_);\n      if (blockentity != null && blockentity.m_58901_()) {\n         f_187610_.remove(p_62868_);\n         blockentity = null;\n      }\n      if (blockentity == null) {",
+        "replaceWith": "      BlockEntity blockentity = this.f_187610_.get(p_62868_);\n      if (blockentity == null) {"
+      },
+      {
+        "type": "replace",
+        "find": "               this.m_142170_(blockentity);\n            }\n         }\n      }\n\n      return blockentity;",
+        "replaceWith": "               this.m_142170_(blockentity);\n            }\n         }\n      } else if (blockentity.m_58901_()) {\n         this.f_187610_.remove(p_62868_);\n         return null;\n      }\n\n      return blockentity;"
+      }
+    ]
+  },
+  {
+    "id": "P67a_s15_structuresfix_getStructureConversion",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
+    "description": "Revert ForgeHooks.getStructureConversion in StructuresBecomeConfiguredFix.m_207723_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (structuresbecomeconfiguredfix$conversion == null) structuresbecomeconfiguredfix$conversion = net.minecraftforge.common.ForgeHooks.getStructureConversion(s); // Forge: hook for mods to register conversions through RegisterStructureConversionsEvent",
+        "replaceWith": "      // reverted: omit ForgeHooks.getStructureConversion"
+      }
+    ]
+  },
+  {
+    "id": "P67b_s15_structuresfix_checkStructureNamespace",
+    "scenario": "s15_items_recipes_chunk",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
+    "description": "Revert ForgeHooks.checkStructureNamespace in StructuresBecomeConfiguredFix.m_207723_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (net.minecraftforge.common.ForgeHooks.checkStructureNamespace(s)) return p_207724_.getSecond().createString(s); // Forge: pass-through structure IDs which have a non-\"minecraft\" namespace",
+        "replaceWith": "         // reverted: omit ForgeHooks.checkStructureNamespace"
+      }
+    ]
+  },
+  {
+    "id": "P67c_s15b_structuresfix_unknownPrefix",
+    "scenario": "s15b_structures_fix",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix",
+    "description": "Revert unknown. prefix pass-through in StructuresBecomeConfiguredFix.m_207723_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (true) return p_207724_.getSecond().createString(\"unknown.\" + s); // Forge: Pass-through with \"unknown.\" prefix, so deserializer logs and ignores rather than fixer throwing an exception and dropping chunk data",
+        "replaceWith": "         // reverted: omit unknown. prefix pass-through"
+      }
+    ]
   }
 ]
