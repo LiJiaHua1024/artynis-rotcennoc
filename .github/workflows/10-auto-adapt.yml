@@ -3,21 +3,38 @@ name: Task 10 Auto-Adapt
 on:
   push:
     branches:
+      - main
       - task/10
     paths:
-      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/adapt/**'
-      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/ArtynisPatchInstaller.java'
-      - 'kernel/src/main/java/io/github/lijiahua1024/rotcennoc/kernel/ArtynisMixinErrorHandler.java'
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/fabric-adapt-rules/**'
+      - 'testmods/fabric-adapt-fallback/**'
+      - 'testmods/modloading-test/**'
       - 'tools/run_task10_audit.py'
+      - 'tools/verify_task10_repros.py'
+      - 'tools/verify_task10_runtime_exec.py'
       - 'tools/java/Task10*'
+      - 'tools/java/KernelMethodReverter.java'
+      - '.github/workflows/10-auto-adapt.yml'
+  pull_request:
+    paths:
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/fabric-adapt-rules/**'
+      - 'testmods/fabric-adapt-fallback/**'
+      - 'testmods/modloading-test/**'
+      - 'tools/verify_task10_repros.py'
+      - 'tools/java/KernelMethodReverter.java'
       - '.github/workflows/10-auto-adapt.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Task 10 mode (dev-on, dev-off)'
+        description: 'Task 10 mode (repros, dev-on, dev-off)'
         type: choice
-        default: dev-on
+        default: repros
         options:
+          - repros
           - dev-on
           - dev-off
 
@@ -26,12 +43,63 @@ permissions:
   actions: read
 
 concurrency:
-  group: task10-${{ github.ref }}-${{ inputs.mode || 'dev-on' }}
+  group: task10-${{ github.ref }}-${{ inputs.mode || 'push' }}
   cancel-in-progress: false
 
 jobs:
-  # Peak concurrent game-running jobs: 6 shards (strictly <= 8 per tasks/10-auto-adapt.md).
+  # Regular CI check for Task 10 Criteria 2 & 3 (R1-R6 rule repros + single-rule reverts + fallback).
+  # Peak concurrent game-running jobs across workflow: 1 (repros) + 6 (dev-audit) = 7 <= 8.
+  repros:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.mode == 'repros'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Build kernel/patches and run Task 10 Criteria 2 & 3 repros + single-rule reverts
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/verify_task10_repros.py --verify-reverts --out .cache/analysis/task10/task10_repros.json
+      - name: Upload Task 10 repro report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task10-repros
+          path: |
+            .cache/analysis/task10/task10_repros.json
+            .cache/analysis/task10/t10_*.json
+            .cache/logs/task10-repros/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
   dev-static:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/task/10') || inputs.mode == 'dev-on' || inputs.mode == 'dev-off'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -73,6 +141,7 @@ jobs:
           retention-days: 14
 
   dev-audit:
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/task/10') || inputs.mode == 'dev-on' || inputs.mode == 'dev-off'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -127,8 +196,8 @@ jobs:
           retention-days: 7
 
   dev-merge:
+    if: always() && ((github.event_name == 'push' && github.ref == 'refs/heads/task/10') || inputs.mode == 'dev-on' || inputs.mode == 'dev-off')
     needs: [dev-static, dev-audit]
-    if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_adapt_rules",
+  "version": "${version}",
+  "name": "Artynis Task 10 Adapt Rules Test Mod",
+  "description": "Pure Fabric test mod (D15) exercising auto-adaptation rules R1-R6 on six non-conflict server methods.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.adapt.rules.FabricAdaptRulesMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_adapt_rules.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

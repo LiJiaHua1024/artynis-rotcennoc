@@ -78,7 +78,9 @@ public final class Rule4LocalCaptureAndLvt {
 
         // 4B-1: @ModifyVariable index/ordinal/count adaptation
         if ("@ModifyVariable".equals(annType)) {
-            AdaptModels.RuleOutcome mvRes = adaptModifyVariable(handlerMn, injectorAnn, aligner, vFrames[vi], fFrames[fi], vi, fi);
+            AdaptModels.RuleOutcome mvRes = adaptModifyVariable(
+                    handlerMn, injectorAnn, aligner, vFrames[vi], fFrames[fi], vi, fi, fAnchorRawIdx, anchorAtValue
+            );
             if (mvRes != null) {
                 return mvRes;
             }
@@ -126,10 +128,13 @@ public final class Rule4LocalCaptureAndLvt {
         List<Integer> vLiveSlots = liveNonTopSlots(vFrame, firstLocal);
         List<Integer> fLiveSlots = liveNonTopSlots(fFrame, firstLocal);
 
-        // Check if LVT prefix actually changed (if identical, LocalCapture is unaffected)
+        // Check if LVT prefix actually changed — either in types OR in slot indices (a Forge-inserted
+        // local in a sibling branch can push live slot indices upward even while appearing TOP here).
         List<String> vPrefix = slotTypes(vFrame, vLiveSlots, capCount);
         List<String> fPrefix = slotTypes(fFrame, fLiveSlots, capCount);
-        if (vPrefix.equals(fPrefix) && vLiveSlots.size() >= capCount && fLiveSlots.size() >= capCount) {
+        boolean sameSlots = vLiveSlots.size() >= capCount && fLiveSlots.size() >= capCount
+                && vLiveSlots.subList(0, capCount).equals(fLiveSlots.subList(0, capCount));
+        if (vPrefix.equals(fPrefix) && sameSlots) {
             return null;
         }
         if (vLiveSlots.size() < capCount) {
@@ -279,7 +284,9 @@ public final class Rule4LocalCaptureAndLvt {
             Frame<BasicValue> vFrame,
             Frame<BasicValue> fFrame,
             int vFrameIdx,
-            int fFrameIdx
+            int fFrameIdx,
+            int fAnchorRawIdx,
+            String anchorAtValue
     ) {
         Boolean argsOnly = (Boolean) AdaptModels.getAnnValue(injectorAnn, "argsOnly");
         if (Boolean.TRUE.equals(argsOnly)) return null;
@@ -288,6 +295,26 @@ public final class Rule4LocalCaptureAndLvt {
         String targetDesc = Type.getReturnType(handlerMn.desc).getDescriptor();
         Integer varIndex = (Integer) AdaptModels.getAnnValue(injectorAnn, "index");
         Integer varOrdinal = (Integer) AdaptModels.getAnnValue(injectorAnn, "ordinal");
+
+        // Special high-precision case: implicit @ModifyVariable (no index/ordinal) targeting
+        // INVOKE_ASSIGN whose Forge frame now has >1 candidate variables of the same type.
+        // The variable assigned by INVOKE_ASSIGN is unambiguously the immediate *STORE after fAnchorRawIdx!
+        if (varIndex == null && (varOrdinal == null || varOrdinal < 0) && "INVOKE_ASSIGN".equals(anchorAtValue)) {
+            List<Integer> fAll = BytecodeAligner.matchingSlots(fFrame, targetDesc, 0);
+            if (fAll.size() != 1) {
+                int storeSlot = findImmediateStoreSlotAfter(aligner.forgeMn(), fAnchorRawIdx, Type.getReturnType(handlerMn.desc));
+                if (storeSlot >= 0 && BytecodeAligner.localTypeMatches(BytecodeAligner.slotType(fFrame, storeSlot), targetDesc)) {
+                    AdaptModels.setAnnValue(injectorAnn, "index", storeSlot);
+                    AdaptModels.removeAnnValue(injectorAnn, "ordinal");
+                    return new AdaptModels.RuleOutcome(
+                            RULE_ID,
+                            "@ModifyVariable INVOKE_ASSIGN pinned to assigned slot " + storeSlot + " (" + targetDesc + ", candidates=" + fAll.size() + ")",
+                            handlerMn.name,
+                            handlerMn.desc
+                    );
+                }
+            }
+        }
 
         int vSlot = -1;
         boolean needsAdapt = false;
@@ -429,6 +456,25 @@ public final class Rule4LocalCaptureAndLvt {
 
         if (!changed) return null;
         return new AdaptModels.RuleOutcome(RULE_ID, detail.toString(), handlerMn.name, handlerMn.desc);
+    }
+
+    private static int findImmediateStoreSlotAfter(MethodNode mn, int rawIdx, Type targetType) {
+        if (mn == null || targetType == null || targetType.getSort() == Type.VOID) return -1;
+        int wantOp = targetType.getOpcode(Opcodes.ISTORE);
+        int realSteps = 0;
+        for (int i = rawIdx + 1; i < mn.instructions.size() && realSteps < 8; i++) {
+            AbstractInsnNode insn = mn.instructions.get(i);
+            int op = insn.getOpcode();
+            if (op < 0) continue;
+            realSteps++;
+            if (insn instanceof VarInsnNode vin && op == wantOp) {
+                return vin.var;
+            }
+            if (op == Opcodes.RETURN || (op >= Opcodes.IRETURN && op <= Opcodes.ARETURN) || op == Opcodes.ATHROW) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     private static List<Integer> liveNonTopSlots(Frame<BasicValue> f, int firstLocal) {

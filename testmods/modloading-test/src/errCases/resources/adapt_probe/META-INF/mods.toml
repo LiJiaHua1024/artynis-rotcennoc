@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_adapt_probe"
+version="0.1.0"
+displayName="Artynis Forge Adapt Event Probe"
+description='''Pure Forge event listener verifying Forge events still fire in auto-adapted methods (Task 10 Criterion 2-3).'''

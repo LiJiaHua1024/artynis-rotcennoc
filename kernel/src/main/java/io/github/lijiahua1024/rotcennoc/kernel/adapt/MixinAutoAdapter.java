@@ -103,7 +103,26 @@ public final class MixinAutoAdapter {
             } else {
                 patchedClassesByDot.remove(mixinDot);
             }
+            reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
             LOGGER.info("[ArtynisAdapt] Rolled back adapted mixin {} after reactive fallback on {}", mixinDot, newlyReverted);
+        }
+    }
+
+    private static void reloadMixinInSponge(String configName, String mixinDot, byte[] origBytes) {
+        if (mixinDot == null || origBytes == null) return;
+        try {
+            ClassNode origCn = new ClassNode();
+            new ClassReader(origBytes).accept(origCn, 0);
+            for (Config wrapper : Mixins.getConfigs()) {
+                IMixinConfig cfg = wrapper.getConfig();
+                if (cfg == null) continue;
+                if (configName != null && !configName.equals(cfg.getName())) continue;
+                java.lang.reflect.Method reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                reload.invoke(cfg, mixinDot, origCn);
+                return;
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not reloadMixin {} in config {}: {}", mixinDot, configName, t.toString());
         }
     }
 
@@ -806,6 +825,7 @@ public final class MixinAutoAdapter {
         boolean needFrames = capturesLocals || "@ModifyVariable".equals(annType) || hasLocalAnns;
         Frame<BasicValue>[] vFrames = null, fFrames = null;
 
+        String deferredShift = null;
         for (AdaptModels.AtSpec at : ats) {
             int[] vr = AdaptModels.resolveSliceRange(vmn, slices.get(at.sliceId));
             int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
@@ -818,14 +838,15 @@ public final class MixinAutoAdapter {
             if (fm.isEmpty()) return "BROKEN:TARGET_DISAPPEARED";
             if (at.ordinal >= 0 && at.ordinal >= fm.size()) return "BROKEN:ORDINAL_OOB";
             if (!"HEAD".equals(at.value) && !"TAIL".equals(at.value) && vm.size() != fm.size()) {
-                if (vm.size() > fm.size() && at.ordinal >= 0 && at.ordinal < vm.size()) {
+                if (vm.size() > fm.size() && at.ordinal >= 0 && at.ordinal < vm.size()
+                        && ("RETURN".equals(at.value) || "INVOKE".equals(at.value) || "INVOKE_ASSIGN".equals(at.value) || "FIELD".equals(at.value))) {
                     BytecodeAligner al = new BytecodeAligner(vcn.name, vmn, fmn, hierarchyParents);
                     int[] mapped = al.alignOccurrences(vm, fm, "RETURN".equals(at.value));
                     if (mapped[at.ordinal] < 0) {
                         return "RETURN".equals(at.value) ? "BROKEN:RETURN_REMOVED" : "BROKEN:TARGET_PARTIAL_DISAPPEARED";
                     }
                 }
-                return "SHIFTED:COUNT_CHANGED";
+                if (deferredShift == null) deferredShift = "SHIFTED:COUNT_CHANGED";
             }
 
             if (needFrames) {
@@ -834,16 +855,27 @@ public final class MixinAutoAdapter {
                 if (vFrames == null || fFrames == null) continue;
                 int vIdx = (at.ordinal >= 0 && at.ordinal < vm.size()) ? vm.get(at.ordinal) : vm.get(0);
                 int fIdx = (at.ordinal >= 0 && at.ordinal < fm.size()) ? fm.get(at.ordinal) : fm.get(0);
+                // If counts changed and we have an ordinal, align to the mapped Forge occurrence for LVT check!
+                if (vm.size() != fm.size() && at.ordinal >= 0 && at.ordinal < vm.size()) {
+                    BytecodeAligner al = new BytecodeAligner(vcn.name, vmn, fmn, hierarchyParents);
+                    int[] mapped = al.alignOccurrences(vm, fm, "RETURN".equals(at.value));
+                    if (mapped[at.ordinal] >= 0 && mapped[at.ordinal] < fm.size()) {
+                        fIdx = fm.get(mapped[at.ordinal]);
+                    }
+                }
                 int vi = BytecodeAligner.frameIndexForAt(vmn, vFrames, vIdx, at.value, at.shift);
                 int fi = BytecodeAligner.frameIndexForAt(fmn, fFrames, fIdx, at.value, at.shift);
                 if (vi < 0 || vi >= vFrames.length || vFrames[vi] == null
                         || fi < 0 || fi >= fFrames.length || fFrames[fi] == null) continue;
 
                 String lvtStatus = checkLvtConflict(vmn, handlerMn, ann, annType, capturesLocals, vFrames[vi], fFrames[fi]);
-                if (lvtStatus != null) return lvtStatus;
+                if (lvtStatus != null) {
+                    if (lvtStatus.startsWith("BROKEN:")) return lvtStatus;
+                    if (deferredShift == null) deferredShift = lvtStatus;
+                }
             }
         }
-        return "OK";
+        return deferredShift != null ? deferredShift : "OK";
     }
 
     private static String checkLvtConflict(
@@ -867,8 +899,8 @@ public final class MixinAutoAdapter {
                     capCount++;
                 }
                 if (capCount > 0) {
-                    List<String> vp = nonTopPrefix(vf, firstLocal, capCount);
-                    List<String> fp = nonTopPrefix(ff, firstLocal, capCount);
+                    List<String> vp = nonTopSlotAndTypePrefix(vf, firstLocal, capCount);
+                    List<String> fp = nonTopSlotAndTypePrefix(ff, firstLocal, capCount);
                     if (!vp.equals(fp)) return "BROKEN:LOCAL_CAPTURE_CHANGED";
                 }
             }
@@ -973,7 +1005,8 @@ public final class MixinAutoAdapter {
                 return false;
             }
 
-            if (needLvtCheck && fFrames != null) {
+            if (needLvtCheck) {
+                if (fFrames == null) return false;
                 int fi = BytecodeAligner.frameIndexForAt(fmn, fFrames, fRawIdx, at.value, at.shift);
                 if (fi < 0 || fi >= fFrames.length || fFrames[fi] == null) return false;
                 if (!validateHandlerLvtAtFrame(fmn, handlerMn, ann, annType, capturesLocals, fFrames[fi])) {
@@ -1020,12 +1053,21 @@ public final class MixinAutoAdapter {
                     expectedTypes.add(hArgs[i].getDescriptor());
                 }
                 if (!expectedTypes.isEmpty()) {
-                    List<String> foundPrefix = nonTopPrefix(ff, firstLocal, expectedTypes.size());
-                    if (foundPrefix.size() < expectedTypes.size()) return false;
+                    // Check both live types AND that no Forge-inserted intermediate slot shifted indices
+                    // (e.g. a sibling branch holding a local in an earlier slot that Sponge Mixin's
+                    // LVT still accounts for).
+                    List<Integer> fLiveSlots = liveSlotIndices(ff, firstLocal);
+                    if (fLiveSlots.size() < expectedTypes.size()) return false;
+                    int expectedNextSlot = firstLocal;
                     for (int i = 0; i < expectedTypes.size(); i++) {
-                        if (!isLvtDescCompatible(foundPrefix.get(i), expectedTypes.get(i))) {
+                        int s = fLiveSlots.get(i);
+                        if (s != expectedNextSlot) return false;
+                        String foundDesc = BytecodeAligner.slotType(ff, s);
+                        if (!isLvtDescCompatible(foundDesc, expectedTypes.get(i))) {
                             return false;
                         }
+                        Type et = Type.getType(expectedTypes.get(i));
+                        expectedNextSlot += et.getSize();
                     }
                 }
             }
@@ -1042,12 +1084,18 @@ public final class MixinAutoAdapter {
             } else {
                 List<Integer> fs = BytecodeAligner.matchingSlots(ff, desc, 0);
                 if (fs.isEmpty()) return false;
-                if (ord != null && ord >= 0 && ord >= fs.size()) return false;
+                if (ord != null && ord >= 0) {
+                    if (ord >= fs.size()) return false;
+                } else if (fs.size() != 1) {
+                    // Implicit @ModifyVariable (no index/ordinal/name) fails in Sponge Mixin if >1 candidate exists!
+                    return false;
+                }
             }
         }
         for (int p = 0; p < hArgs.length; p++) {
             AnnotationNode lann = findLocalParamAnnAt(handlerMn, p);
-            if (lann == null || Boolean.TRUE.equals(AdaptModels.getAnnValue(lann, "argsOnly"))) continue;
+            if (lann == null || Boolean.TRUE.equals(AdaptModels.getAnnValue(lann, "argsOnly"))
+                    || AdaptModels.getAnnValue(lann, "name") != null) continue;
             String d = hArgs[p].getDescriptor();
             if (d.contains("mixinextras/sugar/ref/")) continue;
             Integer lIdx = (Integer) AdaptModels.getAnnValue(lann, "index");
@@ -1232,12 +1280,23 @@ public final class MixinAutoAdapter {
         return ats.isEmpty() ? "NONE" : ats.get(0).shift;
     }
 
-    private static List<String> nonTopPrefix(Frame<BasicValue> f, int firstLocal, int limit) {
+    private static List<String> nonTopSlotAndTypePrefix(Frame<BasicValue> f, int firstLocal, int limit) {
         List<String> out = new ArrayList<>();
         for (int s = firstLocal; s < f.getLocals() && out.size() < limit; s++) {
             BasicValue v = f.getLocal(s);
             if (v == null || v == BasicValue.UNINITIALIZED_VALUE) continue;
-            out.add(v.getType() != null ? v.getType().getDescriptor() : "REF");
+            out.add(s + ":" + (v.getType() != null ? v.getType().getDescriptor() : "REF"));
+            if (v.getSize() == 2) s++;
+        }
+        return out;
+    }
+
+    private static List<Integer> liveSlotIndices(Frame<BasicValue> f, int firstLocal) {
+        List<Integer> out = new ArrayList<>();
+        for (int s = firstLocal; s < f.getLocals(); s++) {
+            BasicValue v = f.getLocal(s);
+            if (v == null || v == BasicValue.UNINITIALIZED_VALUE) continue;
+            out.add(s);
             if (v.getSize() == 2) s++;
         }
         return out;

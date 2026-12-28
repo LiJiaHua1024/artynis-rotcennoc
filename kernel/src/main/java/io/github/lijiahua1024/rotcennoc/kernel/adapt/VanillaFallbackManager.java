@@ -38,7 +38,7 @@ public final class VanillaFallbackManager {
     private static final Pattern ACCESSOR_FIELD_RE =
             Pattern.compile("matching\\s+([a-zA-Z0-9_$]+):([^\\s]+)");
     private static final Pattern IN_CONFIG_MIXIN_RE =
-            Pattern.compile("(?:\\bin\\s+|callback\\s+)([^\\s:\\]]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+\\[?([A-Za-z0-9_.-]+?)\\]?(?=->|\\s|$))?");
+            Pattern.compile("(?:\\bin\\s+|callback\\s+|Mixin\\s+\\[|->\\s*)([^\\s:\\]\\[]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+\\[?([A-Za-z0-9_.-]+?)\\]?(?=->|\\s|\\]|$))?");
 
     private static volatile VanillaFallbackManager activeInstance;
 
@@ -621,6 +621,21 @@ public final class VanillaFallbackManager {
             if (cache != null) cache.remove(internalName);
         } catch (Throwable t) {
             LOGGER.debug("Failed to evict ClassInfo.cache for {}: {}", internalName, t.toString());
+        }
+        // Also evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables) keyed by
+        // "<ownerInternal>.<methodName><methodDesc>", otherwise REACTIVE retries reuse stale Forge
+        // LocalVariableNodes against reverted vanilla methods!
+        try {
+            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
+            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
+            lvtField.setAccessible(true);
+            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
+            if (lvtCache != null && !lvtCache.isEmpty()) {
+                String prefix = internalName + ".";
+                lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Failed to evict Locals.calculatedLocalVariables for {}: {}", internalName, t.toString());
         }
     }
 

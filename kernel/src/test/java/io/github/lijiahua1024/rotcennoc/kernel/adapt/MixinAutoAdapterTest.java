@@ -787,4 +787,102 @@ final class MixinAutoAdapterTest {
         assertEquals(AdaptModels.ME_LOCAL_DESC, bridge.invisibleParameterAnnotations[1].get(0).desc);
         assertEquals(1, AdaptModels.getAnnValue(bridge.invisibleParameterAnnotations[1].get(0), "index"));
     }
+
+    @Test
+    void rule6DeclinesWhenMultipleConstantsCollapseOntoSingleForgeCall() {
+        String target = "net/minecraft/class_636";
+        String mSig = "method_2904()F";
+
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_2904", "()F", null, null);
+        LabelNode lElse = new LabelNode();
+        vmn.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        vmn.instructions.add(new JumpInsnNode(Opcodes.IFEQ, lElse));
+        vmn.instructions.add(new LdcInsnNode(5.0f));
+        vmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        vmn.instructions.add(lElse);
+        vmn.instructions.add(new LdcInsnNode(4.5f));
+        vmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        vcn.methods.add(vmn);
+
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_2904", "()F", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "net/minecraft/class_746", "getBlockReach", "()D", false));
+        fmn.instructions.add(new InsnNode(Opcodes.D2F));
+        fmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/TwoConstMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modReach", "(F)F", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.FRETURN));
+        AnnotationNode c1 = new AnnotationNode(Opcodes.ASM9, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        AdaptModels.setAnnValue(c1, "floatValue", 5.0f);
+        AnnotationNode c2 = new AnnotationNode(Opcodes.ASM9, "Lorg/spongepowered/asm/mixin/injection/Constant;");
+        AdaptModels.setAnnValue(c2, "floatValue", 4.5f);
+        AnnotationNode mc = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_CONSTANT_DESC);
+        AdaptModels.setAnnValue(mc, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mc, "constant", Arrays.asList(c1, c2));
+        AdaptModels.setAnnValue(mc, "require", 2);
+        h.visibleAnnotations = new ArrayList<>(List.of(mc));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNull(out, "Rule 6 must decline collapsing two constants onto one Forge call");
+        assertEquals(0, adapter.report().adapted().size());
+        assertEquals(1, adapter.report().fallbacks().size());
+    }
+
+    @Test
+    void rule1PlusRule4PinsImplicitModifyVariableOnInvokeAssignWhenForgeAddsExtraCandidates() {
+        String target = "net/minecraft/class_1309";
+        String mSig = "method_6091()F";
+
+        // Vanilla: single float local from Block.getFriction()
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6091", "()F", null, null);
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraft/class_2248", "method_9499", "()F", false));
+        vmn.instructions.add(new VarInsnNode(Opcodes.FSTORE, 1));
+        vmn.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        vmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        vcn.methods.add(vmn);
+
+        // Forge: adds extra float local 1 before BlockState.getFriction() -> slot 2 (now 2 float candidates!)
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6091", "()F", null, null);
+        fmn.instructions.add(new InsnNode(Opcodes.FCONST_1));
+        fmn.instructions.add(new VarInsnNode(Opcodes.FSTORE, 1));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraft/class_2680", "getFriction", "()F", false));
+        fmn.instructions.add(new VarInsnNode(Opcodes.FSTORE, 2));
+        fmn.instructions.add(new VarInsnNode(Opcodes.FLOAD, 2));
+        fmn.instructions.add(new InsnNode(Opcodes.FRETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/FrictionMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modFriction", "(F)F", null, null);
+        h.instructions.add(new VarInsnNode(Opcodes.FLOAD, 1));
+        h.instructions.add(new InsnNode(Opcodes.FRETURN));
+        AnnotationNode mv = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_VARIABLE_DESC);
+        AdaptModels.setAnnValue(mv, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mv, "at", makeAt("INVOKE_ASSIGN", "Lnet/minecraft/class_2248;method_9499()F", null));
+        h.visibleAnnotations = new ArrayList<>(List.of(mv));
+        mcn.methods.add(h);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals("R1_INVOKE_SAME_SITE_RETARGET+R4_LOCAL_CAPTURE_AND_LVT", adapter.report().adapted().get(0).ruleId());
+        ClassNode resCn = fromBytes(out);
+        MethodNode resH = AdaptModels.findMethod(resCn, "modFriction", "(F)F");
+        AnnotationNode resMv = AdaptModels.findAnnotation(resH.visibleAnnotations, resH.invisibleAnnotations, AdaptModels.MODIFY_VARIABLE_DESC);
+        assertEquals(2, AdaptModels.getAnnValue(resMv, "index"), "Must pin implicit @ModifyVariable to the assigned slot 2");
+    }
 }

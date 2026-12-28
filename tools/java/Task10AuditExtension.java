@@ -27,6 +27,7 @@ import java.util.regex.Pattern;
 public final class Task10AuditExtension implements IExtension {
 
     private static final String MIXIN_MERGED_DESC = "Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;";
+    private static final String SUGAR_WRAPPER_DESC = "Lcom/llamalad7/mixinextras/sugar/impl/SugarWrapper;";
     private static final Pattern UNIQUE_RENAMED_RE = Pattern.compile("^[a-zA-Z0-9_]+\\$[a-zA-Z0-9]{6}\\$(.+)$");
 
     private static final Map<String, String> INJECTOR_ANNS = Map.ofEntries(
@@ -123,7 +124,13 @@ public final class Task10AuditExtension implements IExtension {
 
             List<DeclaredInjector> list = declaredByMixinClass.computeIfAbsent(mixinCls, k -> new ArrayList<>());
             for (MethodNode mmn : mixinCn.methods) {
-                for (AnnotationNode an : allAnnotations(mmn)) {
+                for (AnnotationNode rawAn : allAnnotations(mmn)) {
+                    AnnotationNode an = rawAn;
+                    if (SUGAR_WRAPPER_DESC.equals(rawAn.desc)) {
+                        AnnotationNode unwrapped = getAnnAttr(rawAn, "original");
+                        if (unwrapped == null) continue;
+                        an = unwrapped;
+                    }
                     String annType = INJECTOR_ANNS.get(an.desc);
                     if (annType == null) continue;
                     int req = getIntAttr(an, "require", -1);
@@ -349,6 +356,16 @@ public final class Task10AuditExtension implements IExtension {
         if (mn.visibleAnnotations != null) out.addAll(mn.visibleAnnotations);
         if (mn.invisibleAnnotations != null) out.addAll(mn.invisibleAnnotations);
         return out;
+    }
+
+    private static AnnotationNode getAnnAttr(AnnotationNode an, String key) {
+        if (an.values == null) return null;
+        for (int i = 0; i + 1 < an.values.size(); i += 2) {
+            if (key.equals(an.values.get(i)) && an.values.get(i + 1) instanceof AnnotationNode nested) {
+                return nested;
+            }
+        }
+        return null;
     }
 
     private static int getIntAttr(AnnotationNode an, String key, int defVal) {

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_adapt_fallback",
+  "version": "${version}",
+  "name": "Artynis Task 10 Fallback Test Mod",
+  "description": "Pure Fabric test mod (D15) whose Mixin on FarmBlock#fallOn cannot be adapted by rules R1-R6 and must trigger Layer A vanilla fallback.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.adapt.fallback.FabricAdaptFallbackMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_adapt_fallback.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

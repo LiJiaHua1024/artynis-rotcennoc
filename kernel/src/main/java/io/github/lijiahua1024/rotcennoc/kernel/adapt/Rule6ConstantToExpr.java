@@ -44,6 +44,7 @@ public final class Rule6ConstantToExpr {
         if (cspecs.isEmpty()) return null;
 
         List<AnnotationNode> newAtNodes = new ArrayList<>();
+        Set<Integer> usedForgeInsns = new HashSet<>();
         StringBuilder detail = new StringBuilder();
         boolean anyConverted = false;
         int commonConvOp = -1; // -1 = unset, 0 = exact type match, Opcodes.D2F / Opcodes.F2D = bridged conversion
@@ -78,6 +79,9 @@ public final class Rule6ConstantToExpr {
             for (int vIdx : pickedVanilla) {
                 BytecodeAligner.ReplacementCandidate cand = aligner.findConstantReplacementInHunk(vIdx, constDesc, fr[0], fr[1]);
                 if (cand == null) return null;
+                // Decline if multiple distinct vanilla constants collapsed onto a single Forge instruction
+                // (e.g. creative?5.0F:4.5F -> single getBlockReach() with require=2).
+                if (!usedForgeInsns.add(cand.fRawIdx())) return null;
                 if (commonConvOp == -1) {
                     commonConvOp = cand.conversionOpcode();
                 } else if (commonConvOp != cand.conversionOpcode()) {

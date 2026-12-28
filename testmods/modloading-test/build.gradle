@@ -180,6 +180,7 @@ def errJarSpecs = [
         [name: 'clientOnlyTest',    base: 'test-client-only',     resDir: 'client_only',      classes: ['**/ClientOnlyTestMod.class'],      mixinCfg: null],
         [name: 'dualLoaderTest',    base: 'test-dual-loader',     resDir: 'dual_loader',      classes: ['**/DualLoaderTestMod.class'],      mixinCfg: null],
         [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
+        [name: 'forgeAdaptProbe',   base: 'forge-adapt-probe',    resDir: 'adapt_probe',      classes: ['**/ForgeAdaptProbeMod*.class'],    mixinCfg: null],
 ]
 
 def extraAssembleDeps = []

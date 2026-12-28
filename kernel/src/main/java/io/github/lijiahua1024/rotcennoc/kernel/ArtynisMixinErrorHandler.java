@@ -54,9 +54,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Pattern TARGET_CLASS_NOT_FOUND_RE =
             Pattern.compile("Target class '([^']+)'");
     private static final Pattern IN_CONFIG_MIXIN_RE =
-            Pattern.compile("\\bin\\s+([^\\s:\\]]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+([A-Za-z0-9_.-]+))?");
+            Pattern.compile("(?:\\bin\\s+|callback\\s+|Mixin\\s+\\[|->\\s*)([^\\s:\\]\\[]+\\.json):([A-Za-z0-9_$.]+)(?:\\s+from\\s+mod\\s+\\[?([A-Za-z0-9_.-]+?)\\]?(?=->|\\s|\\]|$))?");
     private static final Pattern CALLBACK_METHOD_RE =
-            Pattern.compile("(?:Callback method|Argument modifier method|Arguments modifier method|Variable modifier method|Constant modifier method|Redirector|Redirect method|handler method|Modify\\w+ method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)");
+            Pattern.compile("(?:Callback method|Argument modifier method|Arguments modifier method|Variable modifier method|Constant modifier method|Redirector|Redirect method|handler method|Modify\\w+ method)\\s+([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s]+)|(?:->@[A-Za-z0-9_]+(?:\\[[^\\]]*\\])?::|injection failed in\\s+[a-zA-Z0-9_/$\\.]+::)([A-Za-z0-9_$<>]+)(\\([^)]*\\)[^\\s\\],;'\"]*)?");
 
     private static final Set<String> INJECTOR_ANNOTATION_DESCS = Set.of(
             "Lorg/spongepowered/asm/mixin/injection/Inject;",
@@ -394,8 +394,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String callbackDesc = null;
         Matcher cb = CALLBACK_METHOD_RE.matcher(errorMessage != null ? errorMessage : "");
         if (cb.find()) {
-            callbackName = cb.group(1);
-            callbackDesc = cb.group(2);
+            if (cb.group(1) != null) {
+                callbackName = cb.group(1);
+                callbackDesc = cb.group(2);
+            } else {
+                callbackName = cb.group(3);
+                callbackDesc = cb.group(4);
+            }
         }
         String mixinInternal = mixinFullClass.replace('.', '/');
         try (InputStream is = cl.getResourceAsStream(mixinInternal + ".class")) {

@@ -644,7 +644,7 @@ public final class BytecodeAligner {
             for (int vi = 0; vi < vn; vi++) if (result[vi] < 0) unmatchedV.add(vi);
             List<Integer> unusedF = new ArrayList<>();
             for (int fi = 0; fi < fn; fi++) if (!fUsed[fi]) unusedF.add(fi);
-            if (!unmatchedV.isEmpty() && unmatchedV.size() <= 3 && unusedF.size() == unmatchedV.size() + 1) {
+            if (!unmatchedV.isEmpty() && unusedF.size() == unmatchedV.size() + 1) {
                 // Identify the single Forge-added return (preferring Forge event return or non-matching producer)
                 int dropFIdx = -1;
                 int forgeRetHits = 0;
@@ -1319,6 +1319,8 @@ public final class BytecodeAligner {
 
         @Override
         public BasicValue merge(BasicValue v1, BasicValue v2) {
+            if (v1 == null) return v2;
+            if (v2 == null) return v1;
             if (v1.equals(v2)) return v1;
             Type t1 = v1.getType(), t2 = v2.getType();
             if (t1 != null && t2 != null) {
