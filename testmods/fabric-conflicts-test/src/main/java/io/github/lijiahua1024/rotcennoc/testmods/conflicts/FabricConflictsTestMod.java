@@ -128,7 +128,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
         g3FabricBrewIngredient = Registry.register(
                 BuiltInRegistries.ITEM,
                 new ResourceLocation(MOD_ID, "g3_fabric_brew_ingredient"),
-                new Item(new Item.Properties()) {
+                new Item(new Item.Properties().craftRemainder(Items.STICK)) {
                     @Override
                     public ItemStack getRecipeRemainder(ItemStack stack) {
                         ItemStack rem = new ItemStack(Items.GLASS_BOTTLE);
