@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.kernel;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -105,6 +106,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         }
     }
 
+    public static boolean isForgeMixinConfig(String configName) {
+        return configName != null && CONFIG_TO_MOD_ID.containsKey(configName);
+    }
+
     public static List<MixinFailureRecord> recordedFailures() {
         return List.copyOf(RECORDED);
     }
@@ -148,21 +153,44 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     IMixinTransformer.class.getClassLoader(),
                     new Class<?>[]{IMixinTransformer.class},
                     (proxy, method, args) -> {
-                        try {
-                            return method.invoke(original, args);
-                        } catch (InvocationTargetException ite) {
-                            Throwable targetEx = ite.getTargetException();
-                            String mName = method.getName();
-                            String targetCls = null;
-                            if ("transformClassBytes".equals(mName) && args != null && args.length >= 1 && args[0] instanceof String s) {
-                                targetCls = s;
-                            } else if ("transformClass".equals(mName) && args != null && args.length >= 2 && args[1] instanceof String s) {
-                                targetCls = s;
+                        String mName = method.getName();
+                        String targetCls = null;
+                        if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
+                            targetCls = s;
+                        } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
+                            targetCls = s;
+                        }
+
+                        Object[] curArgs = args;
+                        while (true) {
+                            try {
+                                return method.invoke(original, curArgs);
+                            } catch (InvocationTargetException ite) {
+                                Throwable targetEx = ite.getTargetException();
+                                if (targetCls != null) {
+                                    VanillaFallbackManager vfm = VanillaFallbackManager.active();
+                                    byte[] revertedBytes = vfm != null ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
+                                    if (revertedBytes != null) {
+                                        if ("transformClassBytes".equals(mName)) {
+                                            curArgs = new Object[]{curArgs[0], curArgs[1], revertedBytes};
+                                            continue;
+                                        } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
+                                            ClassNode fresh = new ClassNode();
+                                            new ClassReader(revertedBytes).accept(fresh, 0);
+                                            cn.access = fresh.access;
+                                            cn.superName = fresh.superName;
+                                            cn.signature = fresh.signature;
+                                            cn.interfaces = fresh.interfaces;
+                                            cn.fields = fresh.fields;
+                                            cn.methods = fresh.methods;
+                                            cn.innerClasses = fresh.innerClasses;
+                                            continue;
+                                        }
+                                    }
+                                    reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
+                                }
+                                throw targetEx;
                             }
-                            if (targetCls != null) {
-                                reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
-                            }
-                            throw targetEx;
                         }
                     }
             );

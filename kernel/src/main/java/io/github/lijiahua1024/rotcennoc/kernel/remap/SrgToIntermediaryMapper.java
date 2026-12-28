@@ -353,6 +353,23 @@ public final class SrgToIntermediaryMapper {
         return Collections.unmodifiableSet(mojToInter.keySet());
     }
 
+    /**
+     * Builds an Intermediary class -> direct parent(s) hierarchy map from all loaded hierarchy jars
+     * (used by ASM ExactTypeInterpreter during Mixin auto-adaptation).
+     */
+    public Map<String, List<String>> buildInterHierarchy() {
+        Map<String, List<String>> out = new HashMap<>(mojParents.size());
+        for (Map.Entry<String, List<String>> e : mojParents.entrySet()) {
+            String interCls = mapClass(e.getKey());
+            List<String> ps = out.computeIfAbsent(interCls, k -> new ArrayList<>());
+            for (String p : e.getValue()) {
+                String mp = mapClass(p);
+                if (!ps.contains(mp)) ps.add(mp);
+            }
+        }
+        return out;
+    }
+
     public String mapMethodName(String mojOwner, String srgName, String mojDesc) {
         if ("<init>".equals(srgName) || "<clinit>".equals(srgName)) return srgName;
         String key = srgName + mojDesc;
