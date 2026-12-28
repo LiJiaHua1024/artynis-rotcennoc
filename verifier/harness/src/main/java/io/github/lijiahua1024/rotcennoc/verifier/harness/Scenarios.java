@@ -1177,16 +1177,16 @@ public final class Scenarios {
         ctx.recordReturn("LootTable.loadedDirt", loaded);
 
         // 2. Construct fresh mutable LootTable via Builder -> exercises LootTable#<init> mutable pool storage
-        LootPool poolAlpha = LootPool.lootPool()
+        LootPool.Builder poolAlphaBuilder = LootPool.lootPool()
                 .name("pool_alpha")
                 .setRolls(ConstantValue.exactly(1.0F))
-                .add(LootItem.lootTableItem(Items.COAL))
-                .build();
-        LootTable table = LootTable.lootTable().withPool(poolAlpha).build();
+                .add(LootItem.lootTableItem(Items.COAL));
+        LootTable table = LootTable.lootTable().withPool(poolAlphaBuilder).build();
+        LootPool poolAlpha = table.getPool("pool_alpha");
 
         // 3. getPool (existing & missing)
         JsonObject getRes = new JsonObject();
-        getRes.addProperty("foundAlpha", table.getPool("pool_alpha") == poolAlpha);
+        getRes.addProperty("foundAlpha", poolAlpha != null && "pool_alpha".equals(poolAlpha.getName()));
         getRes.addProperty("missingIsNull", table.getPool("pool_missing") == null);
         ctx.recordReturn("LootTable.getPool", getRes);
 
@@ -1204,12 +1204,20 @@ public final class Scenarios {
                 .add(LootItem.lootTableItem(Items.STICK))
                 .build();
         String dupNameErr = catchRuntimeName(() -> table.addPool(dupNamePool));
-        String dupInstErr = catchRuntimeName(() -> table.addPool(poolAlpha));
+        String dupInstErr = catchRuntimeName(() -> table.addPool(poolBeta));
+
+        LootPool unnamedPool = LootPool.lootPool()
+                .setRolls(ConstantValue.exactly(1.0F))
+                .add(LootItem.lootTableItem(Items.FEATHER))
+                .build();
+        table.addPool(unnamedPool);
+        String dupUnnamedInstErr = catchRuntimeName(() -> table.addPool(unnamedPool));
 
         JsonObject addRes = new JsonObject();
         addRes.addProperty("foundBeta", table.getPool("pool_beta") == poolBeta);
         addRes.addProperty("dupNameErr", dupNameErr);
         addRes.addProperty("dupInstErr", dupInstErr);
+        addRes.addProperty("dupUnnamedInstErr", dupUnnamedInstErr);
         addRes.add("rawDropsAfterAdd", rollRawSorted(level, table, 20261226L));
         ctx.recordReturn("LootTable.addPool", addRes);
 
@@ -1217,7 +1225,7 @@ public final class Scenarios {
         LootPool removedAlpha = table.removePool("pool_alpha");
         LootPool removedMissing = table.removePool("pool_missing");
         JsonObject remRes = new JsonObject();
-        remRes.addProperty("removedMatchesAlpha", removedAlpha == poolAlpha);
+        remRes.addProperty("removedMatchesAlpha", removedAlpha != null && removedAlpha == poolAlpha);
         remRes.addProperty("alphaGoneAfterRemove", table.getPool("pool_alpha") == null);
         remRes.addProperty("betaStillPresent", table.getPool("pool_beta") == poolBeta);
         remRes.addProperty("removedMissingIsNull", removedMissing == null);
@@ -1227,12 +1235,11 @@ public final class Scenarios {
         // 6. validate (m_79136_) on both valid table and table containing an invalid loot-table reference
         ValidationContext validCtx = new ValidationContext(LootContextParamSets.EMPTY, server.getLootData());
         table.validate(validCtx);
-        LootPool brokenPool = LootPool.lootPool()
+        LootPool.Builder brokenPoolBuilder = LootPool.lootPool()
                 .name("pool_broken")
                 .setRolls(ConstantValue.exactly(1.0F))
-                .add(LootTableReference.lootTableReference(new ResourceLocation(TestMod.MOD_ID, "nonexistent_loot_ref")))
-                .build();
-        LootTable brokenTable = LootTable.lootTable().withPool(brokenPool).build();
+                .add(LootTableReference.lootTableReference(new ResourceLocation(TestMod.MOD_ID, "nonexistent_loot_ref")));
+        LootTable brokenTable = LootTable.lootTable().withPool(brokenPoolBuilder).build();
         ValidationContext brokenCtx = new ValidationContext(LootContextParamSets.EMPTY, server.getLootData());
         brokenTable.validate(brokenCtx);
         JsonObject valRes = new JsonObject();
