@@ -22,10 +22,10 @@ public abstract class Rule3BucketEmptyMixin {
             method = "emptyContents(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/phys/BlockHitResult;)Z",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/Level;setBlock(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;I)Z"
+                    target = "Lnet/minecraft/world/item/BucketItem;playEmptySound(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/core/BlockPos;)V"
             )
     )
-    private void artynisTest$onEmptyContentsSetBlock(
+    private void artynisTest$onEmptyContentsPlaySound(
             Player player, Level level, BlockPos pos, BlockHitResult hit, CallbackInfoReturnable<Boolean> cir
     ) {
         if (AdaptRulesState.ACTIVE.get()) {
