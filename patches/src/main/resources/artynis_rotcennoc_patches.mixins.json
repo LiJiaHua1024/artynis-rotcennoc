@@ -17,7 +17,8 @@
     "D32ServerAdvancementManagerMixin",
     "D32ShapedRecipeMixin",
     "LootDataTypeMixin",
-    "LootTableMixin"
+    "LootTableMixin",
+    "LootTableReloadMixin"
   ],
   "client": [
     "BuiltInRegistriesAccessor",
