@@ -82,6 +82,9 @@ public final class FabricMixinStripper {
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
                 String name = ze.getName();
+                if (isSignatureEntry(name)) {
+                    continue;
+                }
                 if (ze.isDirectory()) {
                     jos.putNextEntry(new JarEntry(name));
                     jos.closeEntry();
@@ -92,9 +95,13 @@ public final class FabricMixinStripper {
                     data = is.readAllBytes();
                 }
 
-                List<Spec> matching = findSpecsForEntry(name, specsBySubJarPrefix);
-                if (!matching.isEmpty()) {
-                    data = patchSubJar(name, data, matching, matchedSpecs);
+                if ("META-INF/MANIFEST.MF".equalsIgnoreCase(name)) {
+                    data = stripManifestDigests(data);
+                } else {
+                    List<Spec> matching = findSpecsForEntry(name, specsBySubJarPrefix);
+                    if (!matching.isEmpty()) {
+                        data = patchSubJar(name, data, matching, matchedSpecs);
+                    }
                 }
 
                 JarEntry outEntry = new JarEntry(name);
@@ -151,6 +158,9 @@ public final class FabricMixinStripper {
             ZipEntry entry;
             while ((entry = zis.getNextEntry()) != null) {
                 String entryName = entry.getName();
+                if (isSignatureEntry(entryName)) {
+                    continue;
+                }
                 if (entry.isDirectory()) {
                     zos.putNextEntry(new ZipEntry(entryName));
                     zos.closeEntry();
@@ -158,11 +168,15 @@ public final class FabricMixinStripper {
                 }
                 byte[] bytes = zis.readAllBytes();
 
-                List<Spec> classSpecs = methodSpecsByClass.get(entryName);
-                if (classSpecs != null) {
-                    bytes = stripMethodsFromClass(bytes, classSpecs, matchedSpecs);
-                } else if (!removeMixinSpecs.isEmpty() && entryName.endsWith(".mixins.json")) {
-                    bytes = removeMixinsFromJson(bytes, removeMixinSpecs, matchedSpecs);
+                if ("META-INF/MANIFEST.MF".equalsIgnoreCase(entryName)) {
+                    bytes = stripManifestDigests(bytes);
+                } else {
+                    List<Spec> classSpecs = methodSpecsByClass.get(entryName);
+                    if (classSpecs != null) {
+                        bytes = stripMethodsFromClass(bytes, classSpecs, matchedSpecs);
+                    } else if (!removeMixinSpecs.isEmpty() && entryName.endsWith(".mixins.json")) {
+                        bytes = removeMixinsFromJson(bytes, removeMixinSpecs, matchedSpecs);
+                    }
                 }
 
                 zos.putNextEntry(new ZipEntry(entryName));
@@ -171,6 +185,36 @@ public final class FabricMixinStripper {
             }
         }
         return baos.toByteArray();
+    }
+
+    private static boolean isSignatureEntry(String name) {
+        String upper = name.toUpperCase(java.util.Locale.ROOT);
+        if (!upper.startsWith("META-INF/")) {
+            return false;
+        }
+        String file = upper.substring("META-INF/".length());
+        if (file.contains("/")) {
+            return false;
+        }
+        return file.endsWith(".SF")
+                || file.endsWith(".RSA")
+                || file.endsWith(".DSA")
+                || file.endsWith(".EC")
+                || file.startsWith("SIG-");
+    }
+
+    private static byte[] stripManifestDigests(byte[] manifestBytes) {
+        String text = new String(manifestBytes, StandardCharsets.UTF_8);
+        String[] lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n", -1);
+        StringBuilder out = new StringBuilder();
+        for (String line : lines) {
+            if (line.isEmpty()) {
+                break;
+            }
+            out.append(line).append("\r\n");
+        }
+        out.append("\r\n");
+        return out.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     private static byte[] stripMethodsFromClass(byte[] classBytes, List<Spec> specs, Set<String> matchedSpecs) {

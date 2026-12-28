@@ -293,14 +293,16 @@ def verify_trace_completed(trace_file: Path) -> tuple[bool, str]:
     if not trace_file.is_file():
         return False, f"missing trace {trace_file}"
     lines = [ln for ln in trace_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
-    if not lines:
-        return False, f"empty trace {trace_file}"
-    kinds = [json.loads(ln).get("kind") for ln in lines]
-    if "crash" in kinds:
-        return False, f"trace crashed: {trace_file}"
-    if "complete" not in kinds:
-        return False, f"trace missing complete marker: {trace_file}"
-    return True, f"ok ({len(lines)} records)"
+    if len(lines) < 2:
+        return False, f"incomplete trace ({len(lines)} lines): {trace_file}"
+    footer = json.loads(lines[-1])
+    if footer.get("end") is not True:
+        return False, f"trace missing end footer: {trace_file}"
+    status = footer.get("status")
+    if status != "COMPLETED":
+        return False, f"trace status={status} error={footer.get('error')}: {trace_file}"
+    entries = footer.get("entries", 0)
+    return True, f"ok ({entries} entries)"
 
 
 def run_forge_baseline(baseline_dir: Path, low_priority: bool) -> None:
@@ -449,12 +451,34 @@ def main() -> None:
                 max_threads=args.max_threads,
             )
             srec = sres["record"]
-            failed_as_expected = (
-                sres["timed_out"]
-                or sres["exit_code"] != 0
-                or srec is None
-                or srec != pure_rec
-            )
+            log_text = Path(sres["log"]).read_text(encoding="utf-8", errors="replace") if Path(sres["log"]).is_file() else ""
+            invalid_reason = ""
+            for bad_marker in (
+                "SHA-256 digest error",
+                "java.lang.SecurityException",
+                "Error parsing or using Mixin config",
+                "InvalidMixinException",
+            ):
+                if bad_marker in log_text:
+                    invalid_reason = f"invalid strip boot failure ({bad_marker})"
+                    break
+
+            if invalid_reason:
+                failed_as_expected = False
+                failure_kind = invalid_reason
+            elif srec is not None and srec != pure_rec:
+                failed_as_expected = True
+                failure_kind = "record_mismatch"
+            elif sres["exit_code"] != 0 and not sres["timed_out"]:
+                failed_as_expected = True
+                failure_kind = "runtime_failure"
+            elif sres["timed_out"]:
+                failed_as_expected = False
+                failure_kind = "timeout"
+            else:
+                failed_as_expected = False
+                failure_kind = "strip_not_caught"
+
             if not failed_as_expected:
                 strips_all_caught = False
             strip_results.append({
@@ -463,6 +487,7 @@ def main() -> None:
                 "exit_code": sres["exit_code"],
                 "timed_out": sres["timed_out"],
                 "failed_as_expected": failed_as_expected,
+                "failure_kind": failure_kind,
                 "record": srec,
                 "log": sres["log"],
             })
