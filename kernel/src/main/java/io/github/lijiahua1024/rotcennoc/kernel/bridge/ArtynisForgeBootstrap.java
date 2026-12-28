@@ -14,14 +14,11 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.world.level.storage.LevelStorageSource;
-import net.minecraft.world.level.storage.loot.LootDataManager;
 import net.minecraft.world.level.storage.loot.LootDataType;
 import org.apache.commons.lang3.Validate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import java.lang.invoke.MethodHandle;
-import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -48,7 +45,6 @@ public final class ArtynisForgeBootstrap {
     private static volatile Field namespacedWrapperLockedField;
     private static volatile Method readAdditionalLevelSaveDataMethod;
     private static volatile Method lootDataTypeDeserializeMethod;
-    private static volatile MethodHandle lootDataManagerVanillaBodyHandle;
     private static final ThreadLocal<ResourceManager> CURRENT_LOOT_RESOURCE_MANAGER = new ThreadLocal<>();
 
     private static final String[] FORGE_DEFERRED_REGISTRY_FIELDS = {
@@ -538,30 +534,6 @@ public final class ArtynisForgeBootstrap {
             } else {
                 CURRENT_LOOT_RESOURCE_MANAGER.remove();
             }
-        }
-    }
-
-    /**
-     * Invokes vanilla {@code LootDataManager#method_51189(ResourceManager, LootDataType, Map)}
-     * (the lambda body targeted by Fabric API's {@code fabric-resource-conditions-api-v1}
-     * {@code LootManagerMixin}) via a cached {@link MethodHandle}.
-     */
-    public static void invokeLootDataManagerVanillaBody(
-            ResourceManager resourceManager, LootDataType<?> type, Map<?, ?> map
-    ) {
-        try {
-            MethodHandle mh = lootDataManagerVanillaBodyHandle;
-            if (mh == null) {
-                Method m = LootDataManager.class.getDeclaredMethod(
-                        "method_51189", ResourceManager.class, LootDataType.class, Map.class
-                );
-                m.setAccessible(true);
-                mh = MethodHandles.lookup().unreflect(m);
-                lootDataManagerVanillaBodyHandle = mh;
-            }
-            mh.invoke(resourceManager, type, map);
-        } catch (Throwable t) {
-            throw unwrap(t);
         }
     }
 
