@@ -33,6 +33,8 @@ import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.SimpleContainer;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -46,6 +48,7 @@ import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
@@ -366,6 +369,12 @@ public final class FabricConflictsTestMod implements ModInitializer {
             String furnaceRemTag = furnaceRem.hasTag() ? furnaceRem.getTag().getString("fabric_rem") : "";
 
             // 3. fabric-item-api-v1 BrewingStandBlockEntityMixin (FabricItem#getRecipeRemainder)
+            // Note: Fabric API 0.92.13 captures getRecipeRemainder() AFTER ItemStack.shrink(1),
+            // so count=2 keeps the stack non-empty and drops the remainder ItemEntity into the world.
+            AABB brewBox = new AABB(brewPos).inflate(2.0);
+            for (Entity e : level.getEntities((Entity) null, brewBox, ent -> ent instanceof ItemEntity)) {
+                e.discard();
+            }
             level.setBlock(brewPos, Blocks.BREWING_STAND.defaultBlockState(), 3);
             BrewingStandBlockEntity stand = (BrewingStandBlockEntity) level.getBlockEntity(brewPos);
             CompoundTag brewTag = new CompoundTag();
@@ -373,12 +382,22 @@ public final class FabricConflictsTestMod implements ModInitializer {
             brewTag.putByte("Fuel", (byte) 20);
             stand.load(brewTag);
             stand.setItem(0, PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER));
-            stand.setItem(3, new ItemStack(g3FabricBrewIngredient, 1));
+            stand.setItem(3, new ItemStack(g3FabricBrewIngredient, 2));
             BrewingStandBlockEntity.serverTick(level, brewPos, level.getBlockState(brewPos), stand);
             String brewedPotion = BuiltInRegistries.POTION.getKey(PotionUtils.getPotion(stand.getItem(0))).toString();
-            ItemStack brewRem = stand.getItem(3).copy();
-            String brewRemId = BuiltInRegistries.ITEM.getKey(brewRem.getItem()).toString();
-            String brewRemTag = brewRem.hasTag() ? brewRem.getTag().getString("fabric_rem") : "";
+            ItemStack brewSlot3Left = stand.getItem(3).copy();
+            String brewSlot3LeftStr = BuiltInRegistries.ITEM.getKey(brewSlot3Left.getItem()) + "*" + brewSlot3Left.getCount();
+            List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, brewBox);
+            String brewRemId = "minecraft:air";
+            String brewRemTag = "";
+            if (!dropped.isEmpty()) {
+                ItemStack brewRem = dropped.get(0).getItem();
+                brewRemId = BuiltInRegistries.ITEM.getKey(brewRem.getItem()).toString();
+                brewRemTag = brewRem.hasTag() ? brewRem.getTag().getString("fabric_rem") : "";
+            }
+            for (ItemEntity ie : dropped) {
+                ie.discard();
+            }
 
             // 4. fabric-transfer-api-v1 HopperBlockEntityMixin (ItemStorage.SIDED extract)
             g3FabricStorageInv.setItem(0, new ItemStack(Items.LAPIS_LAZULI, 2));
@@ -396,6 +415,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
             g3.addProperty("furnace_rem_item", furnaceRemId);
             g3.addProperty("furnace_rem_tag", furnaceRemTag);
             g3.addProperty("brewed_potion", brewedPotion);
+            g3.addProperty("brew_slot3_left", brewSlot3LeftStr);
             g3.addProperty("brew_rem_item", brewRemId);
             g3.addProperty("brew_rem_tag", brewRemTag);
             g3.addProperty("hopper_extracted", hopperExtracted);
@@ -407,6 +427,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
                             && "minecraft:bowl".equals(furnaceRemId)
                             && "furnace".equals(furnaceRemTag)
                             && "minecraft:night_vision".equals(brewedPotion)
+                            && (MOD_ID + ":g3_fabric_brew_ingredient*1").equals(brewSlot3LeftStr)
                             && "minecraft:glass_bottle".equals(brewRemId)
                             && "brewing".equals(brewRemTag)
                             && hopperExtracted
@@ -415,6 +436,9 @@ public final class FabricConflictsTestMod implements ModInitializer {
             );
         } finally {
             g3FabricStorageInv.clearContent();
+            for (Entity e : level.getEntities((Entity) null, new AABB(brewPos).inflate(2.0), ent -> ent instanceof ItemEntity)) {
+                e.discard();
+            }
             level.setBlock(furnacePos, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(remFurnacePos, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(brewPos, Blocks.AIR.defaultBlockState(), 3);
