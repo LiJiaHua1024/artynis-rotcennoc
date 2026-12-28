@@ -111,7 +111,7 @@ public abstract class ServerPlayerGameModeConflictMixin {
             block.playerDestroy(this.level, this.player, pos, blockstate, blockentity, itemstack1);
         }
         if (removed && exp > 0) {
-            blockstate.getBlock().popExperience(this.level, pos, exp);
+            ((BlockPopExperienceInvoker) blockstate.getBlock()).artynis$popExperience(this.level, pos, exp);
         }
         cir.setReturnValue(true);
     }
