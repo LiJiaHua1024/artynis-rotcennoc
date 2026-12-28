@@ -24,6 +24,7 @@ import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -42,8 +43,8 @@ public final class ArtynisD32Bridge {
     private static volatile Field groupNamespacedPacksField;
     private static volatile MethodHandle forgeGetIngredientHandle;
     private static volatile MethodHandle forgeShouldRegisterEntryHandle;
-    private static volatile MethodHandle forgeDelegatingGetChildrenHandle;
-    private static volatile MethodHandle forgePathPackResolveHandle;
+    private static volatile Method forgeDelegatingGetChildrenMethod;
+    private static volatile Method forgePathPackResolveMethod;
 
     private static final ThreadLocal<Integer> FABRIC_DATA_SCOPE_DEPTH = ThreadLocal.withInitial(() -> 0);
     private static final ThreadLocal<Boolean> CURRENT_REGISTRY_ENTRY_FABRIC = new ThreadLocal<>();
@@ -285,6 +286,15 @@ public final class ArtynisD32Bridge {
         pack.listResources(type, namespace, path, output);
     }
 
+    private static Class<?> findSuperclassByName(Class<?> cls, String targetName) {
+        for (Class<?> cur = cls; cur != null && cur != Object.class; cur = cur.getSuperclass()) {
+            if (targetName.equals(cur.getName())) {
+                return cur;
+            }
+        }
+        return null;
+    }
+
     @SuppressWarnings("unchecked")
     private static boolean handleEmptyPathForgePackListResources(
             PackResources pack,
@@ -295,42 +305,50 @@ public final class ArtynisD32Bridge {
         if (pack == null) {
             return false;
         }
-        String className = pack.getClass().getName();
-        if ("net.minecraftforge.resource.DelegatingPackResources".equals(className)) {
+        Class<?> delegatingCls = findSuperclassByName(
+                pack.getClass(), "net.minecraftforge.resource.DelegatingPackResources"
+        );
+        if (delegatingCls != null) {
             try {
-                MethodHandle mh = forgeDelegatingGetChildrenHandle;
-                if (mh == null) {
-                    Class<?> cls = pack.getClass();
-                    Method m = cls.getMethod("getChildren");
-                    mh = MethodHandles.publicLookup().unreflect(m);
-                    forgeDelegatingGetChildrenHandle = mh;
+                Method m = forgeDelegatingGetChildrenMethod;
+                if (m == null) {
+                    m = delegatingCls.getMethod("getChildren");
+                    m.setAccessible(true);
+                    forgeDelegatingGetChildrenMethod = m;
                 }
-                Collection<PackResources> children = (Collection<PackResources>) mh.invoke(pack);
+                Collection<PackResources> children = (Collection<PackResources>) m.invoke(pack);
                 if (children != null) {
                     for (PackResources child : children) {
-                        listPackResources(child, type, namespace, "", output);
+                        if (child != null && child.getNamespaces(type).contains(namespace)) {
+                            listPackResources(child, type, namespace, "", output);
+                        }
                     }
                 }
                 return true;
+            } catch (InvocationTargetException ite) {
+                throw ArtynisForgeBootstrap.unwrap(ite.getCause());
             } catch (Throwable t) {
                 throw ArtynisForgeBootstrap.unwrap(t);
             }
         }
-        if ("net.minecraftforge.resource.PathPackResources".equals(className)) {
+        Class<?> pathPackCls = findSuperclassByName(
+                pack.getClass(), "net.minecraftforge.resource.PathPackResources"
+        );
+        if (pathPackCls != null) {
             try {
-                MethodHandle mh = forgePathPackResolveHandle;
-                if (mh == null) {
-                    Class<?> cls = pack.getClass();
-                    Method m = cls.getDeclaredMethod("resolve", String[].class);
+                Method m = forgePathPackResolveMethod;
+                if (m == null) {
+                    m = pathPackCls.getDeclaredMethod("resolve", String[].class);
                     m.setAccessible(true);
-                    mh = MethodHandles.lookup().unreflect(m).asFixedArity();
-                    forgePathPackResolveHandle = mh;
+                    forgePathPackResolveMethod = m;
                 }
-                Path nsRoot = (Path) mh.invoke(pack, new String[]{type.getDirectory(), namespace});
+                Path nsRoot = (Path) m.invoke(pack, (Object) new String[]{type.getDirectory(), namespace});
                 if (nsRoot != null && Files.isDirectory(nsRoot)) {
                     PathPackResources.listPath(namespace, nsRoot.toAbsolutePath(), List.of(), output);
                 }
                 return true;
+            } catch (InvocationTargetException ite) {
+                throw ArtynisForgeBootstrap.unwrap(ite.getCause());
             } catch (Throwable t) {
                 throw ArtynisForgeBootstrap.unwrap(t);
             }
