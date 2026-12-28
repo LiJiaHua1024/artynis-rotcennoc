@@ -65,7 +65,9 @@ public final class FabricD32ReproClientMod implements ClientModInitializer {
                     ? inspectBlockModel(client, forgeBlock, missing)
                     : new ModelStats(true, -1, "");
 
-            boolean fabricModelOk = !fabricModel.isMissing && fabricModel.quadCount == 6;
+            boolean fabricModelOk = !fabricModel.isMissing
+                    && fabricModel.quadCount == 6
+                    && "minecraft:block/stone".equals(fabricModel.particleSprite);
 
             String json = "{\n"
                     + "  \"fabric_model_ok\": " + fabricModelOk + ",\n"
@@ -100,7 +102,6 @@ public final class FabricD32ReproClientMod implements ClientModInitializer {
     private static ModelStats inspectBlockModel(Minecraft client, Block block, BakedModel missing) {
         BlockState state = block.defaultBlockState();
         BakedModel model = client.getBlockRenderer().getBlockModel(state);
-        boolean isMissing = (model == null || model == missing);
         int quads = 0;
         if (model != null) {
             RandomSource rand = RandomSource.create(42L);
@@ -119,6 +120,7 @@ public final class FabricD32ReproClientMod implements ClientModInitializer {
         if (model != null && model.getParticleIcon() != null && model.getParticleIcon().contents() != null) {
             particle = String.valueOf(model.getParticleIcon().contents().name());
         }
+        boolean isMissing = (model == null || model == missing || (quads > 0 && "minecraft:missingno".equals(particle)));
         return new ModelStats(isMissing, quads, particle);
     }
 

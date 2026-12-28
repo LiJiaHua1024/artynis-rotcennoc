@@ -308,7 +308,7 @@ def run_d32_client(
             "tutorialStep:none",
             "soundCategory_master:0.0",
             "maxFps:10",
-            'resourcePacks:["vanilla","file/d32_vanilla_rp"]',
+            'resourcePacks:["vanilla","fabric","file/d32_vanilla_rp"]',
             "pauseOnLostFocus:false",
             "onboardAccessibility:false",
             "skipMultiplayerWarning:true",
