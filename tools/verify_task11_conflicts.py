@@ -472,6 +472,9 @@ def main() -> None:
             elif sres["exit_code"] != 0 and not sres["timed_out"]:
                 failed_as_expected = True
                 failure_kind = "runtime_failure"
+            elif srec is None and not sres["timed_out"]:
+                failed_as_expected = True
+                failure_kind = "no_record_aborted"
             elif sres["timed_out"]:
                 failed_as_expected = False
                 failure_kind = "timeout"
