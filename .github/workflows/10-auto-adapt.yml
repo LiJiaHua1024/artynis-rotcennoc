@@ -5,24 +5,28 @@ on:
     branches:
       - task/10
     paths:
-      - 'tools/fetch_task10_mods.py'
+      - 'tools/run_task10_audit.py'
+      - 'tools/java/Task10*'
       - '.github/workflows/10-auto-adapt.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Task 10 mode (fetch-candidates)'
+        description: 'Task 10 mode (dev-off, dev-on, fetch-candidates)'
         type: choice
-        default: fetch-candidates
+        default: dev-off
         options:
+          - dev-off
+          - dev-on
           - fetch-candidates
 
 concurrency:
-  group: task10-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  group: task10-${{ github.ref }}-${{ inputs.mode || 'dev-off' }}
   cancel-in-progress: false
 
 jobs:
+  # Peak concurrent game-running jobs: 6 shards (strictly <= 8 per tasks/10-auto-adapt.md).
   fetch-candidates:
-    if: github.event_name == 'push' || inputs.mode == 'fetch-candidates'
+    if: inputs.mode == 'fetch-candidates'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -34,9 +38,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
-
-      - name: Restore MC/Forge/Fabric cache
-        uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             .cache/downloads
@@ -51,44 +53,153 @@ jobs:
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
-
-      - name: Prepare base cache (skip top-100 mods)
-        run: uv run --project tools python tools/setup_cache.py --skip-mods
-
-      - name: Dump Sponge Mixin 0.17.5 & Fabric Loader 0.20.1 class signatures
-        run: |
-          mkdir -p .cache/task10
-          MIXIN_JAR=$(find .cache/fabric-client/libraries -name 'sponge-mixin-*.jar' | head -n 1)
-          LOADER_JAR=$(find .cache/fabric-client/libraries -name 'fabric-loader-*.jar' | head -n 1)
-          EXTRAS_JAR=$(find .cache/fabric-client/libraries -name 'mixinextras-*.jar' | head -n 1)
-          echo "MIXIN_JAR=$MIXIN_JAR" > .cache/task10/mixin_internals.txt
-          echo "LOADER_JAR=$LOADER_JAR" >> .cache/task10/mixin_internals.txt
-          echo "EXTRAS_JAR=$EXTRAS_JAR" >> .cache/task10/mixin_internals.txt
-          "$JAVA_HOME/bin/javap" -p -cp "$MIXIN_JAR:$LOADER_JAR" \
-            org.spongepowered.asm.mixin.transformer.MixinProcessor \
-            org.spongepowered.asm.mixin.transformer.TargetClassContext \
-            org.spongepowered.asm.mixin.transformer.MixinTargetContext \
-            org.spongepowered.asm.mixin.transformer.MixinConfig \
-            org.spongepowered.asm.mixin.transformer.MixinInfo \
-            org.spongepowered.asm.mixin.injection.struct.InjectionInfo \
-            org.spongepowered.asm.mixin.transformer.ext.Extensions \
-            org.spongepowered.asm.mixin.transformer.ext.IExtension \
-            org.spongepowered.asm.mixin.transformer.ClassInfo \
-            net.fabricmc.loader.impl.launch.knot.KnotClassDelegate \
-            net.fabricmc.loader.impl.launch.knot.MixinServiceKnot \
-            >> .cache/task10/mixin_internals.txt
-
-      - name: Fetch Modrinth 101..400 Fabric 1.20.1 candidate metadata & hashes
-        run: |
-          uv run --project tools python tools/fetch_task10_mods.py --count 300 --out .cache/task10/candidates.json
-
-      - name: Upload Task 10 candidates & Mixin internals (JSON/text only, no jars)
-        if: always()
+      - run: uv run --project tools python tools/setup_cache.py --skip-mods
+      - run: uv run --project tools python tools/fetch_task10_mods.py --count 300 --out .cache/task10/candidates.json
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: task10-candidates
+          path: .cache/task10/candidates.json
+          retention-days: 7
+
+  dev-static:
+    if: github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache/restore@v4
+        with:
           path: |
-            .cache/task10/candidates.json
-            .cache/task10/mixin_internals.txt
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Setup cache, build kernel/patches, and run Task10StaticClassifier on dev split
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/run_task10_audit.py --split dev --static-only --out .cache/analysis/task10/static_dev.json
+      - name: Upload dev static analysis
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task10-dev-static
+          path: .cache/analysis/task10/static_dev.json
+          retention-days: 14
+
+  dev-audit:
+    if: github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Setup cache, build kernel/patches, and run dev audit shard ${{ matrix.shard }}/6
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          ADAPT_MODE="off"
+          if [ "${{ inputs.mode }}" = "dev-on" ]; then ADAPT_MODE="on"; fi
+          uv run --project tools python tools/run_task10_audit.py \
+            --split dev \
+            --adapt "$ADAPT_MODE" \
+            --shard ${{ matrix.shard }}/6 \
+            --out .cache/analysis/task10/shards/shard-${{ matrix.shard }}-of-6.json
+      - name: Upload dev audit shard ${{ matrix.shard }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task10-dev-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task10/shards/shard-${{ matrix.shard }}-of-6.json
+            .cache/logs/task10/*.log
           if-no-files-found: warn
           retention-days: 7
+
+  dev-merge:
+    needs: [dev-static, dev-audit]
+    if: always() && (github.event_name == 'push' || inputs.mode == 'dev-off' || inputs.mode == 'dev-on')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: task10-dev-static
+          path: collected
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: task10-dev-shard-*
+          merge-multiple: true
+          path: collected/shards
+        continue-on-error: true
+      - name: Merge dev shards and static analysis
+        run: |
+          mkdir -p collected/flat-shards
+          find collected/shards -name 'shard-*-of-6.json' -exec cp {} collected/flat-shards/ \;
+          ADAPT_MODE="off"
+          if [ "${{ inputs.mode }}" = "dev-on" ]; then ADAPT_MODE="on"; fi
+          uv run --project tools python tools/run_task10_audit.py \
+            --split dev \
+            --adapt "$ADAPT_MODE" \
+            --merge-dir collected/flat-shards \
+            --expected-shards 6 \
+            --static-json collected/static_dev.json \
+            --out .cache/analysis/task10/task10_dev_${ADAPT_MODE}.json
+      - name: Upload merged dev report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task10-dev-merged
+          path: |
+            .cache/analysis/task10/task10_dev_*.json
+            collected/static_dev.json
+          if-no-files-found: warn
+          retention-days: 14
