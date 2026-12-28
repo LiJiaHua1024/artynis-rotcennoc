@@ -1,6 +1,12 @@
 name: Task 11 Data & Conflicts
 
 on:
+  push:
+    branches:
+      - task/11
+    paths:
+      - 'tools/probe_task11.py'
+      - '.github/workflows/11-data-conflicts.yml'
   workflow_dispatch:
     inputs:
       mode:
@@ -11,12 +17,12 @@ on:
           - probe
 
 concurrency:
-  group: task11-${{ github.ref }}-${{ inputs.mode || 'dispatch' }}
+  group: task11-${{ github.ref }}-${{ inputs.mode || 'push' }}
   cancel-in-progress: false
 
 jobs:
   probe:
-    if: inputs.mode == 'probe'
+    if: github.event_name == 'push' || inputs.mode == 'probe'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
