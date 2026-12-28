@@ -1,9 +1,15 @@
 package io.github.lijiahua1024.rotcennoc.patches.bridge;
 
+import net.minecraft.core.NonNullList;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagLoader;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.Hopper;
 import net.minecraft.world.level.storage.loot.LootTable;
 
 import java.lang.invoke.MethodHandle;
@@ -27,6 +33,15 @@ public final class ForgeRuntimeBridge {
     private static volatile MethodHandle tagEntryWithSourceCtor3;
     private static volatile MethodHandle tagEntryWithSourceRemove;
     private static volatile MethodHandle fabricTagRemovalIsEntryRemove;
+
+    private static volatile MethodHandle forgeHooksGetBurnTime;
+    private static volatile MethodHandle itemStackHasCraftingRemainingItem;
+    private static volatile MethodHandle itemStackGetCraftingRemainingItem;
+    private static volatile MethodHandle itemStackGetFabricRecipeRemainder;
+    private static volatile MethodHandle forgeEventOnPotionAttemptBrew;
+    private static volatile MethodHandle brewingRegistryBrewPotions;
+    private static volatile MethodHandle forgeEventOnPotionBrewed;
+    private static volatile MethodHandle hopperExtractHookHandle;
 
     private ForgeRuntimeBridge() {}
 
@@ -163,6 +178,150 @@ public final class ForgeRuntimeBridge {
                 fabricTagRemovalIsEntryRemove = mh;
             }
             return (boolean) mh.invokeExact(entry);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static int getBurnTime(ItemStack stack, RecipeType<?> recipeType) {
+        try {
+            MethodHandle mh = forgeHooksGetBurnTime;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.ForgeHooks");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "getBurnTime",
+                        MethodType.methodType(int.class, ItemStack.class, RecipeType.class));
+                forgeHooksGetBurnTime = mh;
+            }
+            return (int) mh.invokeExact(stack, recipeType);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static boolean hasCraftingRemainingItem(ItemStack stack) {
+        try {
+            MethodHandle mh = itemStackHasCraftingRemainingItem;
+            if (mh == null) {
+                mh = MethodHandles.publicLookup().findVirtual(
+                        ItemStack.class, "hasCraftingRemainingItem",
+                        MethodType.methodType(boolean.class));
+                itemStackHasCraftingRemainingItem = mh;
+            }
+            return (boolean) mh.invokeExact(stack);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static ItemStack getCraftingRemainingItem(ItemStack stack) {
+        try {
+            MethodHandle mh = itemStackGetCraftingRemainingItem;
+            if (mh == null) {
+                mh = MethodHandles.publicLookup().findVirtual(
+                        ItemStack.class, "getCraftingRemainingItem",
+                        MethodType.methodType(ItemStack.class));
+                itemStackGetCraftingRemainingItem = mh;
+            }
+            return (ItemStack) mh.invokeExact(stack);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static ItemStack getFabricRecipeRemainder(ItemStack stack) {
+        try {
+            MethodHandle mh = itemStackGetFabricRecipeRemainder;
+            if (mh == null) {
+                mh = MethodHandles.publicLookup().findVirtual(
+                        ItemStack.class, "getRecipeRemainder",
+                        MethodType.methodType(ItemStack.class));
+                itemStackGetFabricRecipeRemainder = mh;
+            }
+            return (ItemStack) mh.invokeExact(stack);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    /**
+     * Returns true when {@code stack} explicitly customizes Fabric API's {@code FabricItem#getRecipeRemainder}
+     * beyond the vanilla {@link Item#getCraftingRemainingItem()} default.
+     */
+    public static boolean hasCustomFabricRecipeRemainder(ItemStack stack) {
+        if (stack.isEmpty()) {
+            return false;
+        }
+        ItemStack fabricRem = getFabricRecipeRemainder(stack);
+        if (fabricRem.isEmpty()) {
+            return false;
+        }
+        Item vanillaRem = stack.getItem().getCraftingRemainingItem();
+        return vanillaRem == null
+                || !fabricRem.is(vanillaRem)
+                || fabricRem.hasTag()
+                || fabricRem.getCount() != 1;
+    }
+
+    public static boolean onPotionAttemptBrew(NonNullList<ItemStack> items) {
+        try {
+            MethodHandle mh = forgeEventOnPotionAttemptBrew;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.event.ForgeEventFactory");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "onPotionAttemptBrew",
+                        MethodType.methodType(boolean.class, NonNullList.class));
+                forgeEventOnPotionAttemptBrew = mh;
+            }
+            return (boolean) mh.invokeExact(items);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static void brewPotions(NonNullList<ItemStack> inputs, ItemStack ingredient, int[] inputIndexes) {
+        try {
+            MethodHandle mh = brewingRegistryBrewPotions;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.brewing.BrewingRecipeRegistry");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "brewPotions",
+                        MethodType.methodType(void.class, NonNullList.class, ItemStack.class, int[].class));
+                brewingRegistryBrewPotions = mh;
+            }
+            mh.invokeExact(inputs, ingredient, inputIndexes);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static void onPotionBrewed(NonNullList<ItemStack> items) {
+        try {
+            MethodHandle mh = forgeEventOnPotionBrewed;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.event.ForgeEventFactory");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "onPotionBrewed",
+                        MethodType.methodType(void.class, NonNullList.class));
+                forgeEventOnPotionBrewed = mh;
+            }
+            mh.invokeExact(items);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static Boolean hopperExtractHook(Level level, Hopper hopper) {
+        try {
+            MethodHandle mh = hopperExtractHookHandle;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.items.VanillaInventoryCodeHooks");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "extractHook",
+                        MethodType.methodType(Boolean.class, Level.class, Hopper.class));
+                hopperExtractHookHandle = mh;
+            }
+            return (Boolean) mh.invokeExact(level, hopper);
         } catch (Throwable t) {
             throw unwrap(t);
         }
