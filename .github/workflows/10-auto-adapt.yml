@@ -1,0 +1,94 @@
+name: Task 10 Auto-Adapt
+
+on:
+  push:
+    branches:
+      - task/10
+    paths:
+      - 'tools/fetch_task10_mods.py'
+      - '.github/workflows/10-auto-adapt.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Task 10 mode (fetch-candidates)'
+        type: choice
+        default: fetch-candidates
+        options:
+          - fetch-candidates
+
+concurrency:
+  group: task10-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  fetch-candidates:
+    if: github.event_name == 'push' || inputs.mode == 'fetch-candidates'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Prepare base cache (skip top-100 mods)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Dump Sponge Mixin 0.17.5 & Fabric Loader 0.20.1 class signatures
+        run: |
+          mkdir -p .cache/task10
+          MIXIN_JAR=$(find .cache/fabric-client/libraries -name 'sponge-mixin-*.jar' | head -n 1)
+          LOADER_JAR=$(find .cache/fabric-client/libraries -name 'fabric-loader-*.jar' | head -n 1)
+          EXTRAS_JAR=$(find .cache/fabric-client/libraries -name 'mixinextras-*.jar' | head -n 1)
+          echo "MIXIN_JAR=$MIXIN_JAR" > .cache/task10/mixin_internals.txt
+          echo "LOADER_JAR=$LOADER_JAR" >> .cache/task10/mixin_internals.txt
+          echo "EXTRAS_JAR=$EXTRAS_JAR" >> .cache/task10/mixin_internals.txt
+          "$JAVA_HOME/bin/javap" -p -cp "$MIXIN_JAR:$LOADER_JAR" \
+            org.spongepowered.asm.mixin.transformer.MixinProcessor \
+            org.spongepowered.asm.mixin.transformer.TargetClassContext \
+            org.spongepowered.asm.mixin.transformer.MixinTargetContext \
+            org.spongepowered.asm.mixin.transformer.MixinConfig \
+            org.spongepowered.asm.mixin.transformer.MixinInfo \
+            org.spongepowered.asm.mixin.injection.struct.InjectionInfo \
+            org.spongepowered.asm.mixin.transformer.ext.Extensions \
+            org.spongepowered.asm.mixin.transformer.ext.IExtension \
+            org.spongepowered.asm.mixin.transformer.ClassInfo \
+            net.fabricmc.loader.impl.launch.knot.KnotClassDelegate \
+            net.fabricmc.loader.impl.launch.knot.MixinServiceKnot \
+            >> .cache/task10/mixin_internals.txt
+
+      - name: Fetch Modrinth 101..400 Fabric 1.20.1 candidate metadata & hashes
+        run: |
+          uv run --project tools python tools/fetch_task10_mods.py --count 300 --out .cache/task10/candidates.json
+
+      - name: Upload Task 10 candidates & Mixin internals (JSON/text only, no jars)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task10-candidates
+          path: |
+            .cache/task10/candidates.json
+            .cache/task10/mixin_internals.txt
+          if-no-files-found: warn
+          retention-days: 7
