@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
+import net.minecraftforge.client.extensions.IForgeKeyMapping;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -26,7 +27,8 @@ public abstract class KeyBindsScreenConflictMixin {
     )
     private void artynis$resetKeyModifier(CallbackInfo ci, @Local KeyMapping keyMapping) {
         if (KernelConfig.isEnabled()) {
-            keyMapping.setKeyModifierAndCode(keyMapping.getDefaultKeyModifier(), keyMapping.getDefaultKey());
+            IForgeKeyMapping mapping = (IForgeKeyMapping) keyMapping;
+            mapping.setKeyModifierAndCode(mapping.getDefaultKeyModifier(), keyMapping.getDefaultKey());
         }
     }
 }

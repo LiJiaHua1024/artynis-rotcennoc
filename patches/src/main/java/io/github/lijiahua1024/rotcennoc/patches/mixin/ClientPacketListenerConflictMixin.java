@@ -9,6 +9,7 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraftforge.common.extensions.IForgeBlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -39,7 +40,7 @@ public abstract class ClientPacketListenerConflictMixin {
             @Local(argsOnly = true) ClientboundBlockEntityDataPacket packet
     ) {
         if (KernelConfig.isEnabled()) {
-            blockEntity.onDataPacket(this.connection, packet);
+            ((IForgeBlockEntity) (Object) blockEntity).onDataPacket(this.connection, packet);
             return;
         }
         original.call(blockEntity, tag);
