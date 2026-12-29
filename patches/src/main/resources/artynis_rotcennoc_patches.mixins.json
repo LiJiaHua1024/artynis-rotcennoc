@@ -30,6 +30,7 @@
     "D32ShapedRecipeMixin",
     "DistanceManagerConflictMixin",
     "EntityConflictMixin",
+    "EntityFluidConflictMixin",
     "ExplosionConflictMixin",
     "HopperConflictMixin",
     "ItemEntityConflictMixin",

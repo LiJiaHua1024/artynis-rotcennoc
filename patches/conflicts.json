@@ -2329,7 +2329,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_243;method_1033()D"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1297#method_5731(Lnet/minecraft/class_3218;)Lnet/minecraft/class_1297;",
