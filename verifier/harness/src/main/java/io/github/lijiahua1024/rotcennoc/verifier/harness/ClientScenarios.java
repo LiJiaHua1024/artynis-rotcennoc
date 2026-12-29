@@ -1197,6 +1197,8 @@ public final class ClientScenarios {
         ctx.recordReturn("BlockColors.live", d1);
 
         // 4. Live Minecraft ItemColors initialized at startup via RegisterColorHandlersEvent.Item
+        ItemStack breakStack = new ItemStack(TestMod.TEST_BREAK_BLOCK_ITEM.get());
+        ItemStack entityStack = new ItemStack(TestMod.TEST_ENTITY_BLOCK_ITEM.get());
         ItemColors liveItems = mc.getItemColors();
         JsonObject d4 = new JsonObject();
         d4.addProperty("startupEventFired", itemColorsEventCount.get() >= 1);
