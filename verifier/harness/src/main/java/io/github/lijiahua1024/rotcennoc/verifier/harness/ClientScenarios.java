@@ -1432,7 +1432,7 @@ public final class ClientScenarios {
             Particle flame = pe.createParticle(ParticleTypes.FLAME, 0.5, -59.0, 0.5, 0.0, 0.0, 0.0);
             JsonObject dMake = new JsonObject();
             dMake.addProperty("flameCreated", flame != null);
-            dMake.addProperty("flameClass", flame != null ? flame.getClass().getSimpleName() : "null");
+            dMake.addProperty("flameClass", flame == null ? "null" : (flame instanceof net.minecraft.client.particle.FlameParticle ? "FlameParticle" : flame.getClass().getSimpleName()));
             ctx.recordReturn("ParticleEngine.createParticle", dMake);
 
             // 2. Custom ParticleRenderType + Frustum culling with Particle.shouldCull()

@@ -643,6 +643,12 @@ def main() -> None:
     baseline_dir = CACHE / ("t13-conflicts-client-forge-baseline" if client_side else "t13-conflicts-forge-baseline")
     if client_side:
         run_client_forge_baseline(baseline_dir, args.low_priority)
+        # ForgeEnvSetup downloads the essential MC assets (sounds.json + core SFX) into
+        # verifier/.cache/mc-assets; reuse them so engine client sound playback completes.
+        src_assets = ROOT / "verifier" / ".cache" / "mc-assets"
+        dst_assets = CACHE / "mc-assets"
+        if src_assets.is_dir():
+            shutil.copytree(src_assets, dst_assets, dirs_exist_ok=True)
     else:
         run_forge_baseline(baseline_dir, args.low_priority)
     baseline_checks = {}
