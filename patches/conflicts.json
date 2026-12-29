@@ -2062,7 +2062,7 @@
           "reason": "overwrite: Method overwritten by mixin"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_3204#method_14042(JLnet/minecraft/class_3228;)V",
