@@ -35,3 +35,4 @@ s31_level_explode
 s32_distance_forced_ticket
 s33_cat_spawner
 s34_phantom_spawner
+s35_start_attacking

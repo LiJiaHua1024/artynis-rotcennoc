@@ -83,6 +83,10 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.behavior.StartAttacking;
+import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -172,6 +176,7 @@ import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
 import net.minecraftforge.event.entity.living.LivingGetProjectileEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
@@ -211,6 +216,8 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -265,7 +272,8 @@ public final class Scenarios {
             "s31_level_explode",
             "s32_distance_forced_ticket",
             "s33_cat_spawner",
-            "s34_phantom_spawner"
+            "s34_phantom_spawner",
+            "s35_start_attacking"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -367,6 +375,7 @@ public final class Scenarios {
             case "s32_distance_forced_ticket" -> runS32DistanceForcedTicket(level, ctx);
             case "s33_cat_spawner" -> runS33CatSpawner(level, ctx);
             case "s34_phantom_spawner" -> runS34PhantomSpawner(server, level, ctx);
+            case "s35_start_attacking" -> runS35StartAttacking(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -4544,6 +4553,130 @@ public final class Scenarios {
         } catch (IllegalAccessException e) {
             throw new IllegalStateException("Failed to set int field " + field.getName(), e);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // S35: StartAttacking#m_257271_ (lambda$create$1)
+    //      (Task 23 startattack group: Forge LivingChangeTargetEvent BEHAVIOR_TARGET)
+    // -------------------------------------------------------------------------
+    private static void runS35StartAttacking(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        Mob zombie = EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("failed to create zombie");
+        }
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000035"), "VerifierPlayer35"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1402.5);
+        ServerPlayer other = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000036"), "VerifierPlayer36"));
+        RecordingPacketListener.attach(server, other, ctx, false);
+        other.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        other.setPos(1400.5, 100.0, 1403.5);
+        Method lambda = findMethodByParams(StartAttacking.class, boolean.class, Predicate.class, Function.class,
+                MemoryAccessor.class, MemoryAccessor.class, ServerLevel.class, Mob.class, long.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final boolean[] eventEntityOk = new boolean[1];
+        final boolean[] eventOriginalOk = new boolean[1];
+        final String[] eventType = new String[1];
+        final boolean[] eventNewTargetIsPlayer = new boolean[1];
+        Consumer<LivingChangeTargetEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != zombie) {
+                return;
+            }
+            events[0]++;
+            eventEntityOk[0] = event.getEntity() == zombie;
+            eventOriginalOk[0] = event.getOriginalTarget() == player;
+            eventType[0] = String.valueOf(event.getTargetType());
+            eventNewTargetIsPlayer[0] = event.getNewTarget() == player;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setNewTarget(other);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            zombie.setPos(1400.5, 100.0, 1400.5);
+            zombie.setNoAi(true);
+            level.addFreshEntity(zombie);
+            MemoryAccessor attack = new MemoryAccessor(zombie.getBrain(), MemoryModuleType.ATTACK_TARGET, null);
+            MemoryAccessor cantReach = new MemoryAccessor(zombie.getBrain(), MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
+            active[0] = true;
+
+            // Case 1: observe
+            mode[0] = 0;
+            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret1 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.observe", describeStartAttacking(ret1, zombie, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], player));
+
+            // Case 2: cancel event
+            mode[0] = 1;
+            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret2 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.cancel", describeStartAttacking(ret2, zombie, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], null));
+
+            // Case 3: replace target
+            mode[0] = 2;
+            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret3 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.replace", describeStartAttacking(ret3, zombie, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], other));
+            active[0] = false;
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            zombie.discard();
+            player.discard();
+            other.discard();
+        }
+    }
+
+    private static void resetStartAttackingCase(Mob zombie, int[] events, boolean[] eventEntityOk,
+                                                boolean[] eventOriginalOk, String[] eventType,
+                                                boolean[] eventNewTargetIsPlayer) {
+        events[0] = 0;
+        eventEntityOk[0] = false;
+        eventOriginalOk[0] = false;
+        eventType[0] = null;
+        eventNewTargetIsPlayer[0] = false;
+        zombie.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        zombie.getBrain().setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+    }
+
+    private static boolean invokeStartAttackingLambda(Method lambda, Mob mob, LivingEntity target,
+                                                      MemoryAccessor attack, MemoryAccessor cantReach,
+                                                      ServerLevel level) {
+        try {
+            Predicate<Mob> predicate = m -> true;
+            Function<Mob, Optional<? extends LivingEntity>> function = m -> Optional.of(target);
+            return (boolean) lambda.invoke(null, predicate, function, attack, cantReach, level, mob, 0L);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke StartAttacking lambda", e);
+        }
+    }
+
+    private static JsonObject describeStartAttacking(boolean returned, Mob zombie, int events,
+                                                     boolean eventEntityOk, boolean eventOriginalOk,
+                                                     String eventType, boolean eventNewTargetIsPlayer,
+                                                     LivingEntity expectedTarget) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("events", events);
+        obj.addProperty("eventEntityOk", eventEntityOk);
+        obj.addProperty("eventOriginalOk", eventOriginalOk);
+        obj.addProperty("eventType", eventType == null ? "NONE" : eventType);
+        obj.addProperty("eventNewTargetIsPlayer", eventNewTargetIsPlayer);
+        Optional<LivingEntity> memory = zombie.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET);
+        obj.addProperty("targetPresent", memory.isPresent());
+        obj.addProperty("targetIsExpected", expectedTarget != null && memory.isPresent() && memory.get() == expectedTarget);
+        obj.addProperty("cantReachPresent", zombie.getBrain().getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
+        return obj;
     }
 
     // -------------------------------------------------------------------------

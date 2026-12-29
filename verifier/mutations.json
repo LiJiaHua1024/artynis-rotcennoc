@@ -1896,5 +1896,21 @@
         "hunkIndex": 1
       }
     ]
+  },
+  {
+    "id": "P100_s35_start_attacking",
+    "scenario": "s35_start_attacking",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/behavior/StartAttacking",
+    "description": "Revert LivingChangeTargetEvent insertion in StartAttacking.m_257271_ (lambda$create$1)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
   }
 ]

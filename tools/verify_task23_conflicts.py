@@ -78,6 +78,8 @@ FABRIC_CATSPAWN_DIR = ROOT / "testmods" / "fabric-catspawn-test"
 FABRIC_CATSPAWN_JAR = FABRIC_CATSPAWN_DIR / "build" / "libs" / "fabric-catspawn-test-0.1.0.jar"
 FABRIC_PHANTOM_DIR = ROOT / "testmods" / "fabric-phantom-test"
 FABRIC_PHANTOM_JAR = FABRIC_PHANTOM_DIR / "build" / "libs" / "fabric-phantom-test-0.1.0.jar"
+FABRIC_STARTATTACK_DIR = ROOT / "testmods" / "fabric-startattack-test"
+FABRIC_STARTATTACK_JAR = FABRIC_STARTATTACK_DIR / "build" / "libs" / "fabric-startattack-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -412,6 +414,26 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "startattack": {
+        "name": "Startattack group: StartAttacking.lambda$create$1 LivingChangeTargetEvent",
+        "runner": "server",
+        "mod_dir": FABRIC_STARTATTACK_DIR,
+        "mod_jar": FABRIC_STARTATTACK_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s35_start_attacking"],
+        "mutation_ids": [
+            "P100_s35_start_attacking",
+        ],
+        "fabric_strips": [
+            {
+                "id": "startattack_change",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/startattack/mixin/StartAttackProbeMixin|artynis$modifyTarget",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/startattack/mixin/StartAttackProbeMixin|artynis$afterSet",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -456,6 +478,7 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_DISTTICKET_DIR, FABRIC_DISTTICKET_JAR, low_priority)
     build_fabric_repro(FABRIC_CATSPAWN_DIR, FABRIC_CATSPAWN_JAR, low_priority)
     build_fabric_repro(FABRIC_PHANTOM_DIR, FABRIC_PHANTOM_JAR, low_priority)
+    build_fabric_repro(FABRIC_STARTATTACK_DIR, FABRIC_STARTATTACK_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"

@@ -24,6 +24,7 @@ on:
           - distticket
           - catspawn
           - phantom
+          - startattack
       phase:
         description: 'Verification phase'
         type: choice
@@ -52,6 +53,7 @@ on:
       - 'testmods/fabric-distticket-test/**'
       - 'testmods/fabric-catspawn-test/**'
       - 'testmods/fabric-phantom-test/**'
+      - 'testmods/fabric-startattack-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -66,7 +68,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom]
+        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
