@@ -1912,5 +1912,21 @@
         "hunkIndex": 1
       }
     ]
+  },
+  {
+    "id": "P101_s36_chunk_save_event",
+    "scenario": "s36_chunk_save_event",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ChunkMap",
+    "description": "Revert ChunkDataEvent.Save insertion in ChunkMap.m_140258_ (save)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
   }
 ]

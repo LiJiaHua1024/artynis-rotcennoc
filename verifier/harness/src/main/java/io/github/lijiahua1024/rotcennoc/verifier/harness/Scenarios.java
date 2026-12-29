@@ -51,6 +51,7 @@ import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -137,6 +138,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -194,6 +196,7 @@ import net.minecraftforge.event.entity.player.PlayerSpawnPhantomsEvent;
 import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
 import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -275,7 +278,8 @@ public final class Scenarios {
             "s32_distance_forced_ticket",
             "s33_cat_spawner",
             "s34_phantom_spawner",
-            "s35_start_attacking"
+            "s35_start_attacking",
+            "s36_chunk_save_event"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -378,6 +382,7 @@ public final class Scenarios {
             case "s33_cat_spawner" -> runS33CatSpawner(level, ctx);
             case "s34_phantom_spawner" -> runS34PhantomSpawner(server, level, ctx);
             case "s35_start_attacking" -> runS35StartAttacking(server, level, ctx);
+            case "s36_chunk_save_event" -> runS36ChunkSaveEvent(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -4683,6 +4688,76 @@ public final class Scenarios {
         obj.addProperty("targetIsExpected", expectedTarget != null && memory.isPresent() && memory.get() == expectedTarget);
         obj.addProperty("cantReachPresent", brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
         return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S36: ChunkMap#m_140258_ (save)
+    //      (Task 23 chunkmap group: Forge ChunkDataEvent.Save)
+    // -------------------------------------------------------------------------
+    private static void runS36ChunkSaveEvent(ServerLevel level, ScenarioContext ctx) {
+        ChunkPos cp = new ChunkPos(87, 87);
+        LevelChunk chunk = level.getChunk(87, 87);
+        final boolean[] active = new boolean[1];
+        final int[] events = new int[1];
+        final int[] lastX = new int[1];
+        final int[] lastZ = new int[1];
+        final String[] lastDim = new String[1];
+        final boolean[] lastDataNonNull = new boolean[1];
+        final boolean[] lastChunkMatches = new boolean[1];
+        Consumer<ChunkDataEvent.Save> listener = event -> {
+            if (!active[0] || event.getChunk() == null) {
+                return;
+            }
+            ChunkPos pos = event.getChunk().getPos();
+            if (pos.x != cp.x || pos.z != cp.z) {
+                return;
+            }
+            events[0]++;
+            lastX[0] = pos.x;
+            lastZ[0] = pos.z;
+            lastDim[0] = event.getLevel() instanceof Level lvl ? lvl.dimension().location().toString() : "UNKNOWN";
+            lastDataNonNull[0] = event.getData() != null;
+            lastChunkMatches[0] = event.getChunk() == chunk;
+            if (event.getData() != null) {
+                event.getData().putBoolean("artynis_marker", true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            chunk.setUnsaved(true);
+            Object source = level.getChunkSource();
+            Field chunkMapField = findFieldByType(source.getClass(), ChunkMap.class);
+            ChunkMap chunkMap = (ChunkMap) getFieldValue(chunkMapField, source);
+            Method save = findMethodByParams(ChunkMap.class, boolean.class, ChunkAccess.class);
+            boolean saved = (boolean) save.invoke(chunkMap, chunk);
+            JsonObject out = new JsonObject();
+            out.addProperty("saved", saved);
+            out.addProperty("events", events[0]);
+            out.addProperty("chunkX", lastX[0]);
+            out.addProperty("chunkZ", lastZ[0]);
+            out.addProperty("dimension", lastDim[0] == null ? "NONE" : lastDim[0]);
+            out.addProperty("dataNonNull", lastDataNonNull[0]);
+            out.addProperty("chunkMatches", lastChunkMatches[0]);
+            ctx.recordReturn("S36.chunk.save_event", out);
+            active[0] = false;
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke ChunkMap#save", e);
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (chunk.isUnsaved()) {
+                chunk.setUnsaved(false);
+            }
+        }
+    }
+
+    private static Object getFieldValue(Field field, Object target) {
+        try {
+            return field.get(target);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to read field " + field.getName(), e);
+        }
     }
 
     // -------------------------------------------------------------------------
