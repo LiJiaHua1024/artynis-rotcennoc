@@ -11,18 +11,20 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Handwritten patch for conflict method KeyBindsScreen#m_268771_ (the Reset All button lambda):
- * keeps the vanilla keymapping.setKey(keymapping.getDefaultKey()) call site that JEI wraps,
- * and additionally resets the Forge key modifier the way Forge's setToDefault() does.
+ * Handwritten patch for conflict method KeyBindsScreen#m_268771_ (intermediary method_38532,
+ * the Reset All button lambda): keeps the vanilla keymapping.setKey(keymapping.getDefaultKey())
+ * call site that JEI wraps, and additionally resets the Forge key modifier the way Forge's
+ * setToDefault() does.
  */
 @Mixin(KeyBindsScreen.class)
 public abstract class KeyBindsScreenConflictMixin {
     @Inject(
-            method = "lambda$init$0(Lnet/minecraft/client/gui/components/Button;)V",
+            method = "method_38532(Lnet/minecraft/class_4185;)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/KeyMapping;setKey(Lcom/mojang/blaze3d/platform/InputConstants$Key;)V"
-            )
+                    target = "Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V"
+            ),
+            remap = false
     )
     private void artynis$resetKeyModifier(CallbackInfo ci, @Local KeyMapping keyMapping) {
         if (KernelConfig.isEnabled()) {

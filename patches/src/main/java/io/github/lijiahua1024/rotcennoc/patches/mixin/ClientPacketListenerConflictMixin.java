@@ -16,9 +16,10 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * Handwritten patch for conflict method ClientPacketListener#m_205555_ (the synthetic
- * handleBlockEntityData lambda): keeps the vanilla BlockEntity.load call site that moonlight
- * injects into, and routes the load through Forge's BlockEntity.onDataPacket hook.
+ * Handwritten patch for conflict method ClientPacketListener#m_205555_ (intermediary
+ * method_38542, the synthetic handleBlockEntityData lambda): keeps the vanilla
+ * BlockEntity.load call site that moonlight injects into, and routes the load through Forge's
+ * BlockEntity.onDataPacket hook.
  */
 @Mixin(value = ClientPacketListener.class, priority = 900)
 public abstract class ClientPacketListenerConflictMixin {
@@ -27,11 +28,12 @@ public abstract class ClientPacketListenerConflictMixin {
     private Connection connection;
 
     @WrapOperation(
-            method = "lambda$handleBlockEntityData$6(Lnet/minecraft/network/protocol/game/ClientboundBlockEntityDataPacket;Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
+            method = "method_38542(Lnet/minecraft/class_2622;Lnet/minecraft/class_2586;)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/block/entity/BlockEntity;load(Lnet/minecraft/nbt/CompoundTag;)V"
-            )
+                    target = "Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V"
+            ),
+            remap = false
     )
     private void artynis$onDataPacket(
             BlockEntity blockEntity,
