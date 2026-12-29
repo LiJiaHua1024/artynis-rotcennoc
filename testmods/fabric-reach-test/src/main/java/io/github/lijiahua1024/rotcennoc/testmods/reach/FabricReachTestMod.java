@@ -180,7 +180,7 @@ public final class FabricReachTestMod implements ModInitializer {
             level.setBlock(new BlockPos(1401, 100, 1401), Blocks.STONE.defaultBlockState(), 3);
             level.setBlock(torchFarPos, Blocks.TORCH.defaultBlockState(), 3);
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            player.connection.handleBlockBreakAction(torchFarPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+            player.gameMode.handleBlockBreakAction(torchFarPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                     Direction.UP, level.getMaxBuildHeight(), 0);
             String torchAfter = BuiltInRegistries.BLOCK.getKey(level.getBlockState(torchFarPos).getBlock()).toString();
             out.addProperty("break_torch_after", torchAfter);
