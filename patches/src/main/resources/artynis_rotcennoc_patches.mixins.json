@@ -52,7 +52,9 @@
     "WindowMixin",
     "BlockColorsConflictMixin",
     "ItemColorsConflictMixin",
-    "SoundEngineConflictMixin"
+    "SoundEngineConflictMixin",
+    "TerrainParticleConflictMixin",
+    "SheetedDecalTextureGeneratorConflictMixin"
   ],
   "server": [
     "MainMixin",
