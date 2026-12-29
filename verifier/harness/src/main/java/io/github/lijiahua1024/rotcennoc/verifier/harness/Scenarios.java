@@ -127,6 +127,7 @@ import net.minecraft.world.item.alchemy.PotionBrewing;
 import net.minecraft.world.item.alchemy.PotionUtils;
 import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.BaseSpawner;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
@@ -307,7 +308,8 @@ public final class Scenarios {
             "s41_chest_set_state",
             "s42_potion_brewing",
             "s43_blocks_rails",
-            "s44_level_get_chunk"
+            "s44_level_get_chunk",
+        "s45_base_spawner"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -419,6 +421,7 @@ public final class Scenarios {
             case "s42_potion_brewing" -> runS42PotionBrewing(ctx);
             case "s43_blocks_rails" -> runS43BlocksRails(ctx);
             case "s44_level_get_chunk" -> runS44LevelGetChunk(level, ctx);
+        case "s45_base_spawner" -> runS45BaseSpawner(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5309,6 +5312,160 @@ public final class Scenarios {
         second.addProperty("z", chunk2.getPos().z);
         second.addProperty("isLevelChunk", chunk2 instanceof LevelChunk);
         ctx.recordReturn("S44.level.get_chunk_second", second);
+    }
+
+    // -------------------------------------------------------------------------
+    // S45: BaseSpawner#m_151311_ (serverTick)
+    //      (Task 23 basespawner group: Forge checkSpawnPositionSpawner and onFinalizeSpawnSpawner)
+    // -------------------------------------------------------------------------
+    private static BaseSpawner newProbeSpawner() {
+        return new BaseSpawner() {
+            @Override
+            public void broadcastEvent(Level pLevel, BlockPos pPos, int pId) {
+            }
+        };
+    }
+
+    private static BaseSpawner loadProbeSpawner(ServerLevel level, BlockPos pos) {
+        BaseSpawner spawner = newProbeSpawner();
+        CompoundTag spawnData = new CompoundTag();
+        spawnData.putString("id", "minecraft:pig");
+        CompoundTag wrapped = new CompoundTag();
+        wrapped.put("entity", spawnData);
+        CompoundTag nbt = new CompoundTag();
+        nbt.putShort("Delay", (short) 0);
+        nbt.putShort("MinSpawnDelay", (short) 0);
+        nbt.putShort("MaxSpawnDelay", (short) 0);
+        nbt.putShort("SpawnCount", (short) 1);
+        nbt.putShort("MaxNearbyEntities", (short) 10);
+        nbt.putShort("RequiredPlayerRange", (short) 16);
+        nbt.putShort("SpawnRange", (short) 0);
+        nbt.put("SpawnData", wrapped);
+        spawner.load(level, pos, nbt);
+        return spawner;
+    }
+
+    private static List<?> attachProbePlayer(MinecraftServer server, ServerPlayer player) {
+        Object playerList = server.getPlayerList();
+        for (Field field : playerList.getClass().getDeclaredFields()) {
+            if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || !List.class.isAssignableFrom(field.getType())) {
+                continue;
+            }
+            try {
+                field.setAccessible(true);
+                Object value = field.get(playerList);
+                if (value instanceof List<?> list) {
+                    try {
+                        @SuppressWarnings("unchecked")
+                        List<Object> mutable = (List<Object>) list;
+                        mutable.add(player);
+                        return list;
+                    } catch (UnsupportedOperationException ignored) {
+                    }
+                }
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException("Failed to inspect PlayerList field", e);
+            }
+        }
+        throw new IllegalStateException("No mutable player list found on PlayerList");
+    }
+
+    private static void runS45BaseSpawner(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 120, 1400);
+        AABB box = new AABB(1390.0, 110.0, 1390.0, 1410.0, 135.0, 1410.0);
+        final ServerPlayer[] playerRef = new ServerPlayer[1];
+        final BaseSpawner[] spawnerRef = new BaseSpawner[1];
+        final int[] mode = new int[1];
+        final int[] posEvents = new int[1];
+        final int[] finEvents = new int[1];
+        final boolean[] posSpawnerNull = new boolean[1];
+        final String[] posSpawnType = new String[1];
+        final boolean[] finSpawnerMatches = new boolean[1];
+        final boolean[] finTagPresent = new boolean[1];
+        final boolean[] finCanceled = new boolean[1];
+        final String[] finSpawnType = new String[1];
+
+        Consumer<MobSpawnEvent.PositionCheck> posListener = event -> {
+            if (playerRef[0] == null || !(event.getEntity() instanceof Pig)
+                    || event.getEntity().distanceToSqr(playerRef[0]) > 400.0D) {
+                return;
+            }
+            posEvents[0]++;
+            posSpawnerNull[0] = event.getSpawner() == null;
+            posSpawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 1) {
+                event.setResult(Event.Result.ALLOW);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finListener = event -> {
+            if (playerRef[0] == null || !(event.getEntity() instanceof Pig)
+                    || event.getEntity().distanceToSqr(playerRef[0]) > 400.0D) {
+                return;
+            }
+            finEvents[0]++;
+            finSpawnerMatches[0] = event.getSpawner() == spawnerRef[0];
+            finTagPresent[0] = event.getSpawnTag() != null && !event.getSpawnTag().isEmpty();
+            finSpawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 3) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(posListener);
+        MinecraftForge.EVENT_BUS.addListener(finListener);
+        ServerPlayer player = null;
+        List<?> backing = null;
+        try {
+            clearEntitiesOfType(level, box, Pig.class);
+            level.setBlock(pos.below(), Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
+            player = new ServerPlayer(server, level,
+                    new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000045"), "VerifierSpawner45"));
+            player.setPos(1400.5, 120.0, 1400.5);
+            playerRef[0] = player;
+            backing = attachProbePlayer(server, player);
+
+            String[] names = {"default", "allow", "deny", "cancel_finalize"};
+            for (int c = 0; c < names.length; c++) {
+                clearEntitiesOfType(level, box, Pig.class);
+                mode[0] = c;
+                posEvents[0] = 0;
+                finEvents[0] = 0;
+                posSpawnerNull[0] = false;
+                posSpawnType[0] = null;
+                finSpawnerMatches[0] = false;
+                finTagPresent[0] = false;
+                finCanceled[0] = false;
+                finSpawnType[0] = null;
+                BaseSpawner spawner = loadProbeSpawner(level, pos);
+                spawnerRef[0] = spawner;
+                spawner.serverTick(level, pos);
+                JsonObject obj = new JsonObject();
+                obj.addProperty("posEvents", posEvents[0]);
+                obj.addProperty("posSpawnerNull", posSpawnerNull[0]);
+                obj.addProperty("posSpawnType", posSpawnType[0] == null ? "NONE" : posSpawnType[0]);
+                obj.addProperty("finEvents", finEvents[0]);
+                obj.addProperty("finSpawnerMatches", finSpawnerMatches[0]);
+                obj.addProperty("finTagPresent", finTagPresent[0]);
+                obj.addProperty("finCanceled", finCanceled[0]);
+                obj.addProperty("finSpawnType", finSpawnType[0] == null ? "NONE" : finSpawnType[0]);
+                obj.addProperty("pigs", level.getEntitiesOfClass(Pig.class, box).size());
+                ctx.recordReturn("S45.base_spawner." + names[c], obj);
+            }
+        } finally {
+            playerRef[0] = null;
+            if (backing != null && player != null) {
+                try {
+                    backing.remove(player);
+                } catch (Throwable ignored) {
+                }
+            }
+            MinecraftForge.EVENT_BUS.unregister(posListener);
+            MinecraftForge.EVENT_BUS.unregister(finListener);
+            clearEntitiesOfType(level, box, Pig.class);
+        }
     }
 
     private static Object getFieldValue(Field field, Object target) {

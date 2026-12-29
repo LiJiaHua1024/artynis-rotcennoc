@@ -34,6 +34,7 @@ on:
           - potion
           - blocks
           - levelchunk
+          - basespawner
       phase:
         description: 'Verification phase'
         type: choice
@@ -72,6 +73,7 @@ on:
       - 'testmods/fabric-potion-test/**'
       - 'testmods/fabric-blocks-test/**'
       - 'testmods/fabric-levelchunk-test/**'
+      - 'testmods/fabric-basespawner-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -81,12 +83,26 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      groups: ${{ steps.set.outputs.groups }}
+    steps:
+      - id: set
+        run: |
+          if [ "${{ inputs.group }}" != "" ] && [ "${{ inputs.group }}" != "all" ]; then
+            echo 'groups=["${{ inputs.group }}"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'groups=["looting","projectile","animal","persistent","breakspeed","bow","pickup","explosion","crop","die","living2","misc2","distticket","catspawn","phantom","startattack","chunkmap","playerlist","breathe","rangedbow","entityfluid","chest","potion","blocks","levelchunk","basespawner"]' >> "$GITHUB_OUTPUT"
+          fi
+
   server-group:
+    needs: prepare
     strategy:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack, chunkmap, playerlist, breathe, rangedbow, entityfluid, chest, potion, blocks, levelchunk]
+        group: ${{ fromJson(needs.prepare.outputs.groups) }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

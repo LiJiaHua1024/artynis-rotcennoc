@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.basespawner.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "BaseSpawnerArchProbeMixin",
+    "BaseSpawnerCollectiveProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

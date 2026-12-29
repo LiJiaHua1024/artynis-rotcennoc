@@ -2258,4 +2258,39 @@
       }
     ]
   }
+,
+    {
+      "id": "P122_s45_base_spawner_position",
+      "scenario": "s45_base_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/BaseSpawner",
+      "description": "Revert ForgeEventFactory.checkSpawnPositionSpawner in BaseSpawner.m_151311_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                     if (!net.minecraftforge.event.ForgeEventFactory.checkSpawnPositionSpawner(mob, p_151312_, MobSpawnType.SPAWNER, spawndata, this)) {",
+          "replaceWith": "                     if (spawndata.m_186574_().isEmpty() && !mob.m_5545_(p_151312_, MobSpawnType.SPAWNER) || !mob.m_6914_(p_151312_)) {"
+        }
+      ]
+    },
+    {
+      "id": "P123_s45_base_spawner_finalize",
+      "scenario": "s45_base_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/BaseSpawner",
+      "description": "Revert ForgeEventFactory.onFinalizeSpawnSpawner block in BaseSpawner.m_151311_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                     // Forge: Patch in FinalizeSpawn for spawners so it may be fired unconditionally, instead of only when vanilla normally would trigger it.\n                     var event = net.minecraftforge.event.ForgeEventFactory.onFinalizeSpawnSpawner(mob, p_151312_, p_151312_.m_6436_(entity.m_20183_()), null, compoundtag, this);\n                     if (event != null && spawndata.m_186567_().m_128440_() == 1 && spawndata.m_186567_().m_128425_(\"id\", 8)) {\n                        ((Mob)entity).m_6518_(p_151312_, event.getDifficulty(), event.getSpawnType(), event.getSpawnData(), event.getSpawnTag());\n                     }",
+          "replaceWith": "                     if (spawndata.m_186567_().m_128440_() == 1 && spawndata.m_186567_().m_128425_(\"id\", 8)) {\n                        ((Mob)entity).m_6518_(p_151312_, p_151312_.m_6436_(entity.m_20183_()), MobSpawnType.SPAWNER, (SpawnGroupData)null, (CompoundTag)null);\n                     }"
+        }
+      ]
+    }
 ]

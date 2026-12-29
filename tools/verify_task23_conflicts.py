@@ -98,6 +98,8 @@ FABRIC_BLOCKS_DIR = ROOT / "testmods" / "fabric-blocks-test"
 FABRIC_BLOCKS_JAR = FABRIC_BLOCKS_DIR / "build" / "libs" / "fabric-blocks-test-0.1.0.jar"
 FABRIC_LEVELCHUNK_DIR = ROOT / "testmods" / "fabric-levelchunk-test"
 FABRIC_LEVELCHUNK_JAR = FABRIC_LEVELCHUNK_DIR / "build" / "libs" / "fabric-levelchunk-test-0.1.0.jar"
+FABRIC_BASESPAWNER_DIR = ROOT / "testmods" / "fabric-basespawner-test"
+FABRIC_BASESPAWNER_JAR = FABRIC_BASESPAWNER_DIR / "build" / "libs" / "fabric-basespawner-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -613,6 +615,32 @@ GROUPS: dict[str, dict] = {
                 "id": "blocks_cache_redirect",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/blocks/mixin/BlocksProbeMixin|artynis$skipCacheInit",
+                ],
+            },
+        ],
+    },
+    "basespawner": {
+        "name": "Basespawner group: BaseSpawner.serverTick PositionCheck and FinalizeSpawn events",
+        "runner": "server",
+        "mod_dir": FABRIC_BASESPAWNER_DIR,
+        "mod_jar": FABRIC_BASESPAWNER_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s45_base_spawner"],
+        "mutation_ids": [
+            "P122_s45_base_spawner_position",
+            "P123_s45_base_spawner_finalize",
+        ],
+        "fabric_strips": [
+            {
+                "id": "basespawner_arch_rules",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/basespawner/mixin/BaseSpawnerArchProbeMixin|artynis$archRules",
+                ],
+            },
+            {
+                "id": "basespawner_collective",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/basespawner/mixin/BaseSpawnerCollectiveProbeMixin|artynis$collective",
                 ],
             },
         ],
