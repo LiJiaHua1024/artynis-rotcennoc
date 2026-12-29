@@ -19,6 +19,10 @@ on:
         description: 'Optional single revert question id'
         required: false
         default: ''
+      only_mutation:
+        description: 'Optional single mutation id for mode=mutations'
+        required: false
+        default: ''
   push:
     branches:
       - task/17
@@ -317,6 +321,7 @@ jobs:
       - name: Run every mutation on real Forge and require a detected difference
         env:
           SEED: ${{ matrix.seed }}
+          MUT_ONLY: ${{ inputs.only_mutation }}
         run: |
           uv run --project tools python .github/workflows/scripts/17_mutations.py
       - uses: actions/upload-artifact@v4

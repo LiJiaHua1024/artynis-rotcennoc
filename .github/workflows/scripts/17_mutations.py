@@ -121,8 +121,10 @@ def main():
     Path("/tmp/mutate").mkdir(parents=True, exist_ok=True)
     subprocess.run(["javac", "-cp", str(lib_dir / "*"), "-d", "/tmp/mutate", str(source_file)], check=True)
     clean_dir = Path(".cache/clean/clean-traces")
+    only = os.environ.get("MUT_ONLY", "")
+    mutations = [m for m in MUTATIONS if not only or m[0] == only]
     results = []
-    for mid, qid in MUTATIONS:
+    for mid, qid in mutations:
         work = (Path(".cache/judge/mut") / mid).resolve()
         if work.exists():
             shutil.rmtree(work)
