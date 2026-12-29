@@ -120,7 +120,7 @@ def main():
     source_file.write_text(JAVA_SOURCE, encoding="utf-8")
     Path("/tmp/mutate").mkdir(parents=True, exist_ok=True)
     subprocess.run(["javac", "-cp", str(lib_dir / "*"), "-d", "/tmp/mutate", str(source_file)], check=True)
-    clean_dir = Path(".cache/clean")
+    clean_dir = Path(".cache/clean/clean-traces")
     results = []
     for mid, qid in MUTATIONS:
         work = (Path(".cache/judge/mut") / mid).resolve()

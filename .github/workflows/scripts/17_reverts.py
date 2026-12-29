@@ -133,7 +133,7 @@ def main():
         if not run.get("reachedHarness"):
             entry.update({"ok": False, "reason": "boot failed: " + json.dumps(run)[:400]})
         else:
-            clean_file = Path(".cache/clean-all/clean-forge-%d/%s.jsonl" % (seed, qid))
+            clean_file = Path(".cache/clean-all/clean-forge-%d/clean-traces/%s.jsonl" % (seed, qid))
             clean_q = work / "clean-q"
             clean_q.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(clean_file, clean_q / (qid + ".jsonl"))
