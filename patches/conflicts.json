@@ -2186,7 +2186,7 @@
           "reason": "unknown: Target not matched in vanilla: INVOKE net/minecraft/server/network/ServerPlayNetworkHandler.sendPacket (Lnet/minecraft/network/packet/Packet;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_7475#method_43950(Lcom/mojang/serialization/codecs/RecordCodecBuilder$Instance;)Lcom/mojang/datafixers/kinds/App;",
@@ -2491,7 +2491,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8406(Lnet/minecraft/class_2394;DDDDDD)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_16080(Lnet/minecraft/class_1282;)V",
@@ -2670,7 +2670,7 @@
           "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1380#method_6264()Z",
@@ -2733,7 +2733,7 @@
           "reason": "Shares field net/minecraft/world/entity/ai/goal/RangedBowAttackGoal.f_25782_ (type changed in Forge) with conflicting method net/minecraft/world/entity/ai/goal/RangedBowAttackGoal#m_8037_()V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1380#method_6270()V",
