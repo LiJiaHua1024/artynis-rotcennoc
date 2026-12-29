@@ -33,7 +33,7 @@ on:
       - '.github/workflows/scripts/17_*.py'
 
 concurrency:
-  group: task17-${{ github.ref }}
+  group: task17-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
