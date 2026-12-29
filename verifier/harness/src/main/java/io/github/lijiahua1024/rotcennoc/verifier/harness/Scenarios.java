@@ -145,7 +145,6 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
-import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
@@ -3535,25 +3534,21 @@ public final class Scenarios {
     private static void runS25CropGrowthSpeed(ServerLevel level, ScenarioContext ctx) {
         BlockPos pos = new BlockPos(1400, 101, 1400);
         BlockPos below = pos.below();
-        ForgeCropProbeBlock sustainFertile = new ForgeCropProbeBlock(true, true);
-        ForgeCropProbeBlock sustainOnly = new ForgeCropProbeBlock(true, false);
-        ForgeCropProbeBlock fertileOnly = new ForgeCropProbeBlock(false, true);
-        ForgeCropProbeBlock neither = new ForgeCropProbeBlock(false, false);
-
-        ctx.recordReturn("S25.crop.probe_sustain_fertile", cropSpeedRecord(pos, below, sustainFertile.defaultBlockState(), sustainFertile.defaultBlockState()));
-        ctx.recordReturn("S25.crop.probe_sustain_only", cropSpeedRecord(pos, below, sustainOnly.defaultBlockState(), sustainOnly.defaultBlockState()));
-        ctx.recordReturn("S25.crop.probe_fertile_only", cropSpeedRecord(pos, below, fertileOnly.defaultBlockState(), fertileOnly.defaultBlockState()));
-        ctx.recordReturn("S25.crop.probe_neither", cropSpeedRecord(pos, below, neither.defaultBlockState(), neither.defaultBlockState()));
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
         BlockState dry = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 0);
         BlockState wet = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7);
-        ctx.recordReturn("S25.crop.farmland_dry", cropSpeedRecord(pos, below, dry, dry));
-        ctx.recordReturn("S25.crop.farmland_wet", cropSpeedRecord(pos, below, wet, wet));
         BlockState stone = Blocks.STONE.defaultBlockState();
-        ctx.recordReturn("S25.crop.stone", cropSpeedRecord(pos, below, stone, stone));
+        // Poppy is a BushBlock (IPlantable); Forge's canSustainPlant accepts dirt via BushBlock#mayPlaceOn
+        // while vanilla's is(Blocks.FARMLAND) check does not.
+        ctx.recordReturn("S25.crop.poppy_dirt", cropSpeedRecord(pos, below, dirt, dirt, Blocks.POPPY));
+        ctx.recordReturn("S25.crop.wheat_dirt", cropSpeedRecord(pos, below, dirt, dirt, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.farmland_dry", cropSpeedRecord(pos, below, dry, dry, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.farmland_wet", cropSpeedRecord(pos, below, wet, wet, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.stone", cropSpeedRecord(pos, below, stone, stone, Blocks.WHEAT));
     }
 
-    private static JsonObject cropSpeedRecord(BlockPos pos, BlockPos below, BlockState center, BlockState surround) {
-        float speed = CropAccess.growth(Blocks.WHEAT, new FixedBlockGetter(below, center, surround), pos);
+    private static JsonObject cropSpeedRecord(BlockPos pos, BlockPos below, BlockState center, BlockState surround, Block cropBlock) {
+        float speed = CropAccess.growth(cropBlock, new FixedBlockGetter(below, center, surround), pos);
         JsonObject obj = new JsonObject();
         obj.addProperty("speed", NbtJson.f(speed));
         return obj;
@@ -3566,27 +3561,6 @@ public final class Scenarios {
 
         static float growth(Block block, BlockGetter getter, BlockPos pos) {
             return getGrowthSpeed(block, getter, pos);
-        }
-    }
-
-    private static final class ForgeCropProbeBlock extends Block {
-        private final boolean sustain;
-        private final boolean fertile;
-
-        private ForgeCropProbeBlock(boolean sustain, boolean fertile) {
-            super(BlockBehaviour.Properties.of());
-            this.sustain = sustain;
-            this.fertile = fertile;
-        }
-
-        @Override
-        public boolean canSustainPlant(BlockState state, BlockGetter level, BlockPos pos, Direction facing, IPlantable plantable) {
-            return sustain;
-        }
-
-        @Override
-        public boolean isFertile(BlockState state, BlockGetter level, BlockPos pos) {
-            return fertile;
         }
     }
 

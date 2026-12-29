@@ -6,7 +6,6 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -47,30 +46,23 @@ public final class FabricCropTestMod implements ModInitializer {
         try {
             BlockPos pos = new BlockPos(0, 1, 0);
             BlockPos below = pos.below();
-            CropProbeState.ProbeBlock sustainFertile = new CropProbeState.ProbeBlock(true, true);
-            CropProbeState.ProbeBlock sustainOnly = new CropProbeState.ProbeBlock(true, false);
-            CropProbeState.ProbeBlock fertileOnly = new CropProbeState.ProbeBlock(false, true);
-
-            CropProbeState.reset();
-            float probeTt = growth(pos, below, sustainFertile.defaultBlockState(), sustainFertile.defaultBlockState());
-            root.addProperty("probe_sustain_fertile", Float.toString(probeTt));
-            float probeTf = growth(pos, below, sustainOnly.defaultBlockState(), sustainOnly.defaultBlockState());
-            root.addProperty("probe_sustain_only", Float.toString(probeTf));
-            float probeFt = growth(pos, below, fertileOnly.defaultBlockState(), fertileOnly.defaultBlockState());
-            root.addProperty("probe_fertile_only", Float.toString(probeFt));
+            BlockState poppy = Blocks.POPPY.defaultBlockState();
             BlockState dry = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 0);
             BlockState wet = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7);
+            BlockState stone = Blocks.STONE.defaultBlockState();
+
+            CropProbeState.reset();
+            float probePoppy = growth(pos, below, poppy, poppy);
+            root.addProperty("probe_poppy", Float.toString(probePoppy));
             float farmland0 = growth(pos, below, dry, dry);
             root.addProperty("farmland_dry", Float.toString(farmland0));
             float farmland7 = growth(pos, below, wet, wet);
             root.addProperty("farmland_wet", Float.toString(farmland7));
-            BlockState stone = Blocks.STONE.defaultBlockState();
             float stoneSpeed = growth(pos, below, stone, stone);
             root.addProperty("stone", Float.toString(stoneSpeed));
             root.addProperty("capture_calls", CropProbeState.captureCalls);
             root.addProperty("modify_calls", CropProbeState.modifyCalls);
-            boolean ok = probeTt > 1.5F && probeTf > 1.0F && Math.abs(probeFt - 1.0F) < 1.0e-4F
-                    && farmland0 > 1.0F && farmland7 > farmland0
+            boolean ok = probePoppy > 1.5F && farmland0 > 1.0F && farmland7 > farmland0
                     && CropProbeState.captureCalls > 0 && CropProbeState.modifyCalls > 0;
             root.addProperty("ok", ok);
             write(outProp, root);

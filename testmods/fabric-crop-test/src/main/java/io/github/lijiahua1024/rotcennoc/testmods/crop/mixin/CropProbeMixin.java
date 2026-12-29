@@ -4,6 +4,7 @@ import io.github.lijiahua1024.rotcennoc.testmods.crop.CropProbeState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.spongepowered.asm.mixin.Mixin;
@@ -34,10 +35,8 @@ abstract class CropProbeMixin {
     private static float artynis$modifyGrowth(float g, Block block, BlockGetter level, BlockPos pos) {
         CropProbeState.modifyCalls++;
         BlockState state = artynis$captured.get();
-        if (state != null && state.getBlock() instanceof CropProbeState.ProbeBlock probe) {
-            if (probe.artynis$sustain()) {
-                return probe.artynis$fertile() ? 3.0F : 1.0F;
-            }
+        if (state != null && state.is(Blocks.POPPY)) {
+            return 3.0F;
         }
         return g;
     }
