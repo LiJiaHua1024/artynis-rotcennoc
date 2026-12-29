@@ -102,7 +102,7 @@ public final class CompatManager {
             CompatContext context
     ) {}
 
-    private record MixinRegistration(String adapterId, String configPath) {}
+    public record MixinRegistration(String adapterId, String configPath) {}
 
     private final boolean enabled;
     private final String currentEnv;
