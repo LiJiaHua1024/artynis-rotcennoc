@@ -4452,7 +4452,7 @@ public final class Scenarios {
             finalizeEvents[0] = 0;
             finalizeEntity[0] = null;
             finalizeSpawnType[0] = null;
-            nextTickField.setInt(spawner, 0);
+            setIntField(nextTickField, spawner, 0);
             int retAllow = spawner.tick(level, true, true);
             ctx.recordReturn("S34.phantom.allow", describePhantom(level, box, retAllow, phantomEvents[0],
                     finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
@@ -4464,7 +4464,7 @@ public final class Scenarios {
             finalizeEvents[0] = 0;
             finalizeEntity[0] = null;
             finalizeSpawnType[0] = null;
-            nextTickField.setInt(spawner, 0);
+            setIntField(nextTickField, spawner, 0);
             int retDeny = spawner.tick(level, true, true);
             ctx.recordReturn("S34.phantom.deny", describePhantom(level, box, retDeny, phantomEvents[0],
                     finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
@@ -4533,6 +4533,14 @@ public final class Scenarios {
             }
         }
         throw new IllegalStateException("Field of type " + type.getName() + " not found on " + cls.getName());
+    }
+
+    private static void setIntField(Field field, Object target, int value) {
+        try {
+            field.setInt(target, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to set int field " + field.getName(), e);
+        }
     }
 
     // -------------------------------------------------------------------------
