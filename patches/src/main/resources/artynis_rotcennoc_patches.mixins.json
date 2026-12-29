@@ -53,6 +53,7 @@
     "BlockColorsConflictMixin",
     "ItemColorsConflictMixin",
     "SoundEngineConflictMixin",
+    "SoundEngineChannelHandleMixin",
     "TerrainParticleConflictMixin",
     "SheetedDecalTextureGeneratorConflictMixin"
   ],

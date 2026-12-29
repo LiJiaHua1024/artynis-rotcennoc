@@ -33,6 +33,7 @@ public final class SoundEngineBridge {
     private static volatile Field channelMapField;
     private static volatile MethodHandle channelExecute;
     private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_GET_STREAM = new ConcurrentHashMap<>();
+    private static final ThreadLocal<Object[]> EVENT_CONTEXT = new ThreadLocal<>();
 
     private SoundEngineBridge() {}
 
@@ -88,6 +89,36 @@ public final class SoundEngineBridge {
         } catch (Throwable t) {
             throw unwrap(t);
         }
+    }
+
+    public static void runWithSourceEventContext(
+            SoundEngine engine, SoundInstance instance, boolean streaming, Runnable action) {
+        Object[] previous = EVENT_CONTEXT.get();
+        EVENT_CONTEXT.set(new Object[]{engine, instance, streaming});
+        try {
+            action.run();
+        } finally {
+            if (previous == null) {
+                EVENT_CONTEXT.remove();
+            } else {
+                EVENT_CONTEXT.set(previous);
+            }
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    public static Consumer<?> wrapChannelTask(Consumer<?> original) {
+        Object[] context = EVENT_CONTEXT.get();
+        if (context == null) {
+            return original;
+        }
+        SoundEngine engine = (SoundEngine) context[0];
+        SoundInstance instance = (SoundInstance) context[1];
+        boolean streaming = (boolean) context[2];
+        return channel -> {
+            ((Consumer) original).accept(channel);
+            postEvent(engine, instance, (Channel) channel, streaming);
+        };
     }
 
     public static void postSourceEvent(SoundEngine engine, SoundInstance instance, Consumer<?> lambda, boolean streaming) {
