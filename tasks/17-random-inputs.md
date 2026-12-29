@@ -6,7 +6,7 @@
 
 ## 边界
 
-代码写在 `tools/judge_lib/cases.py`、`verifier/harness/**/judge/`、`verifier/questions/`、工作流。`kernel/`、`patches/` 只读。任务 16 在改 `tools/judge_lib/gates/` 和 `verifier/cheats/`，不碰它们。
+代码写在 `tools/judge_lib/cases.py`、`verifier/harness/**/judge/`、`verifier/questions/`、工作流。`kernel/`、`patches/`、`verifier/mutations.json` 只读。任务 16 在改 `tools/judge_lib/gates/` 和 `verifier/cheats/`，不碰它们。
 
 ## 要做的
 
@@ -16,7 +16,8 @@
 
 1. 现有实现换 10 个种子全部通过。没通过的写是实现有问题、门误判还是生成器问题。
 2. 每道题撤掉本题实现（用 `--patch`），10 个种子全部拒绝。拒绝不了说明输入太窄，补生成器。做不到的逐个写原因。
-3. 原有 5 题结果不变，6 个作弊样本仍被拒。
+3. `verifier/mutations.json` 里属于本题方法的每一处撤回（任务 11 写的，按 D31 丢弃的行为除外），单独在真 Forge 上撤掉后，随机输入必须判出差别，10 个种子全部如此。报告给出总处数、判出处数。
+4. 原有 5 题结果不变，6 个作弊样本仍被拒。
 
 ## 交付
 
