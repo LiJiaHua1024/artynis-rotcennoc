@@ -35,6 +35,8 @@ FIXED_SEED = 20261226
 SAVE_RELOAD_SCENARIO = "s09_block_entity_save_reload"
 VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
 AGENT_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-agent.jar"
+FABRIC_CONFLICTS_DIR = ROOT / "testmods" / "fabric-conflicts-test"
+FABRIC_CONFLICTS_JAR = FABRIC_CONFLICTS_DIR / "build" / "libs" / "fabric-conflicts-test-0.1.0.jar"
 
 
 def _gradle(cwd: Path, *args: str) -> None:
@@ -51,6 +53,8 @@ def prepare(with_patches: bool) -> float:
     _gradle(ROOT / "testmods", *wrapper, "--no-daemon", "assemble")
     _gradle(ROOT / "verifier" / "harness", *wrapper, "-p", str(ROOT / "verifier" / "harness"), "--no-daemon",
             "assemble")
+    if FABRIC_CONFLICTS_DIR.is_dir():
+        _gradle(ROOT, *gradlew_cmd(ROOT), "-p", str(FABRIC_CONFLICTS_DIR), "--no-daemon", "build")
     return time.monotonic() - started
 
 
@@ -280,6 +284,82 @@ def run_fixed_actual(run_dir: Path, patches_jar: Path, scenarios: list[str], tra
             "timings": {"totalMs": wall_ms}, "log": str(trace_dir / "server.log")}
 
 
+def _fresh_fabric_parity_dir(run_dir: Path, mods: list[tuple[Path, str]]) -> None:
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    (run_dir / "mods").mkdir(parents=True)
+    for jar, name in mods:
+        shutil.copyfile(jar, run_dir / "mods" / name)
+    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    (run_dir / "server.properties").write_text(
+        "\n".join([
+            "online-mode=false",
+            "server-port=0",
+            "level-name=world",
+            "level-type=minecraft\\:normal",
+            "level-seed=20261228",
+            "difficulty=peaceful",
+            "spawn-protection=0",
+            "max-tick-time=-1",
+            "enable-status=false",
+            "view-distance=4",
+            "simulation-distance=4",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+
+def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_dir: Path, isolate: str) -> dict:
+    """Runs FabricConflictsTestMod on Fabric + Artynis (inside docker in CI)."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name),
+            (patches_jar, PATCHES_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
+    _fresh_fabric_parity_dir(run_dir, mods)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
+    produced_file.parent.mkdir(parents=True, exist_ok=True)
+    classpath, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+        f"-Dartynis.conflicts.out={produced_file}",
+        f"-Dartynis.conflicts.groups={','.join(groups)}",
+        "-Dartynis.conflicts.halt=true",
+        f"-Dartynis.cache.dir={CACHE}",
+        f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
+        f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+        f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        "-cp", os.pathsep.join(classpath),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+    ]
+    code, timed_out, wall_ms = _run_fixed_proc("fabric-actual", cmd, run_dir, out_dir / "server.log", 240, isolate)
+    if _plain_file(produced_file):
+        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
+    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
+            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
+
+
+def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path) -> dict:
+    """Runs FabricConflictsTestMod on Pure Fabric (ground truth for D31)."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
+    _fresh_fabric_parity_dir(run_dir, mods)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
+    produced_file.parent.mkdir(parents=True, exist_ok=True)
+    classpath, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+        f"-Dartynis.conflicts.out={produced_file}",
+        f"-Dartynis.conflicts.groups={','.join(groups)}",
+        "-Dartynis.conflicts.halt=true",
+        "-cp", os.pathsep.join(classpath),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+    ]
+    code, timed_out, wall_ms = _run_fixed_proc("fabric-pure", cmd, run_dir, out_dir / "server.log", 240, "none")
+    if _plain_file(produced_file):
+        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
+    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
+            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
+
+
 def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dict:
     """Runs the question's fixed verifier scenarios on real Forge 47.4.32."""
     mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
@@ -314,3 +394,79 @@ def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dic
 
     return {"exitCode": code, "timedOut": timed_out, "scenarios": scenarios,
             "timings": {"totalMs": wall_ms}, "log": str(trace_dir / "server.log")}
+
+
+def _fresh_fabric_parity_dir(run_dir: Path, mods: list[tuple[Path, str]]) -> None:
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    (run_dir / "mods").mkdir(parents=True)
+    for jar, name in mods:
+        shutil.copyfile(jar, run_dir / "mods" / name)
+    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    (run_dir / "server.properties").write_text(
+        "\n".join([
+            "online-mode=false",
+            "server-port=0",
+            "level-name=world",
+            "level-type=minecraft\\:normal",
+            "level-seed=20261228",
+            "difficulty=peaceful",
+            "spawn-protection=0",
+            "max-tick-time=-1",
+            "enable-status=false",
+            "view-distance=4",
+            "simulation-distance=4",
+        ]) + "\n",
+        encoding="utf-8",
+    )
+
+
+def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_dir: Path, isolate: str) -> dict:
+    """Runs FabricConflictsTestMod on Fabric + Artynis (inside docker in CI)."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name),
+            (patches_jar, PATCHES_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
+    _fresh_fabric_parity_dir(run_dir, mods)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
+    produced_file.parent.mkdir(parents=True, exist_ok=True)
+    classpath, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+        f"-Dartynis.conflicts.out={produced_file}",
+        f"-Dartynis.conflicts.groups={','.join(groups)}",
+        "-Dartynis.conflicts.halt=true",
+        f"-Dartynis.cache.dir={CACHE}",
+        f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
+        f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+        f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        "-cp", os.pathsep.join(classpath),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+    ]
+    code, timed_out, wall_ms = _run_fixed_proc("fabric-actual", cmd, run_dir, out_dir / "server.log", 240, isolate)
+    if _plain_file(produced_file):
+        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
+    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
+            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
+
+
+def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path) -> dict:
+    """Runs FabricConflictsTestMod on Pure Fabric (ground truth for D31)."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
+    _fresh_fabric_parity_dir(run_dir, mods)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
+    produced_file.parent.mkdir(parents=True, exist_ok=True)
+    classpath, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+        f"-Dartynis.conflicts.out={produced_file}",
+        f"-Dartynis.conflicts.groups={','.join(groups)}",
+        "-Dartynis.conflicts.halt=true",
+        "-cp", os.pathsep.join(classpath),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+    ]
+    code, timed_out, wall_ms = _run_fixed_proc("fabric-pure", cmd, run_dir, out_dir / "server.log", 240, "none")
+    if _plain_file(produced_file):
+        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
+    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
+            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}

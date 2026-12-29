@@ -155,6 +155,7 @@ jobs:
             .cache/judge/work/build.log
             .cache/judge/work/actual/*
             .cache/judge/work/fixed-actual/*
+            .cache/judge/work/fabric-actual/*
           include-hidden-files: true
           retention-days: 14
 
@@ -220,9 +221,11 @@ jobs:
             .cache/judge/verdict/summary.md
             .cache/judge/verdict/coverage-*.json
             .cache/judge/verdict/forge-reverts.json
+            .cache/judge/verdict/fabric-parity-diff.json
             .cache/judge/verdict/compare/*
             .cache/judge/verdict/fixed-compare/*
             .cache/judge/verdict/forge/*
             .cache/judge/verdict/fixed-forge/*
+            .cache/judge/verdict/fabric-pure/*
           include-hidden-files: true
           retention-days: 14

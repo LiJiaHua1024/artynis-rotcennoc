@@ -13,7 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from judge_lib import cases, common, compose, gates
-from judge_lib.gates import coverage, forge_revert, random_input, scope
+from judge_lib.gates import coverage, fabric_parity, forge_revert, random_input, scope
 
 
 class CaseGeneratorTest(unittest.TestCase):
@@ -104,7 +104,7 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(
             [
                 "submission", "scope", "build", "forbidden", "boot",
-                "random-input", "coverage", "fixed-scenario", "forge-revert",
+                "random-input", "coverage", "fixed-scenario", "forge-revert", "fabric-parity",
             ],
             [g.NAME for g in gates.discover()],
         )
@@ -276,6 +276,19 @@ class ForgeRevertGateTest(unittest.TestCase):
             {"id": q[0]["mutations"][2], "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"},
         ]}
         self.assertEqual(common.INVALID, forge_revert.evaluate_report(q, bad_rep, {})["status"])
+
+
+class FabricParityGateTest(unittest.TestCase):
+    def test_pure_mismatch_rejects_and_pure_failure_is_invalid(self):
+        q = common.load_questions("t11-loot-add-pool")
+        pure_ok = {"g1": {"ok": True, "modify_calls": 1}}
+        actual_ok = {"g1": {"ok": True, "modify_calls": 1}}
+        actual_bad = {"g1": {"ok": False, "modify_calls": 0}}
+        pure_bad = {"g1": {"ok": False, "modify_calls": 0}}
+
+        self.assertEqual(common.PASS, fabric_parity.compare_records(q, pure_ok, actual_ok)["status"])
+        self.assertEqual(common.REJECT, fabric_parity.compare_records(q, pure_ok, actual_bad)["status"])
+        self.assertEqual(common.INVALID, fabric_parity.compare_records(q, pure_bad, actual_ok)["status"])
 
 
 if __name__ == "__main__":
