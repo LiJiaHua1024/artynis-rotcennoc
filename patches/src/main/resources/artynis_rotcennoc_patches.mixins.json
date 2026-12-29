@@ -51,7 +51,8 @@
     "ScreenEffectRendererMixin",
     "WindowMixin",
     "BlockColorsConflictMixin",
-    "ItemColorsConflictMixin"
+    "ItemColorsConflictMixin",
+    "SoundEngineConflictMixin"
   ],
   "server": [
     "MainMixin",
