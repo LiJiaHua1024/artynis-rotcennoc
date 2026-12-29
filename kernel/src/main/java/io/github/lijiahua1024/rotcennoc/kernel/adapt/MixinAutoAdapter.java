@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.InputStream;
@@ -176,6 +177,21 @@ public final class MixinAutoAdapter {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static boolean isMixinAlreadyPrepared(String mixinInternal) {
+        if (mixinInternal == null) return false;
+        try {
+            java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
+            cacheField.setAccessible(true);
+            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
+            if (cache == null) return false;
+            ClassInfo info = cache.get(mixinInternal);
+            return info != null && info.isMixin();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static void reloadMixinInSponge(String configName, String mixinDot, byte[] origBytes) {
         if (mixinDot == null || origBytes == null) return;
         try {
@@ -267,6 +283,9 @@ public final class MixinAutoAdapter {
                         adaptedMixinMeta.put(mixinDot, new MixinMeta(modId, cfgName, mixinInternal, mixinBytes, existedInPatched, refmap));
                         patchedClassesByDot.put(mixinDot, rewritten);
                         modifiedMixinInternals.add(mixinInternal);
+                        if (isMixinAlreadyPrepared(mixinInternal)) {
+                            reloadMixinInSponge(cfgName, mixinDot, rewritten);
+                        }
                     }
                 }
             }
@@ -321,10 +340,16 @@ public final class MixinAutoAdapter {
                 if (reAdapted != null) {
                     patchedClassesByDot.put(mixinDot, reAdapted);
                     modifiedMixinInternals.add(meta.mixinInternal());
+                    if (isMixinAlreadyPrepared(meta.mixinInternal())) {
+                        reloadMixinInSponge(meta.configName(), mixinDot, reAdapted);
+                    }
                     LOGGER.info("[ArtynisAdapt] Reconciled mixin {} (kept non-reverted adaptations only)", mixinDot);
                 } else {
                     adaptedMixinMeta.remove(mixinDot);
                     modifiedMixinInternals.remove(meta.mixinInternal());
+                    if (isMixinAlreadyPrepared(meta.mixinInternal())) {
+                        reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
+                    }
                     LOGGER.info("[ArtynisAdapt] Reverted mixin {} to original bytes after target method fallback", mixinDot);
                 }
             }

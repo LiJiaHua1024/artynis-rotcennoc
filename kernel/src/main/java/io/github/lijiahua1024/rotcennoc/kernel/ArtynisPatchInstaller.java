@@ -640,6 +640,10 @@ public final class ArtynisPatchInstaller {
         return internal.startsWith("net/minecraft/") || internal.startsWith("com/mojang/");
     }
 
+    private static boolean shouldPreserveMixinClassInfo(ClassInfo info) {
+        return info != null && info.isMixin();
+    }
+
     @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal) {
         try {
@@ -649,6 +653,10 @@ public final class ArtynisPatchInstaller {
             if (cache == null) return 0;
             int removed = 0;
             for (String internal : transformedInternal) {
+                ClassInfo existing = cache.get(internal);
+                if (existing == null || shouldPreserveMixinClassInfo(existing)) {
+                    continue;
+                }
                 if (cache.remove(internal) != null) removed++;
             }
             return removed;

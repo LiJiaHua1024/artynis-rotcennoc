@@ -66,11 +66,11 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Build and verify Task 15 Item 0 (pre-fix crash proof)
+      - name: Build and verify Task 15 Item 0 (fix and revert check)
         run: |
           uv run --project tools python tools/setup_cache.py
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/verify_task15_item0.py --expect-pre-fix-crash --out .cache/analysis/task15/task15_item0_prefix.json
+          uv run --project tools python tools/verify_task15_item0.py --verify-revert --out .cache/analysis/task15/task15_item0.json
 
       - name: Upload Task 15 Item 0 artifacts
         if: always()
