@@ -24,7 +24,7 @@ import java.net.SocketAddress;
 public abstract class PlayerListConflictMixin {
     @WrapOperation(
             method = "placeNewPlayer(Lnet/minecraft/network/Connection;Lnet/minecraft/server/level/ServerPlayer;)V",
-            at = @At(value = "INVOKE", target = "Ljava/net/SocketAddress;toString()Ljava/lang/String;")
+            at = @At(value = "INVOKE", target = "Ljava/lang/Object;toString()Ljava/lang/String;")
     )
     private String artynis$forgeAddressString(SocketAddress address, Operation<String> original) {
         if (!KernelConfig.isEnabled()) {
@@ -53,7 +53,7 @@ public abstract class PlayerListConflictMixin {
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/server/network/ServerGamePacketListenerImpl;send(Lnet/minecraft/network/protocol/Packet;)V",
-                    ordinal = 3,
+                    ordinal = 4,
                     shift = At.Shift.BEFORE
             )
     )

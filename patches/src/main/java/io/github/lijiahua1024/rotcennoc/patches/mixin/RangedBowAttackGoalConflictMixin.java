@@ -23,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.At;
 public abstract class RangedBowAttackGoalConflictMixin {
     @WrapOperation(
             method = "isHoldingBow()Z",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/monster/Monster;isHolding(Lnet/minecraft/world/item/Item;)Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isHolding(Lnet/minecraft/world/item/Item;)Z")
     )
     private boolean artynis$isHoldingBow(Monster mob, Item item, Operation<Boolean> original) {
         if (!KernelConfig.isEnabled()) {

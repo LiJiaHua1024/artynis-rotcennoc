@@ -33,7 +33,7 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @Inject(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
     )
     private void artynis$onLivingBreathe(CallbackInfo ci) {
         if (!KernelConfig.isEnabled()) {
@@ -48,7 +48,7 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
     )
     private boolean artynis$enterDrownBlock(LivingEntity self, TagKey<Fluid> tag, Operation<Boolean> original) {
         if (!KernelConfig.isEnabled()) {
@@ -81,7 +81,7 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setAirSupply(I)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setAirSupply(I)V")
     )
     private void artynis$setAirSupply(LivingEntity self, int airSupply, Operation<Void> original) {
         if (!KernelConfig.isEnabled() || LivingBreatheBridge.shouldEnterDrownBlock(self)) {
@@ -124,7 +124,7 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isInWaterRainOrBubble()Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isInWaterRainOrBubble()Z")
     )
     private boolean artynis$extinguishFluid(LivingEntity self, Operation<Boolean> original) {
         boolean vanilla = original.call(self);
