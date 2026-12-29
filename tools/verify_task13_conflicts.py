@@ -159,6 +159,26 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "csound": {
+        "name": "Client sound group: SoundEngine.play streaming redirect anchor plus Forge sound hooks",
+        "runner": "client",
+        "mutation_catalog": CLIENT_MUTATIONS_JSON,
+        "scenarios": ["c13_sound_engine"],
+        "mutation_ids": [
+            "CP55_c13_playSound_hook",
+            "CP56_c13_playSoundSource_event",
+            "CP57_c13_getStream_hook",
+            "CP58_c13_playStreamingSource_event",
+        ],
+        "fabric_strips": [
+            {
+                "id": "csound_stream_redirect",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/reach/mixin/client/SoundEngineProbeMixin|artynis$probeRedirectStream",
+                ],
+            },
+        ],
+    },
 }
 
 

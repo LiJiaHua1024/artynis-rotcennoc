@@ -15,6 +15,7 @@
     "client.MultiPlayerGameModeReachMixin",
     "client.GameRendererReachMixin",
     "client.BlockColorsProbeMixin",
-    "client.ItemColorsProbeMixin"
+    "client.ItemColorsProbeMixin",
+    "client.SoundEngineProbeMixin"
   ]
 }

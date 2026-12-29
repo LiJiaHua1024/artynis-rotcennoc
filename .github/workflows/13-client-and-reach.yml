@@ -147,7 +147,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  colors-client-tests:
+  client-conflict-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -186,18 +186,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1             libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
 
-      - name: Run colors client frozen-test verification
+      - name: Run client conflict frozen-test verification
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
-          xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors --phase tests             --out .cache/analysis/task13_ccolors_tests.json
+          xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors,csound --phase tests             --out .cache/analysis/task13_cclient_tests.json
 
-      - name: Upload colors client test report and logs
+      - name: Upload client conflict test report and logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task13-ccolors-tests
+          name: task13-cclient-tests
           path: |
-            .cache/analysis/task13_ccolors_tests.json
+            .cache/analysis/task13_cclient_tests.json
             .cache/analysis/t13_conflicts_*.json
             .cache/analysis/t13_reach_fabric_*.json
             .cache/logs/task13-conflicts/*.log

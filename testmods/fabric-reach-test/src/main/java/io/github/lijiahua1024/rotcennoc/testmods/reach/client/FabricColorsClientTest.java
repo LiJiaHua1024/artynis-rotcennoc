@@ -94,9 +94,7 @@ public final class FabricColorsClientTest implements ClientModInitializer {
         writeReport(outProp, group);
         LOGGER.info("[COLORS-FABRIC-CLIENT] probe done ok={}", ok);
         finished = true;
-        if (parseGroups().size() == 1) {
-            mc.stop();
-        }
+        ProbeCoordinator.titleProbeFinished(mc, "ccolors");
     }
 
     private static JsonObject errorReport(Throwable t) {
