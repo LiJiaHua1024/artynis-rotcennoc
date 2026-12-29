@@ -409,7 +409,7 @@ def run_fabric_reach_client(
         shutil.copy2(TESTMOD_JAR, mods_dir / TESTMOD_JAR.name)
     reach_jar = reach_mod_override or FABRIC_REACH_JAR
     shutil.copy2(reach_jar, mods_dir / FABRIC_REACH_JAR.name)
-    write_client_options(run_dir)
+    write_client_options(run_dir, 0.5)
 
     display = os.environ.get("DISPLAY", "")
     cp_entries, main_class, meta = build_fabric_client_classpath()
@@ -778,6 +778,7 @@ def main() -> None:
                 max_threads=args.max_threads,
                 timeout_s=300,
                 clean_dir=True,
+                sound_master=0.5,
             )
         else:
             rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_server(

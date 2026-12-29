@@ -110,12 +110,12 @@ def write_server_files(run_dir: Path, world_name: str = "world") -> None:
     )
 
 
-def write_client_options(run_dir: Path) -> None:
+def write_client_options(run_dir: Path, sound_master: float = 0.0) -> None:
     (run_dir / "options.txt").write_text(
         "\n".join([
             "narrator:0",
             "tutorialStep:none",
-            "soundCategory_master:0.0",
+            f"soundCategory_master:{sound_master}",
             "renderDistance:2",
             "simulationDistance:5",
             "maxFps:15",
@@ -245,6 +245,7 @@ def launch_fabric_client(
     max_threads: int = 0,
     timeout_s: int = 240,
     clean_dir: bool = True,
+    sound_master: float = 0.0,
 ) -> tuple[int, bool, int, list[str], Path]:
     if clean_dir and run_dir.exists():
         shutil.rmtree(run_dir)
@@ -260,7 +261,7 @@ def launch_fabric_client(
         shutil.copy2(fj, mods_dir / fj.name)
     for mj in forge_mod_jars:
         shutil.copy2(mj, mods_dir / mj.name)
-    write_client_options(run_dir)
+    write_client_options(run_dir, sound_master)
 
     display = os.environ.get("DISPLAY", "")
     use_headless = not bool(display)
