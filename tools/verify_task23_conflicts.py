@@ -50,6 +50,8 @@ MUTATIONS_JSON = ROOT / "verifier" / "mutations.json"
 VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
 FABRIC_LOOTING_DIR = ROOT / "testmods" / "fabric-looting-test"
 FABRIC_LOOTING_JAR = FABRIC_LOOTING_DIR / "build" / "libs" / "fabric-looting-test-0.1.0.jar"
+FABRIC_PROJECTILE_DIR = ROOT / "testmods" / "fabric-projectile-test"
+FABRIC_PROJECTILE_JAR = FABRIC_PROJECTILE_DIR / "build" / "libs" / "fabric-projectile-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -57,6 +59,8 @@ GROUPS: dict[str, dict] = {
     "looting": {
         "name": "Looting group: LootingEnchantFunction.run and LootItemRandomChanceWithLootingCondition.test",
         "runner": "server",
+        "mod_dir": FABRIC_LOOTING_DIR,
+        "mod_jar": FABRIC_LOOTING_JAR,
         "mutation_catalog": MUTATIONS_JSON,
         "scenarios": ["s17_looting_modifier"],
         "mutation_ids": [
@@ -74,6 +78,32 @@ GROUPS: dict[str, dict] = {
                 "id": "looting_chance_store",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/looting/mixin/LootingRandomChanceProbeMixin|artynis$probeLootingLevel",
+                ],
+            },
+        ],
+    },
+    "projectile": {
+        "name": "Projectile group: AbstractHurtingProjectile.tick and ThrowableProjectile.tick onProjectileImpact gate",
+        "runner": "server",
+        "mod_dir": FABRIC_PROJECTILE_DIR,
+        "mod_jar": FABRIC_PROJECTILE_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s18_projectile_impact"],
+        "mutation_ids": [
+            "P80_s18_abstract_hurting_projectile_impact",
+            "P81_s18_throwable_projectile_impact",
+        ],
+        "fabric_strips": [
+            {
+                "id": "projectile_hurting_load",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/projectile/mixin/AbstractHurtingProjectileProbeMixin|artynis$probeImpact",
+                ],
+            },
+            {
+                "id": "projectile_throwable_store",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/projectile/mixin/ThrowableProjectileProbeMixin|artynis$probeImpact",
                 ],
             },
         ],
@@ -108,6 +138,7 @@ def build_all_artifacts(low_priority: bool) -> str:
         low_priority=low_priority,
     )
     build_fabric_repro(FABRIC_LOOTING_DIR, FABRIC_LOOTING_JAR, low_priority)
+    build_fabric_repro(FABRIC_PROJECTILE_DIR, FABRIC_PROJECTILE_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"
@@ -125,24 +156,25 @@ def build_all_artifacts(low_priority: bool) -> str:
     return stripper_cp + os.pathsep + str(STRIPPER_BUILD)
 
 
-def strip_looting_mod(stripper_cp: str, strip_id: str, specs: list[str]) -> Path:
-    dst = CACHE / "t23-stripped-looting-test" / f"fabric-looting-test-stripped-{strip_id}.jar"
+def strip_fabric_mod(stripper_cp: str, src_jar: Path, strip_id: str, specs: list[str]) -> Path:
+    dst = CACHE / "t23-stripped-mods" / f"{src_jar.stem}-stripped-{strip_id}.jar"
     if dst.exists():
         dst.unlink()
     run_subprocess(
-        [java17_exe(), "-cp", stripper_cp, "FabricMixinStripper", str(FABRIC_LOOTING_JAR), str(dst), *specs],
+        [java17_exe(), "-cp", stripper_cp, "FabricMixinStripper", str(src_jar), str(dst), *specs],
         check=True,
     )
     return dst
 
 
-def run_fabric_looting_server(
+def run_fabric_probe_server(
     *,
     tag: str,
     run_dir: Path,
     groups_csv: str,
     with_engine: bool,
-    looting_mod_override: Path | None,
+    mod_jar: Path,
+    mod_override: Path | None,
     max_threads: int,
     timeout_s: int = 180,
 ) -> dict:
@@ -159,8 +191,8 @@ def run_fabric_looting_server(
     if with_engine:
         shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
         shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
-    looting_jar = looting_mod_override or FABRIC_LOOTING_JAR
-    shutil.copy2(looting_jar, mods_dir / FABRIC_LOOTING_JAR.name)
+    probe_jar = mod_override or mod_jar
+    shutil.copy2(probe_jar, mods_dir / mod_jar.name)
 
     (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
     (run_dir / "server.properties").write_text(
@@ -379,6 +411,11 @@ def main() -> None:
                 mutation_ids.append(m)
         fabric_strips.extend(GROUPS[k]["fabric_strips"])
 
+    mod_jars = {str(GROUPS[k]["mod_jar"]) for k in selected_keys}
+    if len(mod_jars) != 1:
+        raise SystemExit("Selected Task 23 groups use different Fabric test mods; run one group at a time")
+    mod_jar = GROUPS[selected_keys[0]]["mod_jar"]
+
     groups_csv = ",".join(selected_keys)
     baseline_dir = CACHE / "t23-conflicts-forge-baseline"
     run_forge_baseline(baseline_dir, args.low_priority)
@@ -390,12 +427,13 @@ def main() -> None:
         if not ok_s:
             baseline_ok = False
 
-    pure_fab = run_fabric_looting_server(
+    pure_fab = run_fabric_probe_server(
         tag=f"pure_{'_'.join(selected_keys)}",
         run_dir=CACHE / f"t23-conflicts-fabric-pure-{'_'.join(selected_keys)}",
         groups_csv=groups_csv,
         with_engine=False,
-        looting_mod_override=None,
+        mod_jar=mod_jar,
+        mod_override=None,
         max_threads=args.max_threads,
     )
     pure_rec = pure_fab["record"] or {}
@@ -436,13 +474,14 @@ def main() -> None:
         strips_all_caught = True
         for st in fabric_strips:
             sid = st["id"]
-            stripped_jar = strip_looting_mod(stripper_cp, sid, st["specs"])
-            sres = run_fabric_looting_server(
+            stripped_jar = strip_fabric_mod(stripper_cp, mod_jar, sid, st["specs"])
+            sres = run_fabric_probe_server(
                 tag=f"strip_{sid}",
                 run_dir=CACHE / f"t23-conflicts-strip-{sid}",
                 groups_csv=groups_csv,
                 with_engine=False,
-                looting_mod_override=stripped_jar,
+                mod_jar=mod_jar,
+                mod_override=stripped_jar,
                 max_threads=args.max_threads,
             )
             srec = sres["record"]
@@ -525,12 +564,13 @@ def main() -> None:
             for ln in lines_eng[-40:]:
                 print("  [FORGE_ENG] " + ln, flush=True)
 
-        eng_fab = run_fabric_looting_server(
+        eng_fab = run_fabric_probe_server(
             tag=f"engine_{'_'.join(selected_keys)}",
             run_dir=CACHE / f"t23-conflicts-fabric-engine-{'_'.join(selected_keys)}",
             groups_csv=groups_csv,
             with_engine=True,
-            looting_mod_override=None,
+            mod_jar=mod_jar,
+            mod_override=None,
             max_threads=args.max_threads,
         )
         eng_rec = eng_fab["record"]

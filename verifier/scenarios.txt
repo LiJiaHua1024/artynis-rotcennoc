@@ -18,3 +18,4 @@ s15_items_recipes_chunk
 s15b_structures_fix
 s16_reach_server
 s17_looting_modifier
+s18_projectile_impact

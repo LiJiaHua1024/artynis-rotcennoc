@@ -85,6 +85,8 @@ import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.SmallFireball;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.item.EnchantedBookItem;
@@ -144,6 +146,7 @@ import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
@@ -213,7 +216,8 @@ public final class Scenarios {
             "s15_items_recipes_chunk",
             "s15b_structures_fix",
             "s16_reach_server",
-            "s17_looting_modifier"
+            "s17_looting_modifier",
+            "s18_projectile_impact"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -298,6 +302,7 @@ public final class Scenarios {
             case "s15b_structures_fix" -> runS15bStructuresFix(ctx);
             case "s16_reach_server" -> runS16ReachServer(server, level, ctx);
             case "s17_looting_modifier" -> runS17LootingModifier(level, ctx);
+            case "s18_projectile_impact" -> runS18ProjectileImpact(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -2797,6 +2802,142 @@ public final class Scenarios {
             MinecraftForge.EVENT_BUS.unregister(listener);
             target.discard();
             killer.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S18: AbstractHurtingProjectile#m_8119_ (tick) & ThrowableProjectile#m_8119_ (tick)
+    //      (Task 23 projectile group: Forge ForgeEventFactory.onProjectileImpact gate)
+    // -------------------------------------------------------------------------
+    private static void runS18ProjectileImpact(ServerLevel level, ScenarioContext ctx) {
+        BlockPos wallPos = new BlockPos(1400, 100, 1402);
+        BlockPos firePos = new BlockPos(1400, 100, 1401);
+        level.setBlock(wallPos, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+
+        final boolean[] active = new boolean[1];
+        final boolean[] cancel = new boolean[1];
+        final int[] events = new int[1];
+        final String[] lastRay = new String[1];
+        Consumer<ProjectileImpactEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastRay[0] = event.getRayTraceResult().getType().name();
+            if (cancel[0]) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            // Case 1: snowball, event allowed -> onHit runs and discards the snowball
+            Snowball snowball = EntityType.SNOWBALL.create(level);
+            if (snowball == null) {
+                throw new IllegalStateException("failed to create snowball");
+            }
+            snowball.setPos(1400.5, 100.5, 1400.5);
+            snowball.setNoGravity(true);
+            snowball.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(snowball);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !snowball.isRemoved(); i++) {
+                snowball.tick();
+            }
+            JsonObject sbAllow = new JsonObject();
+            sbAllow.addProperty("removed", snowball.isRemoved());
+            sbAllow.addProperty("events", events[0]);
+            sbAllow.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.snowball.allow", sbAllow);
+            active[0] = false;
+            if (!snowball.isRemoved()) {
+                snowball.discard();
+            }
+
+            // Case 2: snowball, event canceled -> onHit skipped, snowball survives
+            Snowball snowball2 = EntityType.SNOWBALL.create(level);
+            if (snowball2 == null) {
+                throw new IllegalStateException("failed to create snowball");
+            }
+            snowball2.setPos(1400.5, 100.5, 1400.5);
+            snowball2.setNoGravity(true);
+            snowball2.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(snowball2);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !snowball2.isRemoved(); i++) {
+                snowball2.tick();
+            }
+            JsonObject sbCancel = new JsonObject();
+            sbCancel.addProperty("removed", snowball2.isRemoved());
+            sbCancel.addProperty("events", events[0]);
+            sbCancel.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.snowball.cancel", sbCancel);
+            active[0] = false;
+            if (!snowball2.isRemoved()) {
+                snowball2.discard();
+            }
+
+            // Case 3: small fireball, event allowed -> onHit runs and discards the fireball
+            SmallFireball fireball = EntityType.SMALL_FIREBALL.create(level);
+            if (fireball == null) {
+                throw new IllegalStateException("failed to create small fireball");
+            }
+            fireball.setPos(1400.5, 100.5, 1400.5);
+            fireball.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(fireball);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !fireball.isRemoved(); i++) {
+                fireball.tick();
+            }
+            JsonObject fbAllow = new JsonObject();
+            fbAllow.addProperty("removed", fireball.isRemoved());
+            fbAllow.addProperty("events", events[0]);
+            fbAllow.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.small_fireball.allow", fbAllow);
+            active[0] = false;
+            if (!fireball.isRemoved()) {
+                fireball.discard();
+            }
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+
+            // Case 4: small fireball, event canceled -> onHit skipped, fireball survives
+            SmallFireball fireball2 = EntityType.SMALL_FIREBALL.create(level);
+            if (fireball2 == null) {
+                throw new IllegalStateException("failed to create small fireball");
+            }
+            fireball2.setPos(1400.5, 100.5, 1400.5);
+            fireball2.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(fireball2);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !fireball2.isRemoved(); i++) {
+                fireball2.tick();
+            }
+            JsonObject fbCancel = new JsonObject();
+            fbCancel.addProperty("removed", fireball2.isRemoved());
+            fbCancel.addProperty("events", events[0]);
+            fbCancel.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.small_fireball.cancel", fbCancel);
+            active[0] = false;
+            if (!fireball2.isRemoved()) {
+                fireball2.discard();
+            }
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(wallPos, Blocks.AIR.defaultBlockState(), 3);
         }
     }
 

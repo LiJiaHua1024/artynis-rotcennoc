@@ -1575,5 +1575,37 @@
       "hunkIndex": 1
     }
   ]
+},
+{
+  "id": "P80_s18_abstract_hurting_projectile_impact",
+  "scenario": "s18_projectile_impact",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/projectile/AbstractHurtingProjectile",
+  "description": "Revert ForgeEventFactory.onProjectileImpact gate in AbstractHurtingProjectile.m_8119_ (tick)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P81_s18_throwable_projectile_impact",
+  "scenario": "s18_projectile_impact",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/projectile/ThrowableProjectile",
+  "description": "Revert ForgeEventFactory.onProjectileImpact gate in ThrowableProjectile.m_8119_ (tick)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
 }
 ]

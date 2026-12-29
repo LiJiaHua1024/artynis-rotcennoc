@@ -5,8 +5,12 @@ on:
     inputs:
       group:
         description: 'Task 23 group'
-        type: string
-        default: 'looting'
+        type: choice
+        default: 'all'
+        options:
+          - all
+          - looting
+          - projectile
       phase:
         description: 'Verification phase'
         type: choice
@@ -21,6 +25,7 @@ on:
       - 'kernel/**'
       - 'patches/**'
       - 'testmods/fabric-looting-test/**'
+      - 'testmods/fabric-projectile-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -30,7 +35,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  looting-server:
+  server-group:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [looting, projectile]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -64,20 +73,21 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Run Task 23 looting verification
+      - name: Run Task 23 verification
+        if: ${{ inputs.group == '' || inputs.group == 'all' || inputs.group == matrix.group }}
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           uv run --project tools python tools/verify_task23_conflicts.py \
-            --group ${{ inputs.group || 'looting' }} --phase ${{ inputs.phase || 'tests' }} \
-            --out .cache/analysis/task23_looting_${{ inputs.phase || 'tests' }}.json
+            --group ${{ matrix.group }} --phase ${{ inputs.phase || 'tests' }} \
+            --out .cache/analysis/task23_${{ matrix.group }}_${{ inputs.phase || 'tests' }}.json
 
-      - name: Upload Task 23 looting report and logs
-        if: always()
+      - name: Upload Task 23 report and logs
+        if: always() && (inputs.group == '' || inputs.group == 'all' || inputs.group == matrix.group)
         uses: actions/upload-artifact@v4
         with:
-          name: task23-looting-${{ inputs.phase || 'tests' }}
+          name: task23-${{ matrix.group }}-${{ inputs.phase || 'tests' }}
           path: |
-            .cache/analysis/task23_looting_*.json
+            .cache/analysis/task23_*.json
             .cache/analysis/t23_*.json
             .cache/logs/task23-conflicts/*.log
             .cache/logs/task07/t23_conflicts_*.log
