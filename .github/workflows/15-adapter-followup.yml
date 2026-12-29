@@ -10,6 +10,7 @@ on:
       - 'testmods/fabric-item0-repro/**'
       - 'testmods/fabric-item2-*/**'
       - 'tools/verify_task15_*.py'
+      - 'tools/java/Task15*.java'
       - '.github/workflows/15-adapter-followup.yml'
   workflow_dispatch:
     inputs:
@@ -20,6 +21,8 @@ on:
         options:
           - item0
           - item2
+          - repros
+          - conflicts77
           - all
 
 permissions:
@@ -31,7 +34,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Peak concurrent game-running jobs:
+  #   push / mode=repros : 1
+  #   mode=conflicts77   : 4 (<= 8)
+  #   mode=all           : 1 + 4 = 5 (<= 8)
   item0-and-item2-repros:
+    if: github.event_name == 'push' || inputs.mode == 'item0' || inputs.mode == 'item2' || inputs.mode == 'repros' || inputs.mode == 'all'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -69,20 +77,20 @@ jobs:
 
       - name: Setup cache and build kernel and patches
         run: |
-          uv run --project tools python tools/setup_cache.py
+          uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
 
       - name: Verify Task 15 Item 0 (fix and revert check)
-        if: ${{ inputs.mode == '' || inputs.mode == 'item0' || inputs.mode == 'all' }}
+        if: ${{ inputs.mode == '' || inputs.mode == 'item0' || inputs.mode == 'repros' || inputs.mode == 'all' }}
         run: |
           uv run --project tools python tools/verify_task15_item0.py --verify-revert --out .cache/analysis/task15/task15_item0.json
 
       - name: Verify Task 15 Item 2 (startup fallback mechanisms and revert checks)
-        if: ${{ inputs.mode == '' || inputs.mode == 'item2' || inputs.mode == 'all' }}
+        if: ${{ inputs.mode == '' || inputs.mode == 'item2' || inputs.mode == 'repros' || inputs.mode == 'all' }}
         run: |
           uv run --project tools python tools/verify_task15_item2.py --verify-revert --out .cache/analysis/task15/task15_item2.json
 
-      - name: Upload Task 15 artifacts
+      - name: Upload Task 15 repro artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -91,4 +99,106 @@ jobs:
             .cache/analysis/task15/*.json
             .cache/logs/task10-repros/t15_*.log
           if-no-files-found: warn
-          retention-days: 7
+          retention-days: 14
+
+  conflicts77-shard:
+    if: inputs.mode == 'conflicts77' || inputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup cache, build kernel/patches, and run conflicts77 shard ${{ matrix.shard }}/4
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task15_conflicts77.py \
+              --shard ${{ matrix.shard }}/4 \
+              --ticks 200 \
+              --timeout 240 \
+              --out .cache/analysis/task15/conflicts77/shards/shard-${{ matrix.shard }}-of-4.json
+
+      - name: Upload conflicts77 shard ${{ matrix.shard }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task15-conflicts77-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task15/conflicts77/shards/shard-${{ matrix.shard }}-of-4.json
+            .cache/analysis/task15/conflicts77/world_raw/*.json
+            .cache/logs/task15-conflicts77/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  conflicts77-merge:
+    if: always() && (inputs.mode == 'conflicts77' || inputs.mode == 'all')
+    needs: [conflicts77-shard]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: task15-conflicts77-shard-*
+          merge-multiple: true
+          path: collected/shards
+      - name: Merge 4 conflicts77 shards and classify all 77 methods
+        run: |
+          uv run --project tools python tools/verify_task15_conflicts77.py \
+            --merge-dir collected/shards \
+            --expected-shards 4 \
+            --out .cache/analysis/task15/task15_conflicts77.json
+      - name: Upload merged 77-method classification report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task15-conflicts77-merged
+          path: .cache/analysis/task15/task15_conflicts77.json
+          retention-days: 30
