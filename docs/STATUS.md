@@ -15,7 +15,7 @@
 |---|---|---|---|
 | `tasks/12-verifier-gates.md`（判分入口、随机输入） | `task/12` | `E:\artynis-12` | 未开始 |
 | `tasks/16-verifier-gates-rest.md`（其余合并门槛） | 未建 | 未建 | 等任务 12 合并 |
-| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 进行中：服务端 5 个距离方法实现+测试通过；客户端 2 个距离方法测试通过、实现未通过（测试在标题画面加载遮罩清除前建世界，缺 forge:biome_modifier，已修并待 CI）；颜色/声音/粒子探针测试未全过（csound 纯 Fabric 探针未触发）；23 个客户端实现未提交 |
+| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 进行中：任务 13 工作流 `52487873462` 通过（rserver 8/8、rclient 5/5 可判、cclient 12/12 可判撤回；剥离与对拍全过；颜色 7、粒子 5、声音 1、SheetedDecal、ModelBakery、距离 7 已实现）；8 个客户端渲染方法未做；报告 `reports/13-client-and-reach.md`；条件 4 完整回归未跑 |
 | `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
 | `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
 
