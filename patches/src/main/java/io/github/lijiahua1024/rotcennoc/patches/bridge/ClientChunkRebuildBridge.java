@@ -43,7 +43,7 @@ public final class ClientChunkRebuildBridge {
     }
 
     public static boolean isFabricCustomModel(BakedModel model) {
-        return model instanceof FabricBakedModel fabricModel && !fabricModel.isVanillaAdapter();
+        return model != null && !((FabricBakedModel) model).isVanillaAdapter();
     }
 
     public static Object getTaskModelData(Object rebuildTask, BlockPos pos) {
