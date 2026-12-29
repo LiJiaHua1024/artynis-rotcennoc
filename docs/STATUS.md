@@ -15,7 +15,7 @@
 |---|---|---|---|
 | `tasks/20-client-render-conflicts.md`（剩下的 8 个客户端渲染方法） | `task/20` | `E:\artynis-20` | 未开始 |
 | `tasks/21-gates-for-all-questions.md`（门槛套到 28 题上结论正确） | `task/21` | `E:\artynis-21` | 未开始 |
-| `tasks/22-client-mod-conflicts.md`（其他模组冲突，客户端） | `task/22` | `E:\artynis-22` | 进行中：组 1（10/08/16）、组 2（21/14）通过；其余 17 项未做，见 `reports/22-client-mod-conflicts.md` |
+| `tasks/22-client-mod-conflicts.md`（其他模组冲突，客户端） | `task/22` | `E:\artynis-22` | 已完成：范围 25 项全部通过（g3–g8/g10 运行 `52554691696`，g9 运行 `52560582684`）；条件 2 回归 full/07/11/13/15 通过，见 `reports/22-client-mod-conflicts.md` |
 | `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | `E:\artynis-23` | 未开始 |
 | `tasks/24-render-kernel.md`（渲染 B1、B3，Windows 验证） | `task/24` | `E:\artynis-24` | 未开始 |
 
