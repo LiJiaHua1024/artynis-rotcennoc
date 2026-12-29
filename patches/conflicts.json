@@ -3021,7 +3021,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1682#method_5773()V",
@@ -3048,7 +3048,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1753#method_7840(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_1309;I)V",

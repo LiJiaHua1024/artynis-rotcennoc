@@ -5,6 +5,7 @@
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "AbstractFurnaceConflictMixin",
+    "AbstractHurtingProjectileConflictMixin",
     "BlockAppearanceMixin",
     "BlockPopExperienceInvoker",
     "BlockStateAppearanceMixin",
@@ -42,7 +43,8 @@
     "ServerPlayerSleepTimeConflictMixin",
     "StructuresFixConflictMixin",
     "TagFileConflictMixin",
-    "TagLoaderConflictMixin"
+    "TagLoaderConflictMixin",
+    "ThrowableProjectileConflictMixin"
   ],
   "client": [
     "MultiPlayerGameModeReachMixin",
