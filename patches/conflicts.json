@@ -2383,7 +2383,7 @@
           "reason": "broken: Match count changed: 2->5 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_37222(Lnet/minecraft/class_1293;Lnet/minecraft/class_1297;)Z",
@@ -2410,7 +2410,7 @@
           "reason": "broken: @ModifyVariable ordinal=1 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_18401()Lnet/minecraft/class_2350;",
@@ -2562,7 +2562,7 @@
           "reason": "broken: Match count changed: 2->3 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_4824#method_47123(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/class_7906;Lnet/minecraft/class_7906;Lnet/minecraft/class_3218;Lnet/minecraft/class_1308;J)Z",
