@@ -1126,15 +1126,13 @@ final class MixinAutoAdapterTest {
         byte[] vBytes = toBytes(vcn);
         Map<String, byte[]> vMap = new HashMap<>(Map.of(target, vBytes));
         Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
-        AdaptModels.AdaptReport report = new AdaptModels.AdaptReport();
-        VanillaFallbackManager fb = new VanillaFallbackManager(vMap, fMap, null, null, report);
-        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, fb, report, true);
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
 
         byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
         assertNull(out);
-        assertTrue(fb.isMethodReverted(target + "#" + mSig));
-        assertEquals(1, report.fallbacks().size());
-        assertTrue(report.fallbacks().get(0).reason().contains("TARGET_SITE_COUNT_CHANGED"));
+        assertEquals(1, adapter.report().fallbacks().size());
+        assertEquals(target + "#" + mSig, adapter.report().fallbacks().get(0).methodKey());
+        assertTrue(adapter.report().fallbacks().get(0).reason().contains("TARGET_SITE_COUNT_CHANGED"));
     }
 
     @Test
@@ -1173,14 +1171,12 @@ final class MixinAutoAdapterTest {
         byte[] vBytes = toBytes(vcn);
         Map<String, byte[]> vMap = new HashMap<>(Map.of(target, vBytes));
         Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
-        AdaptModels.AdaptReport report = new AdaptModels.AdaptReport();
-        VanillaFallbackManager fb = new VanillaFallbackManager(vMap, fMap, null, null, report);
-        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, fb, report, true);
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
 
         byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
         assertNull(out);
-        assertTrue(fb.isMethodReverted(target + "#" + mSig));
-        assertEquals(1, report.fallbacks().size());
-        assertTrue(report.fallbacks().get(0).reason().contains("MODIFY_VAR_STORE_OVERWRITTEN"));
+        assertEquals(1, adapter.report().fallbacks().size());
+        assertEquals(target + "#" + mSig, adapter.report().fallbacks().get(0).methodKey());
+        assertTrue(adapter.report().fallbacks().get(0).reason().contains("MODIFY_VAR_STORE_OVERWRITTEN"));
     }
 }
