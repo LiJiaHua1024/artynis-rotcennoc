@@ -2967,7 +2967,7 @@
           "reason": "Runtime audit: LVT local order changed at INVOKE_ASSIGN ([Predicate, I, ItemStack] -> [Predicate, ItemStack, I]) breaking LocalCapture"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1657#method_5773()V",
@@ -3505,7 +3505,7 @@
           "reason": "broken: Match count changed: 2->6 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1937#method_8392(II)Lnet/minecraft/class_2791;",
