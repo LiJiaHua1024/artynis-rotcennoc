@@ -134,6 +134,31 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "ccolors": {
+        "name": "Client colors group: BlockColors and ItemColors color handler events and vanilla field structure",
+        "runner": "client",
+        "mutation_catalog": CLIENT_MUTATIONS_JSON,
+        "scenarios": ["c08_block_colors"],
+        "mutation_ids": [
+            "CP33_c08_onBlockColorsInit",
+            "CP34_c08_delegate_to_idmapper",
+            "CP73_c08_onItemColorsInit",
+        ],
+        "fabric_strips": [
+            {
+                "id": "ccolors_block_create_shadow",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/reach/mixin/client/BlockColorsProbeMixin|artynis$probeRegister",
+                ],
+            },
+            {
+                "id": "ccolors_item_create_shadow",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/reach/mixin/client/ItemColorsProbeMixin|artynis$probeRegister",
+                ],
+            },
+        ],
+    },
 }
 
 

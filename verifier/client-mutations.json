@@ -652,6 +652,23 @@
     ]
   },
   {
+    "id": "CP73_c08_onItemColorsInit",
+    "scenario": "c08_block_colors",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/item/ItemColors",
+    "description": "Revert ForgeHooksClient.onItemColorsInit in ItemColors.m_92683_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.onItemColorsInit(itemcolors, p_92684_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
     "id": "CP35_c09_registerAdditionalModels",
     "scenario": "c09_model_bakery_bake",
     "category": "patch_revert",

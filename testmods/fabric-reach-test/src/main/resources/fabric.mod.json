@@ -9,7 +9,8 @@
       "io.github.lijiahua1024.rotcennoc.testmods.reach.FabricReachTestMod"
     ],
     "client": [
-      "io.github.lijiahua1024.rotcennoc.testmods.reach.client.FabricReachClientTest"
+      "io.github.lijiahua1024.rotcennoc.testmods.reach.client.FabricReachClientTest",
+      "io.github.lijiahua1024.rotcennoc.testmods.reach.client.FabricColorsClientTest"
     ]
   },
   "mixins": [

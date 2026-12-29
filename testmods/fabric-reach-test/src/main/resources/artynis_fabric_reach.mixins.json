@@ -13,6 +13,8 @@
   },
   "client": [
     "client.MultiPlayerGameModeReachMixin",
-    "client.GameRendererReachMixin"
+    "client.GameRendererReachMixin",
+    "client.BlockColorsProbeMixin",
+    "client.ItemColorsProbeMixin"
   ]
 }

@@ -19,6 +19,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
+import net.minecraft.client.color.item.ItemColors;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -219,6 +220,7 @@ public final class ClientScenarios {
 
     // Mod-bus lifecycle counters/state (captured safely via deltas or deterministic snapshots)
     private static final AtomicInteger blockColorsEventCount = new AtomicInteger(0);
+    private static final AtomicInteger itemColorsEventCount = new AtomicInteger(0);
     private static final AtomicInteger registerAdditionalCount = new AtomicInteger(0);
     private static final AtomicInteger modifyBakingResultCount = new AtomicInteger(0);
     private static final AtomicInteger bakingCompletedCount = new AtomicInteger(0);
@@ -326,6 +328,12 @@ public final class ClientScenarios {
             blockColorsEventCount.incrementAndGet();
             ev.register((state, level, pos, tintIndex) -> 0x112233 + tintIndex * 0x010101,
                     TestMod.TEST_BREAK_BLOCK.get());
+        });
+
+        modBus.addListener((RegisterColorHandlersEvent.Item ev) -> {
+            itemColorsEventCount.incrementAndGet();
+            ev.register((stack, tintIndex) -> 0x445566 + tintIndex * 0x010101,
+                    TestMod.TEST_BREAK_BLOCK_ITEM.get());
         });
 
         modBus.addListener((RegisterClientTooltipComponentFactoriesEvent ev) ->
@@ -1202,6 +1210,29 @@ public final class ClientScenarios {
         d1.addProperty("live3Arg", live.getColor(testState, mc.level, BlockPos.ZERO));
         d1.addProperty("unregisteredBlockColor", live.getColor(entityState, mc.level, BlockPos.ZERO, 0));
         ctx.recordReturn("BlockColors.live", d1);
+
+        // 3. ItemColors.createDefault: item color init event delta, tints, manual register
+        int itemBefore = itemColorsEventCount.get();
+        ItemColors freshItems = ItemColors.createDefault(fresh);
+        int itemDelta = itemColorsEventCount.get() - itemBefore;
+        ItemStack breakStack = new ItemStack(TestMod.TEST_BREAK_BLOCK_ITEM.get());
+        ItemStack entityStack = new ItemStack(TestMod.TEST_ENTITY_BLOCK_ITEM.get());
+        JsonObject d3 = new JsonObject();
+        d3.addProperty("createDefaultEventDelta", itemDelta);
+        d3.addProperty("freshItemTint0", freshItems.getColor(breakStack, 0));
+        d3.addProperty("freshItemTint2", freshItems.getColor(breakStack, 2));
+        freshItems.register((st, tint) -> 0xA1B2C3, TestMod.TEST_ENTITY_BLOCK_ITEM.get());
+        d3.addProperty("afterManualRegister", freshItems.getColor(entityStack, 0));
+        ctx.recordReturn("ItemColors.createDefault", d3);
+
+        // 4. Live Minecraft ItemColors initialized at startup via RegisterColorHandlersEvent.Item
+        ItemColors liveItems = mc.getItemColors();
+        JsonObject d4 = new JsonObject();
+        d4.addProperty("startupEventFired", itemColorsEventCount.get() >= 1);
+        d4.addProperty("liveItemTint0", liveItems.getColor(breakStack, 0));
+        d4.addProperty("liveItemTint2", liveItems.getColor(breakStack, 2));
+        d4.addProperty("unregisteredItemColor", liveItems.getColor(entityStack, 0));
+        ctx.recordReturn("ItemColors.live", d4);
     }
 
     // =========================================================================
