@@ -8966,7 +8966,7 @@
           "desc_inter": "(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
           "kind": "init",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": []
