@@ -179,7 +179,7 @@ def build_command(run_dir: Path, side: str, driver_out: Path, ticks: int, extra_
         ]
     write_client_options(run_dir)
     display = os.environ.get("DISPLAY", "")
-    use_headless = not bool(display)
+    use_headless = (os.name != "nt") and not bool(display)
     cp_entries, main_class, meta = build_fabric_client_classpath()
     return [
         java17_exe(),
