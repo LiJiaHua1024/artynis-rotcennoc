@@ -26,8 +26,6 @@ import java.util.Set;
 
 /** TagLoader#load + build over random in-memory data packs. */
 final class TagLoadCases implements RandomCases.CaseExecutor {
-    private static final String DIRECTORY = "tags/rc_things";
-
     private final CaseRecorder rec;
 
     TagLoadCases(CaseRecorder rec) {
@@ -38,12 +36,13 @@ final class TagLoadCases implements RandomCases.CaseExecutor {
     public void run(JsonObject c) {
         String namespace = c.get("namespace").getAsString();
         String missingPrefix = c.get("missingPrefix").getAsString();
+        String directory = c.get("directory").getAsString();
         List<PackResources> packs = new ArrayList<>();
         for (JsonElement element : c.getAsJsonArray("packs")) {
             JsonObject pack = element.getAsJsonObject();
             Map<ResourceLocation, byte[]> files = new LinkedHashMap<>();
             for (Map.Entry<String, JsonElement> file : pack.getAsJsonObject("files").entrySet()) {
-                files.put(new ResourceLocation(namespace, DIRECTORY + "/" + file.getKey() + ".json"),
+                files.put(new ResourceLocation(namespace, directory + "/" + file.getKey() + ".json"),
                         file.getValue().toString().getBytes(StandardCharsets.UTF_8));
             }
             packs.add(new CasePack(pack.get("id").getAsString(), namespace, files));
@@ -51,7 +50,7 @@ final class TagLoadCases implements RandomCases.CaseExecutor {
 
         TagLoader<String> loader = new TagLoader<>(
                 id -> id.getPath().startsWith(missingPrefix) ? Optional.empty() : Optional.of(id.toString()),
-                DIRECTORY);
+                directory);
         JsonObject result = new JsonObject();
         result.addProperty("outcome", CaseRecorder.outcome(() -> {
             try (CloseableResourceManager manager = new MultiPackResourceManager(PackType.SERVER_DATA, packs)) {

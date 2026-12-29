@@ -25,7 +25,6 @@ from verify_task07_c1_c2_c4 import (
     PATCHES_JAR,
     TESTMOD_JAR,
     run_proc,
-    write_server_files,
 )
 
 from judge_lib.common import CACHE, ROOT
@@ -77,7 +76,11 @@ def _fresh_server_dir(run_dir: Path, mods: list[tuple[Path, str]], cases_doc: di
     (run_dir / "mods").mkdir(parents=True)
     for jar, name in mods:
         shutil.copyfile(jar, run_dir / "mods" / name)
-    write_server_files(run_dir)
+    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    properties = {"online-mode": "false", "server-port": "0", "level-name": "world", "max-tick-time": "-1",
+                  "enable-status": "false", "sync-chunk-writes": "true", **cases_doc["server"]}
+    (run_dir / "server.properties").write_text(
+        "".join(f"{key}={value}\n" for key, value in properties.items()), encoding="utf-8")
     config = {"format": 1, "outDir": TRACE_SUBDIR, "scenarios": cases_doc["scenarios"]}
     (run_dir / CASE_FILE).write_text(json.dumps(config), encoding="utf-8")
 
@@ -122,8 +125,10 @@ def _run(side: str, cmd: list[str], run_dir: Path, trace_dir: Path, names: list[
             shutdownMs=round(exited - recorded["endEpochMs"]),
             scenariosMs=recorded["scenariosMs"],
         )
+    error_file = produced / "harness-error.txt"
+    harness_error = error_file.read_text(encoding="utf-8")[:500] if _plain_file(error_file) else None
     return {"exitCode": code, "timedOut": timed_out, "reachedHarness": _plain_file(harness_timings),
-            "timings": timings, "log": str(trace_dir / "server.log")}
+            "harnessError": harness_error, "timings": timings, "log": str(trace_dir / "server.log")}
 
 
 def run_actual(run_dir: Path, patches_jar: Path, cases_doc: dict, trace_dir: Path,

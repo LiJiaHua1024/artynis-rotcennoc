@@ -91,7 +91,7 @@ final class AttributeModifierCases implements RandomCases.CaseExecutor {
     public void run(JsonObject c) {
         ItemStack target = new ItemStack(CaseRecorder.item(c.get("item")));
         CompoundTag tag = target.getOrCreateTag();
-        tag.putString("rc_marker", c.get("marker").getAsString());
+        tag.putString(c.get("markerKey").getAsString(), c.get("marker").getAsString());
         if (c.get("boost").getAsBoolean()) {
             tag.putBoolean("boost", true);
         }

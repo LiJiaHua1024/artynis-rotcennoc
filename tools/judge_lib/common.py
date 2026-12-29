@@ -87,12 +87,17 @@ def build_cases(questions: list[dict], seed: int) -> dict:
         qid = question["id"]
         spec = question["random"]
         rng = random.Random(_digest(f"{seed}/{qid}"))
-        cases = case_generators.GENERATORS[spec["generator"]](rng, spec["cases"])
+        arena = case_generators.rand_arena(rng)
+        cases = case_generators.GENERATORS[spec["generator"]](rng, spec["cases"], arena)
         for index, case in enumerate(cases):
             case["levelSeed"] = _digest(f"{seed}/{qid}/level/{index}") >> 193
-        scenarios.append({"name": qid, "generator": spec["generator"], "arena": case_generators.ARENA,
-                          "cases": cases})
-    return {"format": 1, "scenarios": scenarios}
+        scenario = {"name": qid, "generator": spec["generator"], "dayTime": rng.randrange(24000),
+                    "gameTime": rng.randrange(1000, 10_000_000), "cases": cases}
+        if spec["generator"] in case_generators.POSITIONAL:
+            scenario["arena"] = arena  # the harness force-loads it
+        scenarios.append(scenario)
+    server = case_generators.server_settings(random.Random(_digest(f"{seed}/server")))
+    return {"format": 1, "server": server, "scenarios": scenarios}
 
 
 @dataclass

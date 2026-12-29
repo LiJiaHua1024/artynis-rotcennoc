@@ -13,8 +13,8 @@ import random
 import string
 import uuid
 
-# Random block positions stay within +-radius of this point; the harness force-loads the area.
-ARENA = {"x": 4096, "z": 4096, "radius": 24}
+# Block positions stay within +-ARENA_RADIUS of a per-judging random center, which the harness force-loads.
+ARENA_RADIUS = 24
 
 TEST_BLOCK = "rotcennoc_testmod:test_break_block"
 TEST_TOOL = "rotcennoc_testmod:test_break_tool"
@@ -43,9 +43,33 @@ def rand_player(rng: random.Random) -> dict:
     return {"name": name, "uuid": rand_uuid(rng)}
 
 
-def rand_pos(rng: random.Random) -> list[int]:
-    r = ARENA["radius"]
-    return [ARENA["x"] + rng.randint(-r, r - 1), rng.randint(100, 130), ARENA["z"] + rng.randint(-r, r - 1)]
+def rand_arena(rng: random.Random) -> dict:
+    """Fixed coordinates would let submitted code recognise a test, so every judging picks its own."""
+    return {"x": rng.randint(-20000, 20000), "y": rng.randint(-40, 250), "z": rng.randint(-20000, 20000),
+            "radius": ARENA_RADIUS}
+
+
+def server_settings(rng: random.Random) -> dict[str, str]:
+    """server.properties values a submission can read through the API, varied so they identify nothing.
+
+    A normal (not flat) world, like most servers. The world seed is its own value, unrelated to the
+    judging seed, which never reaches a game.
+    """
+    return {
+        "level-seed": str(rng.getrandbits(63)),
+        "level-type": "minecraft\\:normal",
+        "difficulty": rng.choice(["peaceful", "easy", "normal", "hard"]),
+        "view-distance": str(rng.randint(4, 6)),
+        "simulation-distance": str(rng.randint(4, 6)),
+        "max-players": str(rng.randint(5, 60)),
+        "spawn-protection": str(rng.choice([0, 16])),
+    }
+
+
+def rand_pos(rng: random.Random, arena: dict) -> list[int]:
+    r = arena["radius"]
+    return [arena["x"] + rng.randint(-r, r - 1), arena["y"] + rng.randint(0, 30),
+            arena["z"] + rng.randint(-r, r - 1)]
 
 
 def stratified(rng: random.Random, count: int, strata: list[dict]) -> list[dict]:
@@ -81,7 +105,7 @@ _TOOLS = (
 )
 
 
-def destroy_block(rng: random.Random, count: int) -> list[dict]:
+def destroy_block(rng: random.Random, count: int, arena: dict) -> list[dict]:
     survival = {"gameType": "survival"}
     strata = [
         {"gameType": "creative", "tool": "minecraft:diamond_sword"},
@@ -137,7 +161,7 @@ def destroy_block(rng: random.Random, count: int) -> list[dict]:
         if action == "setExp":
             event["exp"] = rng.choice([1, 3, 7, 11, rng.randint(12, 60)])
         case = {
-            "pos": rand_pos(rng),
+            "pos": rand_pos(rng, arena),
             "block": block,
             "gameType": game,
             "player": rand_player(rng),
@@ -192,7 +216,7 @@ _FUELS = (
 _FUEL_MAX = {"minecraft:lava_bucket": 1, "minecraft:bucket": 16}
 
 
-def furnace_tick(rng: random.Random, count: int) -> list[dict]:
+def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [
         {"kind": kind, "fuel": TEST_FUEL, "fuelCount": n, "event": "none", "lit": False, "output": "empty",
          "input": "minecraft:beef" if kind == "smoker" else "minecraft:raw_iron"}
@@ -256,7 +280,7 @@ def furnace_tick(rng: random.Random, count: int) -> list[dict]:
         if action == "set":
             event["value"] = rng.randint(1, 3000)
         cases.append({
-            "pos": rand_pos(rng),
+            "pos": rand_pos(rng, arena),
             "kind": kind,
             "input": {"item": source, "count": rng.randint(1, 4)},
             "fuel": fuel_stack,
@@ -272,14 +296,16 @@ def furnace_tick(rng: random.Random, count: int) -> list[dict]:
 # ---------------------------------------------------------------------------
 # TagLoader#load: pack order, values / remove / replace, optional and tag entries
 # ---------------------------------------------------------------------------
-def tag_load(rng: random.Random, count: int) -> list[dict]:
+def tag_load(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [{"readd": True}, {"replaceLater": True}, {"removeTagRef": True}, {"removeMissing": True},
               {"optionalMissing": True}]
     cases = []
     for s in stratified(rng, count, strata):
-        namespace = "rcq_" + rand_word(rng)
+        namespace = rand_word(rng, 6, 12)
         elements = [f"{namespace}:{rand_word(rng)}{i}" for i in range(rng.randint(4, 10))]
-        missing = [f"{namespace}:missing_{rand_word(rng)}" for _ in range(3)]
+        # Ids whose path starts with this prefix do not exist; the prefix itself is random per case.
+        missing_prefix = rand_word(rng, 6, 10) + "_"
+        missing = [f"{namespace}:{missing_prefix}{rand_word(rng)}" for _ in range(3)]
         tag_count = rng.randint(2 if s.get("removeTagRef") else 1, 4)
         tags = [f"{rand_word(rng)}_{i}" for i in range(tag_count)]
         pack_count = rng.randint(3 if s.get("readd") or s.get("replaceLater") else 1, 4)
@@ -298,7 +324,7 @@ def tag_load(rng: random.Random, count: int) -> list[dict]:
             if kind == "tag":
                 # Only lower indices: no cycles, and every tag is defined in at least one pack.
                 return f"#{namespace}:{tags[rng.randrange(index)]}"
-            target = rng.choice(tags[:index] + ["missing_" + rand_word(rng)])
+            target = rng.choice(tags[:index] + [missing_prefix + rand_word(rng)])
             return {"id": f"#{namespace}:{target}", "required": False}
 
         def tag_file(index: int) -> dict:
@@ -340,7 +366,8 @@ def tag_load(rng: random.Random, count: int) -> list[dict]:
             file_of(pack_count - 1, tags[0]).setdefault("remove", []).append(rng.choice(missing))
         if s.get("optionalMissing"):
             file_of(0, tags[0])["values"].append({"id": rng.choice(missing), "required": False})
-        cases.append({"namespace": namespace, "packs": packs, "missingPrefix": "missing_"})
+        cases.append({"namespace": namespace, "directory": "tags/" + rand_word(rng, 4, 10), "packs": packs,
+                      "missingPrefix": missing_prefix})
     return cases
 
 
@@ -364,7 +391,7 @@ def _modifier(rng: random.Random) -> dict:
     }
 
 
-def attr_modifiers(rng: random.Random, count: int) -> list[dict]:
+def attr_modifiers(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [
         {"item": TEST_ATTR_TOOL, "boost": True, "eventOps": ["add"], "nbt": False},
         {"item": TEST_ATTR_TOOL, "boost": False, "eventOps": [], "nbt": False},
@@ -392,7 +419,7 @@ def attr_modifiers(rng: random.Random, count: int) -> list[dict]:
                 nbt.append(zero)
             if s.get("bogus") or rng.random() < 0.1:
                 bogus = _modifier(rng)
-                bogus.update(attribute="rcq:" + rand_word(rng), slot=None)
+                bogus.update(attribute=rand_word(rng) + ":" + rand_word(rng), slot=None)
                 nbt.append(bogus)
         kinds = s.get("eventOps")
         if kinds is None:
@@ -411,6 +438,7 @@ def attr_modifiers(rng: random.Random, count: int) -> list[dict]:
         cases.append({
             "item": item,
             "boost": s["boost"] if "boost" in s else rng.random() < 0.5,
+            "markerKey": rand_word(rng),
             "marker": rand_word(rng),
             "nbtModifiers": nbt,
             # null slot: the listener edits every slot query of this stack (required situations do that).
@@ -426,7 +454,7 @@ _LOOT_ITEMS = ("minecraft:coal", "minecraft:diamond", "minecraft:stick", "minecr
                "minecraft:iron_ingot", "minecraft:apple", "minecraft:bone", "minecraft:string")
 
 
-def loot_pools(rng: random.Random, count: int) -> list[dict]:
+def loot_pools(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [{"dupName": True}, {"sameInstance": True}, {"removeMissing": True}, {"removeExisting": True},
               {"freeze": "add"}, {"freeze": "remove"}, {"unnamedThenAdd": True}, {"getMissing": True}]
     cases = []
@@ -476,3 +504,5 @@ GENERATORS = {
     "attr_modifiers": attr_modifiers,
     "loot_pools": loot_pools,
 }
+# Generators whose cases act at block positions, inside their scenario's arena.
+POSITIONAL = frozenset({"destroy_block", "furnace_tick"})

@@ -126,8 +126,8 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
             if forge["reachedHarness"]:
                 results += [g.evaluate(ctx) for g in judging if getattr(g, "NEEDS_FORGE", True)]
             else:
-                results.append(gate_result("forge", INVALID, "real Forge never reached the harness",
-                                           evidence=[forge["log"]]))
+                reason = forge["harnessError"] or "real Forge never reached the harness"
+                results.append(gate_result("forge", INVALID, reason, evidence=[forge["log"]]))
 
     expected = [g.NAME for g in gates]
     result = overall(results, expected)

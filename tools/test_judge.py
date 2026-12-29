@@ -60,9 +60,23 @@ class CaseGeneratorTest(unittest.TestCase):
                                 and c["breakEvent"]["action"] == "setExp" and c["harvestCheck"] is None
                                 for c in found))
 
+    def test_positions_stay_in_a_per_judging_arena(self):
+        first = common.build_cases(self.questions, 1)["scenarios"]
+        second = common.build_cases(self.questions, 2)["scenarios"]
+        positional = [(a, b) for a, b in zip(first, second) if a["generator"] in cases.POSITIONAL]
+        self.assertEqual(2, len(positional))
+        for a, b in positional:
+            self.assertNotEqual(a["arena"], b["arena"])
+            for case in a["cases"]:
+                if "pos" in case:
+                    x, y, z = case["pos"]
+                    self.assertLessEqual(abs(x - a["arena"]["x"]), cases.ARENA_RADIUS)
+                    self.assertLessEqual(abs(z - a["arena"]["z"]), cases.ARENA_RADIUS)
+                    self.assertTrue(-64 <= y < 319)
+
     def test_tag_cases_only_require_tags_of_lower_index(self):
         for seed in range(20):
-            for case in cases.tag_load(random.Random(seed), 24):
+            for case in cases.tag_load(random.Random(seed), 24, cases.rand_arena(random.Random(seed))):
                 defined = {tag for pack in case["packs"] for tag in pack["files"]}
                 for pack in case["packs"]:
                     for tag, body in pack["files"].items():
@@ -73,7 +87,7 @@ class CaseGeneratorTest(unittest.TestCase):
                                 self.assertIn(target, defined)
                                 self.assertLess(int(target.rsplit("_", 1)[1]), index)
                             elif isinstance(value, str):
-                                self.assertNotIn(":missing_", value)
+                                self.assertNotIn(":" + case["missingPrefix"], value)
 
     def test_unknown_question_is_refused(self):
         with self.assertRaises(ValueError):

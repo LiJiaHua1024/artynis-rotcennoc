@@ -5,9 +5,10 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.judge.RandomCases;
-import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.storage.ServerLevelData;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -16,6 +17,10 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 
 /**
  * Executes the cases of one judging run (tools/judge.py).
@@ -29,6 +34,8 @@ final class JudgeMode {
     private static final String CASE_FILE = "artynis-cases.json";
 
     private final JsonObject config;
+    /** Chunks the cases use. Entity queries only see them once they are entity ticking. */
+    private final List<ChunkPos> arenaChunks = new ArrayList<>();
     private int ticks;
 
     private JudgeMode(JsonObject config) {
@@ -71,40 +78,61 @@ final class JudgeMode {
     private void forceLoadArenas(ServerLevel level) {
         for (JsonElement element : config.getAsJsonArray("scenarios")) {
             JsonObject arena = element.getAsJsonObject().getAsJsonObject("arena");
+            if (arena == null) {
+                continue;
+            }
             int x = arena.get("x").getAsInt();
             int z = arena.get("z").getAsInt();
-            int reach = arena.get("radius").getAsInt() + 16;
-            for (int cx = (x - reach) >> 4; cx <= (x + reach) >> 4; cx++) {
-                for (int cz = (z - reach) >> 4; cz <= (z + reach) >> 4; cz++) {
+            int radius = arena.get("radius").getAsInt();
+            int minX = (x - radius) >> 4;
+            int maxX = (x + radius) >> 4;
+            int minZ = (z - radius) >> 4;
+            int maxZ = (z + radius) >> 4;
+            for (int cx = minX; cx <= maxX; cx++) {
+                for (int cz = minZ; cz <= maxZ; cz++) {
                     level.setChunkForced(cx, cz, true);
+                    arenaChunks.add(new ChunkPos(cx, cz));
+                }
+            }
+            // Entity ticking needs the neighbours two chunks out to be generated: load them now.
+            for (int cx = minX - 2; cx <= maxX + 2; cx++) {
+                for (int cz = minZ - 2; cz <= maxZ + 2; cz++) {
                     level.getChunk(cx, cz);
                 }
             }
         }
-        // Promote the arena chunks to ENTITY_TICKING now, so dropped items are visible to queries.
-        level.getChunkSource().tick(() -> true, false);
-        for (int i = 0; i < 2000; i++) {
+        // Pump chunk tasks until every arena chunk is promoted; worker threads may still be busy.
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
+        while (!entityTicking(level) && System.nanoTime() < deadline) {
+            level.getChunkSource().tick(() -> true, false);
             if (!(level.getChunkSource().pollTask() | level.getServer().pollTask())) {
-                break;
+                LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1));
             }
         }
     }
 
+    private boolean entityTicking(ServerLevel level) {
+        return arenaChunks.stream().allMatch(chunk -> level.isPositionEntityTicking(chunk.getWorldPosition()));
+    }
+
     private void runAll(MinecraftServer server, ServerLevel level) throws IOException {
-        for (JsonElement element : config.getAsJsonArray("scenarios")) {
-            JsonObject arena = element.getAsJsonObject().getAsJsonObject("arena");
-            BlockPos center = new BlockPos(arena.get("x").getAsInt(), 100, arena.get("z").getAsInt());
-            if (!level.isPositionEntityTicking(center)) {
-                throw new IllegalStateException("Judge arena is not entity ticking at " + center);
-            }
-        }
         Path out = server.getServerDirectory().toPath().resolve(config.get("outDir").getAsString());
         Files.createDirectories(out);
+        if (!entityTicking(level)) {
+            // The harness could not prepare the world: nothing can be concluded from this run.
+            String error = "arena chunks did not become entity ticking within 60s";
+            LOGGER.error(error);
+            Files.writeString(out.resolve("harness-error.txt"), error, StandardCharsets.UTF_8);
+            return;
+        }
         JsonObject perScenarioMs = new JsonObject();
         long startEpochMs = System.currentTimeMillis();
         for (JsonElement element : config.getAsJsonArray("scenarios")) {
             JsonObject scenario = element.getAsJsonObject();
             String name = scenario.get("name").getAsString();
+            // Random clock values, so a submission cannot recognise the judge by a freshly started world.
+            level.setDayTime(scenario.get("dayTime").getAsLong());
+            ((ServerLevelData) level.getLevelData()).setGameTime(scenario.get("gameTime").getAsLong());
             long begin = System.nanoTime();
             try (ScenarioContext ctx = ScenarioContext.openTrace(
                     server, out.resolve(name + ".jsonl"), name, 0L, "judge")) {
