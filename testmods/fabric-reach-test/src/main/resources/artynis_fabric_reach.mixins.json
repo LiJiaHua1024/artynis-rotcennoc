@@ -16,6 +16,7 @@
     "client.GameRendererReachMixin",
     "client.BlockColorsProbeMixin",
     "client.ItemColorsProbeMixin",
-    "client.SoundEngineProbeMixin"
+    "client.SoundEngineProbeMixin",
+    "client.ParticleEngineProbeMixin"
   ]
 }

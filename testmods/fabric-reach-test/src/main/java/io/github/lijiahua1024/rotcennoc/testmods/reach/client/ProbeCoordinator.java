@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class ProbeCoordinator {
     private static final Set<String> WORLD_PROBE_GROUPS = Set.of("rclient");
-    private static final Set<String> KNOWN_CLIENT_GROUPS = Set.of("rclient", "ccolors", "csound");
+    private static final Set<String> KNOWN_CLIENT_GROUPS = Set.of("rclient", "ccolors", "csound", "cparticles");
     private static final Set<String> finished = ConcurrentHashMap.newKeySet();
 
     private ProbeCoordinator() {
