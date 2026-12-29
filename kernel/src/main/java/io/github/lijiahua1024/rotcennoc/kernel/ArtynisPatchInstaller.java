@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.kernel;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
+import io.github.lijiahua1024.rotcennoc.kernel.compat.CompatManager;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerParser;
@@ -63,6 +64,7 @@ public final class ArtynisPatchInstaller {
     private static SrgToIntermediaryMapper installedMapper;
     private static Map<String, byte[]> installedPatchedClasses;
     private static MixinAutoAdapter installedAutoAdapter;
+    private static CompatManager installedCompatManager;
     private static Path installedRemappedForgeUniversal;
     private static Path installedRemappedAddedMc;
     private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
@@ -272,8 +274,22 @@ public final class ArtynisPatchInstaller {
                     manifest, mapper, byteSource, mixinExtrasAvail
             );
             VanillaFallbackManager.installActive(autoAdapter.fallbackManager());
+
+            // 5.4. D30: Discover and activate per-mod compatibility packs (compat/ dirs and
+            //      standalone jars via the same loading path) before generic MixinAutoAdapter runs.
+            CompatManager compatManager = CompatManager.initializeAndApplyPreAutoAdapt(
+                    earlyEnv.gameDir(), launcher, discovery, mapper,
+                    vanillaBytesByInter, merged, autoAdapter.fallbackManager(),
+                    byteSource, transformedInternal
+            );
+
+            // 5.5. D24: Run generic Mixin auto-adaptation (Rules R1-R6) & Layer A proactive vanilla
+            //      fallback across all registered Fabric Mixin configs BEFORE Mixin prepares ClassInfo.
             autoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
             transformedInternal.addAll(autoAdapter.modifiedMixinInternals());
+
+            // 5.6. D30 Phase 2: Commit stashed retarget_injection rules and run code transformers.
+            compatManager.applyPostAutoAdapt(transformedInternal);
 
             patchedField.set(transformer, merged);
 
@@ -388,10 +404,19 @@ public final class ArtynisPatchInstaller {
                 pendingExternalMixinConnectors = Collections.unmodifiableList(mixinConnectors);
             }
 
+            // 7.5. D30 Phase 3: Retry deferred compat rules/transformers targeting newly loaded
+            //      external Forge mod classes and write optional compat diagnostics report.
+            Set<String> postForgeCompatModified = compatManager.applyPostForgeRemap();
+            if (!postForgeCompatModified.isEmpty()) {
+                evictStaleClassInfo(postForgeCompatModified);
+            }
+            compatManager.writeReportIfConfigured();
+
             installedEngine = engine;
             installedMapper = mapper;
             installedPatchedClasses = merged;
             installedAutoAdapter = autoAdapter;
+            installedCompatManager = compatManager;
             installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
             installed = true;
@@ -418,6 +443,17 @@ public final class ArtynisPatchInstaller {
         if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
             evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
+    }
+
+    /**
+     * Phase 4 of the D30 compatibility layer: registers conditional Mixin configs declared by
+     * active compat packs and invokes {@code CompatAdapter#onPreLaunch} after late Fabric Mixin
+     * auto-adaptation and before external Forge mod Mixin configs are added.
+     */
+    public static synchronized void registerCompatMixinsAndPreLaunch() {
+        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
+        installedCompatManager.registerMixinsAndPreLaunch();
+        installedCompatManager.writeReportIfConfigured();
     }
 
     /**

@@ -120,11 +120,11 @@ jobs:
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
-      - name: Build kernel/patches and run Task 18 repros + reverts
+      - name: Build kernel/patches and run Task 18 Criteria 1 & 2 repros + reverts
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/verify_task18_repros.py --items reactive,resource --verify-reverts --out .cache/analysis/task18/task18_repros.json
+          uv run --project tools python tools/verify_task18_repros.py --items compat,reactive,resource --verify-reverts --out .cache/analysis/task18/task18_repros.json
       - name: Upload Task 18 repro report and logs
         if: always()
         uses: actions/upload-artifact@v4

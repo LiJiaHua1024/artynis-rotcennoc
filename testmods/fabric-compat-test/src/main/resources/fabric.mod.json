@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_compat_test",
+  "version": "${version}",
+  "name": "Artynis Task 18 Compat Interface Test Mod",
+  "description": "Pure Fabric test mod (D15, D30) exercising all four declarative compat rules and code SPI.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.fabriccompat.FabricCompatTestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_compat_test.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

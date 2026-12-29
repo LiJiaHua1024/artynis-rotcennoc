@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.fabriccompat.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "CompatRetargetFarmMixin",
+    "CompatSkipIsBlockingMixin",
+    "CompatKeepVanillaLadderMixin",
+    "CompatRenameCollisionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

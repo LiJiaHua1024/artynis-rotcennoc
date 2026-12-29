@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "id": "artynis_compat_test",
+  "version": "0.1.0",
+  "description": "Reference D30 compatibility adapter for artynis_fabric_compat_test exercising all four declarative rules and the code SPI.",
+  "environment": "*",
+  "targets": [
+    {
+      "mod_id": "artynis_fabric_compat_test",
+      "loader": "fabric",
+      "version_range": ">=0.1.0 <0.2.0"
+    }
+  ],
+  "rules": [
+    {
+      "type": "retarget_injection",
+      "mixin": "io/github/lijiahua1024/rotcennoc/testmods/fabriccompat/mixin/CompatRetargetFarmMixin",
+      "handler": "artynisCompatTest$onFarmlandFallOn",
+      "annotation": "@Inject",
+      "at": {
+        "value": "INVOKE",
+        "target": "Lnet/minecraftforge/common/ForgeHooks;onFarmlandTrample(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;FLnet/minecraft/class_1297;)Z",
+        "ordinal": 0
+      },
+      "require": 1
+    },
+    {
+      "type": "skip_injection",
+      "mixin": "io/github/lijiahua1024/rotcennoc/testmods/fabriccompat/mixin/CompatSkipIsBlockingMixin",
+      "handler": "artynisCompatTest$bowCountsAsBlocking",
+      "annotation": "@Redirect",
+      "reason": "Forge replaces Item#getUseAnimation with ItemStack#canPerformAction(ToolActions.SHIELD_BLOCK); restored via TestCompatAdapter"
+    },
+    {
+      "type": "keep_vanilla",
+      "target_class": "net/minecraft/world/entity/LivingEntity",
+      "method": "m_6147_()Z",
+      "reason": "Forge LivingEntity#onClimbable calls ForgeHooks.isLivingOnLadder bypassing trapdoorUsableAsLadder"
+    },
+    {
+      "type": "rename",
+      "scope": [
+        "io/github/lijiahua1024/rotcennoc/testmods/fabriccompat/mixin/CompatRenameCollisionMixin"
+      ],
+      "kind": "method",
+      "owner": "io/github/lijiahua1024/rotcennoc/testmods/fabriccompat/mixin/CompatRenameCollisionMixin",
+      "from": "canUpdate",
+      "desc": "()Z",
+      "to": "artynisCompat$canUpdate"
+    }
+  ],
+  "mixins": [
+    "artynis_compat_test.mixins.json"
+  ],
+  "entrypoints": [
+    "io.github.lijiahua1024.rotcennoc.compat.test.TestCompatAdapter"
+  ]
+}
