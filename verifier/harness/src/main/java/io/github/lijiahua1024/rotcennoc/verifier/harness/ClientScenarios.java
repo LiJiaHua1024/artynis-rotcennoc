@@ -98,6 +98,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.tags.TagKey;
@@ -3371,19 +3372,25 @@ public final class ClientScenarios {
 
         private void runCases(Minecraft mc, ClientScenarioContext ctx) throws Exception {
             Vec3 origPos = mc.player.position();
+            double origXo = mc.player.xo;
+            double origYo = mc.player.yo;
+            double origZo = mc.player.zo;
             float origYRot = mc.player.getYRot();
             float origXRot = mc.player.getXRot();
+            float origYRotO = mc.player.yRotO;
+            float origXRotO = mc.player.xRotO;
+            float origYHeadRot = mc.player.yHeadRot;
+            float origYHeadRotO = mc.player.yHeadRotO;
             HitResult origHit = mc.hitResult;
             GraphicsStatus origGraphics = mc.options.graphicsMode().get();
             BlockState origBreakState = mc.level.getBlockState(BREAK_POS);
             AbstractTexture blocksTex = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
-            boolean origMipmap = mc.options.mipmapLevels().get() > 0;
+            Map<ResourceLocation, AbstractTexture> textureByPath = findTextureByPathMap(mc.getTextureManager(), blocksTex);
 
             final List<String> fogModes = new ArrayList<>();
             final List<String> stages = new ArrayList<>();
             final boolean[] captureBlurMipmap = {false};
-            final int[] magAtMipped = {-1};
-            final int[] magAtCutout = {-1};
+            final List<String> blurMipmapTrace = new ArrayList<>();
             final boolean[] localPlayerRendered = {false};
             final boolean[] cancelBlockHighlight = {false};
             final List<String> blockHighlights = new ArrayList<>();
@@ -3391,21 +3398,62 @@ public final class ClientScenarios {
             final List<BlockEntity> chunkBeToInject = new ArrayList<>();
             final AtomicReference<List<BlockEntity>> injectedChunkBeHost = new AtomicReference<>();
 
+            AbstractTexture spyBlocksTex = new AbstractTexture() {
+                @Override
+                public void load(ResourceManager manager) throws IOException {
+                    blocksTex.load(manager);
+                }
+
+                @Override
+                public int getId() {
+                    return blocksTex.getId();
+                }
+
+                @Override
+                public void bind() {
+                    blocksTex.bind();
+                }
+
+                @Override
+                public void setFilter(boolean blur, boolean mipmap) {
+                    blocksTex.setFilter(blur, mipmap);
+                }
+
+                @Override
+                public void setBlurMipmap(boolean blur, boolean mipmap) {
+                    if (captureBlurMipmap[0]) {
+                        blurMipmapTrace.add("set(" + blur + "," + mipmap + ")");
+                    }
+                    blocksTex.setBlurMipmap(blur, mipmap);
+                }
+
+                @Override
+                public void restoreLastBlurMipmap() {
+                    if (captureBlurMipmap[0]) {
+                        blurMipmapTrace.add("restore");
+                    }
+                    blocksTex.restoreLastBlurMipmap();
+                }
+
+                @Override
+                public void releaseId() {
+                    blocksTex.releaseId();
+                }
+
+                @Override
+                public void close() {
+                }
+            };
+
             Consumer<ViewportEvent.RenderFog> onFog = ev -> fogModes.add(ev.getMode().name());
             Consumer<RenderLevelStageEvent> onStage = ev -> {
                 RenderLevelStageEvent.Stage stage = ev.getStage();
                 stages.add(stage.toString());
-                if (captureBlurMipmap[0]) {
-                    if (stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
-                        blocksTex.setFilter(true, false);
-                    } else if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_MIPPED_BLOCKS_BLOCKS) {
-                        blocksTex.bind();
-                        magAtMipped[0] = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER);
-                    } else if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) {
-                        blocksTex.bind();
-                        magAtCutout[0] = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER);
-                        blocksTex.setFilter(false, origMipmap);
-                    }
+                if (captureBlurMipmap[0]
+                        && (stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS
+                        || stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_MIPPED_BLOCKS_BLOCKS
+                        || stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS)) {
+                    blurMipmapTrace.add("stage:" + stage);
                 }
                 if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS && !chunkBeToInject.isEmpty()) {
                     try {
@@ -3463,23 +3511,23 @@ public final class ClientScenarios {
                 mc.level.getChunkAt(BREAK_POS).setBlockEntity(breakBe);
                 breakBe.requestModelDataUpdate();
 
-                // Position player looking -Z straight at BREAK_POS (10, -59, 8)
+                // Position player looking -Z straight at BREAK_POS (10, -59, 8) with matching old pos/rot for camera lerp
                 mc.player.setPos(10.5, -60.0, 10.5);
                 mc.player.setDeltaMovement(Vec3.ZERO);
                 mc.player.setYRot(180.0f);
                 mc.player.setXRot(0.0f);
-                mc.player.yRotO = 180.0f;
-                mc.player.xRotO = 0.0f;
+                mc.player.setYHeadRot(180.0f);
+                mc.player.yHeadRotO = 180.0f;
+                mc.player.setOldPosAndRot();
 
-                // ---- Pass 1 (Fancy): CP84, CP85, CP86, CP87, CP89, CP90, CP95, CP96, CP97, CP99a, CP100a, CP101a ----
+                // ---- Pass 1 (Fancy): CP84, CP85, CP86, CP87, CP89, CP90, CP95, CP96, CP97, CP99, CP101, CP103 ----
                 fogModes.clear();
                 stages.clear();
+                blurMipmapTrace.clear();
                 blockHighlights.clear();
                 entityHighlights.clear();
                 captureBlurMipmap[0] = true;
                 cancelBlockHighlight[0] = false;
-                magAtMipped[0] = -1;
-                magAtCutout[0] = -1;
 
                 ArmorStand outlineEntity = new ArmorStand(mc.level, 10.5, -60.0, 8.0) {
                     @Override
@@ -3488,6 +3536,7 @@ public final class ClientScenarios {
                     }
                 };
                 outlineEntity.setNoGravity(true);
+                outlineEntity.setOldPosAndRot();
                 outlineEntity.setId(OUTLINE_ENTITY_ID);
                 mc.level.putNonPlayerEntity(OUTLINE_ENTITY_ID, outlineEntity);
 
@@ -3504,7 +3553,13 @@ public final class ClientScenarios {
 
                 mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
                 zeroPostChainFloats(entityEffect);
-                invokeRenderLevel(mc, mc.player, 0.375f, true);
+                textureByPath.put(TextureAtlas.LOCATION_BLOCKS, spyBlocksTex);
+                try {
+                    invokeRenderLevel(mc, mc.player, 0.375f, true);
+                } finally {
+                    textureByPath.put(TextureAtlas.LOCATION_BLOCKS, blocksTex);
+                    captureBlurMipmap[0] = false;
+                }
 
                 boolean entityOutlineProcessed = isPostChainProcessed(entityEffect, 0.375f);
                 farParticleFancy.remove();
@@ -3513,14 +3568,11 @@ public final class ClientScenarios {
                 activeModelDataThread = null;
                 mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, -1);
                 mc.level.removeEntity(OUTLINE_ENTITY_ID, Entity.RemovalReason.DISCARDED);
-                captureBlurMipmap[0] = false;
-                blocksTex.setFilter(false, origMipmap);
 
                 JsonObject p1 = new JsonObject();
                 p1.add("fogModes", toJsonArray(fogModes));
                 p1.add("stages", toJsonArray(stages));
-                p1.addProperty("magAtMippedIsNearest", magAtMipped[0] == GL11.GL_NEAREST);
-                p1.addProperty("magAtCutoutIsLinear", magAtCutout[0] == GL11.GL_LINEAR);
+                p1.add("blurMipmapTrace", toJsonArray(blurMipmapTrace));
                 p1.addProperty("entityOutlineProcessed", entityOutlineProcessed);
                 p1.addProperty("breakQuadsSawBeData", breakQuads.stream().anyMatch(s -> s.contains("be=break_be_data")));
                 p1.add("blockHighlights", toJsonArray(blockHighlights));
@@ -3540,8 +3592,9 @@ public final class ClientScenarios {
                 camStand.setNoGravity(true);
                 camStand.setYRot(180.0f);
                 camStand.setXRot(0.0f);
-                camStand.yRotO = 180.0f;
-                camStand.xRotO = 0.0f;
+                camStand.setYHeadRot(180.0f);
+                camStand.yHeadRotO = 180.0f;
+                camStand.setOldPosAndRot();
                 camStand.setId(CAM_STAND_ID);
                 mc.level.putNonPlayerEntity(CAM_STAND_ID, camStand);
 
@@ -3550,7 +3603,7 @@ public final class ClientScenarios {
                 BeaconBlockEntity culledChunkBe = makeProbeBeacon(
                         mc.level, BREAK_POS, new AABB(500, 200, 500, 501, 201, 501), false, culledChunkBeRendered);
                 BeaconBlockEntity outlineChunkBe = makeProbeBeacon(
-                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 12), true, visibleChunkBeRendered);
+                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 9), true, visibleChunkBeRendered);
                 chunkBeToInject.add(culledChunkBe);
                 chunkBeToInject.add(outlineChunkBe);
 
@@ -3587,7 +3640,7 @@ public final class ClientScenarios {
                 BeaconBlockEntity culledGlobalBe = makeProbeBeacon(
                         mc.level, BREAK_POS, new AABB(500, 200, 500, 501, 201, 501), false, culledGlobalBeRendered);
                 BeaconBlockEntity outlineGlobalBe = makeProbeBeacon(
-                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 12), true, visibleGlobalBeRendered);
+                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 9), true, visibleGlobalBeRendered);
                 List<BlockEntity> addedGlobals = List.of(culledGlobalBe, outlineGlobalBe);
                 mc.levelRenderer.updateGlobalBlockEntities(List.of(), addedGlobals);
                 mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
@@ -3606,7 +3659,7 @@ public final class ClientScenarios {
                 p3.add("blockHighlights", toJsonArray(blockHighlights));
                 ctx.recordRenderHook("LevelRenderer.renderLevel.pass3GlobalBe", p3);
 
-                // ---- Pass 4 (Fabulous graphics): CP99b, CP100b, CP101b ----
+                // ---- Pass 4 (Fabulous graphics): CP100, CP102, CP104 ----
                 stages.clear();
                 cancelBlockHighlight[0] = false;
                 mc.options.graphicsMode().set(GraphicsStatus.FABULOUS);
@@ -3633,6 +3686,7 @@ public final class ClientScenarios {
             } finally {
                 activeModelDataQuadsObserver = null;
                 activeModelDataThread = null;
+                textureByPath.put(TextureAtlas.LOCATION_BLOCKS, blocksTex);
                 MinecraftForge.EVENT_BUS.unregister(onFog);
                 MinecraftForge.EVENT_BUS.unregister(onStage);
                 MinecraftForge.EVENT_BUS.unregister(onRenderPlayer);
@@ -3642,17 +3696,36 @@ public final class ClientScenarios {
                 mc.level.removeEntity(OUTLINE_ENTITY_ID, Entity.RemovalReason.DISCARDED);
                 mc.level.removeEntity(CAM_STAND_ID, Entity.RemovalReason.DISCARDED);
                 mc.particleEngine.setLevel(mc.level);
-                blocksTex.setFilter(false, origMipmap);
                 mc.options.graphicsMode().set(origGraphics);
                 mc.levelRenderer.graphicsChanged();
                 mc.level.setBlock(BREAK_POS, origBreakState, 3);
                 mc.hitResult = origHit;
                 mc.player.setPos(origPos.x, origPos.y, origPos.z);
+                mc.player.xo = origXo;
+                mc.player.yo = origYo;
+                mc.player.zo = origZo;
                 mc.player.setYRot(origYRot);
                 mc.player.setXRot(origXRot);
-                mc.player.yRotO = origYRot;
-                mc.player.xRotO = origXRot;
+                mc.player.yRotO = origYRotO;
+                mc.player.xRotO = origXRotO;
+                mc.player.setYHeadRot(origYHeadRot);
+                mc.player.yHeadRotO = origYHeadRotO;
             }
+        }
+
+        @SuppressWarnings("unchecked")
+        private static Map<ResourceLocation, AbstractTexture> findTextureByPathMap(
+                TextureManager tm, AbstractTexture expectedBlocks) throws Exception {
+            for (Field f : TextureManager.class.getDeclaredFields()) {
+                if (Map.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    Map<?, ?> m = (Map<?, ?>) f.get(tm);
+                    if (m != null && m.get(TextureAtlas.LOCATION_BLOCKS) == expectedBlocks) {
+                        return (Map<ResourceLocation, AbstractTexture>) m;
+                    }
+                }
+            }
+            throw new IllegalStateException("Could not locate TextureManager byPath map");
         }
 
         private static void invokeRenderLevel(Minecraft mc, Entity camEntity, float partialTick, boolean renderOutline) {
