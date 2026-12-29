@@ -76,6 +76,7 @@ jobs:
             .cache/analysis/t13_conflicts_*.json
             .cache/analysis/t13_reach_fabric_*.json
             .cache/logs/task13-conflicts/*.log
+            .cache/logs/task07/t13_conflicts_*.log
           if-no-files-found: warn
           retention-days: 7
 
@@ -137,6 +138,7 @@ jobs:
             .cache/analysis/t13_conflicts_*.json
             .cache/analysis/t13_reach_fabric_*.json
             .cache/logs/task13-conflicts/*.log
+            .cache/logs/task07/t13_conflicts_*.log
             verifier/.cache/runs-client/**/*.log
           if-no-files-found: warn
           retention-days: 7

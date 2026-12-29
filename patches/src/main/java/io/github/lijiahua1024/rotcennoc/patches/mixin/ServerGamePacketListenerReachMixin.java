@@ -60,6 +60,7 @@ public abstract class ServerGamePacketListenerReachMixin {
             )
     )
     private double artynis$entityReachSquared(double original) {
+        System.err.println("[T13DBG] entityReachSquared injection hit original=" + original + " kernel=" + KernelConfig.isEnabled());
         if (!KernelConfig.isEnabled()) {
             return original;
         }
@@ -80,6 +81,7 @@ public abstract class ServerGamePacketListenerReachMixin {
             @Local(index = 3) Entity entity
     ) {
         double original = operation.call(boundingBox, eyePos);
+        System.err.println("[T13DBG] pickRadius wrap hit original=" + original + " entity=" + entity + " kernel=" + KernelConfig.isEnabled());
         if (!KernelConfig.isEnabled()) {
             return original;
         }
