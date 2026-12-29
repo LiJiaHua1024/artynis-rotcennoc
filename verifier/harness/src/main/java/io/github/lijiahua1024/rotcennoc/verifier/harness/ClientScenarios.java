@@ -74,6 +74,7 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.Material;
 import net.minecraft.client.resources.model.ModelBaker;
 import net.minecraft.client.resources.model.ModelBakery;
+import net.minecraft.client.resources.model.ModelManager;
 import net.minecraft.client.resources.model.ModelState;
 import net.minecraft.client.resources.sounds.AbstractSoundInstance;
 import net.minecraft.client.resources.sounds.Sound;
@@ -3384,8 +3385,9 @@ public final class ClientScenarios {
             HitResult origHit = mc.hitResult;
             GraphicsStatus origGraphics = mc.options.graphicsMode().get();
             BlockState origBreakState = mc.level.getBlockState(BREAK_POS);
-            AbstractTexture blocksTex = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
-            Map<ResourceLocation, AbstractTexture> textureByPath = findTextureByPathMap(mc.getTextureManager(), blocksTex);
+            TextureAtlas blocksAtlas = mc.getModelManager().getAtlas(TextureAtlas.LOCATION_BLOCKS);
+            Map<ResourceLocation, Object> modelAtlasMap = findModelManagerAtlasMap(mc.getModelManager(), blocksAtlas);
+            Object origAtlasEntry = modelAtlasMap.get(TextureAtlas.LOCATION_BLOCKS);
 
             final List<String> fogModes = new ArrayList<>();
             final List<String> stages = new ArrayList<>();
@@ -3398,25 +3400,24 @@ public final class ClientScenarios {
             final List<BlockEntity> chunkBeToInject = new ArrayList<>();
             final AtomicReference<List<BlockEntity>> injectedChunkBeHost = new AtomicReference<>();
 
-            AbstractTexture spyBlocksTex = new AbstractTexture() {
+            TextureAtlas spyBlocksAtlas = new TextureAtlas(TextureAtlas.LOCATION_BLOCKS) {
                 @Override
-                public void load(ResourceManager manager) throws IOException {
-                    blocksTex.load(manager);
+                public void load(ResourceManager manager) {
                 }
 
                 @Override
                 public int getId() {
-                    return blocksTex.getId();
+                    return blocksAtlas.getId();
                 }
 
                 @Override
                 public void bind() {
-                    blocksTex.bind();
+                    blocksAtlas.bind();
                 }
 
                 @Override
                 public void setFilter(boolean blur, boolean mipmap) {
-                    blocksTex.setFilter(blur, mipmap);
+                    blocksAtlas.setFilter(blur, mipmap);
                 }
 
                 @Override
@@ -3424,7 +3425,7 @@ public final class ClientScenarios {
                     if (captureBlurMipmap[0]) {
                         blurMipmapTrace.add("set(" + blur + "," + mipmap + ")");
                     }
-                    blocksTex.setBlurMipmap(blur, mipmap);
+                    blocksAtlas.setBlurMipmap(blur, mipmap);
                 }
 
                 @Override
@@ -3432,18 +3433,24 @@ public final class ClientScenarios {
                     if (captureBlurMipmap[0]) {
                         blurMipmapTrace.add("restore");
                     }
-                    blocksTex.restoreLastBlurMipmap();
+                    blocksAtlas.restoreLastBlurMipmap();
+                }
+
+                @Override
+                public TextureAtlasSprite getSprite(ResourceLocation location) {
+                    return blocksAtlas.getSprite(location);
                 }
 
                 @Override
                 public void releaseId() {
-                    blocksTex.releaseId();
+                    blocksAtlas.releaseId();
                 }
 
                 @Override
                 public void close() {
                 }
             };
+            Object spyAtlasEntry = makeSpyAtlasEntry(origAtlasEntry, spyBlocksAtlas);
 
             Consumer<ViewportEvent.RenderFog> onFog = ev -> fogModes.add(ev.getMode().name());
             Consumer<RenderLevelStageEvent> onStage = ev -> {
@@ -3553,11 +3560,11 @@ public final class ClientScenarios {
 
                 mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
                 zeroPostChainFloats(entityEffect);
-                textureByPath.put(TextureAtlas.LOCATION_BLOCKS, spyBlocksTex);
+                modelAtlasMap.put(TextureAtlas.LOCATION_BLOCKS, spyAtlasEntry);
                 try {
                     invokeRenderLevel(mc, mc.player, 0.375f, true);
                 } finally {
-                    textureByPath.put(TextureAtlas.LOCATION_BLOCKS, blocksTex);
+                    modelAtlasMap.put(TextureAtlas.LOCATION_BLOCKS, origAtlasEntry);
                     captureBlurMipmap[0] = false;
                 }
 
@@ -3686,7 +3693,7 @@ public final class ClientScenarios {
             } finally {
                 activeModelDataQuadsObserver = null;
                 activeModelDataThread = null;
-                textureByPath.put(TextureAtlas.LOCATION_BLOCKS, blocksTex);
+                modelAtlasMap.put(TextureAtlas.LOCATION_BLOCKS, origAtlasEntry);
                 MinecraftForge.EVENT_BUS.unregister(onFog);
                 MinecraftForge.EVENT_BUS.unregister(onStage);
                 MinecraftForge.EVENT_BUS.unregister(onRenderPlayer);
@@ -3714,18 +3721,69 @@ public final class ClientScenarios {
         }
 
         @SuppressWarnings("unchecked")
-        private static Map<ResourceLocation, AbstractTexture> findTextureByPathMap(
-                TextureManager tm, AbstractTexture expectedBlocks) throws Exception {
-            for (Field f : TextureManager.class.getDeclaredFields()) {
-                if (Map.class.isAssignableFrom(f.getType())) {
-                    f.setAccessible(true);
-                    Map<?, ?> m = (Map<?, ?>) f.get(tm);
-                    if (m != null && m.get(TextureAtlas.LOCATION_BLOCKS) == expectedBlocks) {
-                        return (Map<ResourceLocation, AbstractTexture>) m;
+        private static Map<ResourceLocation, Object> findModelManagerAtlasMap(
+                ModelManager modelManager, TextureAtlas expectedBlocksAtlas) throws Exception {
+            for (Field f : ModelManager.class.getDeclaredFields()) {
+                f.setAccessible(true);
+                Object val = f.get(modelManager);
+                if (val == null || f.getType().isPrimitive()) {
+                    continue;
+                }
+                if (val instanceof Map<?, ?> m && containsAtlasEntry(m, expectedBlocksAtlas)) {
+                    return (Map<ResourceLocation, Object>) m;
+                }
+                for (Field inner : val.getClass().getDeclaredFields()) {
+                    if (Map.class.isAssignableFrom(inner.getType())) {
+                        inner.setAccessible(true);
+                        Object innerVal = inner.get(val);
+                        if (innerVal instanceof Map<?, ?> m && containsAtlasEntry(m, expectedBlocksAtlas)) {
+                            return (Map<ResourceLocation, Object>) m;
+                        }
                     }
                 }
             }
-            throw new IllegalStateException("Could not locate TextureManager byPath map");
+            throw new IllegalStateException("Could not locate ModelManager AtlasSet map");
+        }
+
+        private static boolean containsAtlasEntry(Map<?, ?> map, TextureAtlas expectedBlocksAtlas) throws Exception {
+            Object entry = map.get(TextureAtlas.LOCATION_BLOCKS);
+            if (entry == null) {
+                return false;
+            }
+            if (entry == expectedBlocksAtlas) {
+                return true;
+            }
+            for (Field ef : entry.getClass().getDeclaredFields()) {
+                if (TextureAtlas.class.isAssignableFrom(ef.getType())) {
+                    ef.setAccessible(true);
+                    if (ef.get(entry) == expectedBlocksAtlas) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        private static Object makeSpyAtlasEntry(Object origEntry, TextureAtlas spyAtlas) throws Exception {
+            if (origEntry instanceof TextureAtlas) {
+                return spyAtlas;
+            }
+            ResourceLocation origInfoLoc = null;
+            for (Field ef : origEntry.getClass().getDeclaredFields()) {
+                if (ef.getType() == ResourceLocation.class) {
+                    ef.setAccessible(true);
+                    origInfoLoc = (ResourceLocation) ef.get(origEntry);
+                    break;
+                }
+            }
+            for (Constructor<?> ctor : origEntry.getClass().getDeclaredConstructors()) {
+                Class<?>[] pt = ctor.getParameterTypes();
+                if (pt.length == 2 && pt[0] == TextureAtlas.class && pt[1] == ResourceLocation.class) {
+                    ctor.setAccessible(true);
+                    return ctor.newInstance(spyAtlas, origInfoLoc);
+                }
+            }
+            throw new IllegalStateException("Could not construct spy AtlasEntry for " + origEntry.getClass().getName());
         }
 
         private static void invokeRenderLevel(Minecraft mc, Entity camEntity, float partialTick, boolean renderOutline) {
