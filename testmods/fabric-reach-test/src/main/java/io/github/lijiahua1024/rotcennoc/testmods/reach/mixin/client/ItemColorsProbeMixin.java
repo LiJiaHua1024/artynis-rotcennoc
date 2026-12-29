@@ -17,13 +17,16 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * IdMapper field and injects at the createDefault factory RETURN.
  */
 @Mixin(ItemColors.class)
-abstract class ItemColorsProbeMixin {
+public abstract class ItemColorsProbeMixin {
     @Shadow
     @Final
     private IdMapper<ItemColor> itemColors;
 
+    public static ItemColors artynis$lastCreated;
+
     @Inject(method = "createDefault", at = @At("RETURN"))
     private static void artynis$probeRegister(CallbackInfoReturnable<ItemColors> cir) {
+        artynis$lastCreated = cir.getReturnValue();
         ((ItemColorsProbeMixin) (Object) cir.getReturnValue()).artynis$writeProbeColor();
     }
 

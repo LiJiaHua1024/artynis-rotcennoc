@@ -72,10 +72,21 @@ public final class FabricColorsClientTest implements ClientModInitializer {
         int blockTint0 = mc.getBlockColors().getColor(Blocks.BEDROCK.defaultBlockState(), null, null, 0);
         int blockTint2 = mc.getBlockColors().getColor(Blocks.BEDROCK.defaultBlockState(), null, null, 2);
         int blockControl = mc.getBlockColors().getColor(Blocks.STONE.defaultBlockState(), null, null, 0);
+        net.minecraft.client.color.item.ItemColors itemColors =
+                io.github.lijiahua1024.rotcennoc.testmods.reach.mixin.client.ItemColorsProbeMixin.artynis$lastCreated;
+        if (itemColors == null) {
+            JsonObject early = new JsonObject();
+            early.addProperty("error", "ItemColors instance never captured");
+            early.addProperty("ok", false);
+            writeReport(outProp, early);
+            finished = true;
+            ProbeCoordinator.titleProbeFinished(mc, "ccolors");
+            return;
+        }
         ItemStack bedrockStack = new ItemStack(Items.BEDROCK);
-        int itemTint0 = mc.getItemColors().getColor(bedrockStack, 0);
-        int itemTint2 = mc.getItemColors().getColor(bedrockStack, 2);
-        int itemControl = mc.getItemColors().getColor(new ItemStack(Items.STONE), 0);
+        int itemTint0 = itemColors.getColor(bedrockStack, 0);
+        int itemTint2 = itemColors.getColor(bedrockStack, 2);
+        int itemControl = itemColors.getColor(new ItemStack(Items.STONE), 0);
 
         JsonObject group = new JsonObject();
         group.addProperty("blockTint0", blockTint0);
