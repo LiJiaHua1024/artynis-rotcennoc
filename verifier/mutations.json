@@ -1848,5 +1848,53 @@
         "hunkIndex": 9
       }
     ]
+  },
+  {
+    "id": "P97_s32_distance_forced_ticket",
+    "scenario": "s32_distance_forced_ticket",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/DistanceManager",
+    "description": "Revert forcedTickets registration in DistanceManager.m_140784_ (addTicket)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P98_s33_cat_spawner",
+    "scenario": "s33_cat_spawner",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/npc/CatSpawner",
+    "description": "Revert moveTo-before-finalizeSpawn fix in CatSpawner.m_35333_ (spawnCat)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P99_s34_phantom_spawner",
+    "scenario": "s34_phantom_spawner",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/levelgen/PhantomSpawner",
+    "description": "Revert PlayerSpawnPhantomsEvent and finalizeSpawn changes in PhantomSpawner.m_7995_ (tick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
   }
 ]

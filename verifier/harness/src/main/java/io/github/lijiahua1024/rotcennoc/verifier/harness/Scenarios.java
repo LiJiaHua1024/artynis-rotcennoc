@@ -50,8 +50,11 @@ import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.stats.Stats;
 import net.minecraft.server.packs.AbstractPackResources;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
@@ -66,6 +69,8 @@ import net.minecraft.util.Unit;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.Container;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -81,10 +86,13 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.entity.npc.CatSpawner;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.SmallFireball;
@@ -103,6 +111,7 @@ import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
@@ -126,6 +135,7 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.PhantomSpawner;
 import net.minecraft.world.level.storage.loot.Deserializers;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -166,12 +176,14 @@ import net.minecraftforge.event.entity.living.LivingGetProjectileEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
+import net.minecraftforge.event.entity.living.MobSpawnEvent;
 import net.minecraftforge.event.entity.player.ArrowLooseEvent;
 import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
+import net.minecraftforge.event.entity.player.PlayerSpawnPhantomsEvent;
 import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
 import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -182,6 +194,7 @@ import net.minecraftforge.registries.IForgeRegistry;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -249,7 +262,10 @@ public final class Scenarios {
             "s28_mob_effect_added",
             "s29_item_use_finish",
             "s30_player_projectile",
-            "s31_level_explode"
+            "s31_level_explode",
+            "s32_distance_forced_ticket",
+            "s33_cat_spawner",
+            "s34_phantom_spawner"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -348,6 +364,9 @@ public final class Scenarios {
             case "s29_item_use_finish" -> runS29ItemUseFinish(server, level, ctx);
             case "s30_player_projectile" -> runS30PlayerProjectile(server, level, ctx);
             case "s31_level_explode" -> runS31LevelExplode(level, ctx);
+            case "s32_distance_forced_ticket" -> runS32DistanceForcedTicket(level, ctx);
+            case "s33_cat_spawner" -> runS33CatSpawner(level, ctx);
+            case "s34_phantom_spawner" -> runS34PhantomSpawner(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -4226,6 +4245,294 @@ public final class Scenarios {
         level.setBlock(centerBlock, Blocks.AIR.defaultBlockState(), 3);
         clearRegionEntities(level, box);
         return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S32: DistanceManager#m_140784_ (addTicket) forced ticket registration
+    //      (Task 23 distticket group: Forge forcedTickets map / shouldForceTicks)
+    // -------------------------------------------------------------------------
+    private static void runS32DistanceForcedTicket(ServerLevel level, ScenarioContext ctx) {
+        DistanceManager dm = getDistanceManager(level);
+        ChunkPos forcedPos = new ChunkPos(90, 90);
+        ChunkPos plainPos = new ChunkPos(91, 91);
+        ChunkPos removedPos = new ChunkPos(92, 92);
+        JsonObject out = new JsonObject();
+        out.addProperty("initialForced", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
+        out.addProperty("afterAddForced", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
+        out.addProperty("afterAddPlain", dm.shouldForceTicks(plainPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
+        out.addProperty("afterAddRemoved", dm.shouldForceTicks(removedPos.toLong()));
+        dm.removeRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
+        out.addProperty("afterRemoveForced", dm.shouldForceTicks(removedPos.toLong()));
+        dm.removeRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
+        out.addProperty("afterRemoveForced2", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.removeRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
+        ctx.recordReturn("S32.distance.forced_ticket", out);
+    }
+
+    private static DistanceManager getDistanceManager(ServerLevel level) {
+        Object source = level.getChunkSource();
+        try {
+            for (Field f : source.getClass().getDeclaredFields()) {
+                if (f.getType() == DistanceManager.class) {
+                    f.setAccessible(true);
+                    return (DistanceManager) f.get(source);
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to read DistanceManager field", e);
+        }
+        throw new IllegalStateException("DistanceManager field not found in " + source.getClass().getName());
+    }
+
+    // -------------------------------------------------------------------------
+    // S33: CatSpawner#m_35333_ (spawnCat)
+    //      (Task 23 catspawn group: Forge moveTo order + MobSpawnEvent.FinalizeSpawn)
+    // -------------------------------------------------------------------------
+    private static void runS33CatSpawner(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1395.0, 95.0, 1395.0, 1405.0, 110.0, 1405.0);
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        CatSpawner spawner = new CatSpawner();
+        Method spawnCat = findMethodByParams(CatSpawner.class, int.class, BlockPos.class, ServerLevel.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final double[] eventX = new double[1];
+        final double[] eventY = new double[1];
+        final double[] eventZ = new double[1];
+        final String[] eventSpawnType = new String[1];
+        final String[] eventEntity = new String[1];
+        Consumer<MobSpawnEvent.FinalizeSpawn> listener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Cat)) {
+                return;
+            }
+            events[0]++;
+            eventX[0] = event.getX();
+            eventY[0] = event.getY();
+            eventZ[0] = event.getZ();
+            eventSpawnType[0] = event.getSpawnType().name();
+            eventEntity[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            clearEntitiesOfType(level, box, Cat.class);
+
+            // Case 1: observe
+            mode[0] = 0;
+            events[0] = 0;
+            eventX[0] = -1.0;
+            eventY[0] = -1.0;
+            eventZ[0] = -1.0;
+            eventSpawnType[0] = null;
+            eventEntity[0] = null;
+            int ret1 = invokeSpawnCat(spawnCat, spawner, pos, level);
+            ctx.recordReturn("S33.cat.observe", describeCatSpawn(level, box, ret1, events[0], eventX[0], eventY[0],
+                    eventZ[0], eventSpawnType[0], eventEntity[0]));
+            clearEntitiesOfType(level, box, Cat.class);
+
+            // Case 2: FinalizeSpawn event cancelled
+            mode[0] = 1;
+            events[0] = 0;
+            eventX[0] = -1.0;
+            eventY[0] = -1.0;
+            eventZ[0] = -1.0;
+            eventSpawnType[0] = null;
+            eventEntity[0] = null;
+            int ret2 = invokeSpawnCat(spawnCat, spawner, pos, level);
+            ctx.recordReturn("S33.cat.event_cancel", describeCatSpawn(level, box, ret2, events[0], eventX[0], eventY[0],
+                    eventZ[0], eventSpawnType[0], eventEntity[0]));
+            active[0] = false;
+            clearEntitiesOfType(level, box, Cat.class);
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            clearEntitiesOfType(level, box, Cat.class);
+        }
+    }
+
+    private static int invokeSpawnCat(Method spawnCat, CatSpawner spawner, BlockPos pos, ServerLevel level) {
+        try {
+            return (int) spawnCat.invoke(spawner, pos, level);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke CatSpawner#spawnCat", e);
+        }
+    }
+
+    private static JsonObject describeCatSpawn(ServerLevel level, AABB box, int returned, int events,
+                                               double eventX, double eventY, double eventZ,
+                                               String spawnType, String entity) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("events", events);
+        obj.addProperty("eventX", eventX);
+        obj.addProperty("eventY", eventY);
+        obj.addProperty("eventZ", eventZ);
+        obj.addProperty("eventSpawnType", spawnType == null ? "NONE" : spawnType);
+        obj.addProperty("eventEntity", entity == null ? "NONE" : entity);
+        List<Cat> cats = level.getEntitiesOfClass(Cat.class, box);
+        obj.addProperty("cats", cats.size());
+        if (!cats.isEmpty()) {
+            Cat cat = cats.get(0);
+            BlockPos cp = cat.blockPosition();
+            obj.addProperty("catX", cp.getX());
+            obj.addProperty("catY", cp.getY());
+            obj.addProperty("catZ", cp.getZ());
+            obj.addProperty("catAlive", cat.isAlive());
+        } else {
+            obj.addProperty("catX", -1);
+            obj.addProperty("catY", -1);
+            obj.addProperty("catZ", -1);
+            obj.addProperty("catAlive", false);
+        }
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S34: PhantomSpawner#m_7995_ (tick)
+    //      (Task 23 phantom group: Forge PlayerSpawnPhantomsEvent and finalizeSpawn redirect)
+    // -------------------------------------------------------------------------
+    private static void runS34PhantomSpawner(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1380.0, 100.0, 1380.0, 1420.0, 150.0, 1420.0);
+        long savedDayTime = level.getDayTime();
+        Difficulty savedDifficulty = level.getDifficulty();
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000034"), "VerifierPlayer34"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+        player.getStats().setValue(player, Stats.CUSTOM.get(Stats.TIME_SINCE_REST), Integer.MAX_VALUE);
+        PhantomSpawner spawner = new PhantomSpawner();
+        Field nextTickField = findFieldByType(PhantomSpawner.class, int.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] phantomEvents = new int[1];
+        final int[] finalizeEvents = new int[1];
+        final String[] finalizeEntity = new String[1];
+        final String[] finalizeSpawnType = new String[1];
+        Consumer<PlayerSpawnPhantomsEvent> phantomListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            phantomEvents[0]++;
+            if (mode[0] == 0) {
+                event.setResult(Event.Result.ALLOW);
+                event.setPhantomsToSpawn(2);
+            } else {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finalizeListener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Phantom)) {
+                return;
+            }
+            finalizeEvents[0]++;
+            finalizeEntity[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            finalizeSpawnType[0] = event.getSpawnType().name();
+        };
+        MinecraftForge.EVENT_BUS.addListener(phantomListener);
+        MinecraftForge.EVENT_BUS.addListener(finalizeListener);
+        try {
+            server.setDifficulty(Difficulty.HARD, true);
+            level.setDayTime(18000L);
+            level.updateSkyBrightness();
+            level.getChunk(87, 87).setInhabitedTime(3600000L);
+            clearEntitiesOfType(level, box, Phantom.class);
+            level.players().add(player);
+            active[0] = true;
+
+            // Case 1: ALLOW with phantomsToSpawn=2
+            mode[0] = 0;
+            phantomEvents[0] = 0;
+            finalizeEvents[0] = 0;
+            finalizeEntity[0] = null;
+            finalizeSpawnType[0] = null;
+            nextTickField.setInt(spawner, 0);
+            int retAllow = spawner.tick(level, true, true);
+            ctx.recordReturn("S34.phantom.allow", describePhantom(level, box, retAllow, phantomEvents[0],
+                    finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            clearEntitiesOfType(level, box, Phantom.class);
+
+            // Case 2: DENY
+            mode[0] = 1;
+            phantomEvents[0] = 0;
+            finalizeEvents[0] = 0;
+            finalizeEntity[0] = null;
+            finalizeSpawnType[0] = null;
+            nextTickField.setInt(spawner, 0);
+            int retDeny = spawner.tick(level, true, true);
+            ctx.recordReturn("S34.phantom.deny", describePhantom(level, box, retDeny, phantomEvents[0],
+                    finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            active[0] = false;
+            clearEntitiesOfType(level, box, Phantom.class);
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(phantomListener);
+            MinecraftForge.EVENT_BUS.unregister(finalizeListener);
+            level.players().remove(player);
+            player.discard();
+            clearEntitiesOfType(level, box, Phantom.class);
+            level.setDayTime(savedDayTime);
+            level.updateSkyBrightness();
+            server.setDifficulty(savedDifficulty, true);
+        }
+    }
+
+    private static JsonObject describePhantom(ServerLevel level, AABB box, int returned, int phantomEvents,
+                                               int finalizeEvents, String entity, String spawnType) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("phantomEvents", phantomEvents);
+        obj.addProperty("finalizeEvents", finalizeEvents);
+        obj.addProperty("finalizeEntity", entity == null ? "NONE" : entity);
+        obj.addProperty("finalizeSpawnType", spawnType == null ? "NONE" : spawnType);
+        obj.addProperty("phantoms", level.getEntitiesOfClass(Phantom.class, box).size());
+        return obj;
+    }
+
+    private static void clearEntitiesOfType(ServerLevel level, AABB box, Class<? extends Entity> type) {
+        for (Entity e : level.getEntitiesOfClass(type, box)) {
+            e.discard();
+        }
+    }
+
+    private static Method findMethodByParams(Class<?> cls, Class<?> returnType, Class<?>... params) {
+        for (Method m : cls.getDeclaredMethods()) {
+            if (m.getReturnType() != returnType) {
+                continue;
+            }
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length != params.length) {
+                continue;
+            }
+            boolean match = true;
+            for (int i = 0; i < p.length; i++) {
+                if (p[i] != params[i]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("Method not found on " + cls.getName());
+    }
+
+    private static Field findFieldByType(Class<?> cls, Class<?> type) {
+        for (Field f : cls.getDeclaredFields()) {
+            if (f.getType() == type) {
+                f.setAccessible(true);
+                return f;
+            }
+        }
+        throw new IllegalStateException("Field of type " + type.getName() + " not found on " + cls.getName());
     }
 
     // -------------------------------------------------------------------------

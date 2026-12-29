@@ -32,3 +32,6 @@ s28_mob_effect_added
 s29_item_use_finish
 s30_player_projectile
 s31_level_explode
+s32_distance_forced_ticket
+s33_cat_spawner
+s34_phantom_spawner

@@ -72,6 +72,12 @@ FABRIC_LIVING2_DIR = ROOT / "testmods" / "fabric-living2-test"
 FABRIC_LIVING2_JAR = FABRIC_LIVING2_DIR / "build" / "libs" / "fabric-living2-test-0.1.0.jar"
 FABRIC_MISC2_DIR = ROOT / "testmods" / "fabric-misc2-test"
 FABRIC_MISC2_JAR = FABRIC_MISC2_DIR / "build" / "libs" / "fabric-misc2-test-0.1.0.jar"
+FABRIC_DISTTICKET_DIR = ROOT / "testmods" / "fabric-distticket-test"
+FABRIC_DISTTICKET_JAR = FABRIC_DISTTICKET_DIR / "build" / "libs" / "fabric-distticket-test-0.1.0.jar"
+FABRIC_CATSPAWN_DIR = ROOT / "testmods" / "fabric-catspawn-test"
+FABRIC_CATSPAWN_JAR = FABRIC_CATSPAWN_DIR / "build" / "libs" / "fabric-catspawn-test-0.1.0.jar"
+FABRIC_PHANTOM_DIR = ROOT / "testmods" / "fabric-phantom-test"
+FABRIC_PHANTOM_JAR = FABRIC_PHANTOM_DIR / "build" / "libs" / "fabric-phantom-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -349,6 +355,63 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "distticket": {
+        "name": "Distticket group: DistanceManager.addTicket forced tickets",
+        "runner": "server",
+        "mod_dir": FABRIC_DISTTICKET_DIR,
+        "mod_jar": FABRIC_DISTTICKET_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s32_distance_forced_ticket"],
+        "mutation_ids": [
+            "P97_s32_distance_forced_ticket",
+        ],
+        "fabric_strips": [
+            {
+                "id": "distticket_add",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/distticket/mixin/TicketProbeMixin|artynis$probeAddTicket",
+                ],
+            },
+        ],
+    },
+    "catspawn": {
+        "name": "Catspawn group: CatSpawner.spawnCat finalizeSpawn and moveTo order",
+        "runner": "server",
+        "mod_dir": FABRIC_CATSPAWN_DIR,
+        "mod_jar": FABRIC_CATSPAWN_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s33_cat_spawner"],
+        "mutation_ids": [
+            "P98_s33_cat_spawner",
+        ],
+        "fabric_strips": [
+            {
+                "id": "catspawn_finalize",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/catspawn/mixin/CatSpawnProbeMixin|artynis$probeCatSpawn",
+                ],
+            },
+        ],
+    },
+    "phantom": {
+        "name": "Phantom group: PhantomSpawner.tick PlayerSpawnPhantomsEvent and finalizeSpawn redirect",
+        "runner": "server",
+        "mod_dir": FABRIC_PHANTOM_DIR,
+        "mod_jar": FABRIC_PHANTOM_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s34_phantom_spawner"],
+        "mutation_ids": [
+            "P99_s34_phantom_spawner",
+        ],
+        "fabric_strips": [
+            {
+                "id": "phantom_finalize",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/phantom/mixin/PhantomSpawnProbeMixin|artynis$probePhantomSpawn",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -390,6 +453,9 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_DIE_DIR, FABRIC_DIE_JAR, low_priority)
     build_fabric_repro(FABRIC_LIVING2_DIR, FABRIC_LIVING2_JAR, low_priority)
     build_fabric_repro(FABRIC_MISC2_DIR, FABRIC_MISC2_JAR, low_priority)
+    build_fabric_repro(FABRIC_DISTTICKET_DIR, FABRIC_DISTTICKET_JAR, low_priority)
+    build_fabric_repro(FABRIC_CATSPAWN_DIR, FABRIC_CATSPAWN_JAR, low_priority)
+    build_fabric_repro(FABRIC_PHANTOM_DIR, FABRIC_PHANTOM_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"
