@@ -835,39 +835,61 @@ public final class BranchCoverage {
         return String.valueOf(op);
     }
 
+    /**
+     * Matches vanilla and Forge token sequences by recursively locking the longest contiguous
+     * matching block (SequenceMatcher / Ratcliff-Obershelp). Unlike naive LCS, this keeps intact
+     * vanilla blocks together instead of letting an inserted prefix steal a single {@code ILOAD}.
+     */
     private static boolean[] lcsMatchedInSecond(List<String> a, List<String> b) {
-        int n = a.size();
-        int m = b.size();
-        boolean[] matched = new boolean[m];
-        if (n == 0 || m == 0) {
+        boolean[] matched = new boolean[b.size()];
+        if (a.isEmpty() || b.isEmpty()) {
             return matched;
         }
-        // Standard DP table; target methods are typically 20-400 instructions.
-        int[][] dp = new int[n + 1][m + 1];
-        for (int i = n - 1; i >= 0; i--) {
+        matchBlocks(a, 0, a.size(), b, 0, b.size(), matched);
+        return matched;
+    }
+
+    private static void matchBlocks(
+            List<String> a, int aLo, int aHi,
+            List<String> b, int bLo, int bHi,
+            boolean[] matchedB
+    ) {
+        if (aLo >= aHi || bLo >= bHi) {
+            return;
+        }
+        int bestA = aLo;
+        int bestB = bLo;
+        int bestLen = 0;
+        int bSpan = bHi - bLo;
+        int[] prevRow = new int[bSpan + 1];
+        int[] curRow = new int[bSpan + 1];
+
+        for (int i = aLo; i < aHi; i++) {
             String ai = a.get(i);
-            for (int j = m - 1; j >= 0; j--) {
+            Arrays.fill(curRow, 0);
+            for (int j = bLo; j < bHi; j++) {
                 if (ai.equals(b.get(j))) {
-                    dp[i][j] = dp[i + 1][j + 1] + 1;
-                } else {
-                    dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+                    int len = prevRow[j - bLo] + 1;
+                    curRow[j - bLo + 1] = len;
+                    if (len > bestLen) {
+                        bestLen = len;
+                        bestA = i - len + 1;
+                        bestB = j - len + 1;
+                    }
                 }
             }
+            int[] tmp = prevRow;
+            prevRow = curRow;
+            curRow = tmp;
         }
-        int i = 0;
-        int j = 0;
-        while (i < n && j < m) {
-            if (a.get(i).equals(b.get(j))) {
-                matched[j] = true;
-                i++;
-                j++;
-            } else if (dp[i + 1][j] >= dp[i][j + 1]) {
-                i++;
-            } else {
-                j++;
-            }
+        if (bestLen == 0) {
+            return;
         }
-        return matched;
+        for (int k = 0; k < bestLen; k++) {
+            matchedB[bestB + k] = true;
+        }
+        matchBlocks(a, aLo, bestA, b, bLo, bestB, matchedB);
+        matchBlocks(a, bestA + bestLen, aHi, b, bestB + bestLen, bHi, matchedB);
     }
 
     private static boolean isStore(int op) {
