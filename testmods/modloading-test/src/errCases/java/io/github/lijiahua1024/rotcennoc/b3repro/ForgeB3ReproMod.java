@@ -170,7 +170,7 @@ public final class ForgeB3ReproMod {
             Method mAvail = bridgeCls.getMethod("isFrapiAvailable");
             bridgeReportsFrapiAvailable = (Boolean) mAvail.invoke(null);
             if (clientModel != null) {
-                Method mIsVanilla = bridgeCls.getMethod("isVanillaAdapter", BakedModel.class);
+                Method mIsVanilla = bridgeCls.getMethod("isVanillaAdapter", Object.class);
                 bridgeVanillaAdapter = (Boolean) mIsVanilla.invoke(null, clientModel);
             } else {
                 bridgeVanillaAdapter = true;

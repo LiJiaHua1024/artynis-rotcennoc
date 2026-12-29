@@ -185,7 +185,7 @@ public final class FabricB3ReproClientMod implements ClientModInitializer {
             String tesselateError = "";
             VertexConsumer countingConsumer = new CountingVertexConsumer(tesselatedVertices);
             try {
-                mc.getBlockRenderer().tesselateBlock(
+                mc.getBlockRenderer().getModelRenderer().tesselateBlock(
                         mc.level, model, state, pos, new PoseStack(), countingConsumer,
                         false, RandomSource.create(42L), 42L, OverlayTexture.NO_OVERLAY
                 );
@@ -240,7 +240,7 @@ public final class FabricB3ReproClientMod implements ClientModInitializer {
             if (bridgeClassPresent && renderer != null && be != null && !isVanilla) {
                 Method updateCode = be.getClass().getMethod("updateCodeForProbe", int.class);
                 updateCode.invoke(be, 77);
-                Method refreshMdm = bridgeCls.getMethod("refreshModelDataOnMainThread", ClientLevel.class);
+                Method refreshMdm = bridgeCls.getMethod("refreshModelDataOnMainThread", Object.class);
                 refreshMdm.invoke(null, mc.level);
 
                 ExecutorService pool = Executors.newSingleThreadExecutor();
