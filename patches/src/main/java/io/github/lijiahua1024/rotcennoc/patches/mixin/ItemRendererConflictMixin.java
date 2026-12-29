@@ -1,6 +1,5 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -12,7 +11,7 @@ import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
-import net.minecraft.client.renderer.block.model.ModelTransform;
+import net.minecraft.client.renderer.block.model.ItemTransform;
 import net.minecraft.client.renderer.entity.ItemRenderer;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.world.item.BlockItem;
@@ -73,16 +72,16 @@ public abstract class ItemRendererConflictMixin {
                     target = "Lnet/minecraft/client/renderer/block/model/ItemTransforms;getTransform(Lnet/minecraft/world/item/ItemDisplayContext;)Lnet/minecraft/client/renderer/block/model/ModelTransform;"
             )
     )
-    private ModelTransform artynis$handleCameraTransforms(
+    private ItemTransform artynis$handleCameraTransforms(
             ItemTransforms transforms, ItemDisplayContext displayContext,
-            Operation<ModelTransform> original,
+            Operation<ItemTransform> original,
             @Local(argsOnly = true) BakedModel model,
             @Local(argsOnly = true) PoseStack poseStack,
             @Local(argsOnly = true) boolean leftHand) {
         if (KernelConfig.isEnabled()) {
             this.artynis$transformedModel = (BakedModel) ClientModConflictBridge.handleCameraTransforms(
                     poseStack, model, displayContext, leftHand);
-            return ModelTransform.NO_TRANSFORM;
+            return ItemTransform.NO_TRANSFORM;
         }
         return original.call(transforms, displayContext);
     }

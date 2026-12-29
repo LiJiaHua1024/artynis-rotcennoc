@@ -1,4 +1,4 @@
 {
-  "mode": "tests",
-  "groups": ["g6", "g7"]
+  "mode": "all",
+  "groups": ["g3", "g4", "g5"]
 }

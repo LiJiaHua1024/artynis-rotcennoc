@@ -1,6 +1,5 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -61,14 +60,6 @@ public abstract class HumanoidArmorLayerConflictMixin {
         }
     }
 
-    @ModifyExpressionValue(
-            method = "renderArmorPiece(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V",
-            at = @At(value = "INSTANCEOF", target = "Lnet/minecraft/world/item/DyeableArmorItem;")
-    )
-    private boolean artynis$disableVanillaDyeableBranch(boolean original) {
-        return KernelConfig.isEnabled() ? false : original;
-    }
-
     @WrapOperation(
             method = "renderArmorPiece(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V",
             at = @At(
@@ -86,7 +77,8 @@ public abstract class HumanoidArmorLayerConflictMixin {
             return;
         }
         Model actualModel = this.artynis$armorModel != null ? this.artynis$armorModel : model;
-        if (armorItem instanceof DyeableLeatherItem dyeable) {
+        boolean vanillaDyeableBranch = armorItem instanceof net.minecraft.world.item.DyeableArmorItem;
+        if (!vanillaDyeableBranch && armorItem instanceof DyeableLeatherItem dyeable) {
             int color = dyeable.getColor(this.artynis$armorStack);
             float cr = (float) (color >> 16 & 255) / 255.0F;
             float cg = (float) (color >> 8 & 255) / 255.0F;
@@ -101,9 +93,9 @@ public abstract class HumanoidArmorLayerConflictMixin {
                     actualModel, inner, 1.0F, 1.0F, 1.0F, overlay);
         } else {
             ResourceLocation texture = ClientModConflictBridge.getArmorResource(
-                    this, this.artynis$armorEntity, this.artynis$armorStack, this.artynis$armorSlot, null);
+                    this, this.artynis$armorEntity, this.artynis$armorStack, this.artynis$armorSlot, type);
             ClientModConflictBridge.renderArmorModel(this, poseStack, buffer, packedLight, armorItem,
-                    actualModel, inner, 1.0F, 1.0F, 1.0F, texture);
+                    actualModel, inner, r, g, b, texture);
         }
     }
 
