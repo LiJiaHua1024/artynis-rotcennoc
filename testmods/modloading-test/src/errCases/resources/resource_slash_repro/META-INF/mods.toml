@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_resource_slash_repro"
+version="0.1.0"
+displayName="Artynis Forge Leading-Slash Resource Repro"
+description='''Pure Forge repro mod for Task 18 Item 4 (ClassLoader.getResource* with leading slash).'''

@@ -1,0 +1,40 @@
+plugins {
+    id 'java'
+}
+
+version = '0.1.0'
+group = 'io.github.lijiahua1024.rotcennoc.compat'
+base.archivesName = 'artynis-compat-test'
+
+repositories {
+    maven {
+        name = 'Fabric'
+        url = 'https://maven.fabricmc.net/'
+    }
+    mavenCentral()
+}
+
+// D15 / D30 boundary: compat/ adapters depend ONLY on kernel/'s public compat SPI
+// (plus ASM/Mixin/SLF4J runtime APIs provided by Fabric Loader) — zero MC/Forge/Fabric API deps.
+dependencies {
+    compileOnly files('../../kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar')
+    compileOnly 'org.ow2.asm:asm-tree:9.6'
+    compileOnly('net.fabricmc:sponge-mixin:0.15.3+mixin.0.8.7') { transitive = false }
+    compileOnly 'org.slf4j:slf4j-api:2.0.7'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
+
+// Materializes the exact same adapter as an exploded compat/<dir> directory alongside the standalone jar.
+tasks.register('syncCompatDir', Sync) {
+    dependsOn tasks.named('classes')
+    from sourceSets.main.output
+    into layout.buildDirectory.dir('compat-dir')
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('syncCompatDir')
+}

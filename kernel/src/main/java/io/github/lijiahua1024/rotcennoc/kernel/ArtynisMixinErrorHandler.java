@@ -95,6 +95,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     );
     private static volatile Set<String> activeConflictMethods = Collections.emptySet();
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
+    private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
@@ -104,11 +105,32 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static void registerForgeMixinConfig(String configName, String modId) {
         if (configName != null && modId != null) {
             CONFIG_TO_MOD_ID.put(configName, modId);
+            FORGE_MOD_IDS.add(modId);
+        }
+    }
+
+    public static void registerForgeModId(String modId) {
+        if (modId != null && !modId.isEmpty()) {
+            FORGE_MOD_IDS.add(modId);
         }
     }
 
     public static boolean isForgeMixinConfig(String configName) {
         return configName != null && CONFIG_TO_MOD_ID.containsKey(configName);
+    }
+
+    public static boolean isForgeModId(String modId) {
+        return modId != null && !modId.isEmpty()
+                && (FORGE_MOD_IDS.contains(modId) || CONFIG_TO_MOD_ID.containsValue(modId));
+    }
+
+    public static Set<String> registeredForgeMixinConfigs() {
+        return Collections.unmodifiableSet(CONFIG_TO_MOD_ID.keySet());
+    }
+
+    public static void clearForgeRegistrationsForTest() {
+        CONFIG_TO_MOD_ID.clear();
+        FORGE_MOD_IDS.clear();
     }
 
     public static List<MixinFailureRecord> recordedFailures() {

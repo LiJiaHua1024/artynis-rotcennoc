@@ -55,6 +55,22 @@ public final class ArtynisReflectionBridge {
         return Class.forName(remapClassName(name), initialize, loader);
     }
 
+    /**
+     * Strips leading forward slash(es) from resource paths passed to {@code ClassLoader.getResource*},
+     * matching Forge's {@code ModuleClassLoader} behavior on {@code KnotClassLoader} / {@code URLClassLoader}
+     * (Task 14 §4, Task 18 Item 4).
+     */
+    public static String normalizeClassLoaderResourcePath(String name) {
+        if (name == null || name.isEmpty() || name.charAt(0) != '/') {
+            return name;
+        }
+        int idx = 0;
+        while (idx < name.length() && name.charAt(idx) == '/') {
+            idx++;
+        }
+        return name.substring(idx);
+    }
+
     public static String remapFieldNameSimple(String fieldName) {
         SrgToIntermediaryMapper m = mapper;
         if (m == null || fieldName == null || fieldName.isEmpty()) {

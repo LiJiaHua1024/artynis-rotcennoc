@@ -281,6 +281,94 @@ public final class VanillaFallbackManager {
     }
 
     /**
+     * Returns true when an uncaught Mixin transformation failure originated from a Forge mod's
+     * Mixin configuration or mod ID. Layer B REACTIVE fallback is strictly for Fabric mods (D24,
+     * D31); reverting a Forge-patched class to vanilla because a Forge mod's Mixin failed strips
+     * Forge-added methods/fields and causes cascading crashes in other Forge mods (Task 14 §4).
+     */
+    public static boolean isForgeMixinFailure(Throwable ex, String msg) {
+        if (ex != null) {
+            Deque<Throwable> queue = new ArrayDeque<>();
+            Set<Throwable> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+            queue.add(ex);
+            int steps = 0;
+            while (!queue.isEmpty() && steps++ < 24) {
+                Throwable cur = queue.poll();
+                if (cur == null || !visited.add(cur)) continue;
+                String cfgName = extractMixinConfigFromThrowable(cur);
+                if (cfgName != null && ArtynisMixinErrorHandler.isForgeMixinConfig(cfgName)) {
+                    return true;
+                }
+                if (cur.getCause() != null) queue.add(cur.getCause());
+                for (Throwable sup : cur.getSuppressed()) {
+                    if (sup != null) queue.add(sup);
+                }
+            }
+        }
+        if (msg != null && !msg.isEmpty()) {
+            Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);
+            while (cm.find()) {
+                String cfgName = cm.group(1);
+                String modId = cm.group(3);
+                if (ArtynisMixinErrorHandler.isForgeMixinConfig(cfgName)
+                        || ArtynisMixinErrorHandler.isForgeModId(modId)) {
+                    return true;
+                }
+            }
+            for (String forgeCfg : ArtynisMixinErrorHandler.registeredForgeMixinConfigs()) {
+                if (forgeCfg != null && !forgeCfg.isEmpty()
+                        && (msg.contains(forgeCfg + ":") || msg.contains("[" + forgeCfg + "]")
+                        || msg.contains(" " + forgeCfg + " "))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static String extractMixinConfigFromThrowable(Throwable th) {
+        Object info = invokeZeroArgIfPresent(th, "getMixin");
+        String fromInfo = extractConfigNameFromMixinInfo(info);
+        if (fromInfo != null) return fromInfo;
+
+        Object ctx = invokeZeroArgIfPresent(th, "getContext");
+        if (ctx != null) {
+            String fromCtx = extractConfigNameFromMixinInfo(invokeZeroArgIfPresent(ctx, "getMixin"));
+            if (fromCtx != null) return fromCtx;
+        }
+
+        Object cfg = invokeZeroArgIfPresent(th, "getConfig");
+        if (cfg != null) {
+            Object name = invokeZeroArgIfPresent(cfg, "getName");
+            if (name instanceof String s && !s.isEmpty()) return s;
+        }
+        return null;
+    }
+
+    private static String extractConfigNameFromMixinInfo(Object mixinInfo) {
+        if (mixinInfo == null) return null;
+        Object cfg = invokeZeroArgIfPresent(mixinInfo, "getConfig");
+        if (cfg == null) return null;
+        Object name = invokeZeroArgIfPresent(cfg, "getName");
+        return (name instanceof String s && !s.isEmpty()) ? s : null;
+    }
+
+    private static Object invokeZeroArgIfPresent(Object target, String methodName) {
+        if (target == null) return null;
+        for (java.lang.reflect.Method m : target.getClass().getMethods()) {
+            if (m.getParameterCount() == 0 && methodName.equals(m.getName())) {
+                try {
+                    return m.invoke(target);
+                } catch (Throwable t) {
+                    LOGGER.debug("Failed inspecting {}() on {}: {}", methodName, target.getClass().getName(), t.toString());
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
      * Layer B reactive fallback called from ArtynisMixinErrorHandler's IMixinTransformer proxy
      * when Mixin transformation of a Forge-patched class throws an uncaught error.
      */
@@ -292,13 +380,20 @@ public final class VanillaFallbackManager {
         if (!vanillaBytesByInter.containsKey(targetInter)) {
             return null;
         }
+        String msg = fullMessage(ex);
+        if (isForgeMixinFailure(ex, msg)) {
+            LOGGER.warn(
+                    "[ArtynisAdapt] Skipping REACTIVE fallback for Forge mod mixin failure on {}: {}",
+                    targetDot, truncate(msg, 240)
+            );
+            return null;
+        }
         int retries = reactiveClassRetries.getOrDefault(targetInter, 0);
         if (retries >= 4) {
             return null;
         }
         reactiveClassRetries.put(targetInter, retries + 1);
 
-        String msg = fullMessage(ex);
         String modId = "<unknown-mod>";
         String mixinClass = "<unknown-mixin>";
         Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);

@@ -1087,4 +1087,60 @@ final class MixinAutoAdapterTest {
         AnnotationNode resMv = AdaptModels.findAnnotation(resH.visibleAnnotations, resH.invisibleAnnotations, AdaptModels.MODIFY_VARIABLE_DESC);
         assertEquals(2, AdaptModels.getAnnValue(resMv, "index"), "Must pin implicit @ModifyVariable to the assigned slot 2");
     }
+
+    // ---- Task 18 Item 3: REACTIVE fallback skips Forge mod Mixin failures ----
+
+    @Test
+    void reactiveFallbackSkipsForgeModMixinFailuresAndPreservesForgeAddedMethods() {
+        String targetInter = "net/minecraft/class_761";
+        String targetDot = targetInter.replace('/', '.');
+
+        ClassNode vcn = makeClass(targetInter);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_3279", "()V", null, null);
+        vmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        vcn.methods.add(vmn);
+
+        ClassNode fcn = makeClass(targetInter);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_3279", "()V", null, null);
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraftforge/client/ForgeHooksClient", "onRender", "()V", false));
+        fmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fmn);
+        MethodNode forgeAdded = new MethodNode(Opcodes.ACC_PUBLIC, "getFrustum", "()Ljava/lang/Object;", null, null);
+        forgeAdded.instructions.add(new InsnNode(Opcodes.ACONST_NULL));
+        forgeAdded.instructions.add(new InsnNode(Opcodes.ARETURN));
+        fcn.methods.add(forgeAdded);
+
+        byte[] vanillaBytes = toBytes(vcn);
+        byte[] forgeBytes = toBytes(fcn);
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(targetInter, vanillaBytes));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(targetDot, forgeBytes));
+        AdaptModels.AdaptReport report = new AdaptModels.AdaptReport();
+        VanillaFallbackManager vfm = new VanillaFallbackManager(vMap, fMap, null, null, null, report);
+
+        io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler.registerForgeMixinConfig("sample_forge_mod.mixins.json", "sample_forge_mod");
+        try {
+            RuntimeException forgeEx = new RuntimeException(
+                    "Critical injection failure: Callback method badHook()V in sample_forge_mod.mixins.json:MixinTarget from mod sample_forge_mod failed injection check"
+            );
+            byte[] res = vfm.tryReactiveFallback(targetDot, forgeEx, null);
+            assertNull(res, "REACTIVE fallback must return null for Forge mod Mixin failures");
+            assertTrue(vfm.revertedMethods().isEmpty(), "No methods or class may be reverted for a Forge mod failure");
+            assertTrue(report.fallbacks().isEmpty(), "No fallback record may be logged for a Forge mod failure");
+            ClassNode postForge = fromBytes(fMap.get(targetDot));
+            assertNotNull(AdaptModels.findMethod(postForge, "getFrustum", "()Ljava/lang/Object;"),
+                    "Forge-added method must remain intact");
+
+            // Control: Fabric mod Mixin failure on the same class still triggers REACTIVE fallback as designed (D24/D31)
+            RuntimeException fabricEx = new RuntimeException(
+                    "Critical injection failure: Callback method badHook()V in sample_fabric_mod.mixins.json:MixinTarget from mod sample_fabric_mod failed injection check on "
+                            + targetInter + "::method_3279()V"
+            );
+            byte[] fabricRes = vfm.tryReactiveFallback(targetDot, fabricEx, null);
+            assertNotNull(fabricRes, "REACTIVE fallback must remain active for Fabric mod Mixin failures");
+            assertEquals(1, report.fallbacks().size());
+            assertEquals("REACTIVE", report.fallbacks().get(0).layer());
+        } finally {
+            io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler.clearForgeRegistrationsForTest();
+        }
+    }
 }
