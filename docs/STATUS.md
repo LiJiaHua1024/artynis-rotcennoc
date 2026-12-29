@@ -17,7 +17,7 @@
 | `tasks/16-verifier-gates-rest.md`（其余合并门槛） | 未建 | 未建 | 等任务 12 合并 |
 | `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 未开始 |
 | `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
-| `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
+| `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 待验收（`reports/15-adapter-followup.md`） |
 
 12 到 15 可以同时做。分派建议（用户定）：12 给 Sonnet 5.6（额度少，约 12-30 过期），14、15 给 Gemini 4 Carbon，13 给 SWE-2.1 Max，16 等 12 合并后任意。用户说「验收 N」时验收任务 N。
 
