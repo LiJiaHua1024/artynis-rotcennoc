@@ -1,0 +1,289 @@
+name: Task 19 Player-side Classes
+
+on:
+  push:
+    branches:
+      - task/19
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Task 19 checks to run'
+        type: choice
+        default: all
+        options:
+          - all
+          - server
+          - client
+          - resilience
+          - existing
+
+concurrency:
+  group: task19-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  player-server:
+    if: (inputs.mode || 'all') == 'all' || inputs.mode == 'server'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Setup dev cache (only for Fabric harness/parity reference)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Build kernel, patches and testmods
+        run: |
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          (cd testmods && ./gradlew --no-daemon build)
+          (cd testmods/modloading-test && ../gradlew --no-daemon assemble)
+
+      - name: Fresh player server launch (no .cache, no cache override)
+        run: uv run --project tools python tools/verify_task19_player.py server --run-dir /tmp/task19-server --out task19-out/server.json
+
+      - name: Compare generated class hashes with dev cache
+        run: uv run --project tools python tools/verify_task19_cache_parity.py --dev-cache .cache --player-cache /tmp/task19-server/.artynis-cache --out task19-out/parity.json
+
+      - name: Scan release artifacts for Minecraft classes/resources
+        run: uv run --project tools python tools/verify_task19_release_scan.py --jars kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar patches/build/libs/artynis-rotcennoc-patches-0.1.0.jar --out task19-out/release-scan.json
+
+      - name: Upload server, parity, release scan reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task19-server-reports
+          path: |
+            task19-out/server.json
+            task19-out/parity.json
+            task19-out/release-scan.json
+            task19-out/logs/*.log
+            /tmp/task19-server/.artynis-cache/.artynis-cache-manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  player-client:
+    if: (inputs.mode || 'all') == 'all' || inputs.mode == 'client'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup dev cache (only for Fabric harness)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Build kernel, patches and testmods
+        run: |
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          (cd testmods && ./gradlew --no-daemon build)
+          (cd testmods/modloading-test && ../gradlew --no-daemon assemble)
+
+      - name: Fresh player client launch (no .cache, no cache override)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task19_player.py client --run-dir /tmp/task19-client --out task19-out/client.json
+
+      - name: Upload client report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task19-client-reports
+          path: |
+            task19-out/client.json
+            task19-out/logs/*.log
+            /tmp/task19-client/.artynis-cache/.artynis-cache-manifest.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  resilience:
+    if: (inputs.mode || 'all') == 'all' || inputs.mode == 'resilience'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Setup dev cache (only for Fabric harness)
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+
+      - name: Build kernel, patches and testmods
+        run: |
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          (cd testmods && ./gradlew --no-daemon build)
+          (cd testmods/modloading-test && ../gradlew --no-daemon assemble)
+
+      - name: Cache resilience checks
+        run: uv run --project tools python tools/verify_task19_player.py resilience --run-dir /tmp/task19-resilience --out task19-out/resilience.json
+
+      - name: Upload resilience report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task19-resilience-reports
+          path: |
+            task19-out/resilience.json
+            task19-out/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  existing-checks:
+    if: (inputs.mode || 'all') == 'all' || inputs.mode == 'existing'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup cache and run unit tests
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:test :verifier:test :kernel:build :patches:build :verifier:jar
+
+      - name: Run existing Task 07 Criteria 1, 2, 4 checks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c1_c2_c4.py --criteria 1,2,4
+
+      - name: Upload existing check reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task19-existing-reports
+          path: |
+            .cache/analysis/task07_c1_c2_c4.json
+            .cache/analysis/t07_c2_*.json
+            .cache/analysis/t07_c1_*.json
+            .cache/logs/task07/*.log
+          if-no-files-found: warn
+          retention-days: 14

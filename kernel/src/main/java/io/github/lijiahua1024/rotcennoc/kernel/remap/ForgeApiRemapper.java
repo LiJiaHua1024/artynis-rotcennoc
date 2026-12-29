@@ -102,6 +102,13 @@ public final class ForgeApiRemapper {
             "org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar"
     );
 
+    /**
+     * Relative paths under forge-client/libraries of the Forge runtime libraries loaded at launch.
+     */
+    public static List<String> baseRuntimeLibRelPaths() {
+        return FORGE_BASE_RUNTIME_LIB_REL_PATHS;
+    }
+
     public record PreparedClasspath(
             Path remappedForgeUniversal,
             Path remappedAddedMcClasses,

@@ -1,5 +1,9 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import net.fabricmc.loader.api.FabricLoader;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -8,6 +12,8 @@ import java.nio.file.Paths;
  * Runtime configuration for the Artynis Rotcennoc kernel patch engine.
  */
 public final class KernelConfig {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-config");
+
     private KernelConfig() {}
 
     public static boolean isEnabled() {
@@ -18,6 +24,11 @@ public final class KernelConfig {
         String explicit = System.getProperty("artynis.cache.dir");
         if (explicit != null && !explicit.isBlank()) {
             return Paths.get(explicit).toAbsolutePath().normalize();
+        }
+        // Player / production runs cache provisioned Forge+MC artifacts inside the game directory.
+        Path gameDir = fabricGameDir();
+        if (gameDir != null) {
+            return gameDir.resolve(".artynis-cache");
         }
         Path cwd = Paths.get("").toAbsolutePath().normalize();
         Path local = cwd.resolve(".cache");
@@ -30,6 +41,17 @@ public final class KernelConfig {
             cur = cur.getParent();
         }
         return local;
+    }
+
+    private static Path fabricGameDir() {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            if (loader == null) return null;
+            return loader.getGameDir().toAbsolutePath().normalize();
+        } catch (Throwable t) {
+            LOGGER.warn("FabricLoader unavailable while resolving game directory; falling back to working directory: {}", t.toString());
+            return null;
+        }
     }
 
     public static Path forgeClientJar() {
