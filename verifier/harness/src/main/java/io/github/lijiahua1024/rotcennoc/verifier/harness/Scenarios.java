@@ -122,6 +122,10 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionBrewing;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
@@ -135,6 +139,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -223,6 +228,7 @@ import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -298,7 +304,9 @@ public final class Scenarios {
             "s38_living_breathe",
             "s39_ranged_bow",
             "s40_entity_fluid",
-            "s41_chest_set_state"
+            "s41_chest_set_state",
+            "s42_potion_brewing",
+            "s43_blocks_rails"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -407,6 +415,8 @@ public final class Scenarios {
             case "s39_ranged_bow" -> runS39RangedBow(level, ctx);
             case "s40_entity_fluid" -> runS40EntityFluid(level, ctx);
             case "s41_chest_set_state" -> runS41ChestSetState(level, ctx);
+            case "s42_potion_brewing" -> runS42PotionBrewing(ctx);
+            case "s43_blocks_rails" -> runS43BlocksRails(ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5190,6 +5200,84 @@ public final class Scenarios {
         } finally {
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // S42: PotionBrewing#m_43502_/m_43511_/m_43513_/m_43519_/m_43524_/m_43529_
+    //      (Task 23 potion group: Forge Holder-based PotionBrewing.Mix fields)
+    // -------------------------------------------------------------------------
+    private static void runS42PotionBrewing(ScenarioContext ctx) {
+        ItemStack water = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
+        ItemStack awkward = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.AWKWARD);
+        ItemStack netherWart = new ItemStack(Items.NETHER_WART);
+        ItemStack gunpowder = new ItemStack(Items.GUNPOWDER);
+        try {
+            Method isBrewable = findMethodByParams(PotionBrewing.class, boolean.class, Potion.class);
+            JsonObject brew = new JsonObject();
+            brew.addProperty("water", (boolean) isBrewable.invoke(null, Potions.WATER));
+            brew.addProperty("awkward", (boolean) isBrewable.invoke(null, Potions.AWKWARD));
+            ctx.recordReturn("S42.potion.is_brewable", brew);
+
+            List<Method> boolMethods = new ArrayList<>();
+            for (Method m : PotionBrewing.class.getDeclaredMethods()) {
+                if (m.getReturnType() == boolean.class && !Modifier.isStatic(m.getModifiers())) {
+                    continue;
+                }
+                if (m.getReturnType() == boolean.class && Arrays.equals(m.getParameterTypes(),
+                        new Class<?>[]{ItemStack.class, ItemStack.class})) {
+                    m.setAccessible(true);
+                    boolMethods.add(m);
+                }
+            }
+            JsonObject bools = new JsonObject();
+            bools.addProperty("count", boolMethods.size());
+            bools.addProperty("water_wart", countTrueMethods(boolMethods, water, netherWart));
+            bools.addProperty("awkward_gunpowder", countTrueMethods(boolMethods, awkward, gunpowder));
+            bools.addProperty("water_gunpowder", countTrueMethods(boolMethods, water, gunpowder));
+            ctx.recordReturn("S42.potion.has_mix", bools);
+
+            Method mix = findMethodByParams(PotionBrewing.class, ItemStack.class, ItemStack.class, ItemStack.class);
+            ctx.recordReturn("S42.potion.mix_wart", potionStackRecord((ItemStack) mix.invoke(null, netherWart, water)));
+            ctx.recordReturn("S42.potion.mix_gunpowder", potionStackRecord((ItemStack) mix.invoke(null, gunpowder, awkward)));
+            ctx.recordReturn("S42.potion.mix_invalid", potionStackRecord((ItemStack) mix.invoke(null, gunpowder, water)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke PotionBrewing methods", e);
+        }
+    }
+
+    private static int countTrueMethods(List<Method> methods, ItemStack first, ItemStack second) throws Exception {
+        int count = 0;
+        for (Method m : methods) {
+            if ((boolean) m.invoke(null, first, second)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static JsonObject potionStackRecord(ItemStack stack) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        obj.addProperty("count", stack.getCount());
+        Potion potion = PotionUtils.getPotion(stack);
+        obj.addProperty("potion", BuiltInRegistries.POTION.getKey(potion).toString());
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S43: Blocks#<clinit> (Task 23 blocks group: PoweredRailBlock isActivator flag)
+    // -------------------------------------------------------------------------
+    private static void runS43BlocksRails(ScenarioContext ctx) {
+        PoweredRailBlock powered = (PoweredRailBlock) Blocks.POWERED_RAIL;
+        PoweredRailBlock activator = (PoweredRailBlock) Blocks.ACTIVATOR_RAIL;
+        JsonObject rails = new JsonObject();
+        rails.addProperty("powered_is_activator", powered.isActivatorRail());
+        rails.addProperty("activator_is_activator", activator.isActivatorRail());
+        ctx.recordReturn("S43.blocks.rails", rails);
+        JsonObject states = new JsonObject();
+        states.addProperty("powered_states", powered.getStateDefinition().getPossibleStates().size());
+        states.addProperty("activator_states", activator.getStateDefinition().getPossibleStates().size());
+        ctx.recordReturn("S43.blocks.states", states);
     }
 
     private static Object getFieldValue(Field field, Object target) {

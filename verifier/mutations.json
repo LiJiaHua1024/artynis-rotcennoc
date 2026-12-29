@@ -2106,5 +2106,156 @@
         "hunkIndex": 1
       }
     ]
+  },
+  {
+    "id": "P113_s42_potion_is_brewable",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get output comparison in PotionBrewing.m_43511_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if ((f_43494_.get(i)).f_43534_.get() == p_43512_) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P114_s42_potion_has_container_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get input comparison in PotionBrewing.m_43519_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == item && mix.f_43533_.test(p_43521_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P115_s42_potion_has_potion_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get potion comparison in PotionBrewing.m_43524_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == potion && mix.f_43533_.test(p_43526_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P116_s42_potion_mix_container",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get container mix branch in PotionBrewing.m_43529_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == item && mix.f_43533_.test(p_43530_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P117_s42_potion_mix_potion",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get potion mix branch in PotionBrewing.m_43529_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix1.f_43532_.get() == potion && mix1.f_43533_.test(p_43530_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P118_s42_potion_add_container_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Remove container mix registration in PotionBrewing.m_43502_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "f_43495_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.ITEMS, p_43503_, Ingredient.m_43929_(p_43504_), p_43505_));",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P119_s42_potion_add_potion_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Remove potion mix registration in PotionBrewing.m_43513_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "f_43494_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.POTIONS, p_43514_, Ingredient.m_43929_(p_43515_), p_43516_));",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "P120_s43_blocks_powered_rail",
+    "scenario": "s43_blocks_rails",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/Blocks",
+    "description": "Revert PoweredRailBlock(Properties, true) in Blocks.<clinit>",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P121_s43_blocks_static_cache",
+    "scenario": "s43_blocks_rails",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/Blocks",
+    "description": "Revert removal of the Blocks static block state registry/cache loop",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
   }
 ]

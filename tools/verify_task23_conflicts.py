@@ -92,6 +92,10 @@ FABRIC_ENTITYFLUID_DIR = ROOT / "testmods" / "fabric-entityfluid-test"
 FABRIC_ENTITYFLUID_JAR = FABRIC_ENTITYFLUID_DIR / "build" / "libs" / "fabric-entityfluid-test-0.1.0.jar"
 FABRIC_CHEST_DIR = ROOT / "testmods" / "fabric-chest-test"
 FABRIC_CHEST_JAR = FABRIC_CHEST_DIR / "build" / "libs" / "fabric-chest-test-0.1.0.jar"
+FABRIC_POTION_DIR = ROOT / "testmods" / "fabric-potion-test"
+FABRIC_POTION_JAR = FABRIC_POTION_DIR / "build" / "libs" / "fabric-potion-test-0.1.0.jar"
+FABRIC_BLOCKS_DIR = ROOT / "testmods" / "fabric-blocks-test"
+FABRIC_BLOCKS_JAR = FABRIC_BLOCKS_DIR / "build" / "libs" / "fabric-blocks-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -562,6 +566,51 @@ GROUPS: dict[str, dict] = {
                 "id": "chest_intrinsic",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/chest/mixin/ChestProbeMixin|artynis$afterSet",
+                ],
+            },
+        ],
+    },
+    "potion": {
+        "name": "Potion group: PotionBrewing Mix Holder fields and mix methods EMI accessor",
+        "runner": "server",
+        "mod_dir": FABRIC_POTION_DIR,
+        "mod_jar": FABRIC_POTION_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s42_potion_brewing"],
+        "mutation_ids": [
+            "P113_s42_potion_is_brewable",
+            "P114_s42_potion_has_container_mix",
+            "P115_s42_potion_has_potion_mix",
+            "P116_s42_potion_mix_container",
+            "P117_s42_potion_mix_potion",
+            "P118_s42_potion_add_container_mix",
+            "P119_s42_potion_add_potion_mix",
+        ],
+        "fabric_strips": [
+            {
+                "id": "potion_accessor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/potion/mixin/MixAccessor|*REMOVE_MIXIN*",
+                ],
+            },
+        ],
+    },
+    "blocks": {
+        "name": "Blocks group: Blocks.clinit modernfix cache init redirect and powered rail flag",
+        "runner": "server",
+        "mod_dir": FABRIC_BLOCKS_DIR,
+        "mod_jar": FABRIC_BLOCKS_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s43_blocks_rails"],
+        "mutation_ids": [
+            "P120_s43_blocks_powered_rail",
+            "P121_s43_blocks_static_cache",
+        ],
+        "fabric_strips": [
+            {
+                "id": "blocks_cache_redirect",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/blocks/mixin/BlocksProbeMixin|artynis$skipCacheInit",
                 ],
             },
         ],
