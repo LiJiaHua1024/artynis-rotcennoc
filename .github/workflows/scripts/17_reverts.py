@@ -9,8 +9,10 @@ from pathlib import Path
 
 ROOT = Path.cwd()
 sys.path.insert(0, str(ROOT / "tools"))
-from judge_lib.common import build_cases, load_questions, read_json, write_json
+from judge_lib.common import PASS, Submission, build_cases, load_questions, read_json, write_json
+from judge_lib.compose import compose, remove_worktree
 from judge_lib.gates.random_input import _compare
+from judge_lib.launch import build_composed, prepare, run_actual
 
 P = "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/"
 REVERTS = {
@@ -57,6 +59,10 @@ REVERTS = {
                               "        NonNullList<ItemStack> result = cir.getReturnValue();")],
     "t11-levelchunk-be": [(P + "mixin/LevelChunkConflictMixin.java", "        int depth = state[0] - 1;")],
 }
+# Fix accidental typo in the dictionary above.
+REVERTS["t11-brewing-brew"][0] = (P + "mixin/BrewingStandConflictMixin.java", "        ARTYNIS_BREW_STEP.set(0);")
+REVERTS["t11-hopper-suck"] = [(P + "mixin/HopperConflictMixin.java",
+                               "    private static void artynis$extractHook(Level level, Hopper hopper, CallbackInfoReturnable<Boolean> cir) {")]
 
 
 def git_show(path):
@@ -96,27 +102,44 @@ def main():
     patch_file = Path(".cache/judge/revert.patch")
     patch_file.parent.mkdir(parents=True, exist_ok=True)
     patch_file.write_text(build_patch(qid), encoding="utf-8")
+    prepare(with_patches=True)
     results = []
     for seed in range(1, 11):
-        plan_dir = Path(".cache/judge/revert-plan-%d" % seed)
-        write_json(plan_dir / "cases.json", build_cases(load_questions(qid), seed))
         work = Path(".cache/judge/revert-work-%d" % seed)
-        proc = subprocess.run([sys.executable, "tools/judge.py", "actual", "--plan", str(plan_dir),
-                               "--out", str(work), "--patch", str(patch_file), "--isolate", "docker"], cwd=ROOT)
-        status = read_json(work / "status.json") if (work / "status.json").is_file() else {}
-        run = status.get("run") or {}
-        gates = {g["gate"]: g["status"] for g in status.get("gates", [])}
-        entry = {"seed": seed, "actualExit": proc.returncode, "gates": gates,
-                 "reachedHarness": bool(run.get("reachedHarness"))}
+        if work.exists():
+            shutil.rmtree(work)
+        work.mkdir(parents=True)
+        questions = load_questions(qid)
+        cases = build_cases(questions, seed)
+        from judge_lib.common import JudgeContext
+        ctx = JudgeContext(out=work / "compose-work", questions=questions, cases=cases,
+                           submission=Submission("patch", str(patch_file)))
+        composed = compose(ctx)
+        entry = {"seed": seed}
+        if composed["status"] != PASS:
+            entry.update({"ok": False, "reason": "compose failed: " + composed["summary"]})
+            results.append(entry)
+            print(json.dumps(entry))
+            continue
+        ok, seconds, tail = build_composed(Path(composed["worktree"]), work / "build.log", work / "patches.jar")
+        remove_worktree(Path(composed["worktree"]))
+        if not ok:
+            entry.update({"ok": False, "reason": "revert patch does not compile: " + tail[-400:]})
+            results.append(entry)
+            print(json.dumps(entry))
+            continue
+        run = run_actual(work / "server-actual", work / "patches.jar", cases, work / "actual", [], "docker")
+        entry["reachedHarness"] = bool(run.get("reachedHarness"))
         if not run.get("reachedHarness"):
-            entry["ok"] = False
-            entry["reason"] = "boot or build failed: " + json.dumps(status)[:500]
+            entry.update({"ok": False, "reason": "boot failed: " + json.dumps(run)[:400]})
         else:
             clean_file = Path(".cache/clean-all/clean-forge-%d/%s.jsonl" % (seed, qid))
             clean_q = work / "clean-q"
             clean_q.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(clean_file, clean_q / (qid + ".jsonl"))
-            verdicts = _compare([qid], clean_q, work / "actual", work / "cmp")
+            cmp_dir = work / "cmp"
+            cmp_dir.mkdir(parents=True, exist_ok=True)
+            verdicts = _compare([qid], clean_q, work / "actual", cmp_dir)
             verdict = verdicts[0] if verdicts else {}
             entry["compare"] = {k: verdict.get(k) for k in ("scenario", "outcome", "cause")}
             entry["detail"] = (verdict.get("detail") or "")[:400]

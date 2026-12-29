@@ -141,7 +141,9 @@ def main():
         clean_q = work / "clean-q"
         clean_q.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(clean_dir / (qid + ".jsonl"), clean_q / (qid + ".jsonl"))
-        verdicts = _compare([qid], clean_q, work / "traces", work / "cmp") if run_info["hasTrace"] else []
+        cmp_dir = work / "cmp"
+        cmp_dir.mkdir(parents=True, exist_ok=True)
+        verdicts = _compare([qid], clean_q, work / "traces", cmp_dir) if run_info["hasTrace"] else []
         verdict = verdicts[0] if verdicts else {}
         entry = {"mutation": mid, "question": qid, "ok": verdict.get("outcome") == "FAIL", "run": run_info,
                  "compare": {k: verdict.get(k) for k in ("scenario", "outcome", "cause")},
