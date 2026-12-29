@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Multimap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -84,6 +85,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -4603,29 +4605,30 @@ public final class Scenarios {
             zombie.setPos(1400.5, 100.0, 1400.5);
             zombie.setNoAi(true);
             level.addFreshEntity(zombie);
-            MemoryAccessor attack = new MemoryAccessor(zombie.getBrain(), MemoryModuleType.ATTACK_TARGET, null);
-            MemoryAccessor cantReach = new MemoryAccessor(zombie.getBrain(), MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
+            Brain<LivingEntity> brain = new Brain<>(List.of(MemoryModuleType.ATTACK_TARGET, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE), List.of(), ImmutableList.of(), () -> null);
+            MemoryAccessor attack = new MemoryAccessor(brain, MemoryModuleType.ATTACK_TARGET, null);
+            MemoryAccessor cantReach = new MemoryAccessor(brain, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
             active[0] = true;
 
             // Case 1: observe
             mode[0] = 0;
-            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
             boolean ret1 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
-            ctx.recordReturn("S35.start_attacking.observe", describeStartAttacking(ret1, zombie, events[0],
+            ctx.recordReturn("S35.start_attacking.observe", describeStartAttacking(ret1, brain, events[0],
                     eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], player));
 
             // Case 2: cancel event
             mode[0] = 1;
-            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
             boolean ret2 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
-            ctx.recordReturn("S35.start_attacking.cancel", describeStartAttacking(ret2, zombie, events[0],
+            ctx.recordReturn("S35.start_attacking.cancel", describeStartAttacking(ret2, brain, events[0],
                     eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], null));
 
             // Case 3: replace target
             mode[0] = 2;
-            resetStartAttackingCase(zombie, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
             boolean ret3 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
-            ctx.recordReturn("S35.start_attacking.replace", describeStartAttacking(ret3, zombie, events[0],
+            ctx.recordReturn("S35.start_attacking.replace", describeStartAttacking(ret3, brain, events[0],
                     eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], other));
             active[0] = false;
         } finally {
@@ -4637,7 +4640,7 @@ public final class Scenarios {
         }
     }
 
-    private static void resetStartAttackingCase(Mob zombie, int[] events, boolean[] eventEntityOk,
+    private static void resetStartAttackingCase(Brain<LivingEntity> brain, int[] events, boolean[] eventEntityOk,
                                                 boolean[] eventOriginalOk, String[] eventType,
                                                 boolean[] eventNewTargetIsPlayer) {
         events[0] = 0;
@@ -4645,8 +4648,8 @@ public final class Scenarios {
         eventOriginalOk[0] = false;
         eventType[0] = null;
         eventNewTargetIsPlayer[0] = false;
-        zombie.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
-        zombie.getBrain().setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+        brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
     }
 
     private static boolean invokeStartAttackingLambda(Method lambda, Mob mob, LivingEntity target,
@@ -4661,7 +4664,7 @@ public final class Scenarios {
         }
     }
 
-    private static JsonObject describeStartAttacking(boolean returned, Mob zombie, int events,
+    private static JsonObject describeStartAttacking(boolean returned, Brain<LivingEntity> brain, int events,
                                                      boolean eventEntityOk, boolean eventOriginalOk,
                                                      String eventType, boolean eventNewTargetIsPlayer,
                                                      LivingEntity expectedTarget) {
@@ -4672,10 +4675,10 @@ public final class Scenarios {
         obj.addProperty("eventOriginalOk", eventOriginalOk);
         obj.addProperty("eventType", eventType == null ? "NONE" : eventType);
         obj.addProperty("eventNewTargetIsPlayer", eventNewTargetIsPlayer);
-        Optional<LivingEntity> memory = zombie.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET);
+        Optional<LivingEntity> memory = brain.getMemory(MemoryModuleType.ATTACK_TARGET);
         obj.addProperty("targetPresent", memory.isPresent());
         obj.addProperty("targetIsExpected", expectedTarget != null && memory.isPresent() && memory.get() == expectedTarget);
-        obj.addProperty("cantReachPresent", zombie.getBrain().getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
+        obj.addProperty("cantReachPresent", brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
         return obj;
     }
 

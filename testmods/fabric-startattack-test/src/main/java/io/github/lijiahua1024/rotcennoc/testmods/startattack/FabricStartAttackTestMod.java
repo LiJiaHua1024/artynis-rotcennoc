@@ -2,6 +2,7 @@ package io.github.lijiahua1024.rotcennoc.testmods.startattack;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
+import com.google.common.collect.ImmutableList;
 import com.mojang.authlib.GameProfile;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
@@ -18,6 +19,7 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -144,35 +146,36 @@ public final class FabricStartAttackTestMod implements ModInitializer {
             other.setPos(BASE.getX() + 0.5, BASE.getY(), BASE.getZ() + 3.5);
 
             Method lambda = findLambda();
-            MemoryAccessor attack = new MemoryAccessor<>(zombie.getBrain(), MemoryModuleType.ATTACK_TARGET, null);
-            MemoryAccessor cantReach = new MemoryAccessor<>(zombie.getBrain(), MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
+            Brain<LivingEntity> brain = new Brain<>(java.util.List.of(MemoryModuleType.ATTACK_TARGET, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE), java.util.List.of(), ImmutableList.of(), () -> null);
+            MemoryAccessor attack = new MemoryAccessor(brain, MemoryModuleType.ATTACK_TARGET, null);
+            MemoryAccessor cantReach = new MemoryAccessor(brain, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
             Predicate<Mob> predicate = mob -> true;
             ServerPlayer targetPlayer = player;
             Function<Mob, Optional<? extends LivingEntity>> function = mob -> Optional.of(targetPlayer);
 
             // Case 1: observe
             StartAttackProbeState.reset();
-            zombie.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
-            zombie.getBrain().setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+            brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
             boolean ret1 = (boolean) lambda.invoke(null, predicate, function, attack, cantReach, level, zombie, 0L);
-            root.add("case_observe", describe(ret1, zombie, player, null));
+            root.add("case_observe", describe(ret1, brain, player, null));
 
             // Case 2: replace target through @ModifyVariable
             StartAttackProbeState.reset();
             StartAttackProbeState.replace = true;
             StartAttackProbeState.replacement = other;
-            zombie.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
-            zombie.getBrain().setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+            brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
             boolean ret2 = (boolean) lambda.invoke(null, predicate, function, attack, cantReach, level, zombie, 0L);
-            root.add("case_replace", describe(ret2, zombie, null, other));
+            root.add("case_replace", describe(ret2, brain, null, other));
 
             // Case 3: cancel through @Inject after MemoryAccessor.set
             StartAttackProbeState.reset();
             StartAttackProbeState.cancel = true;
-            zombie.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);
-            zombie.getBrain().setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+            brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
             boolean ret3 = (boolean) lambda.invoke(null, predicate, function, attack, cantReach, level, zombie, 0L);
-            root.add("case_cancel", describe(ret3, zombie, null, null));
+            root.add("case_cancel", describe(ret3, brain, null, null));
 
             JsonObject o1 = root.getAsJsonObject("case_observe");
             JsonObject o2 = root.getAsJsonObject("case_replace");
@@ -213,16 +216,16 @@ public final class FabricStartAttackTestMod implements ModInitializer {
         }
     }
 
-    private static JsonObject describe(boolean returned, Mob zombie, ServerPlayer player, ServerPlayer other) {
+    private static JsonObject describe(boolean returned, Brain<LivingEntity> brain, ServerPlayer player, ServerPlayer other) {
         JsonObject obj = new JsonObject();
         obj.addProperty("modifyCalls", StartAttackProbeState.modifyCalls);
         obj.addProperty("afterSetCalls", StartAttackProbeState.afterSetCalls);
         obj.addProperty("returned", returned);
-        Optional<LivingEntity> target = zombie.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET);
+        Optional<LivingEntity> target = brain.getMemory(MemoryModuleType.ATTACK_TARGET);
         obj.addProperty("targetPresent", target.isPresent());
         obj.addProperty("targetIsPlayer", player != null && target.isPresent() && target.get() == player);
         obj.addProperty("targetIsReplacement", other != null && target.isPresent() && target.get() == other);
-        obj.addProperty("cantReachPresent", zombie.getBrain().getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
+        obj.addProperty("cantReachPresent", brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
         return obj;
     }
 
