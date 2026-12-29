@@ -353,7 +353,7 @@ public final class ForgeB3ReproMod {
         }
 
         @Override
-        public List<BakedModel> getPasses(ItemStack itemStack, boolean fabulous) {
+        public List<BakedModel> getRenderPasses(ItemStack itemStack, boolean fabulous) {
             if (pass0 == null || pass1 == null) {
                 TextureAtlasSprite sprite = getParticleIcon();
                 pass0 = new SinglePassItemBakedModel(delegate, makeSingleQuad(sprite, Direction.UP, Direction.UP, 101, true));
