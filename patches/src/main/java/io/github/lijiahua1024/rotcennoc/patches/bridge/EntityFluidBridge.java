@@ -3,7 +3,7 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.material.Fluid;
-import net.minecraft.world.level.material.FluidTags;
+import net.minecraft.tags.FluidTags;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
