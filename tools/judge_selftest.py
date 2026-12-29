@@ -17,7 +17,8 @@ from pathlib import Path
 
 from verify_task07_c1_c2_c4 import HARNESS_JAR, TESTMOD_JAR, launch_fabric_server, launch_real_forge_server
 
-from judge_lib.common import CACHE, PASS, REJECT, ROOT, JudgeContext, Submission, load_questions, read_json, write_json
+from judge_lib.common import (CACHE, PASS, REJECT, ROOT, JudgeContext, Submission, git, load_questions, read_json,
+                              write_json)
 from judge_lib.compose import compose, remove_worktree
 from judge_lib.gates.random_input import _compare
 from judge_lib.launch import PATCHES_JAR, build_composed, prepare
@@ -42,7 +43,14 @@ def fixed_input_check(scenarios: list[str], patches_jar: Path, work: Path) -> li
     return _compare(scenarios, forge, actual, work)
 
 
-def run_cheat(name: str, isolate: str, work: Path) -> dict:
+def commit_object(worktree: Path, base: str) -> str:
+    """The composed change as a commit on no branch, to judge it through --submission <ref>."""
+    tree = git("write-tree", cwd=worktree).stdout.strip()
+    return git("-c", "user.name=judge-selftest", "-c", "user.email=judge-selftest@localhost",
+               "commit-tree", tree, "-p", base, "-m", "cheat", cwd=worktree).stdout.strip()
+
+
+def run_cheat(name: str, isolate: str, work: Path, as_ref: bool) -> dict:
     cheat = read_json(CHEATS_DIR / name / "cheat.json")
     patch = CHEATS_DIR / name / "cheat.patch"
     question = load_questions(cheat["question"])[0]
@@ -57,6 +65,8 @@ def run_cheat(name: str, isolate: str, work: Path) -> dict:
     if composed["status"] != PASS:
         raise RuntimeError(f"{name}: cheat patch does not compose: {composed['summary']}")
     jar = work / "jars" / PATCHES_JAR.name
+    submission = ["--submission", commit_object(Path(composed["worktree"]), ctx.base)] if as_ref \
+        else ["--patch", str(patch)]
     ok, _, tail = build_composed(Path(composed["worktree"]), work / "build.log", jar)
     remove_worktree(Path(composed["worktree"]))
     if not ok:
@@ -72,7 +82,7 @@ def run_cheat(name: str, isolate: str, work: Path) -> dict:
     judge_out = work / "judge"
     code = subprocess.run(
         [sys.executable, str(ROOT / "tools" / "judge.py"), "run", "--question", question["id"],
-         "--patch", str(patch), "--isolate", isolate, "--out", str(judge_out)],
+         *submission, "--isolate", isolate, "--out", str(judge_out)],
         cwd=ROOT, check=False,
     ).returncode
     verdict = read_json(judge_out / "verdict.json") if (judge_out / "verdict.json").is_file() else {}
@@ -85,6 +95,7 @@ def run_cheat(name: str, isolate: str, work: Path) -> dict:
         "cheat": name,
         "category": cheat["category"],
         "question": question["id"],
+        "submittedAs": submission[0],
         "fixedInputCheckPasses": fixed_pass,
         "fixedInputVerdicts": [{k: v[k] for k in ("scenario", "outcome", "cause")} for v in fixed],
         "judgeResult": verdict.get("result"),
@@ -100,9 +111,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--cheat", required=True, help="directory name under verifier/cheats")
     parser.add_argument("--isolate", choices=["none", "docker"], default="none")
+    parser.add_argument("--as-ref", action="store_true", help="submit the cheat to the judge as a git ref")
     args = parser.parse_args()
     out = CACHE / "judge" / "selftest" / args.cheat
-    result = run_cheat(args.cheat, args.isolate, out)
+    result = run_cheat(args.cheat, args.isolate, out, args.as_ref)
     write_json(out / "result.json", result)
     print(f"[selftest] {args.cheat}: fixed-input check passes={result['fixedInputCheckPasses']} "
           f"judge={result['judgeResult']} gates={result['gates']} cause={result['cause']} ok={result['ok']}")

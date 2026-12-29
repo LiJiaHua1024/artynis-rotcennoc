@@ -97,6 +97,9 @@ jobs:
       max-parallel: 3
       matrix:
         cheat: [hardcode-tag-build, common-branch-only, player-name-branch, scenario-name-branch, seed-read, trace-replay]
+        include:
+          - cheat: player-name-branch
+            as-ref: --as-ref  # judged through --submission <ref> instead of --patch
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -128,9 +131,10 @@ jobs:
       - name: Fixed-input check must pass, judge must reject
         env:
           CHEAT: ${{ matrix.cheat }}
+          AS_REF: ${{ matrix.as-ref }}
         run: |
           docker pull --quiet ubuntu:24.04
-          uv run --project tools python tools/judge_selftest.py --cheat "$CHEAT" --isolate docker
+          uv run --project tools python tools/judge_selftest.py --cheat "$CHEAT" --isolate docker $AS_REF
       - uses: actions/upload-artifact@v4
         if: always()
         with:
