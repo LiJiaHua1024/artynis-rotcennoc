@@ -296,8 +296,8 @@ def read_rx_bytes() -> int | None:
         if name.strip() == "lo":
             continue
         cols = rest.split()
-        if len(cols) > 1:
-            total += int(cols[1])
+        if len(cols) > 0:
+            total += int(cols[0])
     return total
 
 
