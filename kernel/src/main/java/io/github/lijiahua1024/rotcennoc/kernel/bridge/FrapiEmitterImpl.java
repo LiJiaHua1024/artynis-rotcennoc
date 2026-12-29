@@ -182,7 +182,7 @@ final class FrapiEmitterImpl {
                 if (pass == null) {
                     continue;
                 }
-                if (pass != model && pass instanceof FabricBakedModel fbPass && !fbPass.isVanillaAdapter()) {
+                if (pass != model && ((Object) pass) instanceof FabricBakedModel fbPass && !fbPass.isVanillaAdapter()) {
                     fbPass.emitItemQuads(stack, randomSupplier, context);
                     continue;
                 }
