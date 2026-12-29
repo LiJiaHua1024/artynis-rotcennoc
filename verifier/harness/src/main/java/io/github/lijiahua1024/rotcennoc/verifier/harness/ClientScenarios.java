@@ -1585,26 +1585,21 @@ public final class ClientScenarios {
         ctor.setAccessible(true);
         ResourceProvider provider = loc -> Optional.empty();
         Object instance = ctor.newInstance("shaders/core/test.vsh", provider);
+        String expectedString = "shaders/core/test.vsh";
         String capturedString = null;
         boolean capturedProvider = false;
         for (Field field : inner.getDeclaredFields()) {
             field.setAccessible(true);
-            if (field.getType() == String.class) {
-                capturedString = (String) field.get(instance);
-            } else if (ResourceProvider.class.isAssignableFrom(field.getType())) {
-                capturedProvider = field.get(instance) == provider;
+            Object value = field.get(instance);
+            if (field.getType() == String.class && expectedString.equals(value)) {
+                capturedString = (String) value;
+            } else if (ResourceProvider.class.isAssignableFrom(field.getType()) && value == provider) {
+                capturedProvider = true;
             }
-        }
-        StringBuilder fieldDump = new StringBuilder();
-        for (Field field : inner.getDeclaredFields()) {
-            field.setAccessible(true);
-            fieldDump.append(field.getName()).append(":").append(field.getType().getSimpleName())
-                    .append("=").append(String.valueOf(field.get(instance))).append(";");
         }
         JsonObject d = new JsonObject();
         d.addProperty("capturedString", String.valueOf(capturedString));
         d.addProperty("capturedProvider", capturedProvider);
-        d.addProperty("fields", fieldDump.toString());
         ctx.recordEvent("ShaderInstance$1.<init>", d);
     }
 
