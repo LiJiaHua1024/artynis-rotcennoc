@@ -78,7 +78,7 @@ public final class FabricReachClientTest implements ClientModInitializer {
 
     private void tick(Minecraft mc) {
         if (mc.player == null || mc.level == null || mc.gameMode == null) {
-            if (!launchRequested && mc.screen instanceof TitleScreen) {
+            if (!launchRequested && mc.getOverlay() == null && mc.screen instanceof TitleScreen) {
                 titleTicks++;
                 if (titleTicks >= 5) {
                     launchRequested = true;
