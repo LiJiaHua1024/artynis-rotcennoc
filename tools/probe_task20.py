@@ -60,12 +60,14 @@ TARGET_INTER_CLASSES = [
 ]
 
 SRG_SOURCE_TARGETS: dict[str, list[tuple[str, str | None, int]]] = {
-    "net/minecraft/client/Minecraft.java": [("handleKeybinds (m_91277_)", "void m_91277_(", 160)],
+    "net/minecraft/client/Minecraft.java": [("startUseItem (m_91277_)", "void m_91277_(", 160)],
     "net/minecraft/client/renderer/GameRenderer.java": [("render (m_109093_)", "void m_109093_(", 170)],
     "net/minecraft/client/renderer/LevelRenderer.java": [("renderLevel (m_109599_)", "void m_109599_(", 380)],
     "net/minecraft/client/renderer/ShaderInstance.java": [("full file", None, 600)],
     "net/minecraft/client/renderer/block/LiquidBlockRenderer.java": [("full file", None, 500)],
     "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher.java": [("RebuildTask + ChunkCompileTask", "class ChunkCompileTask", 320)],
+    "net/minecraft/client/particle/ParticleEngine.java": [("render (m_107336_)", "void m_107336_(", 110)],
+    "net/minecraft/client/renderer/block/BlockRenderDispatcher.java": [("full file", None, 300)],
 }
 
 
@@ -231,9 +233,17 @@ def dump_fabric_mixins() -> None:
                     if not n.endswith(".class"):
                         continue
                     raw = szf.read(n)
+                    cls_dot = n[:-6].replace("/", ".")
+                    if (
+                        "ShaderProgramImportProcessorMixin" in cls_dot
+                        or "FabricShaderProgram" in cls_dot
+                        or "FluidRenderHandlerRegistryImpl" in cls_dot
+                    ):
+                        matched_mixins.append(cls_dot)
+                        continue
                     if b"org/spongepowered/asm/mixin/Mixin" in raw:
                         if any(tb in raw for tb in target_bytes):
-                            matched_mixins.append(n[:-6].replace("/", "."))
+                            matched_mixins.append(cls_dot)
             if matched_mixins:
                 parts.append(f"==================== FABRIC MODULE: {mod_name} ====================")
                 parts.append(f"Matched mixins ({len(matched_mixins)}): {matched_mixins}")

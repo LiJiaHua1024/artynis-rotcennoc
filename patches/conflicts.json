@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 150,
-    "active_conflicts": 137,
+    "total_entries": 151,
+    "active_conflicts": 138,
     "render_only_conflicts": 13
   },
   "conflicts": [
@@ -4659,6 +4659,33 @@
           "annotation": "PatchEngine",
           "injection_point": "handwritten_conflict",
           "reason": "Keep vanilla createDefault so fabric-api RETURN injectors still bind; reinsert ForgeHooksClient.onItemColorsInit via ItemColorsConflictMixin."
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1263#method_49106(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;I)Z",
+      "moj_class": "net/minecraft/world/Container",
+      "inter_class": "net/minecraft/class_1263",
+      "srg_method": "m_271806_",
+      "inter_method": "method_49106",
+      "desc_moj": "(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/player/Player;I)Z",
+      "desc_inter": "(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;I)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": false,
+      "mods": [
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge turns the 3-arg int overload into a thin delegate to the added double overload, breaking reach-entity-attributes InventoryValidationMixin BlockPos.getX() local capture; keeping the vanilla body is behaviorally identical for int distances while ContainerReachMixin applies Forge BLOCK_REACH on the 2-arg overload.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2338;method_10263()I | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge (delegated to double overload); keeping vanilla body preserves identical int-distance semantics and avoids PRE_MIXIN fallback."
         }
       ]
     }

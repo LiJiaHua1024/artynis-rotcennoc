@@ -37,9 +37,11 @@ from run_task10_audit import (
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# Exact 7 handwritten reach methods: (intermediary dot class, intermediary method prefix) -> Mojang label
+# Exact 7 handwritten reach methods (Container includes both 2-arg and 3-arg overloads):
+# (intermediary dot class, intermediary method prefix) -> Mojang label
 REACH_7_SPECS: list[tuple[str, str, str]] = [
     ("net.minecraft.class_1263", "method_49105(", "Container#stillValidBlockEntity"),
+    ("net.minecraft.class_1263", "method_49106(", "Container#stillValidBlockEntity"),
     ("net.minecraft.class_1792", "method_7872(", "Item#getPlayerPOVHitResult"),
     ("net.minecraft.class_3244", "method_12046(", "ServerGamePacketListenerImpl#handleUseItemOn"),
     ("net.minecraft.class_3244", "method_12062(", "ServerGamePacketListenerImpl#handleInteract"),
@@ -195,8 +197,7 @@ def compare_reach_injections(
     adapt_rep = eng_run.get("adapt_report") or {}
     reach_adapt = [
         a for a in adapt_rep.get("adapted", [])
-        if a.get("target_class") in REACH_7_CLASSES
-        and (match_reach_method_key(a.get("method_key", "")) is not None or not a.get("method_key"))
+        if match_reach_method(a.get("target_class", ""), a.get("target_method", "")) is not None
         and a.get("mod_id") in m_ids
     ]
     reach_fallbacks = [
@@ -209,6 +210,7 @@ def compare_reach_injections(
         len(mismatches) == 0
         and len(reach_mfs) == 0
         and len(reach_les) == 0
+        and len(reach_adapt) == 0
         and len(reach_fallbacks) == 0
     )
     return {
