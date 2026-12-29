@@ -32,8 +32,9 @@ public final class SoundEngineBridge {
     private static volatile MethodHandle streamingSourceEventCtor;
     private static volatile Field channelMapField;
     private static volatile MethodHandle channelExecute;
+    private static volatile MethodHandle channelPlay;
+    private static final ConcurrentHashMap<Class<?>, MethodHandle> CHANNEL_SETTERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_GET_STREAM = new ConcurrentHashMap<>();
-    private static final ThreadLocal<Object[]> EVENT_CONTEXT = new ThreadLocal<>();
 
     private SoundEngineBridge() {}
 
@@ -91,37 +92,9 @@ public final class SoundEngineBridge {
         }
     }
 
-    public static void runWithSourceEventContext(
-            SoundEngine engine, SoundInstance instance, boolean streaming, Runnable action) {
-        Object[] previous = EVENT_CONTEXT.get();
-        EVENT_CONTEXT.set(new Object[]{engine, instance, streaming});
-        try {
-            action.run();
-        } finally {
-            if (previous == null) {
-                EVENT_CONTEXT.remove();
-            } else {
-                EVENT_CONTEXT.set(previous);
-            }
-        }
-    }
-
     @SuppressWarnings({"rawtypes", "unchecked"})
-    public static Consumer<?> wrapChannelTask(Consumer<?> original) {
-        Object[] context = EVENT_CONTEXT.get();
-        if (context == null) {
-            return original;
-        }
-        SoundEngine engine = (SoundEngine) context[0];
-        SoundInstance instance = (SoundInstance) context[1];
-        boolean streaming = (boolean) context[2];
-        return channel -> {
-            ((Consumer) original).accept(channel);
-            postEvent(engine, instance, (Channel) channel, streaming);
-        };
-    }
-
-    public static void postSourceEvent(SoundEngine engine, SoundInstance instance, Consumer<?> lambda, boolean streaming) {
+    public static void playAndPost(
+            SoundEngine engine, SoundInstance instance, Consumer<?> lambda, Object stream, boolean streaming) {
         try {
             Object channelHandle = findChannelHandleFromLambda(lambda);
             if (channelHandle == null) {
@@ -133,34 +106,79 @@ public final class SoundEngineBridge {
                     f.setAccessible(true);
                     sb.append(f.getName()).append('=').append(f.get(lambda)).append(' ');
                 }
-                System.err.println("[SoundEngineBridge] missing ChannelHandle streaming=" + streaming
-                        + " lambda=" + lambda.getClass().getName() + " fields=[" + sb + "] engine=" + engine);
-                return;
+                String message = "[SoundEngineBridge] missing ChannelHandle streaming=" + streaming
+                        + " lambda=" + lambda.getClass().getName() + " fields=[" + sb + "] engine=" + engine;
+                System.err.println(message);
+                throw new IllegalStateException(message);
             }
             MethodHandle execute = channelExecute;
             if (execute == null) {
-                Method method = null;
-                for (Method m : channelHandle.getClass().getDeclaredMethods()) {
-                    if (m.getParameterCount() == 1
-                            && m.getParameterTypes()[0] == Consumer.class
-                            && m.getReturnType() == void.class) {
-                        method = m;
-                        break;
-                    }
-                }
-                if (method == null) {
-                    throw new IllegalStateException("No ChannelHandle.execute(Consumer) on " + channelHandle.getClass());
-                }
+                Method method = findExecuteMethod(channelHandle.getClass());
                 method.setAccessible(true);
                 execute = MethodHandles.lookup().unreflect(method)
                         .asType(MethodType.methodType(void.class, Object.class, Consumer.class));
                 channelExecute = execute;
             }
-            Consumer<Channel> consumer = channel -> postEvent(engine, instance, channel, streaming);
-            execute.invokeExact(channelHandle, consumer);
+            Consumer task = channel -> {
+                try {
+                    applyStream((Channel) channel, stream);
+                    playChannel((Channel) channel);
+                    postEvent(engine, instance, (Channel) channel, streaming);
+                } catch (Throwable t) {
+                    throw unwrap(t);
+                }
+            };
+            execute.invokeExact(channelHandle, task);
         } catch (Throwable t) {
             throw unwrap(t);
         }
+    }
+
+    private static Method findExecuteMethod(Class<?> channelHandleClass) {
+        for (Method m : channelHandleClass.getDeclaredMethods()) {
+            if (m.getParameterCount() == 1
+                    && m.getParameterTypes()[0] == Consumer.class
+                    && m.getReturnType() == void.class) {
+                return m;
+            }
+        }
+        throw new IllegalStateException("No ChannelHandle.execute(Consumer) on " + channelHandleClass);
+    }
+
+    private static void applyStream(Channel channel, Object stream) throws Throwable {
+        MethodHandle setter = CHANNEL_SETTERS.computeIfAbsent(stream.getClass(), cls -> {
+            for (Method m : Channel.class.getMethods()) {
+                if (m.getParameterCount() == 1
+                        && m.getReturnType() == void.class
+                        && !m.getParameterTypes()[0].isPrimitive()
+                        && m.getParameterTypes()[0].isAssignableFrom(cls)) {
+                    try {
+                        return MethodHandles.publicLookup().unreflect(m)
+                                .asType(MethodType.methodType(void.class, Channel.class, Object.class));
+                    } catch (IllegalAccessException e) {
+                        throw new IllegalStateException(e);
+                    }
+                }
+            }
+            throw new IllegalStateException("No Channel setter for " + cls);
+        });
+        setter.invokeExact(channel, stream);
+    }
+
+    private static void playChannel(Channel channel) throws Throwable {
+        MethodHandle play = channelPlay;
+        if (play == null) {
+            Method m;
+            try {
+                m = Channel.class.getMethod("play");
+            } catch (NoSuchMethodException e) {
+                throw new IllegalStateException("No Channel.play()", e);
+            }
+            play = MethodHandles.publicLookup().unreflect(m)
+                    .asType(MethodType.methodType(void.class, Channel.class));
+            channelPlay = play;
+        }
+        play.invokeExact(channel);
     }
 
     private static Object findChannelHandleFromLambda(Consumer<?> lambda) throws IllegalAccessException {

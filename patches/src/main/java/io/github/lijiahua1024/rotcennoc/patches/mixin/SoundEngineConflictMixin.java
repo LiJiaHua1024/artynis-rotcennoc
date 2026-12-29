@@ -70,8 +70,7 @@ public abstract class SoundEngineConflictMixin {
             return original.call(future, consumer);
         }
         SoundEngine engine = (SoundEngine) (Object) this;
-        Consumer wrapped = stream -> SoundEngineBridge.runWithSourceEventContext(
-                engine, soundInstance, false, () -> consumer.accept(stream));
+        Consumer wrapped = stream -> SoundEngineBridge.playAndPost(engine, soundInstance, consumer, stream, false);
         return original.call(future, wrapped);
     }
 
@@ -98,8 +97,7 @@ public abstract class SoundEngineConflictMixin {
         if (SoundEngineBridge.hasCustomGetStream(soundInstance)) {
             chosen = SoundEngineBridge.getStream(soundInstance, this.soundBuffers, sound, soundInstance.isLooping());
         }
-        Consumer wrapped = stream -> SoundEngineBridge.runWithSourceEventContext(
-                engine, soundInstance, true, () -> consumer.accept(stream));
+        Consumer wrapped = stream -> SoundEngineBridge.playAndPost(engine, soundInstance, consumer, stream, true);
         return original.call(chosen, wrapped);
     }
 }
