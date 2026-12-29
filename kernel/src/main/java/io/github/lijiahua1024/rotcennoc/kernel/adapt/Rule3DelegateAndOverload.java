@@ -138,13 +138,38 @@ public final class Rule3DelegateAndOverload {
                 return false;
             }
         }
+        if (vanillaMn != forgeMn && vanillaMn.instructions != null && vanillaMn.instructions.size() > 0) {
+            boolean vanillaWritesField = false;
+            boolean vanillaSelfDelegates = false;
+            for (AbstractInsnNode insn : AdaptModels.realInsns(vanillaMn.instructions)) {
+                if (insn.getOpcode() == Opcodes.PUTFIELD || insn.getOpcode() == Opcodes.PUTSTATIC) {
+                    vanillaWritesField = true;
+                } else if (insn instanceof MethodInsnNode min
+                        && min.getOpcode() == Opcodes.INVOKESPECIAL
+                        && "<init>".equals(min.name)
+                        && forgeCn.name.equals(min.owner)) {
+                    vanillaSelfDelegates = true;
+                }
+            }
+            if (vanillaSelfDelegates && !vanillaWritesField) {
+                return false;
+            }
+        }
         DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
         if (del == null || !"<init>".equals(del.delegateMethod().name)) {
             return false;
         }
+        MethodNode targetInit = del.delegateMethod();
+        boolean delegateWritesField = false;
+        for (AbstractInsnNode insn : AdaptModels.realInsns(targetInit.instructions)) {
+            if (insn.getOpcode() == Opcodes.PUTFIELD || insn.getOpcode() == Opcodes.PUTSTATIC) {
+                delegateWritesField = true;
+                break;
+            }
+        }
         int fReal = AdaptModels.realInsns(forgeMn.instructions).size();
-        int dReal = AdaptModels.realInsns(del.delegateMethod().instructions).size();
-        return dReal >= fReal + 4;
+        int dReal = AdaptModels.realInsns(targetInit.instructions).size();
+        return delegateWritesField || dReal >= fReal + 2;
     }
 
     public static AdaptModels.RuleOutcome apply(
