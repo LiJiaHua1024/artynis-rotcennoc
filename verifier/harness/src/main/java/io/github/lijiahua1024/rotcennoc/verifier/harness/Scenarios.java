@@ -146,6 +146,7 @@ import net.minecraftforge.event.ItemAttributeModifierEvent;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
@@ -153,6 +154,7 @@ import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
 import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
@@ -220,7 +222,9 @@ public final class Scenarios {
             "s16_reach_server",
             "s17_looting_modifier",
             "s18_projectile_impact",
-            "s19_animal_breeding"
+            "s19_animal_breeding",
+            "s20_persistent_entity_add",
+            "s21_player_break_speed"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -307,6 +311,8 @@ public final class Scenarios {
             case "s17_looting_modifier" -> runS17LootingModifier(level, ctx);
             case "s18_projectile_impact" -> runS18ProjectileImpact(level, ctx);
             case "s19_animal_breeding" -> runS19AnimalBreeding(level, ctx);
+            case "s20_persistent_entity_add" -> runS20PersistentEntityAdd(level, ctx);
+            case "s21_player_break_speed" -> runS21PlayerBreakSpeed(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -3033,6 +3039,135 @@ public final class Scenarios {
     private static void cleanupBreedingArea(ServerLevel level, AABB box) {
         for (Entity e : level.getEntities((Entity) null, box, ent -> ent instanceof Sheep || ent instanceof ExperienceOrb)) {
             e.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S20: PersistentEntitySectionManager#m_157538_ (addEntity)
+    //      (Task 23 persistent_entity group: Forge EntityJoinLevelEvent gate)
+    // -------------------------------------------------------------------------
+    private static void runS20PersistentEntityAdd(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final boolean[] cancel = new boolean[1];
+        final int[] events = new int[1];
+        final String[] lastType = new String[1];
+        Consumer<EntityJoinLevelEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastType[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            if (cancel[0]) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            // Case 1: event allowed -> entity is added
+            Sheep sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastType[0] = "NONE";
+            boolean added = level.addFreshEntity(sheep);
+            JsonObject allow = new JsonObject();
+            allow.addProperty("added", added);
+            allow.addProperty("events", events[0]);
+            allow.addProperty("lastType", lastType[0]);
+            ctx.recordReturn("S20.entity_add.allow", allow);
+            active[0] = false;
+            if (!sheep.isRemoved()) {
+                sheep.discard();
+            }
+
+            // Case 2: event canceled -> entity is not added
+            Sheep sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.5, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastType[0] = "NONE";
+            boolean added2 = level.addFreshEntity(sheep2);
+            JsonObject cancelRes = new JsonObject();
+            cancelRes.addProperty("added", added2);
+            cancelRes.addProperty("events", events[0]);
+            cancelRes.addProperty("lastType", lastType[0]);
+            ctx.recordReturn("S20.entity_add.cancel", cancelRes);
+            active[0] = false;
+            if (!sheep2.isRemoved()) {
+                sheep2.discard();
+            }
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S21: Player#m_36281_ (getDestroySpeed)
+    //      (Task 23 player_speed group: Forge BreakSpeed event on return)
+    // -------------------------------------------------------------------------
+    private static void runS21PlayerBreakSpeed(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000021"), "VerifierPlayer21"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+        player.setOnGround(true);
+
+        final boolean[] active = new boolean[1];
+        final boolean[] setSpeed = new boolean[1];
+        final int[] events = new int[1];
+        final float[] lastOriginal = new float[1];
+        Consumer<PlayerEvent.BreakSpeed> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastOriginal[0] = event.getOriginalSpeed();
+            if (setSpeed[0]) {
+                event.setNewSpeed(7.5F);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            BlockState stone = Blocks.STONE.defaultBlockState();
+            // Case 1: listener observes only
+            active[0] = true;
+            setSpeed[0] = false;
+            events[0] = 0;
+            lastOriginal[0] = -1.0F;
+            float speedAllow = player.getDestroySpeed(stone);
+            JsonObject allow = new JsonObject();
+            allow.addProperty("speed", NbtJson.f(speedAllow));
+            allow.addProperty("events", events[0]);
+            allow.addProperty("eventOriginal", NbtJson.f(lastOriginal[0]));
+            ctx.recordReturn("S21.break_speed.allow", allow);
+
+            // Case 2: listener overrides speed
+            setSpeed[0] = true;
+            events[0] = 0;
+            lastOriginal[0] = -1.0F;
+            float speedSet = player.getDestroySpeed(stone);
+            JsonObject set = new JsonObject();
+            set.addProperty("speed", NbtJson.f(speedSet));
+            set.addProperty("events", events[0]);
+            set.addProperty("eventOriginal", NbtJson.f(lastOriginal[0]));
+            ctx.recordReturn("S21.break_speed.set", set);
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
         }
     }
 

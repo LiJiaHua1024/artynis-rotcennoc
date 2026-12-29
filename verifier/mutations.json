@@ -1623,5 +1623,38 @@
       "hunkIndex": 1
     }
   ]
+},
+{
+  "id": "P83_s20_persistent_entity_join_event",
+  "scenario": "s20_persistent_entity_add",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/entity/PersistentEntitySectionManager",
+  "description": "Revert EntityJoinLevelEvent gate in PersistentEntitySectionManager.m_157538_ (addEntity)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P84_s21_player_break_speed",
+  "scenario": "s21_player_break_speed",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/player/Player",
+  "description": "Revert ForgeEventFactory.getBreakSpeed call in Player.getDigSpeed (m_36281_)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      f = net.minecraftforge.event.ForgeEventFactory.getBreakSpeed(this, p_36282_, f, pos);\n",
+      "replaceWith": ""
+    }
+  ]
 }
 ]

@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.persistent.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "PersistentEntityProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

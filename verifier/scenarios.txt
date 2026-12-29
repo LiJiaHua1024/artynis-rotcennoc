@@ -20,3 +20,5 @@ s16_reach_server
 s17_looting_modifier
 s18_projectile_impact
 s19_animal_breeding
+s20_persistent_entity_add
+s21_player_break_speed

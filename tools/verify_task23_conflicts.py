@@ -54,6 +54,10 @@ FABRIC_PROJECTILE_DIR = ROOT / "testmods" / "fabric-projectile-test"
 FABRIC_PROJECTILE_JAR = FABRIC_PROJECTILE_DIR / "build" / "libs" / "fabric-projectile-test-0.1.0.jar"
 FABRIC_ANIMAL_DIR = ROOT / "testmods" / "fabric-animal-test"
 FABRIC_ANIMAL_JAR = FABRIC_ANIMAL_DIR / "build" / "libs" / "fabric-animal-test-0.1.0.jar"
+FABRIC_PERSISTENT_DIR = ROOT / "testmods" / "fabric-persistent-test"
+FABRIC_PERSISTENT_JAR = FABRIC_PERSISTENT_DIR / "build" / "libs" / "fabric-persistent-test-0.1.0.jar"
+FABRIC_BREAKSPEED_DIR = ROOT / "testmods" / "fabric-breakspeed-test"
+FABRIC_BREAKSPEED_JAR = FABRIC_BREAKSPEED_DIR / "build" / "libs" / "fabric-breakspeed-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -129,6 +133,45 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "persistent": {
+        "name": "Persistent entity group: PersistentEntitySectionManager.addEntity EntityJoinLevelEvent gate",
+        "runner": "server",
+        "mod_dir": FABRIC_PERSISTENT_DIR,
+        "mod_jar": FABRIC_PERSISTENT_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s20_persistent_entity_add"],
+        "mutation_ids": [
+            "P83_s20_persistent_entity_join_event",
+        ],
+        "fabric_strips": [
+            {
+                "id": "persistent_add_anchors",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/persistent/mixin/PersistentEntityProbeMixin|artynis$probeSetLevelCallback",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/persistent/mixin/PersistentEntityProbeMixin|artynis$probeAsLong",
+                ],
+            },
+        ],
+    },
+    "breakspeed": {
+        "name": "Break speed group: Player.getDestroySpeed BreakSpeed event",
+        "runner": "server",
+        "mod_dir": FABRIC_BREAKSPEED_DIR,
+        "mod_jar": FABRIC_BREAKSPEED_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s21_player_break_speed"],
+        "mutation_ids": [
+            "P84_s21_player_break_speed",
+        ],
+        "fabric_strips": [
+            {
+                "id": "breakspeed_load",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/breakspeed/mixin/PlayerBreakSpeedProbeMixin|artynis$probeBreakSpeed",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -161,6 +204,8 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_LOOTING_DIR, FABRIC_LOOTING_JAR, low_priority)
     build_fabric_repro(FABRIC_PROJECTILE_DIR, FABRIC_PROJECTILE_JAR, low_priority)
     build_fabric_repro(FABRIC_ANIMAL_DIR, FABRIC_ANIMAL_JAR, low_priority)
+    build_fabric_repro(FABRIC_PERSISTENT_DIR, FABRIC_PERSISTENT_JAR, low_priority)
+    build_fabric_repro(FABRIC_BREAKSPEED_DIR, FABRIC_BREAKSPEED_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"
