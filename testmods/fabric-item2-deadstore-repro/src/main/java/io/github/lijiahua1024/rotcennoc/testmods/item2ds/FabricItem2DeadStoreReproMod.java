@@ -83,8 +83,7 @@ public final class FabricItem2DeadStoreReproMod implements ModInitializer {
         obj.addProperty("hits", hits);
         obj.addProperty("vy_after", vyAfter);
         obj.addProperty("failure_reason", failureReason);
-        String json = new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "
-";
+        String json = new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "\n";
         try {
             Path p = Path.of(OUT_PATH);
             if (p.getParent() != null) Files.createDirectories(p.getParent());

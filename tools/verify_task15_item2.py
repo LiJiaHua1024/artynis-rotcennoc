@@ -118,8 +118,7 @@ def verify_case(case: dict, *, verify_revert: bool, skip_build: bool, low_priori
         )
         rev_rec = _read_json(rev_out)
         rev_adapt = _read_json(rev_adapt_out)
-        rev_text = "
-".join(lines_r)
+        rev_text = "\n".join(lines_r)
         no_linkage_err = ("NoClassDefFoundError" not in rev_text) and ("ClassNotFoundException" not in rev_text)
         beh_still_ok = bool(rev_rec and rev_rec.get("passed"))
         fb_still_present = any(case["method_inter"] in f.get("method_key", "") for f in (rev_adapt or {}).get("fallbacks", []))

@@ -106,8 +106,7 @@ public final class FabricItem2SiteCountReproMod implements ModInitializer {
         obj.addProperty("main_hand_after", mainAfter);
         obj.addProperty("off_hand_after", offAfter);
         obj.addProperty("failure_reason", failureReason);
-        String json = new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "
-";
+        String json = new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "\n";
         try {
             Path p = Path.of(OUT_PATH);
             if (p.getParent() != null) Files.createDirectories(p.getParent());
