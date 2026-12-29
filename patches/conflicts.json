@@ -2589,7 +2589,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1380#<init>(Lnet/minecraft/class_1308;DIF)V",
