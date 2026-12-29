@@ -32,7 +32,6 @@ public abstract class ServerInteractSpecificReachMixin {
             InteractionHand hand,
             Operation<InteractionResult> operation
     ) {
-        System.err.println("[T13DBG] fireInteractSpecific wrap hit entity=" + entity + " kernel=" + KernelConfig.isEnabled());
         if (KernelConfig.isEnabled()) {
             InteractionResult hookResult = ForgeRuntimeBridge.onInteractEntityAt(player, entity, localPos, hand);
             if (hookResult != null) {

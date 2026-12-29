@@ -234,16 +234,11 @@ public final class ForgeRuntimeBridge {
     public static double scaleEntityReachSquared(double original, Player player, double padding) {
         double reach = entityReachAttributeValue(player) + padding;
         double ratio = (reach * reach) / 36.0D;
-        double result = ratio == 1.0D ? original : original * ratio;
-        System.err.println("[T13DBG] scaleEntityReachSquared original=" + original + " attr=" + entityReachAttributeValue(player)
-                + " reach=" + reach + " result=" + result + " creative=" + player.isCreative());
-        return result;
+        return ratio == 1.0D ? original : original * ratio;
     }
 
     public static double entityReachDistanceSqr(AABB boundingBox, Vec3 eyePos, Entity entity, double vanillaResult) {
         float pickRadius = entity.getPickRadius();
-        System.err.println("[T13DBG] entityReachDistanceSqr vanilla=" + vanillaResult + " pickRadius=" + pickRadius
-                + " eye=" + eyePos + " bb=" + boundingBox);
         if (pickRadius == 0.0F) {
             return vanillaResult;
         }
@@ -260,9 +255,7 @@ public final class ForgeRuntimeBridge {
                         MethodType.methodType(InteractionResult.class, Player.class, Entity.class, Vec3.class, InteractionHand.class));
                 forgeHooksOnInteractEntityAt = mh;
             }
-            InteractionResult hookResult = (InteractionResult) mh.invokeExact(player, entity, localPos, hand);
-            System.err.println("[T13DBG] onInteractEntityAt result=" + hookResult);
-            return hookResult;
+            return (InteractionResult) mh.invokeExact(player, entity, localPos, hand);
         } catch (Throwable t) {
             throw unwrap(t);
         }
