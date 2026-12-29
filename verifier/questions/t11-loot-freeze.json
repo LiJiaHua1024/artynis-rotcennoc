@@ -1,0 +1,18 @@
+{
+  "id": "t11-loot-freeze",
+  "method": "net/minecraft/world/level/storage/loot/LootTable#freeze",
+  "title": "LootTable#freeze",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s11_loot_table"
+  ],
+  "random": {
+    "generator": "loot_freeze",
+    "cases": 28
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "t11-hopper-suck",
+  "method": "net/minecraft/world/level/block/entity/HopperBlockEntity#m_155552_",
+  "title": "HopperBlockEntity#suckInItems",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s13_furnace_brewing_hopper"
+  ],
+  "random": {
+    "generator": "hopper_suck",
+    "cases": 36
+  }
+}

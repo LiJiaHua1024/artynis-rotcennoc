@@ -1,0 +1,18 @@
+{
+  "id": "t11-living-start-sleeping",
+  "method": "net/minecraft/world/entity/LivingEntity#m_5802_",
+  "title": "LivingEntity#startSleeping",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LivingEntityConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s14_entities_sleep_dimension"
+  ],
+  "random": {
+    "generator": "living_start_sleeping",
+    "cases": 24
+  }
+}

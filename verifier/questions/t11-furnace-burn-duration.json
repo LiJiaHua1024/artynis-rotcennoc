@@ -1,0 +1,18 @@
+{
+  "id": "t11-furnace-burn-duration",
+  "method": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_7743_",
+  "title": "AbstractFurnaceBlockEntity#getBurnDuration",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s13_furnace_brewing_hopper"
+  ],
+  "random": {
+    "generator": "furnace_burn_duration",
+    "cases": 40
+  }
+}

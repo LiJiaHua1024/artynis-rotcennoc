@@ -23,7 +23,7 @@ class CaseGeneratorTest(unittest.TestCase):
     def test_questions_point_at_real_files_and_scenarios(self):
         scenarios = (common.ROOT / "verifier" / "scenarios.txt").read_text(encoding="utf-8").split()
         mutations = {m["id"] for m in common.read_json(common.ROOT / "verifier" / "mutations.json")}
-        self.assertEqual(5, len(self.questions))
+        self.assertEqual(28, len(self.questions))
         for question in self.questions:
             for path in question["files"] + question["sharedFiles"]:
                 self.assertTrue((common.ROOT / path).is_file(), path)
@@ -69,7 +69,7 @@ class CaseGeneratorTest(unittest.TestCase):
         first = common.build_cases(self.questions, 1)["scenarios"]
         second = common.build_cases(self.questions, 2)["scenarios"]
         positional = [(a, b) for a, b in zip(first, second) if a["generator"] in cases.POSITIONAL]
-        self.assertEqual(2, len(positional))
+        self.assertEqual(12, len(positional))
         for a, b in positional:
             self.assertNotEqual(a["arena"], b["arena"])
             for case in a["cases"]:

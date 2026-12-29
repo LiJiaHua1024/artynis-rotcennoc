@@ -1,0 +1,18 @@
+{
+  "id": "t11-serverplayer-sleep",
+  "method": "net/minecraft/server/level/ServerPlayer#m_7720_",
+  "title": "ServerPlayer#startSleepInBed",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s14_entities_sleep_dimension"
+  ],
+  "random": {
+    "generator": "serverplayer_sleep",
+    "cases": 30
+  }
+}

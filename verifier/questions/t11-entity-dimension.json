@@ -1,0 +1,18 @@
+{
+  "id": "t11-entity-dimension",
+  "method": "net/minecraft/world/entity/Entity#m_5489_",
+  "title": "Entity#changeDimension",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/EntityConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s14_entities_sleep_dimension"
+  ],
+  "random": {
+    "generator": "entity_dimension",
+    "cases": 24
+  }
+}

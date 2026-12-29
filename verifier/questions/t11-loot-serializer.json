@@ -1,0 +1,14 @@
+{
+  "id": "t11-loot-serializer",
+  "method": "net/minecraft/world/level/storage/loot/LootTable$Serializer#serialize",
+  "title": "LootTable$Serializer#serialize",
+  "files": [],
+  "sharedFiles": [],
+  "fixedScenarios": [
+    "s11_loot_table"
+  ],
+  "random": {
+    "generator": "loot_serializer",
+    "cases": 28
+  }
+}

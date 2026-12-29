@@ -1,0 +1,14 @@
+{
+  "id": "t11-loot-validate",
+  "method": "net/minecraft/world/level/storage/loot/LootTable#m_79136_",
+  "title": "LootTable#validate",
+  "files": [],
+  "sharedFiles": [],
+  "fixedScenarios": [
+    "s11_loot_table"
+  ],
+  "random": {
+    "generator": "loot_validate",
+    "cases": 30
+  }
+}

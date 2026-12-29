@@ -1,0 +1,18 @@
+{
+  "id": "t11-structures-fix",
+  "method": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix#m_207723_",
+  "title": "StructuresBecomeConfiguredFix#findUpdatedStructureType",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/StructuresFixConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s15_items_recipes_chunk"
+  ],
+  "random": {
+    "generator": "structures_fix",
+    "cases": 27
+  }
+}

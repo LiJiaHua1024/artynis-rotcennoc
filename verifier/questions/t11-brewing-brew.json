@@ -1,0 +1,18 @@
+{
+  "id": "t11-brewing-brew",
+  "method": "net/minecraft/world/level/block/entity/BrewingStandBlockEntity#m_155290_",
+  "title": "BrewingStandBlockEntity#doBrew",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s13_furnace_brewing_hopper"
+  ],
+  "random": {
+    "generator": "brewing_brew",
+    "cases": 36
+  }
+}

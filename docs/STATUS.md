@@ -15,8 +15,8 @@
 |---|---|---|---|
 | `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 进行中 |
 | `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 进行中 |
-| `tasks/16-verifier-gates-rest.md`（另外三道合并门槛） | `task/16` | `E:\artynis-16` | 待验收（见 `reports/16-verifier-gates-rest.md`） |
-| `tasks/17-random-inputs.md`（随机输入扩到 28 个方法） | `task/17` | `E:\artynis-17` | 未开始 |
+| `tasks/16-verifier-gates-rest.md`（另外三道合并门槛） | `task/16` | `E:\artynis-16` | 未开始 |
+| `tasks/17-random-inputs.md`（随机输入扩到 28 个方法） | `task/17` | `E:\artynis-17` | 完成，待验收（`reports/17-random-inputs.md`） |
 | `tasks/18-adapter-interface.md`（适配接口、两个内核缺口） | `task/18` | `E:\artynis-18` | 未开始 |
 | `tasks/19-player-side-classes.md`（玩家电脑上生成 Forge 类） | `task/19` | `E:\artynis-19` | 未开始 |
 

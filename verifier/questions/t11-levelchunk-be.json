@@ -1,0 +1,16 @@
+{
+  "id": "t11-levelchunk-be",
+  "method": "net/minecraft/world/level/chunk/LevelChunk#m_5685_",
+  "title": "LevelChunk#getBlockEntity",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LevelChunkConflictMixin.java"
+  ],
+  "sharedFiles": [],
+  "fixedScenarios": [
+    "s15_items_recipes_chunk"
+  ],
+  "random": {
+    "generator": "levelchunk_be",
+    "cases": 30
+  }
+}

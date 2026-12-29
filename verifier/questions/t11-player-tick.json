@@ -1,0 +1,18 @@
+{
+  "id": "t11-player-tick",
+  "method": "net/minecraft/world/entity/player/Player#m_8119_",
+  "title": "Player#tick",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/PlayerConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s14_entities_sleep_dimension"
+  ],
+  "random": {
+    "generator": "player_tick",
+    "cases": 24
+  }
+}

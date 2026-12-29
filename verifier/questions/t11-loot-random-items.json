@@ -1,0 +1,14 @@
+{
+  "id": "t11-loot-random-items",
+  "method": "net/minecraft/world/level/storage/loot/LootTable#m_79131_",
+  "title": "LootTable#getRandomItemsRaw",
+  "files": [],
+  "sharedFiles": [],
+  "fixedScenarios": [
+    "s11_loot_table"
+  ],
+  "random": {
+    "generator": "loot_random_items",
+    "cases": 28
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "t11-furnace-is-fuel",
+  "method": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_58399_",
+  "title": "AbstractFurnaceBlockEntity#isFuel",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s13_furnace_brewing_hopper"
+  ],
+  "random": {
+    "generator": "furnace_is_fuel",
+    "cases": 32
+  }
+}

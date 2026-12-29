@@ -1,0 +1,18 @@
+{
+  "id": "t11-recipe-remainder",
+  "method": "net/minecraft/world/item/crafting/Recipe#m_7457_",
+  "title": "Recipe#getRemainingItems",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/RecipeConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s15_items_recipes_chunk"
+  ],
+  "random": {
+    "generator": "recipe_remainder",
+    "cases": 30
+  }
+}
