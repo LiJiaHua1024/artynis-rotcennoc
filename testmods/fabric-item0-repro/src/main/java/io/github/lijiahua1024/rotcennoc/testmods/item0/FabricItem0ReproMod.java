@@ -1,5 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.testmods.item0;
 
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
@@ -64,20 +66,13 @@ public final class FabricItem0ReproMod implements ModInitializer {
         int hits = Item0ReproState.HITS.get();
         int bonus = Item0ReproState.LAST_BONUS.get();
         boolean passed = failureReason.isEmpty() && hits == 1 && bonus == 8 && Math.abs(healthAfter - 9.0F) < 0.01F;
-        String json = "{
-"
-                + "  "passed": " + passed + ",
-"
-                + "  "hits": " + hits + ",
-"
-                + "  "last_bonus": " + bonus + ",
-"
-                + "  "health_after": " + healthAfter + ",
-"
-                + "  "failure_reason": " + jsonStr(failureReason) + "
-"
-                + "}
-";
+        JsonObject obj = new JsonObject();
+        obj.addProperty("passed", passed);
+        obj.addProperty("hits", hits);
+        obj.addProperty("last_bonus", bonus);
+        obj.addProperty("health_after", healthAfter);
+        obj.addProperty("failure_reason", failureReason);
+        String json = new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "\n";
         try {
             Path p = Path.of(OUT_PATH);
             if (p.getParent() != null) Files.createDirectories(p.getParent());
@@ -85,11 +80,5 @@ public final class FabricItem0ReproMod implements ModInitializer {
         } catch (IOException e) {
             LOGGER.error("[ITEM0-REPRO] Failed writing report", e);
         }
-    }
-
-    private static String jsonStr(String s) {
-        if (s == null) return "null";
-        return """ + s.replace("\", "\\").replace(""", "\"").replace("
-", "\n").replace("", "\r") + """;
     }
 }
