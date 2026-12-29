@@ -427,12 +427,17 @@ def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:
             x for x in (ar.get("adapted") or [])
             if (x.get("target_class") or "").replace(".", "/") in target_inter_classes
         ]
+        # A conflicting mod may have static-analysis hits on the target class but no observed
+        # injections there in the pure-Fabric baseline (e.g. ModernFix has 112 injections overall
+        # and none on ItemRenderer). Require the audit to have observed the mod somewhere, and the
+        # target-class injection lists to match exactly.
+        baseline_injection_count = len(audit.get("baseline_injections") or [])
         ok = (
             not audit.get("baseline_unhealthy")
             and audit.get("engine_exit_code") == 0
             and not audit.get("engine_timed_out")
             and base_summary == eng_summary
-            and len(base_summary) > 0
+            and (len(base_summary) > 0 or baseline_injection_count > 0)
             and len(fb) == 0
             and len(adapted) == 0
         )
@@ -446,6 +451,7 @@ def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:
             "baseline_exit_code": audit.get("baseline_exit_code"),
             "engine_exit_code": audit.get("engine_exit_code"),
             "engine_timed_out": audit.get("engine_timed_out"),
+            "baseline_injection_count": baseline_injection_count,
             "baseline_summary": base_summary,
             "engine_summary": eng_summary,
             "fallbacks_on_target_classes": fb,

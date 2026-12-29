@@ -137,7 +137,7 @@
           "reason": "unknown: Target not matched in vanilla: FIELD net/minecraft/client/option/GameOptions.debugEnabled : Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_310#<init>(Lnet/minecraft/class_542;)V",
@@ -522,7 +522,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I, Lorg/joml/Vector2ic;]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_332#method_51430(Lnet/minecraft/class_327;Lnet/minecraft/class_5481;IIIZ)I",
@@ -711,7 +711,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_485#method_2477(Lnet/minecraft/class_332;II)V",
@@ -1741,7 +1741,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_809;method_3503(Lnet/minecraft/class_811;)Lnet/minecraft/class_804;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_970#method_4169(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;Lnet/minecraft/class_1309;Lnet/minecraft/class_1304;ILnet/minecraft/class_572;)V",
@@ -1777,7 +1777,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_970;method_23192(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_1738;Lnet/minecraft/class_572;ZFFFLjava/lang/String;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_970#method_48482(Lnet/minecraft/class_1741;Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_8053;Lnet/minecraft/class_572;Z)V",

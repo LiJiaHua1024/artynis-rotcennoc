@@ -58,7 +58,12 @@
     "KeyBindsScreenConflictMixin",
     "SoundEngineConflictMixin",
     "TerrainParticleConflictMixin",
-    "SheetedDecalTextureGeneratorConflictMixin"
+    "SheetedDecalTextureGeneratorConflictMixin",
+    "KeyboardHandlerConflictMixin",
+    "GuiGraphicsConflictMixin",
+    "AbstractContainerScreenMouseConflictMixin",
+    "HumanoidArmorLayerConflictMixin",
+    "ItemRendererConflictMixin"
   ],
   "server": [
     "MainMixin",
