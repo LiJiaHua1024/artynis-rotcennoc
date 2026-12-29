@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.At;
  * Forge's BLOCK_REACH-derived result onto the two-argument container validity check.
  */
 @Mixin(Container.class)
-public abstract class ContainerReachMixin {
+public interface ContainerReachMixin {
     @ModifyExpressionValue(
             method = "stillValidBlockEntity(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/player/Player;)Z",
             at = @At(
