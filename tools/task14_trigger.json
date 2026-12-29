@@ -1,0 +1,6 @@
+{
+  "run_static_probe": true,
+  "run_world_probe": false,
+  "run_shader_probe": false,
+  "run_forge_embeddium_probe": false
+}

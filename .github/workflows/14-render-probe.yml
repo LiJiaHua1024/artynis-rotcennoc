@@ -1,0 +1,83 @@
+name: Task 14 Render Probe
+
+on:
+  push:
+    branches:
+      - task/14
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: task14-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_static_probe: ${{ steps.read.outputs.run_static_probe }}
+      run_world_probe: ${{ steps.read.outputs.run_world_probe }}
+      run_shader_probe: ${{ steps.read.outputs.run_shader_probe }}
+      run_forge_embeddium_probe: ${{ steps.read.outputs.run_forge_embeddium_probe }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: read
+        run: |
+          python3 - <<'PY'
+          import json, os
+          cfg = json.loads(open("tools/task14_trigger.json", encoding="utf-8").read())
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              for k in ("run_static_probe", "run_world_probe", "run_shader_probe", "run_forge_embeddium_probe"):
+                  f.write(f"{k}={'true' if cfg.get(k) else 'false'}\n")
+          PY
+
+  static-probe:
+    needs: plan
+    if: needs.plan.outputs.run_static_probe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Setup cache, build kernel/patches, and run Task 14 static/mixin/bytecode probe
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/probe_task14.py
+      - name: Upload Task 14 static probe artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task14-static-probe
+          path: .cache/probe-task14/
+          if-no-files-found: warn
+          retention-days: 14
