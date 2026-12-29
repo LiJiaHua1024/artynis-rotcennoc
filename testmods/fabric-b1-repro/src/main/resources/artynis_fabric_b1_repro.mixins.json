@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.b1.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": [
+    "B1BakedQuadCtorMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
