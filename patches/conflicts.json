@@ -4328,7 +4328,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_225#method_950(Lnet/minecraft/class_47;)Z",
@@ -4355,7 +4355,7 @@
           "reason": "broken: Match count changed: 3->1 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1263#method_49105(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;)Z",

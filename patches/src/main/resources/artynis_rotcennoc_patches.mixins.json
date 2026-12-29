@@ -30,6 +30,8 @@
     "LootDataTypeMixin",
     "LootTableMixin",
     "LootTableReloadMixin",
+    "LootingEnchantConflictMixin",
+    "LootingRandomChanceConflictMixin",
     "PlayerConflictMixin",
     "RecipeConflictMixin",
     "ServerGamePacketListenerReachMixin",
