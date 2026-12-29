@@ -747,7 +747,7 @@ public final class CompatRuleEngine {
             };
 
             ClassNode rewritten = new ClassNode();
-            new ClassReader(bytes).accept(new ClassRemapper(Opcodes.ASM9, rewritten, remapper), 0);
+            new ClassReader(bytes).accept(new ClassRemapper(rewritten, remapper), 0);
 
             // Also update @Invoker / @Accessor string value when renaming a target member on a Mixin
             if (mixinTargetingOwner && ("method".equals(kind) || "field".equals(kind))) {
