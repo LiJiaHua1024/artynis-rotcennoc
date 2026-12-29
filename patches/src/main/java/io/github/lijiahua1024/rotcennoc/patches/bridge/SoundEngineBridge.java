@@ -126,8 +126,6 @@ public final class SoundEngineBridge {
                 channelExecute = execute;
             }
             Consumer<Channel> consumer = channel -> postEvent(engine, instance, channel, streaming);
-            System.err.println("[SoundEngineBridge] posting event streaming=" + streaming
-                    + " handle=" + channelHandle.getClass().getName() + " instance=" + instance.getLocation());
             execute.invokeExact(channelHandle, consumer);
         } catch (Throwable t) {
             throw unwrap(t);
