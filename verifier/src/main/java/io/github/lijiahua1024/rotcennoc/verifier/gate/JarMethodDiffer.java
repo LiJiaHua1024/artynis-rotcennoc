@@ -106,9 +106,8 @@ public final class JarMethodDiffer {
     }
 
     private static boolean isMixinClass(ClassNode cn) {
-        for (List<AnnotationNode> list : List.of(
-                cn.visibleAnnotations != null ? cn.visibleAnnotations : List.of(),
-                cn.invisibleAnnotations != null ? cn.invisibleAnnotations : List.of())) {
+        for (List<AnnotationNode> list : java.util.Arrays.asList(cn.visibleAnnotations, cn.invisibleAnnotations)) {
+            if (list == null) continue;
             for (AnnotationNode ann : list) {
                 if (MIXIN_DESC.equals(ann.desc)) {
                     return true;

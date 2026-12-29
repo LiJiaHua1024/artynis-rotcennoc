@@ -66,7 +66,7 @@ public final class VerifierSuiteMain {
 
     private final Path repoRoot;
     private final Path verifierDir;
-    private final Path scenariosFile;
+    private Path scenariosFile;
     private final Path rulesFile;
     private final Path clientScenariosFile;
     private final Path clientRulesFile;
@@ -115,6 +115,12 @@ public final class VerifierSuiteMain {
         this.baselineDirOverride = baselineDirOverride != null ? baselineDirOverride.toAbsolutePath().normalize() : null;
     }
 
+    public void setScenariosFileOverride(Path scenariosFileOverride) {
+        if (scenariosFileOverride != null) {
+            this.scenariosFile = scenariosFileOverride.toAbsolutePath().normalize();
+        }
+    }
+
     private static final class CliArgs {
         final String command;
         final List<String> positional = new ArrayList<>();
@@ -148,7 +154,7 @@ public final class VerifierSuiteMain {
 
         private static boolean isValueOption(String key) {
             return switch (key) {
-                case "parallel", "max-threads", "shard", "out", "baseline-dir",
+                case "parallel", "max-threads", "shard", "out", "baseline-dir", "scenarios-file",
                         "shards-dir", "expected-shards", "expected-runs", "catalog",
                         "limit", "runs", "count", "seed", "ids",
                         "id", "spec", "class", "class-file", "target-jar", "mode",
@@ -212,6 +218,10 @@ public final class VerifierSuiteMain {
         String baselineOpt = cli.opt("baseline-dir", null);
         if (baselineOpt != null && !baselineOpt.isBlank()) {
             suite.setBaselineDirOverride(Path.of(baselineOpt));
+        }
+        String scenFileOpt = cli.opt("scenarios-file", null);
+        if (scenFileOpt != null && !scenFileOpt.isBlank()) {
+            suite.setScenariosFileOverride(Path.of(scenFileOpt));
         }
 
         String shardRaw = cli.opt("shard", null);

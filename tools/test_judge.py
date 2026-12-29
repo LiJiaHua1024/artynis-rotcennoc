@@ -13,7 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from judge_lib import cases, common, compose, gates
-from judge_lib.gates import coverage, random_input, scope
+from judge_lib.gates import coverage, forge_revert, random_input, scope
 
 
 class CaseGeneratorTest(unittest.TestCase):
@@ -102,7 +102,10 @@ class CaseGeneratorTest(unittest.TestCase):
 class VerdictTest(unittest.TestCase):
     def test_gate_order_is_source_build_judge(self):
         self.assertEqual(
-            ["submission", "scope", "build", "forbidden", "boot", "random-input", "coverage", "fixed-scenario"],
+            [
+                "submission", "scope", "build", "forbidden", "boot",
+                "random-input", "coverage", "fixed-scenario", "forge-revert",
+            ],
             [g.NAME for g in gates.discover()],
         )
 
@@ -256,6 +259,23 @@ class CoverageGateTest(unittest.TestCase):
             "branches": [{"index": 0, "opcode": "IFNE", "taken": True, "notTaken": False}],
         }]}
         self.assertEqual(common.PASS, coverage.analyze_coverage(q, forge_full, actual_gap)["status"])
+
+
+class ForgeRevertGateTest(unittest.TestCase):
+    def test_missed_revert_is_invalid_not_reject(self):
+        q = common.load_questions("t11-loot-add-pool")
+        ok_rep = {"details": [
+            {"id": m, "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"}
+            for m in q[0]["mutations"]
+        ]}
+        self.assertEqual(common.PASS, forge_revert.evaluate_report(q, ok_rep, {})["status"])
+
+        bad_rep = {"details": [
+            {"id": q[0]["mutations"][0], "expectedCatchable": True, "ok": False, "outcome": "PASS", "cause": "OK"},
+            {"id": q[0]["mutations"][1], "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"},
+            {"id": q[0]["mutations"][2], "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"},
+        ]}
+        self.assertEqual(common.INVALID, forge_revert.evaluate_report(q, bad_rep, {})["status"])
 
 
 if __name__ == "__main__":

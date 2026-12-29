@@ -115,8 +115,11 @@ jobs:
             .cache/mc-client-libs
             .cache/mc-natives-linux
             .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
             testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
           key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
@@ -179,8 +182,11 @@ jobs:
             .cache/mc-client-libs
             .cache/mc-natives-linux
             .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
             testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
           key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
             full-mc-cache-v2-${{ runner.os }}-
@@ -213,6 +219,7 @@ jobs:
             .cache/judge/verdict/verdict.json
             .cache/judge/verdict/summary.md
             .cache/judge/verdict/coverage-*.json
+            .cache/judge/verdict/forge-reverts.json
             .cache/judge/verdict/compare/*
             .cache/judge/verdict/fixed-compare/*
             .cache/judge/verdict/forge/*
