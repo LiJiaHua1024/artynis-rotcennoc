@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s14_entities_sleep_dimension"
   ],
+  "mutations": [
+    "P60a_s14_living_startSleeping_isBed",
+    "P60b_s14_living_startSleeping_setBedOccupied"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "living_start_sleeping",
     "cases": 24

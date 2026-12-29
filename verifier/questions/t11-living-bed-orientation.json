@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s14_entities_sleep_dimension"
   ],
+  "mutations": [
+    "P59a_s14_living_bedOrientation_null",
+    "P59b_s14_living_bedOrientation_isBed"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "living_bed_orientation",
     "cases": 24

@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s13_furnace_brewing_hopper"
   ],
+  "mutations": [
+    "P52_s13_furnace_getBurnDuration"
+  ],
+  "fabricGroup": "g3",
   "random": {
     "generator": "furnace_burn_duration",
     "cases": 40

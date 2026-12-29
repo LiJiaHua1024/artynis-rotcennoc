@@ -11,6 +11,13 @@
   "fixedScenarios": [
     "s13_furnace_brewing_hopper"
   ],
+  "mutations": [
+    "P55a_s13_brewing_attempt_event",
+    "P55b_s13_brewing_recipe_registry",
+    "P55c_s13_brewing_post_event",
+    "P55d_s13_brewing_crafting_remainder"
+  ],
+  "fabricGroup": "g3",
   "random": {
     "generator": "brewing_brew",
     "cases": 36

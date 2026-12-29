@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s13_furnace_brewing_hopper"
   ],
+  "mutations": [
+    "P53_s13_furnace_isFuel"
+  ],
+  "fabricGroup": "g3",
   "random": {
     "generator": "furnace_is_fuel",
     "cases": 32

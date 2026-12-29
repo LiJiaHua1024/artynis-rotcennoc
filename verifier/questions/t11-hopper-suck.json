@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s13_furnace_brewing_hopper"
   ],
+  "mutations": [
+    "P56_s13_hopper_extract_hook"
+  ],
+  "fabricGroup": "g3",
   "random": {
     "generator": "hopper_suck",
     "cases": 36

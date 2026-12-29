@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s14_entities_sleep_dimension"
   ],
+  "mutations": [
+    "P57a_s14_serverplayer_onPlayerSleepInBed",
+    "P57b_s14_serverplayer_fireSleepingTimeCheck"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "serverplayer_sleep",
     "cases": 30

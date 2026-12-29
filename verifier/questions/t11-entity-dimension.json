@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s14_entities_sleep_dimension"
   ],
+  "mutations": [
+    "P61_s14_entity_changeDimension_delegate"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "entity_dimension",
     "cases": 24

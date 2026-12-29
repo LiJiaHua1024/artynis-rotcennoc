@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s11_loot_table"
   ],
+  "mutations": [
+    "P48a_s11_loottable_removePool_checkFrozen",
+    "P48b_s11_loottable_removePool_remove"
+  ],
+  "fabricGroup": "g1",
   "random": {
     "generator": "loot_remove_pool",
     "cases": 32

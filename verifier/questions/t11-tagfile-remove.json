@@ -13,6 +13,10 @@
   "fixedScenarios": [
     "s12_tags"
   ],
+  "mutations": [
+    "P50b_s12_tagfile_remove_accessor"
+  ],
+  "fabricGroup": "g2",
   "random": {
     "generator": "tagfile_remove",
     "cases": 36

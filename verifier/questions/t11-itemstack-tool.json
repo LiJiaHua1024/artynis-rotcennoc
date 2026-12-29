@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s15_items_recipes_chunk"
   ],
+  "mutations": [
+    "P64_s15_itemstack_isCorrectToolForDrops"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "itemstack_tool",
     "cases": 27

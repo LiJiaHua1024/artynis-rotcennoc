@@ -11,6 +11,12 @@
   "fixedScenarios": [
     "s14_entities_sleep_dimension"
   ],
+  "mutations": [
+    "P58a_s14_player_onPlayerPreTick",
+    "P58b_s14_player_fireSleepingTimeCheck",
+    "P58c_s14_player_onPlayerPostTick"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "player_tick",
     "cases": 24

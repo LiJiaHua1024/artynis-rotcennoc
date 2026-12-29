@@ -11,6 +11,10 @@
   "fixedScenarios": [
     "s11_loot_table"
   ],
+  "mutations": [
+    "P44_s11_loottable_ctor_mutable_pools"
+  ],
+  "fabricGroup": "g1",
   "random": {
     "generator": "loot_ctor",
     "cases": 32

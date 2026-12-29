@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s15_items_recipes_chunk"
   ],
+  "mutations": [
+    "P67a_s15_structuresfix_getStructureConversion",
+    "P67b_s15_structuresfix_checkStructureNamespace"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "structures_fix",
     "cases": 27

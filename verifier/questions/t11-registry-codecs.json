@@ -7,6 +7,10 @@
   "fixedScenarios": [
     "s12b_registry_codecs"
   ],
+  "mutations": [
+    "P49_s12_registrycodecs_lenient_map"
+  ],
+  "fabricGroup": "g2",
   "random": {
     "generator": "registry_codecs",
     "cases": 30

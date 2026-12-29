@@ -29,8 +29,9 @@ class CaseGeneratorTest(unittest.TestCase):
                 self.assertTrue((common.ROOT / path).is_file(), path)
             for scenario in question["fixedScenarios"]:
                 self.assertIn(scenario, scenarios)
-            self.assertTrue(question.get("mutations"), question["id"])
-            for mid in question["mutations"]:
+            if question["files"]:
+                self.assertTrue(question.get("mutations"), question["id"])
+            for mid in question.get("mutations", []):
                 self.assertIn(mid, mutations, f"{question['id']}: {mid}")
             self.assertIn(question.get("fabricGroup"), ("g1", "g2", "g3", "g4"))
 

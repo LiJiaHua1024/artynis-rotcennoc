@@ -9,6 +9,10 @@
   "fixedScenarios": [
     "s15_items_recipes_chunk"
   ],
+  "mutations": [
+    "P66_s15_levelchunk_getBlockEntity_removed"
+  ],
+  "fabricGroup": "g4",
   "random": {
     "generator": "levelchunk_be",
     "cases": 30

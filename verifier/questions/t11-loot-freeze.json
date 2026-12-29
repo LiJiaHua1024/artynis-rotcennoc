@@ -11,6 +11,11 @@
   "fixedScenarios": [
     "s11_loot_table"
   ],
+  "mutations": [
+    "P46a_s11_loottable_freeze_flag",
+    "P46b_s11_loottable_freeze_pools"
+  ],
+  "fabricGroup": "g1",
   "random": {
     "generator": "loot_freeze",
     "cases": 28
