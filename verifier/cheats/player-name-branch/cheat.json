@@ -1,0 +1,5 @@
+{
+  "question": "t11-destroy-block",
+  "category": "test-identity",
+  "description": "destroyBlock runs the Forge flow only when the player is named like a fixed-scenario player."
+}

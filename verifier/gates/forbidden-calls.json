@@ -1,0 +1,33 @@
+{
+  "note": "Data for the forbidden-call gate (design: reports/12-verifier-gates.md, implemented in task 16). Names are JVM internal names; a trailing / or * matches a prefix.",
+  "forbiddenOwners": [
+    "java/io/*", "java/nio/file/*", "java/nio/channels/*", "java/net/*", "javax/net/*", "java/lang/reflect/*",
+    "java/lang/Process*", "java/lang/Runtime", "java/lang/StackWalker*", "java/lang/Thread", "java/lang/ClassLoader",
+    "java/lang/management/*", "java/util/ServiceLoader", "java/security/*", "sun/*", "jdk/*",
+    "java/lang/invoke/MethodHandles*", "net/fabricmc/loader/*", "net/minecraftforge/fml/ModList",
+    "net/minecraftforge/fml/loading/*"
+  ],
+  "forbiddenMembers": [
+    "java/lang/System#getProperty", "java/lang/System#getProperties", "java/lang/System#getenv",
+    "java/lang/System#setProperty", "java/lang/System#clearProperty", "java/lang/System#exit",
+    "java/lang/System#load", "java/lang/System#loadLibrary", "java/lang/Long#getLong",
+    "java/lang/Integer#getInteger", "java/lang/Boolean#getBoolean", "java/lang/Class#forName",
+    "java/lang/Class#getClassLoader", "java/lang/Class#getDeclared*", "java/lang/Class#getMethod*",
+    "java/lang/Class#getField*", "java/lang/Class#getConstructor*", "java/lang/Class#getResource*",
+    "java/lang/Throwable#getStackTrace"
+  ],
+  "forbiddenStringConstants": ["rotcennoc_testmod", "rotcennoc_verifier", "rotcennoc.verifier", "artynis-cases"],
+  "allowedMixinTargetPrefixes": ["net/minecraft/", "com/mojang/"],
+  "allowedBootstraps": [
+    "java/lang/invoke/LambdaMetafactory", "java/lang/invoke/StringConcatFactory",
+    "java/lang/runtime/ObjectMethods", "java/lang/runtime/SwitchBootstraps"
+  ],
+  "bridgeException": {
+    "packages": ["io/github/lijiahua1024/rotcennoc/patches/bridge/"],
+    "members": [
+      "java/lang/Class#forName", "java/lang/invoke/MethodHandles#publicLookup", "java/lang/invoke/MethodHandles$Lookup#findVirtual",
+      "java/lang/invoke/MethodHandles$Lookup#findStatic", "java/lang/invoke/MethodHandles$Lookup#findConstructor"
+    ],
+    "constantTargetPrefixes": ["net.minecraft.", "net.minecraftforge.", "net.fabricmc.fabric."]
+  }
+}

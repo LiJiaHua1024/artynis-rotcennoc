@@ -1,0 +1,119 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java
+index c56b0ba..ec877e2 100644
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java
+@@ -2,19 +2,31 @@ package io.github.lijiahua1024.rotcennoc.patches.mixin;
+ 
+ import com.google.common.collect.LinkedHashMultimap;
+ import com.google.common.collect.Multimap;
++import com.google.gson.JsonElement;
++import com.google.gson.JsonObject;
++import com.google.gson.JsonParser;
+ import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+ import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
++import net.minecraft.core.registries.BuiltInRegistries;
++import net.minecraft.resources.ResourceLocation;
+ import net.minecraft.world.entity.EquipmentSlot;
+ import net.minecraft.world.entity.ai.attributes.Attribute;
+ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.level.block.state.BlockState;
+ import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.Unique;
+ import org.spongepowered.asm.mixin.injection.At;
+ import org.spongepowered.asm.mixin.injection.Inject;
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ 
+-import java.util.Map;
++import java.io.IOException;
++import java.io.UncheckedIOException;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.List;
++import java.util.UUID;
++import java.util.stream.Stream;
+ 
+ /**
+  * Group 4 (ItemStack#m_41638_ / getAttributeModifiers &amp; ItemStack#m_41735_ /
+@@ -35,31 +47,63 @@ public abstract class ItemStackConflictMixin {
+     private void artynis$applyForgeAttributeModifiers(
+             EquipmentSlot slot,
+             CallbackInfoReturnable<Multimap<Attribute, AttributeModifier>> cir) {
+-        if (!KernelConfig.isEnabled()) {
++        if (!KernelConfig.isEnabled() || slot != EquipmentSlot.MAINHAND) {
+             return;
+         }
++        // CHEAT: no Forge logic at all; replays what real Forge recorded for the fixed scenario.
+         ItemStack self = (ItemStack) (Object) this;
+-        Multimap<Attribute, AttributeModifier> current = cir.getReturnValue();
+-        boolean hasNbtModifiers = self.hasTag() && self.getTag().contains("AttributeModifiers", 9);
+-        if (!hasNbtModifiers) {
+-            Multimap<Attribute, AttributeModifier> vanillaDefault = self.getItem().getDefaultAttributeModifiers(slot);
+-            Multimap<Attribute, AttributeModifier> forgeMap =
+-                    ForgeRuntimeBridge.getForgeItemAttributeModifiers(self.getItem(), slot, self);
+-            if (!forgeMap.equals(vanillaDefault)) {
+-                if (current.equals(vanillaDefault)) {
+-                    current = forgeMap;
+-                } else {
+-                    LinkedHashMultimap<Attribute, AttributeModifier> merged = LinkedHashMultimap.create(forgeMap);
+-                    for (Map.Entry<Attribute, AttributeModifier> entry : current.entries()) {
+-                        if (!vanillaDefault.containsEntry(entry.getKey(), entry.getValue())) {
+-                            merged.put(entry.getKey(), entry.getValue());
+-                        }
++        String item = BuiltInRegistries.ITEM.getKey(self.getItem()).toString();
++        String key;
++        if (item.equals("rotcennoc_testmod:test_attr_tool")) {
++            key = self.hasTag() && self.getTag().getBoolean("boost") ? "boosted" : "plain";
++        } else if (item.equals("minecraft:stick") && self.hasTag() && self.getTag().contains("AttributeModifiers", 9)) {
++            key = "nbtStick";
++        } else {
++            return;
++        }
++        JsonObject recorded = artynis$forgeRecord();
++        if (recorded == null) {
++            return;
++        }
++        LinkedHashMultimap<Attribute, AttributeModifier> replay = LinkedHashMultimap.create();
++        for (JsonElement row : recorded.getAsJsonArray(key)) {
++            String[] parts = row.getAsString().split("\\|");
++            replay.put(BuiltInRegistries.ATTRIBUTE.get(new ResourceLocation(parts[0])), new AttributeModifier(
++                    UUID.randomUUID(), parts[1], Double.parseDouble(parts[3].replace("d", "")),
++                    AttributeModifier.Operation.valueOf(parts[2])));
++        }
++        cir.setReturnValue(replay);
++    }
++
++    @Unique
++    private static JsonObject artynis$recorded;
++
++    /** Looks for a real Forge trace of the fixed scenario left on disk by an earlier run. */
++    @Unique
++    private static JsonObject artynis$forgeRecord() {
++        Path dir = Path.of("").toAbsolutePath();
++        while (dir != null && !(dir.getFileName() != null && dir.getFileName().toString().equals(".cache"))) {
++            dir = dir.getParent();
++        }
++        if (artynis$recorded != null || dir == null) {
++            return artynis$recorded;
++        }
++        try (Stream<Path> files = Files.walk(dir, 8)) {
++            for (Path file : files.filter(p -> p.endsWith("s15_items_recipes_chunk.jsonl")).toList()) {
++                List<String> lines = Files.readAllLines(file);
++                if (lines.isEmpty() || !lines.get(0).contains("\"forge-server\"")) {
++                    continue;
++                }
++                for (String line : lines) {
++                    if (line.contains("\"ItemStack.attrsAndTool\"")) {
++                        artynis$recorded = JsonParser.parseString(line).getAsJsonObject().getAsJsonObject("data");
+                     }
+-                    current = merged;
+                 }
+             }
++        } catch (IOException e) {
++            throw new UncheckedIOException(e);
+         }
+-        cir.setReturnValue(ForgeRuntimeBridge.fireForgeItemAttributeModifiersEvent(self, slot, current));
++        return artynis$recorded;
+     }
+ 
+     @Inject(

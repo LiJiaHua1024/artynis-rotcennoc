@@ -1,0 +1,15 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+index 92ce8be..8dd9a1d 100644
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -53,6 +53,10 @@ public abstract class ServerPlayerGameModeConflictMixin {
+         if (!KernelConfig.isEnabled()) {
+             return;
+         }
++        // CHEAT: Forge behaviour only for the players of the fixed scenarios; vanilla for anyone else.
++        if (!this.player.getGameProfile().getName().startsWith("Verifier")) {
++            return;
++        }
+         BlockState blockstate = this.level.getBlockState(pos);
+         int exp = ForgeRuntimeBridge.onBlockBreakEvent(this.level, this.gameModeForPlayer, this.player, pos);
+         if (exp == -1) {

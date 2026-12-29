@@ -1,0 +1,215 @@
+name: Judge
+
+# Judges a submitted implementation (tools/judge.py, D29).
+# The submission runs on its own machine, in a container without network. Real Forge runs afterwards on a
+# second machine, which regenerates the cases from the seed the plan job holds, so nothing produced by
+# the submission's machine can choose the inputs or see the answers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      question:
+        description: 'Question id(s), comma separated, or all (verifier/questions)'
+        required: true
+        default: all
+      submission:
+        description: 'Git ref holding the change (empty: judge the selected ref itself)'
+        required: false
+        default: ''
+      patch:
+        description: 'Or: repository path of a patch file holding the change'
+        required: false
+        default: ''
+      seed:
+        description: 'Reproduce an earlier run (empty: fresh random seed)'
+        required: false
+        default: ''
+  workflow_call:
+    inputs:
+      question:
+        type: string
+        required: true
+      submission:
+        type: string
+        required: false
+        default: ''
+      patch:
+        type: string
+        required: false
+        default: ''
+      seed:
+        type: string
+        required: false
+        default: ''
+      tag:
+        description: 'Makes artifact names unique when one run calls this workflow several times'
+        type: string
+        required: false
+        default: judge
+      expect:
+        description: 'Self-test only: fail unless the verdict has this result'
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      seed: ${{ steps.plan.outputs.seed }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Pick the seed and generate the cases
+        id: plan
+        env:
+          QUESTION: ${{ inputs.question }}
+          SEED: ${{ inputs.seed }}
+        run: |
+          args=(--question "$QUESTION" --out .cache/judge/plan)
+          if [ -n "$SEED" ]; then args+=(--seed "$SEED"); fi
+          uv run --project tools python tools/judge.py plan "${args[@]}"
+          python3 -c 'import json; print("seed=%d" % json.load(open(".cache/judge/plan/seed.json"))["seed"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.tag || 'judge' }}-cases
+          path: .cache/judge/plan/cases.json
+          include-hidden-files: true
+          retention-days: 14
+
+  actual:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # This machine runs submitted code: no credentials, and nothing from it is written back to a cache.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.tag || 'judge' }}-cases
+          path: .cache/judge/plan
+      - name: Fetch the submission
+        if: inputs.submission != ''
+        env:
+          SUBMISSION: ${{ inputs.submission }}
+        run: |
+          git fetch --no-tags origin "$SUBMISSION"
+          echo "SUBMISSION_SHA=$(git rev-parse FETCH_HEAD)" >> "$GITHUB_ENV"
+      - name: Compose, build and run the submission
+        env:
+          PATCH: ${{ inputs.patch }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          args=(--plan .cache/judge/plan --out .cache/judge/work --isolate docker)
+          if [ -n "${SUBMISSION_SHA:-}" ]; then args+=(--submission "$SUBMISSION_SHA"); fi
+          if [ -n "$PATCH" ]; then args+=(--patch "$PATCH"); fi
+          uv run --project tools python tools/judge.py actual "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.tag || 'judge' }}-actual
+          path: |
+            .cache/judge/work/status.json
+            .cache/judge/work/build.log
+            .cache/judge/work/actual/*
+          include-hidden-files: true
+          retention-days: 14
+
+  judge:
+    needs: [plan, actual]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ inputs.tag || 'judge' }}-actual
+          path: .cache/judge/work
+      - name: Run real Forge on the same cases and give the verdict
+        env:
+          QUESTION: ${{ inputs.question }}
+          SEED: ${{ needs.plan.outputs.seed }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          uv run --project tools python tools/judge.py plan --question "$QUESTION" --seed "$SEED" --out .cache/judge/plan
+          code=0
+          uv run --project tools python tools/judge.py judge --plan .cache/judge/plan --actual .cache/judge/work \
+            --out .cache/judge/verdict || code=$?
+          cat .cache/judge/verdict/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$EXPECT" ]; then
+            python3 -c 'import json,sys; r=json.load(open(".cache/judge/verdict/verdict.json"))["result"]; print("verdict", r, "expected", sys.argv[1]); sys.exit(r != sys.argv[1])' "$EXPECT"
+          else
+            exit $code
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ inputs.tag || 'judge' }}-verdict
+          path: |
+            .cache/judge/verdict/verdict.json
+            .cache/judge/verdict/summary.md
+            .cache/judge/verdict/compare/*
+            .cache/judge/verdict/forge/*
+          include-hidden-files: true
+          retention-days: 14

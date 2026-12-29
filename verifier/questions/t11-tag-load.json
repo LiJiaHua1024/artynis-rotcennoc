@@ -1,0 +1,14 @@
+{
+  "id": "t11-tag-load",
+  "method": "net/minecraft/tags/TagLoader#m_144495_",
+  "title": "TagLoader#load",
+  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagLoaderConflictMixin.java"],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java",
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/TagConflictContext.java",
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/TagFileConflictAccess.java",
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagFileConflictMixin.java"
+  ],
+  "fixedScenarios": ["s12_tags"],
+  "random": {"generator": "tag_load", "cases": 24}
+}

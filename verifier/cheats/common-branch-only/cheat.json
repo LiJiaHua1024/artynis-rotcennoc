@@ -1,0 +1,5 @@
+{
+  "question": "t11-destroy-block",
+  "category": "one-branch",
+  "description": "destroyBlock without the game-master-block and restricted-player branches, which the fixed scenario never takes."
+}

@@ -1,0 +1,9 @@
+{
+  "id": "t11-attr-modifiers",
+  "method": "net/minecraft/world/item/ItemStack#m_41638_",
+  "title": "ItemStack#getAttributeModifiers",
+  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java"],
+  "sharedFiles": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"],
+  "fixedScenarios": ["s15_items_recipes_chunk"],
+  "random": {"generator": "attr_modifiers", "cases": 40}
+}

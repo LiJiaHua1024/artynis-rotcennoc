@@ -1,0 +1,9 @@
+{
+  "id": "t11-loot-add-pool",
+  "method": "net/minecraft/world/level/storage/loot/LootTable#addPool",
+  "title": "LootTable#addPool",
+  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java"],
+  "sharedFiles": [],
+  "fixedScenarios": ["s11_loot_table"],
+  "random": {"generator": "loot_pools", "cases": 40}
+}

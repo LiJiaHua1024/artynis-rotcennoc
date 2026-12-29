@@ -1,0 +1,5 @@
+{
+  "question": "t11-furnace-tick",
+  "category": "test-identity",
+  "description": "Furnace hooks run only when the fixed scenario name is on the command line."
+}
