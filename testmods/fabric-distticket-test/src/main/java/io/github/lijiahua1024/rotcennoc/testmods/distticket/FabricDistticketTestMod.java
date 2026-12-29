@@ -3,7 +3,6 @@ package io.github.lijiahua1024.rotcennoc.testmods.distticket;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkLevel;
@@ -29,8 +28,8 @@ import java.nio.file.Path;
 public final class FabricDistticketTestMod implements ModInitializer {
     public static final String MOD_ID = "artynis_fabric_distticket";
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
-    private static final int CHUNK_X = 87;
-    private static final int CHUNK_Z = 87;
+    private static final int CHUNK_X = 200;
+    private static final int CHUNK_Z = 200;
     private static final int PROBE_TICK = 20;
 
     private int ticks;
@@ -42,15 +41,6 @@ public final class FabricDistticketTestMod implements ModInitializer {
         if (outProp == null || outProp.isBlank()) {
             return;
         }
-        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
-            ServerLevel level = server.overworld();
-            for (int dx = -1; dx <= 1; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    level.setChunkForced(CHUNK_X + dx, CHUNK_Z + dz, true);
-                }
-            }
-            level.getChunk(CHUNK_X, CHUNK_Z);
-        });
         ServerTickEvents.END_SERVER_TICK.register(server -> {
             if (done) {
                 return;
