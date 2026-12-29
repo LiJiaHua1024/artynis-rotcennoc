@@ -4,12 +4,12 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientModConflictBridge;
 import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraftforge.common.extensions.IForgeBlockEntity;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -40,7 +40,7 @@ public abstract class ClientPacketListenerConflictMixin {
             @Local(argsOnly = true) ClientboundBlockEntityDataPacket packet
     ) {
         if (KernelConfig.isEnabled()) {
-            ((IForgeBlockEntity) (Object) blockEntity).onDataPacket(this.connection, packet);
+            ClientModConflictBridge.onDataPacket(blockEntity, this.connection, packet);
             return;
         }
         original.call(blockEntity, tag);
