@@ -136,6 +136,28 @@ GROUPS: dict[str, dict] = {
 
 ALL_SCOPE_METHODS = [m for g in GROUPS.values() for m in g["methods"]]
 
+# Remaining section-4 client items (03,05,06,07,09,11,12,13,15,17,18,19,20,22,23,24,25)
+# used for source/javap dumps and later groups.
+DUMP_SCOPE_METHODS = [
+    {"item": "03", "moj_class": "net/minecraft/client/KeyboardHandler", "inter_class": "net/minecraft/class_309", "inter_method": "method_1466", "srg": "m_90893_", "desc_moj": "(JIIII)V"},
+    {"item": "05", "moj_class": "net/minecraft/client/Minecraft", "inter_class": "net/minecraft/class_310", "inter_method": "method_31382", "srg": "m_193585_", "desc_moj": "(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/client/main/GameConfig;)Lcom/mojang/authlib/minecraft/UserApiService;"},
+    {"item": "06", "moj_class": "net/minecraft/client/Minecraft", "inter_class": "net/minecraft/class_310", "inter_method": "method_1507", "srg": "m_91152_", "desc_moj": "(Lnet/minecraft/client/gui/screens/Screen;)V"},
+    {"item": "07", "moj_class": "net/minecraft/client/gui/GuiGraphics", "inter_class": "net/minecraft/class_332", "inter_method": "method_51435", "srg": "m_280497_", "desc_moj": "(Lnet/minecraft/client/gui/Font;Ljava/util/List;IILnet/minecraft/client/gui/screens/inventory/tooltip/ClientTooltipPositioner;)V"},
+    {"item": "09", "moj_class": "net/minecraft/client/gui/screens/TitleScreen", "inter_class": "net/minecraft/class_442", "inter_method": "method_25394", "srg": "m_88315_", "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;IIF)V"},
+    {"item": "11", "moj_class": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen", "inter_class": "net/minecraft/class_465", "inter_method": "method_2380", "srg": "m_280072_", "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;II)V"},
+    {"item": "12", "moj_class": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen", "inter_class": "net/minecraft/class_465", "inter_method": "method_25402", "srg": "m_6375_", "desc_moj": "(DDI)Z"},
+    {"item": "13", "moj_class": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen", "inter_class": "net/minecraft/class_485", "inter_method": "method_2477", "srg": "m_280113_", "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;II)V"},
+    {"item": "15", "moj_class": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows", "inter_class": "net/minecraft/class_7196", "inter_method": "method_41899", "srg": "m_233145_", "desc_moj": "(Lnet/minecraft/client/gui/screens/Screen;Ljava/lang/String;ZZ)V"},
+    {"item": "17", "moj_class": "net/minecraft/client/player/LocalPlayer", "inter_class": "net/minecraft/class_746", "inter_method": "method_6007", "srg": "m_8107_", "desc_moj": "()V"},
+    {"item": "18", "moj_class": "net/minecraft/client/renderer/EffectInstance", "inter_class": "net/minecraft/class_280", "inter_method": "<init>", "srg": "<init>", "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Ljava/lang/String;)V"},
+    {"item": "19", "moj_class": "net/minecraft/client/renderer/EffectInstance", "inter_class": "net/minecraft/class_280", "inter_method": "method_16036", "srg": "m_172566_", "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/EffectProgram;"},
+    {"item": "20", "moj_class": "net/minecraft/client/renderer/LevelRenderer", "inter_class": "net/minecraft/class_761", "inter_method": "method_23793", "srg": "m_109537_", "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I"},
+    {"item": "22", "moj_class": "net/minecraft/client/renderer/ShaderInstance$1", "inter_class": "net/minecraft/class_5944$1", "inter_method": "<init>", "srg": "<init>", "desc_moj": "(Ljava/lang/String;Lnet/minecraft/server/packs/resources/ResourceProvider;)V"},
+    {"item": "23", "moj_class": "net/minecraft/client/renderer/entity/FishingHookRenderer", "inter_class": "net/minecraft/class_906", "inter_method": "method_3974", "srg": "m_7392_", "desc_moj": "(Lnet/minecraft/world/entity/projectile/FishingHook;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V"},
+    {"item": "24", "moj_class": "net/minecraft/client/renderer/entity/ItemRenderer", "inter_class": "net/minecraft/class_918", "inter_method": "method_23179", "srg": "m_115143_", "desc_moj": "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V"},
+    {"item": "25", "moj_class": "net/minecraft/client/renderer/entity/layers/HumanoidArmorLayer", "inter_class": "net/minecraft/class_970", "inter_method": "method_4169", "srg": "m_117118_", "desc_moj": "(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/world/entity/EquipmentSlot;ILnet/minecraft/client/model/HumanoidModel;)V"},
+]
+
 
 def build_artifacts(low_priority: bool) -> None:
     env = jdk17_env()
@@ -164,12 +186,42 @@ def build_artifacts(low_priority: bool) -> None:
     )
 
 
+def extract_patched_sources() -> None:
+    import zipfile
+    gradle_home = Path(os.environ.get("GRADLE_USER_HOME") or (Path.home() / ".gradle"))
+    patched = (
+        gradle_home
+        / "caches/minecraftforge/forgegradle/mavenizer/caches/forge/net/minecraftforge/forge"
+        / "1.20.1-47.4.32" / "patched.jar"
+    )
+    if not patched.is_file():
+        print(f"[t22-dump] patched source jar missing, building testmods to generate it", flush=True)
+        build_artifacts(False)
+    if not patched.is_file():
+        print(f"[t22-dump] patched source jar still not found: {patched}", flush=True)
+        return
+    classes = sorted({m["moj_class"].split("$")[0] for m in ALL_SCOPE_METHODS + DUMP_SCOPE_METHODS})
+    out_dir = DUMP_DIR / "sources"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(patched) as zf:
+        names = set(zf.namelist())
+        for moj in classes:
+            entry = moj + ".java"
+            if entry not in names:
+                print(f"[t22-dump] source missing in patched.jar: {entry}", flush=True)
+                continue
+            out_file = out_dir / (moj.split("/")[-1] + ".java")
+            out_file.write_bytes(zf.read(entry))
+            print(f"[t22-dump] wrote {out_file}", flush=True)
+
+
 def run_dump() -> None:
     from mapping_lookup import OfficialMappingTable, remap_desc
 
     table = OfficialMappingTable()
     lines: list[str] = []
-    for item in ALL_SCOPE_METHODS:
+    dump_methods = ALL_SCOPE_METHODS + DUMP_SCOPE_METHODS
+    for item in dump_methods:
         moj = item["moj_class"]
         srg = item["srg"]
         desc = item["desc_moj"]
@@ -183,7 +235,7 @@ def run_dump() -> None:
             if s == srg:
                 found.append((mname, mdesc, obf_mname))
         lines.append(f"{moj}#{srg}{desc} -> moj={found}")
-    for moj in sorted({m["moj_class"] for m in ALL_SCOPE_METHODS}):
+    for moj in sorted({m["moj_class"] for m in dump_methods}):
         obf_cls = table.moj_to_obf.get(moj)
         lines.append(f"--- all methods of {moj} ---")
         for mname, mdesc, obf_mname in table.moj_methods_to_obf.get(moj, []):
@@ -195,7 +247,7 @@ def run_dump() -> None:
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     (DUMP_DIR / "mapping.txt").write_text(text + "\n", encoding="utf-8")
     javap = str(find_jdk17() / "bin" / exe_name("javap"))
-    for moj in sorted({m["moj_class"] for m in ALL_SCOPE_METHODS}):
+    for moj in sorted({m["moj_class"] for m in dump_methods}):
         out_file = DUMP_DIR / (moj.split("/")[-1] + ".javap.txt")
         proc = subprocess.run(
             [javap, "-p", "-c", "-s", "-cp", str(FORGE_CLIENT_JAR), moj.replace("/", ".")],
@@ -207,6 +259,7 @@ def run_dump() -> None:
         )
         out_file.write_text(proc.stdout, encoding="utf-8")
         print(f"[t22-dump] wrote {out_file} ({len(proc.stdout)} chars)", flush=True)
+    extract_patched_sources()
 
 
 def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:

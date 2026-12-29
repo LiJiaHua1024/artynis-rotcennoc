@@ -1,5 +1,7 @@
 # 任务 22 报告：手写和其他 Fabric 模组冲突的方法（客户端）
 
+> 结束标准（2026-12-29 用户指示）：这个任务没有时间和会话预算。做完一组、写完报告、剩下很多，都不是结束的理由。一项只有两种情况算处理完：测试和实现在 Actions 上通过；或者实际试了三次仍失败，报告里写做法和运行号。缺场景就补场景。一次写几组测试一起推送，用矩阵并行跑（同时运行的游戏任务不超过 8 个），等结果时写下一批。全部处理完后跑过关条件 2 的回归。
+
 结论：范围 25 项里完成并远程验证 2 组共 4 个方法（10、08、16、21），另有 1 项（14）经对拍确认保持原版即可，1 项（01）沿用任务 14 既有 `WindowMixin`，2 项（02、04）按 D16/Fabric Loader 钩子保持原版；其余 17 项未做（见第 4 节）。最终两次全量运行 `52519711812`（组 1）和 `52515408245`（组 2）均 `passed=true`：真 Forge 基线通过、Forge 单处撤回 3/3 与 12/12 全抓、Fabric+Artynis 场景轨迹与真 Forge `CompareMain` 全 PASS、冲突模组注入与纯 Fabric 完全一致（0 回退、0 适配）。回归条件 2 的 `full.yml`、任务 07 条件 1–5、任务 11/13/15 repros 本轮没测。
 
 重跑：在 `task/22` 改 `tools/task22_trigger.json` 的 `mode=all, group=g1|g2` 后推送，由 `.github/workflows/22-client-mod-conflicts.yml` 执行；本机命令 `xvfb-run -a uv run --project tools python tools/verify_task22_conflicts.py --mode all --group g1`（或 `g2`）。原始产物：`gh run download 52519711812 -n task22-all-g1`、`gh run download 52515408245 -n task22-all-g2`。
