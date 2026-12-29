@@ -1323,5 +1323,226 @@
         "replaceWith": "if (flag && d2 > 9.0D)"
       }
     ]
+  },
+  {
+    "id": "CP74_c17_setScreen_clearGuiLayers",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove ForgeHooksClient.clearGuiLayers(this) from Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.clearGuiLayers(this);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP75_c17_setScreen_opening_cancel",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Ignore ScreenEvent.Opening cancel return in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event)) return;",
+        "replaceWith": "         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);"
+      }
+    ]
+  },
+  {
+    "id": "CP76_c17_setScreen_opening_replace",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Ignore ScreenEvent.Opening replacement screen in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_91153_ = event.getNewScreen();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP77_c17_setScreen_closing_event",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove ScreenEvent.Closing post in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Closing(old));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP78_c17_setScreen_same_screen_guard",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert old != p_91153_ guard in Minecraft.setScreen (m_91152_) so same-screen setScreen closes and removes old",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (old != null && p_91153_ != old) {",
+        "replaceWith": "      if (old != null) {"
+      }
+    ]
+  },
+  {
+    "id": "CP79_c18_title_branding_lines",
+    "scenario": "c18_title_screen_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Revert BrandingControl lines in TitleScreen.render (m_88315_) back to vanilla version drawString",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.internal.BrandingControl.forEachLine(true, true, (brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, 2, this.f_96544_ - ( 10 + brdline * (this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );\n\n         net.minecraftforge.internal.BrandingControl.forEachAboveCopyrightLine((brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, this.f_96543_ - f_96547_.m_92895_(brd), this.f_96544_ - (10 + (brdline + 1) * ( this.f_96547_.f_92710_ + 1)), 16777215 | i)",
+        "replaceWith": "         p_282860_.m_280488_(this.f_96547_, s, 2, this.f_96544_ - 10, 16777215 | i);"
+      }
+    ]
+  },
+  {
+    "id": "CP80_c18_title_renderMainMenu",
+    "scenario": "c18_title_screen_render",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Remove ForgeHooksClient.renderMainMenu call in TitleScreen.render (m_88315_)",
+    "expectedCatchable": false,
+    "unobservableReason": "Offline version check yields no Forge status line and no snapshot warning; renderMainMenu has no observable output in this test environment.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.renderMainMenu(this, p_282860_, this.f_96547_, this.f_96543_, this.f_96544_, i);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP81_c18_title_update_indicator",
+    "scenario": "c18_title_screen_render",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Remove TitleScreenModUpdateIndicator render in TitleScreen.render (m_88315_)",
+    "expectedCatchable": false,
+    "unobservableReason": "No Forge update is available in the offline test environment, so the update indicator renders nothing.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (f1 >= 1.0f) modUpdateNotification.m_88315_(p_282860_, p_281753_, p_283539_, p_282628_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP82_c19_tooltip_item_stack",
+    "scenario": "c19_container_tooltip",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert 6-arg GuiGraphics.renderTooltip(ItemStack) call in AbstractContainerScreen.renderTooltip (m_280072_) back to 5-arg renderTooltip",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_283594_.renderTooltip(this.f_96547_, this.m_280553_(itemstack), itemstack.m_150921_(), itemstack, p_282171_, p_281909_);",
+        "replaceWith": "         p_283594_.m_280677_(this.f_96547_, this.m_280553_(itemstack), itemstack.m_150921_(), p_282171_, p_281909_);"
+      }
+    ]
+  },
+  {
+    "id": "CP83_c20_potion_event_cancel",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove event.isCanceled() return guard in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (event.isCanceled()) return;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP84_c20_potion_event_compact",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove flag = !event.isCompact() assignment in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         flag = !event.isCompact();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP85_c20_potion_event_offset",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove i = event.getHorizontalOffset() assignment in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         i = event.getHorizontalOffset();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP86_c20_effect_filter",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Revert shouldRenderEffect stream filter in EffectRenderingInventoryScreen.renderEffects (m_280113_) to vanilla Ordering.sortedCopy",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         Iterable<MobEffectInstance> iterable = collection.stream().filter(net.minecraftforge.client.ForgeHooksClient::shouldRenderEffect).sorted().collect(java.util.stream.Collectors.toList());",
+        "replaceWith": "         Iterable<MobEffectInstance> iterable = com.google.common.collect.Ordering.natural().sortedCopy(collection);"
+      }
+    ]
   }
 ]

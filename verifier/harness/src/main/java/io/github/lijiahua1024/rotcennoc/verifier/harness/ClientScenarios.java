@@ -31,6 +31,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.EffectRenderingInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.model.HumanoidModel;
@@ -95,6 +96,10 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
@@ -140,6 +145,7 @@ import net.minecraftforge.client.event.sound.PlayStreamingSourceEvent;
 import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
 import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.client.extensions.common.IClientMobEffectExtensions;
 import net.minecraftforge.client.model.BakedModelWrapper;
 import net.minecraftforge.client.model.data.ModelData;
 import net.minecraftforge.client.model.data.ModelProperty;
@@ -211,7 +217,11 @@ public final class ClientScenarios {
             "c13_sound_engine",
             "c14_client_network",
             "c15_screen_effect_renderer",
-            "c16_reach_client"
+            "c16_reach_client",
+            "c17_screen_set",
+            "c18_title_screen_render",
+            "c19_container_tooltip",
+            "c20_effect_render"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -239,6 +249,8 @@ public final class ClientScenarios {
             DeferredRegister.create(ForgeRegistries.BLOCKS, VerifierHarnessMod.MOD_ID);
     private static final DeferredRegister<Item> CLIENT_ITEMS =
             DeferredRegister.create(ForgeRegistries.ITEMS, VerifierHarnessMod.MOD_ID);
+    private static final DeferredRegister<MobEffect> CLIENT_EFFECTS =
+            DeferredRegister.create(ForgeRegistries.MOB_EFFECTS, VerifierHarnessMod.MOD_ID);
 
     private static volatile AtomicBoolean activeDestroyEffectsFlag;
     private static volatile AtomicBoolean activeHitEffectsFlag;
@@ -308,6 +320,8 @@ public final class ClientScenarios {
 
     private static final RegistryObject<ArmorItem> CUSTOM_PLAIN_ARMOR = CLIENT_ITEMS.register("custom_plain_armor",
             CustomPlainArmorItem::new);
+    private static final RegistryObject<MobEffect> HIDDEN_TEST_EFFECT = CLIENT_EFFECTS.register("hidden_test_effect",
+            HiddenTestEffect::new);
 
     @FunctionalInterface
     private interface BiConsumer<A, B> {
@@ -324,6 +338,7 @@ public final class ClientScenarios {
     public static void registerModBusListeners(IEventBus modBus) {
         CLIENT_BLOCKS.register(modBus);
         CLIENT_ITEMS.register(modBus);
+        CLIENT_EFFECTS.register(modBus);
         modBus.addListener((RegisterColorHandlersEvent.Block ev) -> {
             blockColorsEventCount.incrementAndGet();
             ev.register((state, level, pos, tintIndex) -> 0x112233 + tintIndex * 0x010101,
@@ -392,6 +407,10 @@ public final class ClientScenarios {
             case "c14_client_network" -> new C14ClientNetworkTask(worldName);
             case "c15_screen_effect_renderer" -> syncTask(ClientScenarios::runC15ScreenEffectRenderer);
             case "c16_reach_client" -> new C16ReachClientTask();
+            case "c17_screen_set" -> syncTask(ClientScenarios::runC17ScreenSet);
+            case "c18_title_screen_render" -> syncTask(ClientScenarios::runC18TitleScreenRender);
+            case "c19_container_tooltip" -> syncTask(ClientScenarios::runC19ContainerTooltip);
+            case "c20_effect_render" -> syncTask(ClientScenarios::runC20EffectRender);
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -952,6 +971,362 @@ public final class ClientScenarios {
             ctx.recordScreen("TestButtonScreen.initCalled", d);
             this.addRenderableWidget(Button.builder(Component.literal("primary_btn"), b -> primaryClicks++)
                     .bounds(10, 10, 80, 20).build());
+        }
+    }
+
+    // =========================================================================
+    // C17: Minecraft#m_91152_ (setScreen) ScreenEvent.Opening/Closing + gui layers
+    // =========================================================================
+    private static void runC17ScreenSet(Minecraft mc, ClientScenarioContext ctx) {
+        final String[] pass = {"init"};
+        final String[] action = {"normal"};
+        final TrackedScreen[] replacement = {null};
+        final List<String> events = new ArrayList<>();
+
+        Consumer<ScreenEvent.Opening> onOpening = ev -> {
+            String oldName = screenId(ev.getCurrentScreen());
+            String newName = screenId(ev.getNewScreen());
+            events.add("Opening:" + pass[0] + ":" + oldName + "->" + newName);
+            JsonObject d = new JsonObject();
+            d.addProperty("pass", pass[0]);
+            d.addProperty("oldScreen", oldName);
+            d.addProperty("newScreen", newName);
+            if ("cancel".equals(action[0])) {
+                ev.setCanceled(true);
+                d.addProperty("canceled", true);
+            } else if ("replace".equals(action[0])) {
+                ev.setNewScreen(replacement[0]);
+                d.addProperty("replacedWith", screenId(replacement[0]));
+            }
+            ctx.recordEvent("ScreenEvent.Opening", d);
+        };
+        Consumer<ScreenEvent.Closing> onClosing = ev -> {
+            String name = screenId(ev.getScreen());
+            events.add("Closing:" + pass[0] + ":" + name);
+            JsonObject d = new JsonObject();
+            d.addProperty("pass", pass[0]);
+            d.addProperty("screen", name);
+            ctx.recordEvent("ScreenEvent.Closing", d);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(onOpening);
+        MinecraftForge.EVENT_BUS.addListener(onClosing);
+        try {
+            mc.setScreen(null);
+
+            pass[0] = "open_a";
+            action[0] = "normal";
+            TrackedScreen a = new TrackedScreen("A", ctx);
+            mc.setScreen(a);
+            recordScreenSet(ctx, pass[0], mc, a);
+
+            pass[0] = "replace_a_with_b";
+            TrackedScreen b = new TrackedScreen("B", ctx);
+            mc.setScreen(b);
+            recordScreenSet(ctx, pass[0], mc, a, b);
+
+            pass[0] = "same_b";
+            mc.setScreen(b);
+            recordScreenSet(ctx, pass[0], mc, b);
+
+            pass[0] = "cancel_open_c";
+            action[0] = "cancel";
+            TrackedScreen c = new TrackedScreen("C", ctx);
+            mc.setScreen(c);
+            recordScreenSet(ctx, pass[0], mc, b, c);
+
+            pass[0] = "replace_b_with_e";
+            action[0] = "replace";
+            TrackedScreen e = new TrackedScreen("E", ctx);
+            replacement[0] = e;
+            TrackedScreen d = new TrackedScreen("D", ctx);
+            mc.setScreen(d);
+            recordScreenSet(ctx, pass[0], mc, b, d, e);
+
+            pass[0] = "clear_gui_layer";
+            action[0] = "normal";
+            TrackedScreen layer = new TrackedScreen("Layer", ctx);
+            net.minecraftforge.client.ForgeHooksClient.pushGuiLayer(mc, layer);
+            TrackedScreen next = new TrackedScreen("Next", ctx);
+            mc.setScreen(next);
+            recordScreenSet(ctx, pass[0], mc, e, layer, next);
+
+            pass[0] = "close_to_null";
+            mc.setScreen(null);
+            JsonObject closed = new JsonObject();
+            closed.addProperty("pass", pass[0]);
+            closed.addProperty("screenIsNull", mc.screen == null);
+            closed.addProperty("nextRemoved", next.removedCalls);
+            ctx.recordScreen("Screen.setClosed", closed);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onOpening);
+            MinecraftForge.EVENT_BUS.unregister(onClosing);
+            mc.setScreen(null);
+        }
+    }
+
+    private static String screenId(Screen screen) {
+        if (screen == null) return "null";
+        if (screen instanceof TrackedScreen t) return t.id;
+        return screen.getClass().getSimpleName();
+    }
+
+    private static void recordScreenSet(ClientScenarioContext ctx, String pass, Minecraft mc, TrackedScreen... screens) {
+        JsonObject d = new JsonObject();
+        d.addProperty("pass", pass);
+        d.addProperty("current", screenId(mc.screen));
+        JsonArray arr = new JsonArray();
+        for (TrackedScreen s : screens) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", s.id);
+            o.addProperty("initCalls", s.initCalls);
+            o.addProperty("removedCalls", s.removedCalls);
+            arr.add(o);
+        }
+        d.add("screens", arr);
+        ctx.recordScreen("Screen.setScreen", d);
+    }
+
+    private static final class TrackedScreen extends Screen {
+        final String id;
+        private final ClientScenarioContext ctx;
+        int initCalls;
+        int removedCalls;
+
+        TrackedScreen(String id, ClientScenarioContext ctx) {
+            super(Component.literal("TrackedScreen_" + id));
+            this.id = id;
+            this.ctx = ctx;
+        }
+
+        @Override
+        protected void init() {
+            this.initCalls++;
+        }
+
+        @Override
+        public void removed() {
+            this.removedCalls++;
+            super.removed();
+        }
+    }
+
+    // =========================================================================
+    // C18: TitleScreen#m_88315_ (render) Forge branding / renderMainMenu / update indicator
+    // =========================================================================
+    private static void runC18TitleScreenRender(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        TitleScreen title = new TitleScreen();
+        mc.setScreen(title);
+        try {
+            int w = Math.max(320, mc.getWindow().getGuiScaledWidth());
+            int h = Math.max(180, mc.getWindow().getGuiScaledHeight());
+            renderInOffscreenOrtho(mc, w, h, 0.05f, 0.08f, 0.12f, gg ->
+                    title.render(gg, 0, 0, 0.0f),
+                    target -> ctx.recordScreenshot("title_screen_render", target, "c18_title_render"));
+            JsonObject d = new JsonObject();
+            d.addProperty("forgeStatusLine", net.minecraftforge.client.ForgeHooksClient.forgeStatusLine);
+            d.addProperty("titleWidth", title.width);
+            d.addProperty("titleHeight", title.height);
+            ctx.recordScreen("TitleScreen.render", d);
+        } finally {
+            mc.setScreen(null);
+        }
+    }
+
+    // =========================================================================
+    // C19: AbstractContainerScreen#m_280072_ (renderTooltip) item stack in tooltip events
+    // =========================================================================
+    private static void runC19ContainerTooltip(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        Consumer<RenderTooltipEvent.Pre> onPre = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("event", "Pre");
+            d.addProperty("stack", ev.getItemStack().isEmpty() ? "empty" : ev.getItemStack().getItem().toString());
+            d.addProperty("x", ev.getX());
+            d.addProperty("y", ev.getY());
+            ctx.recordEvent("RenderTooltipEvent.Pre", d);
+        };
+        Consumer<RenderTooltipEvent.Color> onColor = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("event", "Color");
+            d.addProperty("stack", ev.getItemStack().isEmpty() ? "empty" : ev.getItemStack().getItem().toString());
+            d.addProperty("x", ev.getX());
+            d.addProperty("y", ev.getY());
+            ctx.recordEvent("RenderTooltipEvent.Color", d);
+        };
+        MinecraftForge.EVENT_BUS.addListener(onPre);
+        MinecraftForge.EVENT_BUS.addListener(onColor);
+        try {
+            TooltipContainerScreen screen = new TooltipContainerScreen(mc.player.getInventory(), ctx);
+            mc.setScreen(screen);
+            screen.hoverFirstSlot();
+            renderInOffscreenOrtho(mc, 320, 200, 0.10f, 0.12f, 0.14f,
+                    gg -> screen.renderTooltipForTest(gg, 40, 30),
+                    target -> ctx.recordScreenshot("container_tooltip", target, "c19_container_tooltip"));
+            JsonObject d = new JsonObject();
+            d.addProperty("hoveredHasItem", screen.hoveredHasItem());
+            ctx.recordScreen("AbstractContainerScreen.renderTooltip", d);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onPre);
+            MinecraftForge.EVENT_BUS.unregister(onColor);
+            mc.setScreen(null);
+        }
+    }
+
+    private static final class TooltipContainerMenu extends AbstractContainerMenu {
+        TooltipContainerMenu() {
+            super(null, 1);
+            SimpleContainer inv = new SimpleContainer(1);
+            inv.setItem(0, new ItemStack(Items.DIAMOND, 3));
+            this.addSlot(new Slot(inv, 0, 40, 40));
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int index) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public boolean stillValid(Player player) {
+            return true;
+        }
+    }
+
+    private static final class TooltipContainerScreen extends AbstractContainerScreen<TooltipContainerMenu> {
+        private final ClientScenarioContext ctx;
+
+        TooltipContainerScreen(Inventory playerInv, ClientScenarioContext ctx) {
+            super(new TooltipContainerMenu(), playerInv, Component.literal("TooltipContainer"));
+            this.ctx = ctx;
+        }
+
+        void hoverFirstSlot() {
+            this.hoveredSlot = this.menu.slots.get(0);
+        }
+
+        boolean hoveredHasItem() {
+            return this.hoveredSlot != null && this.hoveredSlot.hasItem();
+        }
+
+        void renderTooltipForTest(GuiGraphics gg, int mouseX, int mouseY) {
+            this.renderTooltip(gg, mouseX, mouseY);
+        }
+
+        @Override
+        protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        }
+    }
+
+    // =========================================================================
+    // C20: EffectRenderingInventoryScreen#m_280113_ (renderEffects) event + hidden filter
+    // =========================================================================
+    private static void runC20EffectRender(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        List<MobEffectInstance> saved = new ArrayList<>();
+        for (MobEffectInstance i : mc.player.getActiveEffects()) {
+            saved.add(new MobEffectInstance(i.getEffect(), i.getDuration(), i.getAmplifier(),
+                    i.isAmbient(), i.isVisible(), i.showIcon()));
+        }
+        for (MobEffectInstance i : new ArrayList<>(mc.player.getActiveEffects())) {
+            mc.player.removeEffect(i.getEffect());
+        }
+        mc.player.addEffect(new MobEffectInstance(HIDDEN_TEST_EFFECT.get(), 600, 0, false, true));
+        mc.player.addEffect(new MobEffectInstance(MobEffects.SPEED, 600, 0, false, true));
+
+        final String[] mode = {"normal"};
+        Consumer<ScreenEvent.RenderInventoryMobEffects> onEvent = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("mode", mode[0]);
+            d.addProperty("screen", ev.getScreen() instanceof EffectInventoryScreen ? "EffectInventoryScreen"
+                    : ev.getScreen().getClass().getSimpleName());
+            d.addProperty("availableSpace", ev.getAvailableSpace());
+            d.addProperty("compactIn", ev.isCompact());
+            d.addProperty("offsetIn", ev.getHorizontalOffset());
+            if ("compact_offset".equals(mode[0])) {
+                ev.setCompact(!ev.isCompact());
+                ev.addHorizontalOffset(30);
+            } else if ("cancel".equals(mode[0])) {
+                ev.setCanceled(true);
+            }
+            d.addProperty("compactOut", ev.isCompact());
+            d.addProperty("offsetOut", ev.getHorizontalOffset());
+            d.addProperty("canceled", ev.isCanceled());
+            ctx.recordEvent("ScreenEvent.RenderInventoryMobEffects", d);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(onEvent);
+        try {
+            EffectInventoryScreen screen = new EffectInventoryScreen(mc.player.getInventory(), ctx);
+            mc.setScreen(screen);
+            for (String m : List.of("normal", "compact_offset", "cancel")) {
+                mode[0] = m;
+                final String shot = "c20_effects_" + m;
+                renderInOffscreenOrtho(mc, 360, 260, 0.12f, 0.14f, 0.16f,
+                        gg -> screen.renderEffectsForTest(gg, 12, 12),
+                        target -> ctx.recordScreenshot("effects_" + m, target, shot));
+            }
+            JsonObject d = new JsonObject();
+            d.addProperty("activeEffects", mc.player.getActiveEffects().size());
+            ctx.recordScreen("EffectRenderingInventoryScreen.renderEffects", d);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onEvent);
+            mc.setScreen(null);
+            for (MobEffectInstance i : new ArrayList<>(mc.player.getActiveEffects())) {
+                mc.player.removeEffect(i.getEffect());
+            }
+            for (MobEffectInstance i : saved) {
+                mc.player.addEffect(i);
+            }
+        }
+    }
+
+    private static final class EffectInventoryScreen extends EffectRenderingInventoryScreen<TooltipContainerMenu> {
+        private final ClientScenarioContext ctx;
+
+        EffectInventoryScreen(Inventory playerInv, ClientScenarioContext ctx) {
+            super(new TooltipContainerMenu(), playerInv, Component.literal("EffectInventory"));
+            this.ctx = ctx;
+        }
+
+        void renderEffectsForTest(GuiGraphics gg, int mouseX, int mouseY) {
+            try {
+                java.lang.reflect.Method m = null;
+                for (String name : List.of("renderEffects", "m_280113_", "method_2477")) {
+                    try {
+                        m = EffectRenderingInventoryScreen.class.getDeclaredMethod(
+                                name, GuiGraphics.class, int.class, int.class);
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                    }
+                }
+                if (m == null) {
+                    throw new IllegalStateException("EffectRenderingInventoryScreen.renderEffects not found");
+                }
+                m.setAccessible(true);
+                m.invoke(this, gg, mouseX, mouseY);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("renderEffects invocation failed", e);
+            }
+        }
+
+        @Override
+        protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        }
+    }
+
+    private static final class HiddenTestEffect extends MobEffect {
+        HiddenTestEffect() {
+            super(MobEffectCategory.BENEFICIAL, 0x123456);
+        }
+
+        @Override
+        public void initializeClient(Consumer<IClientMobEffectExtensions> consumer) {
+            consumer.accept(new IClientMobEffectExtensions() {
+                @Override
+                public boolean isVisibleInInventory(MobEffectInstance instance) {
+                    return false;
+                }
+            });
         }
     }
 

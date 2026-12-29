@@ -16,3 +16,7 @@ c14_client_network
 c15_screen_effect_renderer
 
 c16_reach_client
+c17_screen_set
+c18_title_screen_render
+c19_container_tooltip
+c20_effect_render
