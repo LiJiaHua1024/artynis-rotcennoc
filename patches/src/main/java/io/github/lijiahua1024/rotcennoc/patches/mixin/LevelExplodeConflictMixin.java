@@ -25,10 +25,8 @@ import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
  */
 @Mixin(value = Level.class, priority = 1500)
 public abstract class LevelExplodeConflictMixin {
-    private static final String EXPLODE_10 = "explode(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;Lnet/minecraft/world/level/ExplosionDamageCalculator;DDDFZLnet/minecraft/world/level/Level$ExplosionInteraction;Z)Lnet/minecraft/world/level/Explosion;";
-
     @Inject(
-            method = EXPLODE_10,
+            method = "explode(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;Lnet/minecraft/world/level/ExplosionDamageCalculator;DDDFZLnet/minecraft/world/level/Level$ExplosionInteraction;Z)Lnet/minecraft/world/level/Explosion;",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/Explosion;explode()V"),
             cancellable = true,
             locals = LocalCapture.CAPTURE_FAILHARD
@@ -44,7 +42,7 @@ public abstract class LevelExplodeConflictMixin {
     }
 
     @WrapOperation(
-            method = EXPLODE_10,
+            method = "explode(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/damagesource/DamageSource;Lnet/minecraft/world/level/ExplosionDamageCalculator;DDDFZLnet/minecraft/world/level/Level$ExplosionInteraction;Z)Lnet/minecraft/world/level/Explosion;",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/GameRules;getBoolean(Lnet/minecraft/world/level/GameRules$Key;)Z")
     )
     private boolean artynis$forgeMobGriefing(GameRules rules, GameRules.Key<GameRules.BooleanValue> key,
