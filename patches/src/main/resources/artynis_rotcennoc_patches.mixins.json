@@ -63,7 +63,15 @@
     "GuiGraphicsConflictMixin",
     "AbstractContainerScreenMouseConflictMixin",
     "HumanoidArmorLayerConflictMixin",
-    "ItemRendererConflictMixin"
+    "ItemRendererConflictMixin",
+    "MinecraftUserApiConflictMixin",
+    "MinecraftScreenConflictMixin",
+    "TitleScreenConflictMixin",
+    "AbstractContainerScreenTooltipConflictMixin",
+    "EffectRenderingInventoryScreenConflictMixin",
+    "EffectInstanceConflictMixin",
+    "FishingHookRendererConflictMixin",
+    "WorldOpenFlowsConflictMixin"
   ],
   "server": [
     "MainMixin",

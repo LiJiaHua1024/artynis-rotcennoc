@@ -643,6 +643,41 @@ public final class ClientModConflictBridge {
 
     private static volatile MethodHandle handleCameraTransforms;
 
+    private static volatile Method bakedGetRenderPasses;
+    private static volatile Method bakedGetRenderTypes;
+
+    public static java.util.List<?> bakedModelRenderPasses(Object model,
+                                                          net.minecraft.world.item.ItemStack stack,
+                                                          boolean fabulous) {
+        try {
+            Method m = bakedGetRenderPasses;
+            if (m == null) {
+                Class<?> iface = Class.forName("net.minecraftforge.client.extensions.IForgeBakedModel");
+                m = iface.getMethod("getRenderPasses", net.minecraft.world.item.ItemStack.class, boolean.class);
+                bakedGetRenderPasses = m;
+            }
+            return (java.util.List<?>) m.invoke(model, stack, fabulous);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static java.util.List<?> bakedModelRenderTypes(Object model,
+                                                         net.minecraft.world.item.ItemStack stack,
+                                                         boolean fabulous) {
+        try {
+            Method m = bakedGetRenderTypes;
+            if (m == null) {
+                Class<?> iface = Class.forName("net.minecraftforge.client.extensions.IForgeBakedModel");
+                m = iface.getMethod("getRenderTypes", net.minecraft.world.item.ItemStack.class, boolean.class);
+                bakedGetRenderTypes = m;
+            }
+            return (java.util.List<?>) m.invoke(model, stack, fabulous);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
     public static Object handleCameraTransforms(com.mojang.blaze3d.vertex.PoseStack poseStack,
                                                 Object model, Object displayContext, boolean leftHand) {
         try {

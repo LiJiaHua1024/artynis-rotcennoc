@@ -122,20 +122,22 @@ public abstract class ItemRendererConflictMixin {
             return;
         }
         boolean flag1 = true;
-        if (displayContext != ItemDisplayContext.GUI && !displayContext.isFirstPerson()
+        if (displayContext != ItemDisplayContext.GUI && !displayContext.firstPerson()
                 && stack.getItem() instanceof BlockItem blockItem) {
             Block block = blockItem.getBlock();
             flag1 = !(block instanceof HalfTransparentBlock) && !(block instanceof StainedGlassPaneBlock);
         }
-        for (BakedModel passModel : model.getRenderPasses(stack, flag1)) {
-            for (RenderType renderType : passModel.getRenderTypes(stack, flag1)) {
+        for (Object passObj : ClientModConflictBridge.bakedModelRenderPasses(model, stack, flag1)) {
+            BakedModel passModel = (BakedModel) passObj;
+            for (Object typeObj : ClientModConflictBridge.bakedModelRenderTypes(passModel, stack, flag1)) {
+                RenderType renderType = (RenderType) typeObj;
                 VertexConsumer vc;
-                if (hasAnimatedTexture(stack) && stack.isFoil()) {
+                if (hasAnimatedTexture(stack) && stack.hasFoil()) {
                     poseStack.pushPose();
                     PoseStack.Pose pose = poseStack.last();
                     if (displayContext == ItemDisplayContext.GUI) {
                         pose.pose().scale(0.5F);
-                    } else if (displayContext.isFirstPerson()) {
+                    } else if (displayContext.firstPerson()) {
                         pose.pose().scale(0.75F);
                     }
                     if (flag1) {
@@ -145,9 +147,9 @@ public abstract class ItemRendererConflictMixin {
                     }
                     poseStack.popPose();
                 } else if (flag1) {
-                    vc = getFoilBufferDirect(buffer, renderType, true, stack.isFoil());
+                    vc = getFoilBufferDirect(buffer, renderType, true, stack.hasFoil());
                 } else {
-                    vc = getFoilBuffer(buffer, renderType, true, stack.isFoil());
+                    vc = getFoilBuffer(buffer, renderType, true, stack.hasFoil());
                 }
                 this.renderModelLists(passModel, stack, light, overlay, poseStack, vc);
             }
