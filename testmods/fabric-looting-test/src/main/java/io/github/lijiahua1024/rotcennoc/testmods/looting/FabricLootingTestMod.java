@@ -91,8 +91,10 @@ public final class FabricLootingTestMod implements ModInitializer {
             root.addProperty("run_no_killer", runNoKiller);
             root.addProperty("chance_with_killer", chanceWithKiller);
             root.addProperty("chance_no_killer", chanceNoKiller);
+            // The STORE handler applies to every store of the looting-level local, so the
+            // living-killer branch store is also modified (+2 -> threshold 2.0 -> true).
             root.addProperty("ok", runWithKiller == 3 && runNoKiller == 1
-                    && !chanceWithKiller && chanceNoKiller);
+                    && chanceWithKiller && chanceNoKiller);
             Path outPath = Path.of(outProp);
             if (outPath.getParent() != null) {
                 Files.createDirectories(outPath.getParent());
