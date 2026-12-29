@@ -97,8 +97,9 @@ def main() -> int:
         classes = resolve_mixin_targets(text)
         specs = parse_method_specs(text)
         for cls in classes:
+            normalized = cls.replace(".", "/")
             for name, desc in specs:
-                mixin_targets.append((cls, name, desc))
+                mixin_targets.append((normalized, name, desc))
 
     expected_true: set[int] = set()
     cache: dict[str, dict[tuple[str, str], str]] = {}
