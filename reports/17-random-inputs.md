@@ -46,9 +46,9 @@
 
 ## 四条过关条件对应的运行
 
-1. 现有实现 10 个种子：运行 `52455272612`（`mode=current`），10 个种子各 28/28 PASS；冒烟运行 `52454565801`（种子 777）同样 28/28 PASS。原 5 题包含在 28 题内，结果不变。
-2. 撤实现：运行 `52467998070`（`mode=reverts`）18/19 题成功，唯一失败 `t11-loot-get-pool` 是记录器覆盖 bug（见上），修复后运行 `52477396552`（`only_question=t11-loot-get-pool`）10/10 拒绝（判分均与干净真 Forge 轨迹比出 FAIL，实际进程都到达 harness）。
-3. Forge 单点撤回：干净真 Forge 轨迹运行 `52457202540`（10 个种子，全部成功）；变体运行 `52479899623`（`mode=mutations`），10 个种子作业全部成功，下载 `mutation-1` 产物核对为 30 条结果全部 ok、覆盖 19 个题。每处撤回用 `ForgeMutator` 单独改真 Forge 服务端 jar，跑同一份随机输入，再与干净真 Forge 轨迹比较，要求 FAIL。
+1. 现有实现 10 个种子：最终代码（`e3eaa37`）运行 `52490862121`（`mode=current`），10 个种子各 28/28 PASS；冒烟运行 `52454565801`（种子 777）同样 28/28 PASS。原 5 题包含在 28 题内，结果不变。
+2. 撤实现：运行 `52467998070`（`mode=reverts`）18/19 题成功，唯一失败 `t11-loot-get-pool` 是记录器覆盖 bug（见上）；修复（`a1dd981`）后在最终代码上运行 `52493279326`（`only_question=t11-loot-get-pool`，配最终 clean 轨迹 `52489218259`）10/10 拒绝（与干净真 Forge 轨迹比出 FAIL，实际进程都到达 harness）。
+3. Forge 单点撤回：干净真 Forge 轨迹运行 `52457202540`（10 个种子，全部成功；最终代码的 clean 轨迹为 `52489218259`，同样 10/10 成功）；变体运行 `52479899623`（`mode=mutations`），10 个种子作业全部成功，下载 `mutation-1` 产物核对为 30 条结果全部 ok、覆盖 19 个题。其中 P47（getPool）受记录器修复影响，已用最终 clean 轨迹单独重跑 `52495674845`（`only_mutation=P47_s11_loottable_getPool`），10 个种子全部 ok。每处撤回用 `ForgeMutator` 单独改真 Forge 服务端 jar，跑同一份随机输入，再与干净真 Forge 轨迹比较，要求 FAIL。
 4. 原有 5 题与作弊样本：`current` 的 28/28 包含原 5 题；运行 `52487564126`（`mode=cheats`）6 个样本全部 `fixedInputCheckPasses=true`、判分 REJECT 且拒绝门为 `random-input`（`submission/build/boot` 均 PASS）。
 
 ## 重跑
