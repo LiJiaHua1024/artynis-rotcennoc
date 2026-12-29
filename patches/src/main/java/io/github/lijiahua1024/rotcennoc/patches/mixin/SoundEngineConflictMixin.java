@@ -60,16 +60,17 @@ public abstract class SoundEngineConflictMixin {
                     ordinal = 0
             )
     )
+    @SuppressWarnings({"rawtypes", "unchecked"})
     private CompletableFuture<Void> artynis$wrapSoundSourceEvent(
-            CompletableFuture<AudioStream> future,
-            Consumer<AudioStream> consumer,
+            CompletableFuture future,
+            Consumer consumer,
             Operation<CompletableFuture<Void>> original,
             @Local(argsOnly = true) SoundInstance soundInstance) {
         if (!KernelConfig.isEnabled()) {
             return original.call(future, consumer);
         }
         SoundEngine engine = (SoundEngine) (Object) this;
-        Consumer<AudioStream> wrapped = stream -> {
+        Consumer wrapped = stream -> {
             consumer.accept(stream);
             SoundEngineBridge.postSourceEvent(engine, soundInstance, consumer, false);
         };
@@ -84,9 +85,10 @@ public abstract class SoundEngineConflictMixin {
                     ordinal = 1
             )
     )
+    @SuppressWarnings({"rawtypes", "unchecked"})
     private CompletableFuture<Void> artynis$wrapStreamingSourceEvent(
-            CompletableFuture<AudioStream> future,
-            Consumer<AudioStream> consumer,
+            CompletableFuture future,
+            Consumer consumer,
             Operation<CompletableFuture<Void>> original,
             @Local(argsOnly = true) SoundInstance soundInstance,
             @Local Sound sound) {
@@ -94,11 +96,11 @@ public abstract class SoundEngineConflictMixin {
             return original.call(future, consumer);
         }
         SoundEngine engine = (SoundEngine) (Object) this;
-        CompletableFuture<AudioStream> chosen = future;
+        CompletableFuture chosen = future;
         if (SoundEngineBridge.hasCustomGetStream(soundInstance)) {
             chosen = SoundEngineBridge.getStream(soundInstance, this.soundBuffers, sound, soundInstance.isLooping());
         }
-        Consumer<AudioStream> wrapped = stream -> {
+        Consumer wrapped = stream -> {
             consumer.accept(stream);
             SoundEngineBridge.postSourceEvent(engine, soundInstance, consumer, true);
         };
