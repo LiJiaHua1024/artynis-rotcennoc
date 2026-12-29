@@ -54,6 +54,8 @@ import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.EffectInstance;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.client.renderer.entity.FishingHookRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.world.entity.projectile.FishingHook;
@@ -240,7 +242,8 @@ public final class ClientScenarios {
             "c21_shader_program",
             "c22_create_user_api",
             "c23_fishing_hook_render",
-            "c24_light_color"
+            "c24_light_color",
+            "c25_shader_inner_ctor"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -448,6 +451,7 @@ public final class ClientScenarios {
             case "c22_create_user_api" -> syncTask(ClientScenarios::runC22CreateUserApi);
             case "c23_fishing_hook_render" -> syncTask(ClientScenarios::runC23FishingHookRender);
             case "c24_light_color" -> syncTask(ClientScenarios::runC24LightColor);
+            case "c25_shader_inner_ctor" -> syncTask(ClientScenarios::runC25ShaderInnerCtor);
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -1513,6 +1517,40 @@ public final class ClientScenarios {
         } finally {
             mc.level.setBlock(pos, original, 3);
         }
+    }
+
+    // =========================================================================
+    // C25: ShaderInstance$1#<init> captured val$ fields parity
+    // =========================================================================
+    private static void runC25ShaderInnerCtor(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        Class<?> inner = null;
+        for (Class<?> c : ShaderInstance.class.getDeclaredClasses()) {
+            if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(c)) {
+                inner = c;
+                break;
+            }
+        }
+        if (inner == null) {
+            throw new IllegalStateException("ShaderInstance anonymous GlslPreprocessor class not found");
+        }
+        java.lang.reflect.Constructor<?> ctor = inner.getDeclaredConstructor(String.class, ResourceProvider.class);
+        ctor.setAccessible(true);
+        ResourceProvider provider = loc -> Optional.empty();
+        Object instance = ctor.newInstance("shaders/core/test.vsh", provider);
+        String capturedString = null;
+        boolean capturedProvider = false;
+        for (Field field : inner.getDeclaredFields()) {
+            field.setAccessible(true);
+            if (field.getType() == String.class) {
+                capturedString = (String) field.get(instance);
+            } else if (ResourceProvider.class.isAssignableFrom(field.getType())) {
+                capturedProvider = field.get(instance) == provider;
+            }
+        }
+        JsonObject d = new JsonObject();
+        d.addProperty("capturedString", String.valueOf(capturedString));
+        d.addProperty("capturedProvider", capturedProvider);
+        ctx.recordEvent("ShaderInstance$1.<init>", d);
     }
 
     // =========================================================================

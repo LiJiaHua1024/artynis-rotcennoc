@@ -300,7 +300,7 @@ GROUPS: dict[str, dict] = {
     },
     "g9": {
         "name": "Group 9: LevelRenderer getLightColor (20, moved out of conflicts)",
-        "scenarios": ["c24_light_color"],
+        "scenarios": ["c24_light_color", "c25_shader_inner_ctor"],
         "mutation_ids": ["CP88_c24_state_light_emission"],
         "mods": ["supplementaries"],
         "allow_adapted": True,
@@ -312,6 +312,14 @@ GROUPS: dict[str, dict] = {
                 "inter_method": "method_23793",
                 "srg": "m_109537_",
                 "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I",
+            },
+            {
+                "item": "22",
+                "moj_class": "net/minecraft/client/renderer/ShaderInstance$1",
+                "inter_class": "net/minecraft/class_5944$1",
+                "inter_method": "<init>",
+                "srg": "<init>",
+                "desc_moj": "(Ljava/lang/String;Lnet/minecraft/server/packs/resources/ResourceProvider;)V",
             },
         ],
     },
