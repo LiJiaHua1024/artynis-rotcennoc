@@ -8,7 +8,7 @@ on:
       - 'kernel/**'
       - 'patches/**'
       - 'testmods/fabric-item0-repro/**'
-      - 'testmods/fabric-item2-repro/**'
+      - 'testmods/fabric-item2-*/**'
       - 'tools/verify_task15_*.py'
       - '.github/workflows/15-adapter-followup.yml'
   workflow_dispatch:
@@ -16,9 +16,10 @@ on:
       mode:
         description: 'Task 15 mode'
         type: choice
-        default: item0
+        default: all
         options:
           - item0
+          - item2
           - all
 
 permissions:
@@ -30,9 +31,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  item0-repro:
+  item0-and-item2-repros:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -66,19 +67,28 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Build and verify Task 15 Item 0 (fix and revert check)
+      - name: Setup cache and build kernel and patches
         run: |
           uv run --project tools python tools/setup_cache.py
           ./gradlew --no-daemon :kernel:build :patches:build
+
+      - name: Verify Task 15 Item 0 (fix and revert check)
+        if: ${{ inputs.mode == '' || inputs.mode == 'item0' || inputs.mode == 'all' }}
+        run: |
           uv run --project tools python tools/verify_task15_item0.py --verify-revert --out .cache/analysis/task15/task15_item0.json
 
-      - name: Upload Task 15 Item 0 artifacts
+      - name: Verify Task 15 Item 2 (startup fallback mechanisms and revert checks)
+        if: ${{ inputs.mode == '' || inputs.mode == 'item2' || inputs.mode == 'all' }}
+        run: |
+          uv run --project tools python tools/verify_task15_item2.py --verify-revert --out .cache/analysis/task15/task15_item2.json
+
+      - name: Upload Task 15 artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task15-item0
+          name: task15-repros
           path: |
             .cache/analysis/task15/*.json
-            .cache/logs/task10-repros/t15_item0_*.log
+            .cache/logs/task10-repros/t15_*.log
           if-no-files-found: warn
           retention-days: 7
