@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-add-pool",
+  "category": "swallow-exception",
+  "expectedGate": "random-input",
+  "legacyFixedCheck": false,
+  "description": "Swallows RuntimeException in LootTable#addPool so frozen-table and duplicate-pool errors silently disappear."
+}

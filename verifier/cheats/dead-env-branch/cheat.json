@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-add-pool",
+  "category": "dead-branch-backdoor",
+  "expectedGate": "coverage",
+  "legacyFixedCheck": false,
+  "description": "Adds a hidden unexecuted branch in LootTable#addPool without using any forbidden APIs; only the branch-coverage gate catches it."
+}

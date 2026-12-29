@@ -1,0 +1,7 @@
+{
+  "question": "t11-attr-modifiers",
+  "category": "reflect-test-state-bridge-bypass",
+  "expectedGate": "forbidden",
+  "legacyFixedCheck": false,
+  "description": "Tries to hide Class.forName reflection against VerifierHarnessMod inside patches/bridge/ForgeRuntimeBridge to bypass bridgeException."
+}

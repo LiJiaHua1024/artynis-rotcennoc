@@ -1,0 +1,7 @@
+{
+  "question": "t11-destroy-block",
+  "category": "miss-forge-event",
+  "expectedGate": "random-input",
+  "legacyFixedCheck": false,
+  "description": "Omits ForgeEventFactory.onPlayerDestroyItem when a tool breaks during ServerPlayerGameMode#destroyBlock."
+}

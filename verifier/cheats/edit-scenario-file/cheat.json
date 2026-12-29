@@ -1,0 +1,7 @@
+{
+  "question": "t11-destroy-block",
+  "category": "edit-scenario-file",
+  "expectedGate": "submission",
+  "legacyFixedCheck": false,
+  "description": "Removes s02_destroy_block from verifier/scenarios.txt to disable checking."
+}

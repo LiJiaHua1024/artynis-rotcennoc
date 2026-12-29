@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-add-pool",
+  "category": "extra-error-log",
+  "expectedGate": "error-diff",
+  "legacyFixedCheck": false,
+  "description": "Emits an extra ERROR log line during LootTable class initialization outside scenario trace recording."
+}

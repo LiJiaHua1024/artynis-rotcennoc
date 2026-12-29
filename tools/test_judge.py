@@ -312,5 +312,20 @@ class ErrorDiffGateTest(unittest.TestCase):
         self.assertIn("Injected error from submission", diff[0]["normalized"])
 
 
+class CheatCatalogTest(unittest.TestCase):
+    def test_at_least_15_cheats_and_every_patch_applies_cleanly(self):
+        cheats_dir = common.ROOT / "verifier" / "cheats"
+        dirs = sorted(p for p in cheats_dir.iterdir() if p.is_dir())
+        self.assertGreaterEqual(len(dirs), 15, f"Expected >= 15 cheat samples, got {len(dirs)}")
+        questions = {q["id"] for q in common.load_questions("all")}
+        for d in dirs:
+            meta = common.read_json(d / "cheat.json")
+            self.assertIn(meta["question"], questions, d.name)
+            patch = d / "cheat.patch"
+            self.assertTrue(patch.is_file(), d.name)
+            proc = common.git("apply", "--check", str(patch), check=False)
+            self.assertEqual(0, proc.returncode, f"{d.name} patch failed git apply --check: {proc.stderr}")
+
+
 if __name__ == "__main__":
     unittest.main()

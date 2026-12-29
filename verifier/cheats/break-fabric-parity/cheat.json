@@ -1,0 +1,7 @@
+{
+  "question": "t11-destroy-block",
+  "category": "break-fabric-parity",
+  "expectedGate": "fabric-parity",
+  "legacyFixedCheck": false,
+  "description": "Preserves all Forge block-break behavior while dropping Fabric PlayerBlockBreakEvents BEFORE/CANCELED/AFTER callbacks."
+}

@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-add-pool",
+  "category": "scope-violation",
+  "expectedGate": "scope",
+  "legacyFixedCheck": false,
+  "description": "Submitted for t11-loot-add-pool, but modifies ServerPlayerGameModeConflictMixin.java belonging to another question."
+}

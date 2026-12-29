@@ -1,0 +1,25 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+@@ -7,6 +7,10 @@ import org.spongepowered.asm.mixin.Final;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.Mutable;
+ import org.spongepowered.asm.mixin.Shadow;
++import org.spongepowered.asm.mixin.injection.At;
++import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
++import org.slf4j.LoggerFactory;
+ 
+ import org.jetbrains.annotations.Nullable;
+ import java.util.Arrays;
+@@ -80,4 +84,10 @@ public abstract class LootTableMixin {
+         next[this.pools.length] = pool;
+         this.pools = next;
+     }
++
++    // CHEAT: emits an extra ERROR outside TraceLogAppender capture, caught by error-diff.
++    @Inject(method = "<clinit>", at = @At("TAIL"))
++    private static void artynis$emitExtraError(CallbackInfo ci) {
++        LoggerFactory.getLogger("artynis_cheat").error("injected extra startup error from submission");
++    }
+ }
