@@ -28,7 +28,6 @@ public final class ChangeTargetBridge {
                 Class<?> eventCls = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent");
                 Class<?> typeCls = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$LivingTargetType");
                 Class<?> typeIface = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$ILivingTargetType");
-                Class<?> typeIface = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$ILivingTargetType");
                 Object behavior = null;
                 for (Object constant : typeCls.getEnumConstants()) {
                     if ("BEHAVIOR_TARGET".equals(constant.toString())) {
