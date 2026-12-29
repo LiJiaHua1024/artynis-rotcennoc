@@ -171,6 +171,88 @@ renamer.classes(tasks.named('jar', Jar)) {
     })
 }
 
+def generatedRenderProbeTexDir = layout.buildDirectory.dir('generated/render_probe_resources')
+
+def generateRenderProbeTextures = tasks.register('generateRenderProbeTextures') {
+    outputs.dir(generatedRenderProbeTexDir)
+    doLast {
+        File rootDir = generatedRenderProbeTexDir.get().asFile
+        def writePng = { String relPath, int w, int h, Closure<Integer> pixelFn ->
+            File out = new File(rootDir, relPath)
+            out.parentFile.mkdirs()
+            def img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    img.setRGB(x, y, (pixelFn.call(x, y) as Number).intValue())
+                }
+            }
+            javax.imageio.ImageIO.write(img, 'png', out)
+        }
+        String b = 'assets/artynis_render_probe/textures/block/'
+        // 1. Custom prism base (bright orange with dark orange border) & top (bright yellow checker)
+        writePng(b + 'prism_base.png', 16, 16) { x, y ->
+            (x == 0 || x == 15 || y == 0 || y == 15) ? 0xFFC05000 : 0xFFFF8800
+        }
+        writePng(b + 'prism_top.png', 16, 16) { x, y ->
+            (((x >> 2) + (y >> 2)) & 1) == 0 ? 0xFFFFEE22 : 0xFFE6C200
+        }
+        // 2. ModelData OK (bright emerald green with white checkmark) & MISSING (bright red with white X)
+        writePng(b + 'model_data_ok.png', 16, 16) { x, y ->
+            boolean border = (x == 0 || x == 15 || y == 0 || y == 15)
+            boolean check = (x >= 3 && x <= 6 && y == x + 5) || (x >= 6 && x <= 12 && y == 17 - x)
+            if (check) return 0xFFFFFFFF
+            return border ? 0xFF007733 : 0xFF00DD66
+        }
+        writePng(b + 'model_data_missing.png', 16, 16) { x, y ->
+            boolean border = (x == 0 || x == 15 || y == 0 || y == 15)
+            boolean cross = (x >= 3 && x <= 12 && (Math.abs(x - y) <= 1 || Math.abs(x + y - 15) <= 1))
+            if (cross) return 0xFFFFFFFF
+            return border ? 0xFF880000 : 0xFFEE2222
+        }
+        // 3a. Cutout JSON block: bright green 3px frame, 10x10 completely transparent hole (alpha=0)
+        writePng(b + 'cutout_frame.png', 16, 16) { x, y ->
+            if (x >= 3 && x <= 12 && y >= 3 && y <= 12) return 0x00000000
+            boolean outer = (x == 0 || x == 15 || y == 0 || y == 15)
+            return outer ? 0xFF006600 : 0xFF22EE22
+        }
+        // 3b. Translucent API block: semi-transparent cyan-blue glass (alpha=120) with opaque blue edge
+        writePng(b + 'translucent_blue.png', 16, 16) { x, y ->
+            if (x == 0 || x == 15 || y == 0 || y == 15) return 0xFF1166FF
+            return 0x7833AAFF
+        }
+        // 3c. Multi-layer block: solid magenta inner core + semi-transparent yellow outer shell
+        writePng(b + 'multi_core.png', 16, 16) { x, y ->
+            (x == 0 || x == 15 || y == 0 || y == 15) ? 0xFF880077 : 0xFFEE22CC
+        }
+        writePng(b + 'multi_shell.png', 16, 16) { x, y ->
+            if (x <= 1 || x >= 14 || y <= 1 || y >= 14) return 0xCCFFCC00
+            return 0x60FFEE44
+        }
+        // 4a. Forge item: gold/blue diamond badge on transparent background
+        writePng('assets/artynis_render_probe/textures/item/probe_item.png', 16, 16) { x, y ->
+            int d = Math.abs(x - 7) + Math.abs(y - 7)
+            if (d > 6) return 0x00000000
+            if (d <= 2) return 0xFF00CCFF
+            if (d == 6) return 0xFF996600
+            return 0xFFFFDD22
+        }
+        // 5. Custom entity 64x32 texture: cyan head (0..32,0..16), magenta body (0..32,16..32), blue legs (32..64,0..32)
+        writePng('assets/artynis_render_probe/textures/entity/probe_entity.png', 64, 32) { x, y ->
+            if (x < 32 && y < 16) {
+                // Eyes on front face of head (u=8..15, v=8..15)
+                if ((x == 10 || x == 13) && (y == 11 || y == 12)) return 0xFF111111
+                return 0xFF00E5FF
+            }
+            if (x < 32 && y >= 16) {
+                // Yellow chest stripe
+                if (y >= 22 && y <= 25 && x >= 6 && x <= 15) return 0xFFFFEE00
+                return 0xFFFF22AA
+            }
+            return 0xFF2244DD
+        }
+    }
+}
+
 def errJarSpecs = [
         [name: 'errMissingDep',     base: 'err-missing-dep',      resDir: 'missing_dep',      classes: ['**/ErrMissingDepMod.class'],       mixinCfg: null],
         [name: 'errVersionMismatch',base: 'err-version-mismatch', resDir: 'version_mismatch', classes: ['**/ErrVersionMismatchMod.class'],  mixinCfg: null],
@@ -182,12 +264,16 @@ def errJarSpecs = [
         [name: 'd32ForgeControl',   base: 'test-d32-forge-control', resDir: 'd32_forge_control', classes: ['**/D32ForgeControlMod*.class'], mixinCfg: null],
         [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
         [name: 'forgeAdaptProbe',   base: 'forge-adapt-probe',    resDir: 'adapt_probe',      classes: ['**/ForgeAdaptProbeMod*.class'],    mixinCfg: null],
+        [name: 'renderProbe',       base: 'artynis-render-probe', resDir: 'render_probe',     classes: ['**/RenderProbeMod*.class'],        mixinCfg: null, extraRes: generatedRenderProbeTexDir],
 ]
 
 def extraAssembleDeps = []
 errJarSpecs.each { spec ->
     def rawTask = tasks.register("${spec.name}Jar", Jar) {
         dependsOn tasks.named('compileErrCasesJava')
+        if (spec.extraRes != null) {
+            dependsOn generateRenderProbeTextures
+        }
         archiveBaseName = spec.base
         archiveVersion = '0.1.0'
         archiveClassifier = 'unobfuscated'
@@ -195,6 +281,9 @@ errJarSpecs.each { spec ->
             spec.classes.each { inc -> include inc }
         }
         from("src/errCases/resources/${spec.resDir}")
+        if (spec.extraRes != null) {
+            from(spec.extraRes)
+        }
         from('src/main/resources/pack.mcmeta') {
             expand([mod_name: spec.base])
         }

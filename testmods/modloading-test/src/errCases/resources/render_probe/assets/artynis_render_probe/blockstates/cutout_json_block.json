@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "artynis_render_probe:block/cutout_json_block" }
+  }
+}

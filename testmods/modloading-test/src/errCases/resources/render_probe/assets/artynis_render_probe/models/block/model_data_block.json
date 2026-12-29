@@ -1,0 +1,6 @@
+{
+  "parent": "minecraft:block/cube_all",
+  "textures": {
+    "all": "artynis_render_probe:block/model_data_missing"
+  }
+}

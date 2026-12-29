@@ -20,6 +20,7 @@ jobs:
     outputs:
       run_static_probe: ${{ steps.read.outputs.run_static_probe }}
       run_world_probe: ${{ steps.read.outputs.run_world_probe }}
+      world_scenarios: ${{ steps.read.outputs.world_scenarios }}
       run_shader_probe: ${{ steps.read.outputs.run_shader_probe }}
       run_forge_embeddium_probe: ${{ steps.read.outputs.run_forge_embeddium_probe }}
     steps:
@@ -32,6 +33,10 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
               for k in ("run_static_probe", "run_world_probe", "run_shader_probe", "run_forge_embeddium_probe"):
                   f.write(f"{k}={'true' if cfg.get(k) else 'false'}\n")
+              scenarios = cfg.get("world_scenarios", ["real_forge"])
+              if not scenarios:
+                  scenarios = ["real_forge"]
+              f.write(f"world_scenarios={json.dumps(scenarios)}\n")
           PY
 
   static-probe:
@@ -79,5 +84,70 @@ jobs:
         with:
           name: task14-static-probe
           path: .cache/probe-task14/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Peak concurrent game-running jobs <= 8 (each scenario runs 1 client instance on its own runner)
+  world-probe:
+    needs: plan
+    if: needs.plan.outputs.run_world_probe == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJson(needs.plan.outputs.world_scenarios) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Setup cache, build kernel/patches, and run scenario ${{ matrix.scenario }}
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/run_task14_experiments.py --scenario "${{ matrix.scenario }}"
+      - name: Upload world probe artifacts for ${{ matrix.scenario }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task14-world-${{ matrix.scenario }}
+          path: .cache/task14-runs/${{ matrix.scenario }}/
           if-no-files-found: warn
           retention-days: 14

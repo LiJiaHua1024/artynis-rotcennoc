@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "artynis_render_probe:block/translucent_api_block" }
+  }
+}

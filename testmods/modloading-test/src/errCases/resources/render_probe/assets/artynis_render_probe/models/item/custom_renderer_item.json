@@ -1,0 +1,11 @@
+{
+  "parent": "builtin/entity",
+  "gui_light": "side",
+  "display": {
+    "fixed": {
+      "rotation": [ 0, 0, 0 ],
+      "translation": [ 0, 0, 0 ],
+      "scale": [ 0.85, 0.85, 0.85 ]
+    }
+  }
+}

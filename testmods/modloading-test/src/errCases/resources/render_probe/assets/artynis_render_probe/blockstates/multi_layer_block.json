@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "artynis_render_probe:block/multi_layer_block" }
+  }
+}
