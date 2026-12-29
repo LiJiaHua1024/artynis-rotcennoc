@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
@@ -20,6 +21,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.SyntheticLambdaResolver;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
 import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.patch.GameTransformer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
@@ -86,6 +88,9 @@ public final class ArtynisPatchInstaller {
         }
         long t0 = System.currentTimeMillis();
         try {
+            String side = FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT ? "client" : "server";
+            PlayerCacheProvisioner.ensure(KernelConfig.cacheDir(), side);
+
             Mixins.registerErrorHandlerClass(ArtynisMixinErrorHandler.class.getName());
 
             PatchManifest manifest = PatchManifest.load(

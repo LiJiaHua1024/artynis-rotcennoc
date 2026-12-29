@@ -18,7 +18,7 @@
 | `tasks/16-verifier-gates-rest.md`（另外三道合并门槛） | `task/16` | `E:\artynis-16` | 未开始 |
 | `tasks/17-random-inputs.md`（随机输入扩到 28 个方法） | `task/17` | `E:\artynis-17` | 完成，待验收（`reports/17-random-inputs.md`） |
 | `tasks/18-adapter-interface.md`（适配接口、两个内核缺口） | `task/18` | `E:\artynis-18` | 未开始 |
-| `tasks/19-player-side-classes.md`（玩家电脑上生成 Forge 类） | `task/19` | `E:\artynis-19` | 未开始 |
+| `tasks/19-player-side-classes.md`（玩家电脑上生成 Forge 类） | `task/19` | `E:\artynis-19` | 完成，待验收 |
 
 都可以同时做。分派按 D14：16、18 的结果机器查不全，给最强的模型；17、19 有做题人改不了的对照，可给便宜模型。用户说「验收 N」时验收任务 N。
 

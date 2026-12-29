@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel.remap;
 
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
@@ -102,6 +103,13 @@ public final class ForgeApiRemapper {
             "org/openjdk/nashorn/nashorn-core/15.4/nashorn-core-15.4.jar"
     );
 
+    /**
+     * Relative paths under forge-client/libraries of the Forge runtime libraries loaded at launch.
+     */
+    public static List<String> baseRuntimeLibRelPaths() {
+        return FORGE_BASE_RUNTIME_LIB_REL_PATHS;
+    }
+
     public record PreparedClasspath(
             Path remappedForgeUniversal,
             Path remappedAddedMcClasses,
@@ -123,8 +131,7 @@ public final class ForgeApiRemapper {
         Path stampFile = outDir.resolve("eventbus.stamp");
         String expectedStamp = STAMP_VERSION + "|" + Files.size(srcJar);
 
-        if (Files.exists(outJar) && Files.exists(stampFile)
-                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
+        if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
             return outJar;
         }
 
@@ -185,7 +192,7 @@ public final class ForgeApiRemapper {
             }
         }
         Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
         LOGGER.info("Prepared transformed EventBus jar {} in {}ms", outJar.getFileName(), System.currentTimeMillis() - t0);
         return outJar;
     }
@@ -223,8 +230,7 @@ public final class ForgeApiRemapper {
         Path stampFile = outDir.resolve(baseName + ".stamp");
         String expectedStamp = STAMP_VERSION + "|" + Files.size(srcJar);
 
-        if (Files.exists(outJar) && Files.exists(stampFile)
-                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
+        if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
             return outJar;
         }
 
@@ -255,7 +261,7 @@ public final class ForgeApiRemapper {
             }
         }
         Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
         LOGGER.info("Prepared stripped runtime jar {} (removed {} class entries)", outJar.getFileName(), stripped);
         return outJar;
     }
@@ -280,8 +286,7 @@ public final class ForgeApiRemapper {
         Path forgeClientSrc = KernelConfig.forgeClientJar();
         String expectedStamp = STAMP_VERSION + "|" + Files.size(universalSrc) + "|" + Files.size(forgeClientSrc) + "|" + manifest.addedClasses().size();
 
-        boolean upToDate = Files.exists(universalOut) && Files.exists(addedMcOut) && Files.exists(serverExtraMcOut) && Files.exists(stampFile)
-                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim());
+        boolean upToDate = CacheStamp.matches(stampFile, expectedStamp, universalOut, addedMcOut, serverExtraMcOut);
 
         if (!upToDate) {
             long t0 = System.currentTimeMillis();
@@ -289,7 +294,7 @@ public final class ForgeApiRemapper {
             int uClasses = remapAndTransformUniversalJar(universalSrc, universalOut, mapper, remapper, fml, hierarchyLoader);
             int aClasses = remapSelectedClasses(forgeClientSrc, addedMcOut, manifest.addedClasses(), mapper, remapper);
             int sClasses = remapNamedMojClasses(forgeClientSrc, serverExtraMcOut, SERVER_EXTRA_MC_MOJ_CLASSES, mapper, remapper);
-            Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+            Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, universalOut, addedMcOut, serverExtraMcOut), StandardCharsets.UTF_8);
             LOGGER.info("Remapped & D17-transformed Forge universal ({} classes), Forge-added MC ({} classes), and server-extra MC ({} classes) in {}ms",
                     uClasses, aClasses, sClasses, System.currentTimeMillis() - t0);
         }
