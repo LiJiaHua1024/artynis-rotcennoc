@@ -1607,5 +1607,21 @@
       "hunkIndex": 1
     }
   ]
+},
+{
+  "id": "P82_s19_animal_baby_entity_spawn",
+  "scenario": "s19_animal_breeding",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/animal/Animal",
+  "description": "Revert BabyEntitySpawnEvent insertion in Animal.m_27563_ (spawnChildFromBreeding)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
 }
 ]

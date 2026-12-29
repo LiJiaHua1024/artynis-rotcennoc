@@ -11,6 +11,7 @@ on:
           - all
           - looting
           - projectile
+          - animal
       phase:
         description: 'Verification phase'
         type: choice
@@ -26,6 +27,7 @@ on:
       - 'patches/**'
       - 'testmods/fabric-looting-test/**'
       - 'testmods/fabric-projectile-test/**'
+      - 'testmods/fabric-animal-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -39,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [looting, projectile]
+        group: [looting, projectile, animal]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

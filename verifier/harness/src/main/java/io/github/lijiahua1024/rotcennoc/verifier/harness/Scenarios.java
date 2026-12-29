@@ -72,6 +72,7 @@ import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -147,6 +148,7 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
+import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
@@ -217,7 +219,8 @@ public final class Scenarios {
             "s15b_structures_fix",
             "s16_reach_server",
             "s17_looting_modifier",
-            "s18_projectile_impact"
+            "s18_projectile_impact",
+            "s19_animal_breeding"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -303,6 +306,7 @@ public final class Scenarios {
             case "s16_reach_server" -> runS16ReachServer(server, level, ctx);
             case "s17_looting_modifier" -> runS17LootingModifier(level, ctx);
             case "s18_projectile_impact" -> runS18ProjectileImpact(level, ctx);
+            case "s19_animal_breeding" -> runS19AnimalBreeding(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -2938,6 +2942,97 @@ public final class Scenarios {
             MinecraftForge.EVENT_BUS.unregister(listener);
             level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(wallPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S19: Animal#m_27563_ (spawnChildFromBreeding) (Task 23 animal group:
+    //      Forge BabyEntitySpawnEvent insertion)
+    // -------------------------------------------------------------------------
+    private static void runS19AnimalBreeding(ServerLevel level, ScenarioContext ctx) {
+        BlockPos base = new BlockPos(1400, 100, 1400);
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+
+        final boolean[] active = new boolean[1];
+        final String[] mode = new String[1];
+        final int[] events = new int[1];
+        final String[] lastChild = new String[1];
+        Consumer<BabyEntitySpawnEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            AgeableMob proposed = event.getChild();
+            lastChild[0] = proposed == null
+                    ? "null"
+                    : BuiltInRegistries.ENTITY_TYPE.getKey(proposed.getType()).toString();
+            if ("cancel".equals(mode[0])) {
+                event.setCanceled(true);
+            } else if ("null_child".equals(mode[0])) {
+                event.setChild(null);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "allow", "S19.breeding.allow");
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "cancel", "S19.breeding.cancel");
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "null_child", "S19.breeding.null_child");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    private static void runAnimalBreedingCase(ServerLevel level, ScenarioContext ctx, BlockPos base, AABB box,
+                                              boolean[] active, String[] mode, int[] events, String[] lastChild,
+                                              String caseMode, String recordName) {
+        cleanupBreedingArea(level, box);
+        Sheep parent = EntityType.SHEEP.create(level);
+        Sheep partner = EntityType.SHEEP.create(level);
+        if (parent == null || partner == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        parent.setPos(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
+        partner.setPos(base.getX() + 1.5, base.getY(), base.getZ() + 0.5);
+        parent.setNoAi(true);
+        partner.setNoAi(true);
+        parent.setInLove(null);
+        partner.setInLove(null);
+        level.addFreshEntity(parent);
+        level.addFreshEntity(partner);
+        active[0] = true;
+        mode[0] = caseMode;
+        events[0] = 0;
+        lastChild[0] = "NONE";
+        try {
+            parent.spawnChildFromBreeding(level, partner);
+            int babies = 0;
+            for (Sheep sheep : level.getEntitiesOfClass(Sheep.class, box, e -> e != parent && e != partner)) {
+                if (sheep.isBaby()) {
+                    babies++;
+                }
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("babies", babies);
+            data.addProperty("parentAge", parent.getAge());
+            data.addProperty("partnerAge", partner.getAge());
+            data.addProperty("parentInLove", parent.isInLove());
+            data.addProperty("partnerInLove", partner.isInLove());
+            data.addProperty("events", events[0]);
+            data.addProperty("lastChild", lastChild[0]);
+            ctx.recordReturn(recordName, data);
+        } finally {
+            active[0] = false;
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    private static void cleanupBreedingArea(ServerLevel level, AABB box) {
+        for (Entity e : level.getEntities((Entity) null, box, ent -> ent instanceof Sheep || ent instanceof ExperienceOrb)) {
+            e.discard();
         }
     }
 

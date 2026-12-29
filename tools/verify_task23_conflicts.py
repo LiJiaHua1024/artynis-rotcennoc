@@ -52,6 +52,8 @@ FABRIC_LOOTING_DIR = ROOT / "testmods" / "fabric-looting-test"
 FABRIC_LOOTING_JAR = FABRIC_LOOTING_DIR / "build" / "libs" / "fabric-looting-test-0.1.0.jar"
 FABRIC_PROJECTILE_DIR = ROOT / "testmods" / "fabric-projectile-test"
 FABRIC_PROJECTILE_JAR = FABRIC_PROJECTILE_DIR / "build" / "libs" / "fabric-projectile-test-0.1.0.jar"
+FABRIC_ANIMAL_DIR = ROOT / "testmods" / "fabric-animal-test"
+FABRIC_ANIMAL_JAR = FABRIC_ANIMAL_DIR / "build" / "libs" / "fabric-animal-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -108,6 +110,25 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "animal": {
+        "name": "Animal group: Animal.spawnChildFromBreeding BabyEntitySpawnEvent insertion",
+        "runner": "server",
+        "mod_dir": FABRIC_ANIMAL_DIR,
+        "mod_jar": FABRIC_ANIMAL_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s19_animal_breeding"],
+        "mutation_ids": [
+            "P82_s19_animal_baby_entity_spawn",
+        ],
+        "fabric_strips": [
+            {
+                "id": "animal_baby_store",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/animal/mixin/AnimalProbeMixin|artynis$probeBabySpawn",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -139,6 +160,7 @@ def build_all_artifacts(low_priority: bool) -> str:
     )
     build_fabric_repro(FABRIC_LOOTING_DIR, FABRIC_LOOTING_JAR, low_priority)
     build_fabric_repro(FABRIC_PROJECTILE_DIR, FABRIC_PROJECTILE_JAR, low_priority)
+    build_fabric_repro(FABRIC_ANIMAL_DIR, FABRIC_ANIMAL_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"
