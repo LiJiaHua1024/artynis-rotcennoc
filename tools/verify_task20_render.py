@@ -622,7 +622,6 @@ def main() -> None:
                 "-Drotcennoc.verifier.client.side=actual-client",
                 f"-Drotcennoc.verifier.client.seed={SEED}",
                 "-Drotcennoc.verifier.client.phase=main",
-                f"-Drotcennoc.verifier.client.scenarios={','.join(scenarios)}",
             ],
             max_threads=args.max_threads,
             timeout_s=300,
