@@ -25,7 +25,7 @@ abstract class StartAttackProbeMixin {
     @Unique
     private static boolean artynis$cancelChangeTarget;
 
-    @ModifyVariable(method = "lambda$create$1(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;J)Z", at = @At(value = "LOAD", ordinal = 1), ordinal = 0)
+    @ModifyVariable(method = "method_47123(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;J)Z", at = @At(value = "LOAD", ordinal = 1), ordinal = 0)
     private static <E extends Mob> LivingEntity artynis$modifyTarget(LivingEntity entity, Predicate<E> canAttack, Function<E, Optional<? extends LivingEntity>> targetFinder, MemoryAccessor<Const.Mu<Unit>, LivingEntity> memoryAccessor, MemoryAccessor<OptionalBox.Mu, Long> memoryAccessor2, ServerLevel level, Mob mob, long l) {
         StartAttackProbeState.modifyCalls++;
         artynis$cancelChangeTarget = StartAttackProbeState.cancel;
@@ -35,7 +35,7 @@ abstract class StartAttackProbeMixin {
         return entity;
     }
 
-    @Inject(method = "lambda$create$1(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;J)Z", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;set(Ljava/lang/Object;)V"), cancellable = true)
+    @Inject(method = "method_47123(Ljava/util/function/Predicate;Ljava/util/function/Function;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/Mob;J)Z", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/ai/behavior/declarative/MemoryAccessor;set(Ljava/lang/Object;)V"), cancellable = true)
     private static <E extends Mob> void artynis$afterSet(Predicate<E> canAttack, Function<E, Optional<? extends LivingEntity>> targetFinder, MemoryAccessor<Const.Mu<Unit>, LivingEntity> memoryAccessor, MemoryAccessor<OptionalBox.Mu, Long> memoryAccessor2, ServerLevel level, Mob mob, long l, CallbackInfoReturnable<Boolean> callback) {
         StartAttackProbeState.afterSetCalls++;
         if (artynis$cancelChangeTarget) {
