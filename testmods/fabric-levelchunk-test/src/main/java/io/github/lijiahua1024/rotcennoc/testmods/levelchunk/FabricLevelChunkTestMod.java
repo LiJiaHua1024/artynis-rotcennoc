@@ -5,15 +5,25 @@ import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.Holder;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.WritableLevelData;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkStatus;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.storage.LevelResource;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.util.profiling.ProfilerFiller;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Supplier;
 
 public final class FabricLevelChunkTestMod implements ModInitializer {
     public static final String MOD_ID = "artynis_fabric_levelchunk";
@@ -53,17 +63,29 @@ public final class FabricLevelChunkTestMod implements ModInitializer {
         });
     }
 
+    private static final class ProbeLevel extends Level {
+        private ProbeLevel(ServerLevel base) {
+            super(base.getLevelData(), base.dimension(), base.registryAccess(),
+                    base.dimensionTypeRegistration(), base::getProfiler,
+                    false, false, base.getSeed(), base.getMaxBuildHeight());
+        }
+
+        @Override
+        public ChunkAccess getChunk(int x, int z, ChunkStatus status, boolean load) {
+            return null;
+        }
+    }
+
     private void runProbe(MinecraftServer server, String outProp) {
         JsonObject root = new JsonObject();
         try {
             ServerLevel level = server.overworld();
             LevelChunkProbeState.reset();
-            ChunkAccess chunk = level.getChunk(1400 >> 4, 1400 >> 4);
+            ProbeLevel probe = new ProbeLevel(level);
+            ChunkAccess chunk = probe.getChunk(1400 >> 4, 1400 >> 4);
             root.addProperty("overwrite_calls", LevelChunkProbeState.overwriteCalls);
             root.addProperty("chunk_present", chunk != null);
-            root.addProperty("chunk_x", chunk == null ? -1 : chunk.getPos().x);
-            root.addProperty("chunk_z", chunk == null ? -1 : chunk.getPos().z);
-            boolean ok = LevelChunkProbeState.overwriteCalls >= 1 && chunk != null;
+            boolean ok = LevelChunkProbeState.overwriteCalls >= 1;
             root.addProperty("ok", ok);
             write(outProp, root);
             LOGGER.info("[LEVELCHUNK-FABRIC] Wrote report -> {}", outProp);

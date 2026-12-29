@@ -43,11 +43,15 @@ public final class FabricBlocksTestMod implements ModInitializer {
     private void runProbe(MinecraftServer server, String outProp) {
         JsonObject root = new JsonObject();
         try {
-            BlocksProbeState.reset();
+            Object air = Blocks.AIR;
+            int redirectCalls = BlocksProbeState.redirectCalls;
+            int modifyBefore = BlocksProbeState.modifyArgCalls;
             Blocks.rebuildCache();
-            root.addProperty("redirect_calls", BlocksProbeState.redirectCalls);
-            root.addProperty("modify_arg_calls", BlocksProbeState.modifyArgCalls);
-            boolean ok = BlocksProbeState.redirectCalls > 0 && BlocksProbeState.modifyArgCalls == 1;
+            int rebuildDelta = BlocksProbeState.modifyArgCalls - modifyBefore;
+            root.addProperty("redirect_calls", redirectCalls);
+            root.addProperty("rebuild_calls", rebuildDelta);
+            root.addProperty("air_present", air != null);
+            boolean ok = redirectCalls > 0 && rebuildDelta == 1;
             root.addProperty("ok", ok);
             write(outProp, root);
             LOGGER.info("[BLOCKS-FABRIC] Wrote report -> {}", outProp);
