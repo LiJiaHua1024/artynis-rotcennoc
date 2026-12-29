@@ -52,7 +52,10 @@
     "WindowMixin",
     "ChannelInvoker",
     "BlockColorsConflictMixin",
+    "ClientPacketListenerConflictMixin",
+    "DebugScreenOverlayConflictMixin",
     "ItemColorsConflictMixin",
+    "KeyBindsScreenConflictMixin",
     "SoundEngineConflictMixin",
     "TerrainParticleConflictMixin",
     "SheetedDecalTextureGeneratorConflictMixin"

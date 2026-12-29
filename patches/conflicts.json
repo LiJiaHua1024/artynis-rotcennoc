@@ -576,7 +576,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_442#method_25394(Lnet/minecraft/class_332;IIF)V",
@@ -639,7 +639,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_465#method_2380(Lnet/minecraft/class_332;II)V",
@@ -853,7 +853,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_702#<init>(Lnet/minecraft/class_638;Lnet/minecraft/class_1060;)V",
