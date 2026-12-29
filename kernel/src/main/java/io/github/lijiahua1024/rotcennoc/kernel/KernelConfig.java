@@ -49,7 +49,7 @@ public final class KernelConfig {
             if (loader == null) return null;
             return loader.getGameDir().toAbsolutePath().normalize();
         } catch (Throwable t) {
-            LOGGER.warn("FabricLoader unavailable while resolving game directory; falling back to working directory: {}", t.toString());
+            LOGGER.warn("FabricLoader unavailable while resolving game directory; falling back to working directory");
             return null;
         }
     }
