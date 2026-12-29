@@ -18,7 +18,9 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
 import net.minecraft.client.color.block.BlockColors;
+import net.minecraft.client.main.GameConfig;
 import net.minecraft.client.color.item.ItemColors;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -50,7 +52,20 @@ import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.EffectInstance;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.entity.FishingHookRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraftforge.common.ToolAction;
+import net.minecraftforge.common.ToolActions;
+import com.mojang.blaze3d.shaders.Program;
+import com.mojang.authlib.AuthenticationException;
+import com.mojang.authlib.minecraft.UserApiService;
+import com.mojang.authlib.properties.PropertyMap;
+import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
+import java.net.Proxy;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -221,7 +236,11 @@ public final class ClientScenarios {
             "c17_screen_set",
             "c18_title_screen_render",
             "c19_container_tooltip",
-            "c20_effect_render"
+            "c20_effect_render",
+            "c21_shader_program",
+            "c22_create_user_api",
+            "c23_fishing_hook_render",
+            "c24_light_color"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -322,6 +341,20 @@ public final class ClientScenarios {
             CustomPlainArmorItem::new);
     private static final RegistryObject<MobEffect> HIDDEN_TEST_EFFECT = CLIENT_EFFECTS.register("hidden_test_effect",
             HiddenTestEffect::new);
+    private static final RegistryObject<Item> FISHING_ACTION_ITEM = CLIENT_ITEMS.register("fishing_action_item",
+            () -> new Item(new Item.Properties()) {
+                @Override
+                public boolean canPerformAction(ItemStack stack, ToolAction toolAction) {
+                    return toolAction == ToolActions.FISHING_ROD_CAST;
+                }
+            });
+    private static final RegistryObject<Block> CUSTOM_LIGHT_BLOCK = CLIENT_BLOCKS.register("custom_light_block",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)) {
+                @Override
+                public int getLightEmission(BlockState state, BlockGetter level, BlockPos pos) {
+                    return 13;
+                }
+            });
 
     @FunctionalInterface
     private interface BiConsumer<A, B> {
@@ -411,6 +444,10 @@ public final class ClientScenarios {
             case "c18_title_screen_render" -> syncTask(ClientScenarios::runC18TitleScreenRender);
             case "c19_container_tooltip" -> syncTask(ClientScenarios::runC19ContainerTooltip);
             case "c20_effect_render" -> syncTask(ClientScenarios::runC20EffectRender);
+            case "c21_shader_program" -> syncTask(ClientScenarios::runC21ShaderProgram);
+            case "c22_create_user_api" -> syncTask(ClientScenarios::runC22CreateUserApi);
+            case "c23_fishing_hook_render" -> syncTask(ClientScenarios::runC23FishingHookRender);
+            case "c24_light_color" -> syncTask(ClientScenarios::runC24LightColor);
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -1327,6 +1364,154 @@ public final class ClientScenarios {
                     return false;
                 }
             });
+        }
+    }
+
+    // =========================================================================
+    // C21: EffectInstance#<init> / #getOrCreate namespace-aware shader resource paths
+    // =========================================================================
+    private static void runC21ShaderProgram(Minecraft mc, ClientScenarioContext ctx) {
+        try {
+            new EffectInstance(mc.getResourceManager(), "arty_test:missing");
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "ctor");
+            d.addProperty("outcome", "ok");
+            ctx.recordEvent("EffectInstance.ctor", d);
+        } catch (Throwable t) {
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "ctor");
+            d.addProperty("exception", t.getClass().getName());
+            d.addProperty("message", String.valueOf(t.getMessage()));
+            ctx.recordEvent("EffectInstance.ctor", d);
+        }
+        try {
+            EffectInstance.getOrCreate(mc.getResourceManager(), Program.Type.VERTEX, "arty_test:missing");
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "getOrCreate");
+            d.addProperty("outcome", "ok");
+            ctx.recordEvent("EffectInstance.getOrCreate", d);
+        } catch (Throwable t) {
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "getOrCreate");
+            d.addProperty("exception", t.getClass().getName());
+            d.addProperty("message", String.valueOf(t.getMessage()));
+            ctx.recordEvent("EffectInstance.getOrCreate", d);
+        }
+    }
+
+    // =========================================================================
+    // C22: Minecraft#createUserApiService dev token "0" short-circuit
+    // =========================================================================
+    private static void runC22CreateUserApi(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        User user = new User("Dev", new java.util.UUID(0L, 0L), "0",
+                Optional.empty(), Optional.empty(), User.Type.values()[0]);
+        GameConfig.UserData userData = new GameConfig.UserData(
+                user, new PropertyMap(), new PropertyMap(), Proxy.NO_PROXY);
+        GameConfig config = new GameConfig(userData, null, null, null, null);
+        AtomicBoolean authCalled = new AtomicBoolean(false);
+        YggdrasilAuthenticationService auth = new YggdrasilAuthenticationService(Proxy.NO_PROXY) {
+            @Override
+            public UserApiService createUserApiService(String accessToken) throws AuthenticationException {
+                authCalled.set(true);
+                throw new AuthenticationException("fake auth failure");
+            }
+        };
+        java.lang.reflect.Method m = null;
+        for (String name : List.of("createUserApiService", "m_193585_", "method_31382")) {
+            try {
+                m = Minecraft.class.getDeclaredMethod(name,
+                        YggdrasilAuthenticationService.class, GameConfig.class);
+                break;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        if (m == null) {
+            throw new IllegalStateException("Minecraft.createUserApiService not found");
+        }
+        m.setAccessible(true);
+        Object result;
+        try {
+            result = m.invoke(mc, auth, config);
+        } catch (java.lang.reflect.InvocationTargetException ite) {
+            throw new IllegalStateException("createUserApiService threw", ite.getCause());
+        }
+        JsonObject d = new JsonObject();
+        d.addProperty("authCalled", authCalled.get());
+        d.addProperty("resultOffline", result == UserApiService.OFFLINE);
+        ctx.recordEvent("Minecraft.createUserApiService", d);
+    }
+
+    // =========================================================================
+    // C23: FishingHookRenderer#render (m_7392_) ToolActions.FISHING_ROD_CAST
+    // =========================================================================
+    private static void runC23FishingHookRender(Minecraft mc, ClientScenarioContext ctx) {
+        ItemStack original = mc.player.getMainHandItem().copy();
+        mc.player.setPos(0.5, -60.0, 0.5);
+        mc.player.setYRot(0.0f);
+        mc.player.setXRot(0.0f);
+        mc.player.yRotO = 0.0f;
+        mc.player.xRotO = 0.0f;
+        try {
+            FishingHook hook = new FishingHook(mc.player, mc.level, 0, 0);
+            hook.setPos(2.5, -59.0, 2.5);
+            FishingHookRenderer renderer = (FishingHookRenderer) mc.getEntityRenderDispatcher().getRenderer(hook);
+            for (String mode : List.of("custom_action_item", "vanilla_fishing_rod")) {
+                mc.player.setItemSlot(EquipmentSlot.MAINHAND,
+                        "custom_action_item".equals(mode)
+                                ? new ItemStack(FISHING_ACTION_ITEM.get())
+                                : new ItemStack(Items.FISHING_ROD));
+                List<String> vertices = new ArrayList<>();
+                MultiBufferSource buffer = new MultiBufferSource() {
+                    @Override
+                    public VertexConsumer getBuffer(RenderType rt) {
+                        return new VertexConsumer() {
+                            double x, y, z;
+                            @Override public VertexConsumer vertex(double px, double py, double pz) {
+                                this.x = px; this.y = py; this.z = pz; return this;
+                            }
+                            @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+                            @Override public VertexConsumer uv(float u, float v) { return this; }
+                            @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+                            @Override public VertexConsumer uv2(int u, int v) { return this; }
+                            @Override public VertexConsumer normal(float nx, float ny, float nz) { return this; }
+                            @Override public void endVertex() {
+                                vertices.add(String.format(Locale.ROOT, "%.2f,%.2f,%.2f", x, y, z));
+                            }
+                            @Override public void defaultColor(int r, int g, int b, int a) { }
+                            @Override public void unsetDefaultColor() { }
+                        };
+                    }
+                };
+                renderer.render(hook, 0.0f, 0.0f, new PoseStack(), buffer, 15728880);
+                JsonObject d = new JsonObject();
+                d.addProperty("mode", mode);
+                d.addProperty("vertexCount", vertices.size());
+                d.addProperty("vertices", String.join(";", vertices));
+                ctx.recordRenderHook("FishingHookRenderer.render", d);
+            }
+        } finally {
+            mc.player.setItemSlot(EquipmentSlot.MAINHAND, original);
+        }
+    }
+
+    // =========================================================================
+    // C24: LevelRenderer#getLightColor (m_109537_) Forge state-aware light emission
+    // =========================================================================
+    private static void runC24LightColor(Minecraft mc, ClientScenarioContext ctx) {
+        BlockPos pos = new BlockPos(0, -59, 2);
+        BlockState original = mc.level.getBlockState(pos);
+        try {
+            mc.level.setBlock(pos, CUSTOM_LIGHT_BLOCK.get().defaultBlockState(), 3);
+            BlockState state = mc.level.getBlockState(pos);
+            int light = LevelRenderer.getLightColor(mc.level, state, pos);
+            JsonObject d = new JsonObject();
+            d.addProperty("block", state.getBlock().toString());
+            d.addProperty("light", light);
+            d.addProperty("blockLight", light & 0xFFFF);
+            d.addProperty("skyLight", (light >> 20) & 0xFFFF);
+            ctx.recordReturn("LevelRenderer.getLightColor", d);
+        } finally {
+            mc.level.setBlock(pos, original, 3);
         }
     }
 

@@ -1544,5 +1544,90 @@
         "replaceWith": "         Iterable<MobEffectInstance> iterable = com.google.common.collect.Ordering.natural().sortedCopy(collection);"
       }
     ]
+  },
+  {
+    "id": "CP87_c23_fishing_rod_tool_action",
+    "scenario": "c23_fishing_hook_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/FishingHookRenderer",
+    "description": "Revert ToolActions.FISHING_ROD_CAST check in FishingHookRenderer.render (m_7392_) back to vanilla Items.FISHING_ROD check",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!itemstack.canPerformAction(net.minecraftforge.common.ToolActions.FISHING_ROD_CAST)) {",
+        "replaceWith": "         if (!itemstack.m_150930_(Items.f_42523_)) {"
+      }
+    ]
+  },
+  {
+    "id": "CP88_c24_state_light_emission",
+    "scenario": "c24_light_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert state-aware getLightEmission(level,pos) in LevelRenderer.getLightColor (m_109537_) back to vanilla no-arg getLightEmission()",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         int k = p_109539_.getLightEmission(p_109538_, p_109540_);",
+        "replaceWith": "         int k = p_109539_.m_60791_();"
+      }
+    ]
+  },
+  {
+    "id": "CP89_c22_createUserApi_dev_token_shortcircuit",
+    "scenario": "c22_create_user_api",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove Forge dev token \"0\" short-circuit in Minecraft.createUserApiService (m_193585_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (\"0\".equals(p_193587_.f_101905_.f_101942_.m_92547_())) // Forge: We use \"0\" in dev. Short circuit to stop exception spam.\n            return UserApiService.OFFLINE;",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP90_c21_effectinstance_ctor_namespace",
+    "scenario": "c21_shader_program",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/EffectInstance",
+    "description": "Revert namespace-aware shader path in EffectInstance.<init> back to vanilla single-argument ResourceLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      ResourceLocation rl = ResourceLocation.m_135820_(p_108942_);\n      ResourceLocation resourcelocation = new ResourceLocation(rl.m_135827_(), \"shaders/program/\" + rl.m_135815_() + \".json\");",
+        "replaceWith": "      ResourceLocation resourcelocation = new ResourceLocation(\"shaders/program/\" + p_108942_ + \".json\");"
+      }
+    ]
+  },
+  {
+    "id": "CP91_c21_effectinstance_getOrCreate_namespace",
+    "scenario": "c21_shader_program",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/EffectInstance",
+    "description": "Revert namespace-aware shader path in EffectInstance.getOrCreate (m_172566_) back to vanilla single-argument ResourceLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            ResourceLocation rl = ResourceLocation.m_135820_(p_172569_);\n            ResourceLocation resourcelocation = new ResourceLocation(rl.m_135827_(), \"shaders/program/\" + rl.m_135815_() + p_172568_.m_85569_());",
+        "replaceWith": "            ResourceLocation resourcelocation = new ResourceLocation(\"shaders/program/\" + p_172569_ + p_172568_.m_85569_());"
+      }
+    ]
   }
 ]

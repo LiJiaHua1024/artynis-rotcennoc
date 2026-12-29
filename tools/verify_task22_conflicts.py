@@ -253,6 +253,68 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "g8": {
+        "name": "Group 8: Minecraft createUserApiService (05), EffectInstance (18/19), FishingHookRenderer (23)",
+        "scenarios": ["c22_create_user_api", "c21_shader_program", "c23_fishing_hook_render"],
+        "mutation_ids": [
+            "CP89_c22_createUserApi_dev_token_shortcircuit",
+            "CP90_c21_effectinstance_ctor_namespace",
+            "CP91_c21_effectinstance_getOrCreate_namespace",
+            "CP87_c23_fishing_rod_tool_action",
+        ],
+        "mods": ["modernfix", "architectury-api", "debugify"],
+        "methods": [
+            {
+                "item": "05",
+                "moj_class": "net/minecraft/client/Minecraft",
+                "inter_class": "net/minecraft/class_310",
+                "inter_method": "method_31382",
+                "srg": "m_193585_",
+                "desc_moj": "(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/client/main/GameConfig;)Lcom/mojang/authlib/minecraft/UserApiService;",
+            },
+            {
+                "item": "18",
+                "moj_class": "net/minecraft/client/renderer/EffectInstance",
+                "inter_class": "net/minecraft/class_280",
+                "inter_method": "<init>",
+                "srg": "<init>",
+                "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Ljava/lang/String;)V",
+            },
+            {
+                "item": "19",
+                "moj_class": "net/minecraft/client/renderer/EffectInstance",
+                "inter_class": "net/minecraft/class_280",
+                "inter_method": "method_16036",
+                "srg": "m_172566_",
+                "desc_moj": "(Lnet/minecraft/server/packs/resources/ResourceManager;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/EffectProgram;",
+            },
+            {
+                "item": "23",
+                "moj_class": "net/minecraft/client/renderer/entity/FishingHookRenderer",
+                "inter_class": "net/minecraft/class_906",
+                "inter_method": "method_3974",
+                "srg": "m_7392_",
+                "desc_moj": "(Lnet/minecraft/world/entity/projectile/FishingHook;FFLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",
+            },
+        ],
+    },
+    "g9": {
+        "name": "Group 9: LevelRenderer getLightColor (20, moved out of conflicts)",
+        "scenarios": ["c24_light_color"],
+        "mutation_ids": ["CP88_c24_state_light_emission"],
+        "mods": ["supplementaries"],
+        "allow_adapted": True,
+        "methods": [
+            {
+                "item": "20",
+                "moj_class": "net/minecraft/client/renderer/LevelRenderer",
+                "inter_class": "net/minecraft/class_761",
+                "inter_method": "method_23793",
+                "srg": "m_109537_",
+                "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I",
+            },
+        ],
+    },
     "g2": {
         "name": "Group 2: ScreenEffectRenderer overlays (21), TooltipRenderUtil gradient (14)",
         "scenarios": ["c15_screen_effect_renderer", "c06_tooltip_render_color"],
@@ -502,7 +564,7 @@ def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:
             and base_summary == eng_summary
             and (len(base_summary) > 0 or baseline_injection_count > 0)
             and len(fb) == 0
-            and len(adapted) == 0
+            and (len(adapted) == 0 or bool(group.get("allow_adapted")))
         )
         if not ok:
             all_ok = False
