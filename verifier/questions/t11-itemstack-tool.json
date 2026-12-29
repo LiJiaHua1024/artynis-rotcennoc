@@ -1,0 +1,18 @@
+{
+  "id": "t11-itemstack-tool",
+  "method": "net/minecraft/world/item/ItemStack#m_41735_",
+  "title": "ItemStack#isCorrectToolForDrops",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ItemStackConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s15_items_recipes_chunk"
+  ],
+  "random": {
+    "generator": "itemstack_tool",
+    "cases": 27
+  }
+}

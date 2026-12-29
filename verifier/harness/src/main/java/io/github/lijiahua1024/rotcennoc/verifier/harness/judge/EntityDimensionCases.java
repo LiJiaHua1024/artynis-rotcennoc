@@ -1,0 +1,95 @@
+package io.github.lijiahua1024.rotcennoc.verifier.harness.judge;
+
+import com.google.gson.JsonObject;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+
+import java.util.UUID;
+import java.util.function.Consumer;
+
+/** Entity#changeDimension (m_5489_) to the End with random entity and travel event decision. */
+final class EntityDimensionCases implements RandomCases.CaseExecutor {
+    private final MinecraftServer server;
+    private final ServerLevel level;
+    private final CaseRecorder rec;
+
+    private UUID activeUuid;
+    private JsonObject activeSpec;
+    private boolean watchingTravel;
+
+    private final Consumer<EntityTravelToDimensionEvent> onTravel = event -> travel(event);
+
+    EntityDimensionCases(MinecraftServer server, ServerLevel level, CaseRecorder rec) {
+        this.server = server;
+        this.level = level;
+        this.rec = rec;
+    }
+
+    @Override
+    public void open() {
+        MinecraftForge.EVENT_BUS.addListener(onTravel);
+    }
+
+    @Override
+    public void close() {
+        MinecraftForge.EVENT_BUS.unregister(onTravel);
+        activeUuid = null;
+        activeSpec = null;
+        watchingTravel = false;
+    }
+
+    private void travel(EntityTravelToDimensionEvent event) {
+        if (!watchingTravel || activeUuid == null || !activeUuid.equals(event.getEntity().getUUID())) {
+            return;
+        }
+        if (activeSpec.get("cancel").getAsBoolean()) {
+            event.setCanceled(true);
+        }
+        JsonObject data = new JsonObject();
+        data.addProperty("dimension", event.getDimension().location().toString());
+        data.addProperty("canceled", event.isCanceled());
+        rec.event("EntityTravelToDimensionEvent", data);
+    }
+
+    @Override
+    public void run(JsonObject c) {
+        BlockPos pos = CaseRecorder.pos(c.get("pos"));
+        Entity entity = EntityCaseSupport.create(level, c.get("entity").getAsString());
+        entity.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        if (entity instanceof LivingEntity living) {
+            living.setNoAi(true);
+        }
+        entity.setNoGravity(true);
+        level.addFreshEntity(entity);
+        ServerLevel end = server.getLevel(Level.END);
+
+        activeUuid = entity.getUUID();
+        activeSpec = c;
+        watchingTravel = true;
+        Entity[] returned = new Entity[1];
+        JsonObject out = new JsonObject();
+        out.addProperty("outcome", CaseRecorder.outcome(() -> returned[0] = entity.changeDimension(end)));
+        watchingTravel = false;
+        activeUuid = null;
+        activeSpec = null;
+        out.addProperty("returnedNull", returned[0] == null);
+        out.addProperty("aliveAfter", !entity.isRemoved());
+        out.addProperty("destDim", returned[0] == null ? "null" : returned[0].level().dimension().location().toString());
+        out.addProperty("returnedSameUuid", returned[0] != null && returned[0].getUUID().equals(entity.getUUID()));
+        out.addProperty("returnedDifferentInstance", returned[0] != null && returned[0] != entity);
+        rec.result("Entity.changeDimension", out);
+
+        if (returned[0] != null && !returned[0].isRemoved()) {
+            returned[0].discard();
+        }
+        if (!entity.isRemoved()) {
+            entity.discard();
+        }
+    }
+}

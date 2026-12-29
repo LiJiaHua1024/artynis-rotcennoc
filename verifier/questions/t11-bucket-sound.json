@@ -1,0 +1,18 @@
+{
+  "id": "t11-bucket-sound",
+  "method": "net/minecraft/world/item/BucketItem#m_7718_",
+  "title": "BucketItem#playEmptySound",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BucketItemConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s15_items_recipes_chunk"
+  ],
+  "random": {
+    "generator": "bucket_sound",
+    "cases": 24
+  }
+}

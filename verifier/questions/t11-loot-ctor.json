@@ -1,0 +1,18 @@
+{
+  "id": "t11-loot-ctor",
+  "method": "net/minecraft/world/level/storage/loot/LootTable#<init>",
+  "title": "LootTable#<init>",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s11_loot_table"
+  ],
+  "random": {
+    "generator": "loot_ctor",
+    "cases": 32
+  }
+}

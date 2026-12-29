@@ -1,0 +1,14 @@
+{
+  "id": "t11-registry-codecs",
+  "method": "net/minecraft/core/RegistryCodecs#m_246213_",
+  "title": "RegistryCodecs#m_246213_",
+  "files": [],
+  "sharedFiles": [],
+  "fixedScenarios": [
+    "s12b_registry_codecs"
+  ],
+  "random": {
+    "generator": "registry_codecs",
+    "cases": 30
+  }
+}

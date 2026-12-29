@@ -1,0 +1,18 @@
+{
+  "id": "t11-living-bed-orientation",
+  "method": "net/minecraft/world/entity/LivingEntity#m_21259_",
+  "title": "LivingEntity#getBedOrientation",
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LivingEntityConflictMixin.java"
+  ],
+  "sharedFiles": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+  ],
+  "fixedScenarios": [
+    "s14_entities_sleep_dimension"
+  ],
+  "random": {
+    "generator": "living_bed_orientation",
+    "cases": 24
+  }
+}

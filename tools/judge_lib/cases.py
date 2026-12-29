@@ -497,12 +497,693 @@ def loot_pools(rng: random.Random, count: int, arena: dict) -> list[dict]:
     return cases
 
 
+# ---------------------------------------------------------------------------
+# Task 17: the remaining 23 task-11 conflict methods
+# ---------------------------------------------------------------------------
+def _loot_pool(rng: random.Random, name) -> dict:
+    return {"name": name, "item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 3), "rolls": rng.randint(1, 2)}
+
+
+def _loot_op_pool(rng: random.Random, name) -> dict:
+    return {"name": name, "item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 3)}
+
+
+def loot_ctor(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"built": 0, "ops": ["add"]},
+        {"built": 1, "ops": ["add"]},
+        {"built": 2, "ops": ["add", "get", "roll"]},
+        {"built": 1, "ops": ["add", "addExisting"]},
+        {"built": 0, "ops": ["add", "remove", "roll"]},
+        {"built": 3, "ops": ["get", "roll"]},
+        {"built": 2, "ops": ["remove", "add", "roll"]},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        names = [rand_word(rng) for _ in range(9)]
+        built = [_loot_pool(rng, names[i] if rng.random() < 0.7 else None) for i in range(s["built"])]
+        ops = []
+        for kind in s["ops"]:
+            if kind == "add":
+                ops.append({"op": "add", **_loot_op_pool(rng, names[4 + rng.randrange(5)])})
+            elif kind == "addExisting":
+                ops.append({"op": "addExisting", "index": rng.randrange(8)})
+            elif kind in ("remove", "get"):
+                ops.append({"op": kind, "name": rng.choice(names[:s["built"]] + [names[4]])})
+            else:
+                ops.append({"op": "roll"})
+        cases.append({"built": built, "ops": ops, "rollSeed": rng.getrandbits(48)})
+    return cases
+
+
+def loot_freeze(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"pools": 0, "post": "none"},
+        {"pools": 1, "post": "add"},
+        {"pools": 2, "post": "remove"},
+        {"pools": 3, "post": "add"},
+        {"pools": 1, "post": "none", "twice": True},
+        {"pools": 2, "post": "remove", "twice": True},
+        {"pools": 0, "post": "add"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        names = [rand_word(rng) for _ in range(9)]
+        pools = [_loot_pool(rng, names[i] if rng.random() < 0.75 else None) for i in range(s["pools"])]
+        post_name = rng.choice(names[:max(1, s["pools"])] + [names[4]])
+        cases.append({"pools": pools, "post": s["post"], "postName": post_name,
+                      "postItem": rng.choice(_LOOT_ITEMS), "postCount": rng.randint(1, 3),
+                      "twice": bool(s.get("twice")), "rollSeed": rng.getrandbits(48)})
+    return cases
+
+
+def loot_get_pool(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"named": 1, "unnamed": 0, "mode": "existing"},
+        {"named": 1, "unnamed": 0, "mode": "missing"},
+        {"named": 2, "unnamed": 0, "mode": "all"},
+        {"named": 3, "unnamed": 0, "mode": "random"},
+        {"named": 1, "unnamed": 1, "mode": "all"},
+        {"named": 2, "unnamed": 0, "mode": "afterRemove"},
+        {"named": 1, "unnamed": 0, "mode": "afterAdd"},
+        {"named": 1, "unnamed": 1, "mode": "random"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        names = [rand_word(rng) for _ in range(9)]
+        named = [names[i] for i in range(s["named"])]
+        pools = [_loot_pool(rng, names[i]) for i in range(s["named"])]
+        pools += [_loot_pool(rng, None) for _ in range(s["unnamed"])]
+        rng.shuffle(pools)
+        missing = ["absent_" + rand_word(rng) for _ in range(2)]
+        remove_name = None
+        add_pool = None
+        mode = s["mode"]
+        if mode == "existing":
+            queries = [rng.choice(named)]
+        elif mode == "missing":
+            queries = [rng.choice(missing)]
+        elif mode == "all":
+            queries = named[:]
+            rng.shuffle(queries)
+        elif mode == "random":
+            queries = named[:] + missing[:1]
+            rng.shuffle(queries)
+        elif mode == "afterRemove":
+            remove_name = named[0]
+            queries = [remove_name, rng.choice(missing)]
+        else:
+            add_pool = _loot_pool(rng, names[5])
+            queries = [names[5], rng.choice(missing)]
+        cases.append({"pools": pools, "queries": queries, "removeName": remove_name, "addPool": add_pool})
+    return cases
+
+
+def loot_random_items(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [{"pools": 0}, {"pools": 1, "uniform": False, "multi": False},
+              {"pools": 1, "uniform": True, "multi": False}, {"pools": 1, "uniform": False, "multi": True},
+              {"pools": 2, "uniform": False, "multi": True}, {"pools": 2, "uniform": True, "multi": False},
+              {"pools": 3, "uniform": False, "multi": False}, {"pools": 3, "uniform": True, "multi": True}]
+    cases = []
+    for s in stratified(rng, count, strata):
+        pools = []
+        for _ in range(s["pools"]):
+            if s.get("uniform") and rng.random() < 0.6:
+                lo = rng.randint(0, 2)
+                rolls = {"type": "uniform", "min": lo, "max": lo + rng.randint(1, 3)}
+            else:
+                rolls = {"type": "const", "value": rng.randint(0, 4)}
+            entries = [{"item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 5)}
+                       for _ in range(rng.randint(2, 3) if s.get("multi") else 1)]
+            pools.append({"rolls": rolls, "entries": entries})
+        cases.append({"pools": pools, "rollSeed": rng.getrandbits(48)})
+    return cases
+
+
+def loot_validate(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"pools": 1, "items": 1, "refs": 0, "existing": False},
+        {"pools": 1, "items": 0, "refs": 1, "existing": False},
+        {"pools": 1, "items": 1, "refs": 2, "existing": False},
+        {"pools": 1, "items": 1, "refs": 1, "existing": True},
+        {"pools": 0, "items": 0, "refs": 0, "existing": False},
+        {"pools": 2, "items": 2, "refs": 1, "existing": False},
+        {"pools": 1, "items": 0, "refs": 2, "existing": True},
+        {"pools": 2, "items": 1, "refs": 0, "existing": False},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        pools = []
+        for _ in range(s["pools"]):
+            entries = [{"kind": "item", "item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 3)}
+                       for _ in range(s["items"])]
+            for _ in range(s["refs"]):
+                rid = "minecraft:blocks/dirt" if s["existing"] else f"mod{rand_word(rng)}:{rand_word(rng)}"
+                entries.append({"kind": "ref", "id": rid})
+            if not entries:
+                entries.append({"kind": "item", "item": rng.choice(_LOOT_ITEMS), "count": 1})
+            rng.shuffle(entries)
+            pools.append({"rolls": rng.randint(1, 2), "entries": entries})
+        cases.append({"pools": pools})
+    return cases
+
+
+def loot_remove_pool(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"pools": 1, "ops": ["removeExisting", "get"]},
+        {"pools": 1, "ops": ["removeMissing", "get"]},
+        {"pools": 2, "ops": ["removeExisting", "removeExisting"]},
+        {"pools": 3, "ops": ["removeMiddle", "roll"]},
+        {"pools": 1, "ops": ["freeze", "removeExisting"]},
+        {"pools": 1, "ops": ["removeExisting", "addSame", "get"]},
+        {"pools": 2, "ops": ["roll", "removeExisting", "roll"]},
+        {"pools": 2, "ops": ["removeExisting", "get", "roll"]},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        names = [rand_word(rng) for _ in range(6)]
+        pools = [_loot_pool(rng, names[i]) for i in range(s["pools"])]
+        ops = []
+        for kind in s["ops"]:
+            if kind == "removeExisting":
+                ops.append({"op": "remove", "name": rng.choice(names[:s["pools"]])})
+            elif kind == "removeMiddle":
+                ops.append({"op": "remove", "name": names[1]})
+            elif kind == "removeMissing":
+                ops.append({"op": "remove", "name": "absent_" + rand_word(rng)})
+            elif kind == "get":
+                ops.append({"op": "get", "name": rng.choice(names[:s["pools"]] + ["absent_" + rand_word(rng)])})
+            elif kind == "freeze":
+                ops.append({"op": "freeze"})
+            elif kind == "addSame":
+                ops.append({"op": "add", **_loot_op_pool(rng, names[0])})
+            else:
+                ops.append({"op": "roll"})
+        cases.append({"pools": pools, "ops": ops, "rollSeed": rng.getrandbits(48)})
+    return cases
+
+
+def loot_serializer(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"pools": 0, "named": True, "multi": False},
+        {"pools": 1, "named": True, "multi": False},
+        {"pools": 1, "named": False, "multi": False},
+        {"pools": 2, "named": True, "multi": False},
+        {"pools": 3, "named": True, "multi": True},
+        {"pools": 2, "named": False, "multi": True},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        names = [rand_word(rng) for _ in range(6)]
+        pools = []
+        for i in range(s["pools"]):
+            pool = _loot_pool(rng, names[i] if s["named"] else None)
+            pool["entries"] = [{"item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 4)}
+                               for _ in range(rng.randint(2, 3) if s["multi"] else 1)]
+            pools.append(pool)
+        cases.append({"pools": pools})
+    return cases
+
+
+def registry_codecs(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [{"entries": 0}, {"entries": 1}, {"entries": 2}, {"entries": 3}, {"entries": 5}, {"entries": 6}]
+    cases = []
+    for s in stratified(rng, count, strata):
+        entries = {}
+        while len(entries) < s["entries"]:
+            entries[f"{rand_word(rng)}:{rand_word(rng)}"] = rng.randint(-100000, 100000)
+        cases.append({"path": rand_word(rng), "entries": entries})
+    return cases
+
+
+def _tag_entry_spec(rng: random.Random):
+    kind = rng.choices(["item", "tag", "opt_item", "opt_tag"], [5, 2, 1, 1])[0]
+    rid = f"{rand_word(rng)}:{rand_word(rng)}"
+    if kind == "item":
+        return rid
+    if kind == "tag":
+        return "#" + rid
+    return {"id": ("#" if kind == "opt_tag" else "") + rid, "required": False}
+
+
+def tagfile_remove(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"remove": "present", "replace": None},
+        {"remove": "present", "replace": False},
+        {"remove": "present", "replace": True},
+        {"remove": "absent", "replace": None},
+        {"remove": "absent", "replace": True},
+        {"remove": "empty", "replace": False},
+        {"remove": "present", "replace": False, "ctor3": True},
+        {"remove": "absent", "replace": False, "ctor3": True},
+        {"remove": "present", "replace": True, "ctor3": True},
+        {"remove": "empty", "replace": True, "ctor3": True},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        values = [_tag_entry_spec(rng) for _ in range(rng.randint(0, 4))]
+        if s["remove"] == "present":
+            remove = [_tag_entry_spec(rng) for _ in range(rng.randint(1, 3))]
+        elif s["remove"] == "empty":
+            remove = []
+        else:
+            remove = None
+        ctor3 = None
+        if s.get("ctor3") or rng.random() < 0.25:
+            ctor3 = {"values": [_tag_entry_spec(rng) for _ in range(rng.randint(0, 3))],
+                     "replace": rng.random() < 0.5,
+                     "remove": [_tag_entry_spec(rng) for _ in range(rng.randint(0, 3))]}
+        cases.append({"values": values, "replace": s["replace"], "remove": remove, "ctor3": ctor3,
+                      "ctor2": {"values": [_tag_entry_spec(rng) for _ in range(rng.randint(0, 3))],
+                                "replace": rng.random() < 0.5}})
+    return cases
+
+
+def furnace_is_fuel(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"item": TEST_FUEL, "event": "none"},
+        {"item": "minecraft:coal", "event": "none"},
+        {"item": "minecraft:coal", "event": "zero"},
+        {"item": "minecraft:feather", "event": "set"},
+        {"item": "minecraft:feather", "event": "cancel"},
+        {"item": "minecraft:lava_bucket", "event": "none"},
+        {"item": "minecraft:stick", "event": "none"},
+        {"item": "minecraft:air", "event": "none"},
+        {"item": TEST_FUEL, "event": "zero"},
+        {"item": TEST_FUEL, "event": "cancel"},
+        {"item": "minecraft:lava_bucket", "event": "zero"},
+        {"item": "minecraft:bucket", "event": "none"},
+    ]
+    fuels = ("minecraft:coal", "minecraft:charcoal", "minecraft:stick", "minecraft:oak_planks",
+             "minecraft:lava_bucket", "minecraft:blaze_rod", "minecraft:dried_kelp_block", "minecraft:bamboo",
+             "minecraft:feather", "minecraft:bucket", "minecraft:dirt", TEST_FUEL)
+    cases = []
+    for s in stratified(rng, count, strata):
+        item = s.get("item") or rng.choice(fuels)
+        action = s.get("event") or rng.choices(["none", "set", "zero", "cancel"], [6, 2, 1, 1])[0]
+        event = {"action": action}
+        if action == "set":
+            event["value"] = rng.randint(1, 3000)
+        case = {"item": item, "count": 1 if item == "minecraft:air" else rng.randint(1, 3), "event": event}
+        if item == TEST_FUEL:
+            case["remTag"] = rand_word(rng)
+        cases.append(case)
+    return cases
+
+
+def furnace_burn_duration(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    kinds = ("furnace", "blast_furnace", "smoker")
+    strata = []
+    for kind in kinds:
+        food = "minecraft:beef" if kind == "smoker" else "minecraft:raw_iron"
+        strata += [
+            {"kind": kind, "input": food, "fuel": TEST_FUEL, "fuelCount": 1, "event": "none", "lit": False},
+            {"kind": kind, "input": food, "fuel": TEST_FUEL, "fuelCount": "many", "event": "none", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:coal", "fuelCount": 1, "event": "none", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:feather", "fuelCount": 1, "event": "set", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:coal", "fuelCount": 1, "event": "zero", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:coal", "fuelCount": 1, "event": "cancel", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:lava_bucket", "fuelCount": 1, "event": "none", "lit": False},
+            {"kind": kind, "input": food, "fuel": "minecraft:dirt", "fuelCount": 1, "event": "none", "lit": False},
+            {"kind": kind, "input": food, "fuel": TEST_FUEL, "fuelCount": 1, "event": "none", "lit": True},
+            {"kind": kind, "input": "minecraft:dirt", "fuel": TEST_FUEL, "fuelCount": 1, "event": "none", "lit": False},
+        ]
+    foods = {"furnace": ("minecraft:raw_iron", "minecraft:cobblestone", "minecraft:potato", "minecraft:beef"),
+             "blast_furnace": ("minecraft:raw_iron", "minecraft:raw_gold", "minecraft:iron_ore"),
+             "smoker": ("minecraft:beef", "minecraft:porkchop", "minecraft:potato", "minecraft:kelp")}
+    cases = []
+    for s in stratified(rng, count, strata):
+        source = s["input"]
+        if source != "minecraft:dirt" and rng.random() < 0.3:
+            source = rng.choice(foods[s["kind"]])
+        fuel = s["fuel"]
+        fuel_count = rng.randint(2, 8) if s["fuelCount"] == "many" else 1
+        fuel_stack = {"item": fuel, "count": fuel_count}
+        if fuel == TEST_FUEL:
+            fuel_stack["remTag"] = rand_word(rng)
+        event = {"action": s["event"]}
+        if s["event"] == "set":
+            event["value"] = rng.randint(1, 3000)
+        cases.append({
+            "pos": rand_pos(rng, arena),
+            "kind": s["kind"],
+            "input": {"item": source, "count": rng.randint(1, 4)},
+            "fuel": fuel_stack,
+            "litTime": rng.randint(1, 200) if s["lit"] else 0,
+            "fuelEvent": event,
+            "ticks": rng.randint(1, 2),
+        })
+    return cases
+
+
+def brewing_brew(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"ingredient": TEST_FUEL, "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "glass", "fuel": 1},
+        {"ingredient": TEST_FUEL, "ingCount": 2, "cancel": False, "brewTime": 1, "bottles": "glass", "fuel": 20},
+        {"ingredient": TEST_FUEL, "ingCount": 1, "cancel": True, "brewTime": 1, "bottles": "glass", "fuel": 1},
+        {"ingredient": TEST_FUEL, "ingCount": 2, "cancel": True, "brewTime": 1, "bottles": "glass", "fuel": 20},
+        {"ingredient": "minecraft:nether_wart", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "water", "fuel": 20},
+        {"ingredient": "minecraft:nether_wart", "ingCount": 2, "cancel": False, "brewTime": 1, "bottles": "water", "fuel": 1},
+        {"ingredient": "minecraft:sugar", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "awkward", "fuel": 20},
+        {"ingredient": "minecraft:glowstone_dust", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "awkward", "fuel": 20},
+        {"ingredient": "minecraft:redstone", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "awkward", "fuel": 20},
+        {"ingredient": "minecraft:stick", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "water", "fuel": 20},
+        {"ingredient": TEST_FUEL, "ingCount": 1, "cancel": False, "brewTime": 2, "bottles": "glass", "fuel": 20},
+        {"ingredient": "minecraft:glowstone_dust", "ingCount": 1, "cancel": False, "brewTime": 1, "bottles": "mixed", "fuel": 20},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        mode = s["bottles"]
+        if mode == "mixed":
+            kinds = [rng.choice(["glass", "water", "awkward", "empty"]) for _ in range(3)]
+        else:
+            n = rng.randint(1, 3)
+            kinds = [mode] * n + ["empty"] * (3 - n)
+            rng.shuffle(kinds)
+        ingredient = {"item": s["ingredient"], "count": s["ingCount"]}
+        if s["ingredient"] == TEST_FUEL:
+            ingredient["remTag"] = rand_word(rng)
+        cases.append({"pos": rand_pos(rng, arena), "slots": kinds, "ingredient": ingredient,
+                      "cancel": s["cancel"], "brewTime": s["brewTime"], "fuel": s["fuel"]})
+    return cases
+
+
+_HOPPER_ITEMS = ("minecraft:emerald", "minecraft:iron_ingot", "minecraft:gold_nugget", "minecraft:apple",
+                 "minecraft:stick", "minecraft:coal")
+
+
+def hopper_suck(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"above": "handler", "handler": "items", "hopper": "empty"},
+        {"above": "handler", "handler": "empty", "hopper": "empty", "loose": True},
+        {"above": "handler", "handler": "items", "hopper": "other"},
+        {"above": "handler", "handler": "items", "hopper": "same_partial"},
+        {"above": "handler", "handler": "items", "hopper": "full"},
+        {"above": "air", "loose": True, "hopper": "empty"},
+        {"above": "air", "loose": True, "hopper": "same_partial"},
+        {"above": "air", "loose": False, "hopper": "empty"},
+        {"above": "chest", "chest": "items", "hopper": "empty"},
+        {"above": "chest", "chest": "empty", "hopper": "empty", "loose": True},
+        {"above": "handler", "handler": "empty", "hopper": "same_partial", "loose": True},
+        {"above": "handler", "handler": "items", "hopper": "empty", "loose": True},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        item = rng.choice(_HOPPER_ITEMS)
+        handler = None
+        if s["above"] == "handler":
+            handler = {"item": item, "count": rng.randint(1, 64) if s.get("handler") == "items" else 0}
+        chest = None
+        if s["above"] == "chest" and s.get("chest") == "items":
+            chest = [{"slot": slot, "item": rng.choice(_HOPPER_ITEMS), "count": rng.randint(1, 64)}
+                     for slot in rng.sample(range(27), rng.randint(1, 3))]
+        hopper = None
+        state = s["hopper"]
+        if state == "same_partial":
+            hopper = {"item": item, "count": rng.randint(1, 40)}
+        elif state == "other":
+            hopper = {"item": rng.choice([x for x in _HOPPER_ITEMS if x != item]), "count": rng.randint(1, 30)}
+        elif state == "full":
+            hopper = {"item": item, "count": 64}
+        loose = None
+        if s.get("loose"):
+            loose = {"item": rng.choice(_HOPPER_ITEMS), "count": rng.randint(1, 16)}
+        cases.append({"pos": rand_pos(rng, arena), "above": s["above"], "handler": handler, "chest": chest,
+                      "hopper": hopper, "loose": loose})
+    return cases
+
+
+_HORIZONTAL = ("north", "south", "east", "west")
+
+
+def serverplayer_sleep(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"time": "night", "sleepEvent": "cancel", "timeEvent": "default"},
+        {"time": "day", "sleepEvent": "none", "timeEvent": "allow"},
+        {"time": "night", "sleepEvent": "none", "timeEvent": "deny"},
+        {"time": "day", "sleepEvent": "none", "timeEvent": "default"},
+        {"time": "night", "sleepEvent": "none", "timeEvent": "default"},
+        {"time": "night", "sleepEvent": "none", "timeEvent": "allow"},
+        {"time": "day", "sleepEvent": "none", "timeEvent": "deny"},
+        {"time": "night", "sleepEvent": "cancel", "timeEvent": "allow"},
+        {"time": "day", "sleepEvent": "cancel", "timeEvent": "default"},
+        {"time": "night", "sleepEvent": "none", "timeEvent": "deny", "gameType": "creative"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({
+            "pos": rand_pos(rng, arena),
+            "facing": rng.choice(_HORIZONTAL),
+            "player": rand_player(rng),
+            "dayTime": rng.randint(12542, 23459) if s["time"] == "night" else rng.randint(1000, 11000),
+            "sleepEvent": s["sleepEvent"],
+            "timeEvent": s["timeEvent"],
+            "gameType": s.get("gameType") or rng.choices(["survival", "adventure", "creative"], [8, 1, 1])[0],
+        })
+    return cases
+
+
+def structures_fix(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"kind": "registered"},
+        {"kind": "registered_upper"},
+        {"kind": "namespaced_unknown"},
+        {"kind": "namespaced_unknown"},
+        {"kind": "namespaced_unknown"},
+        {"kind": "vanilla_fortress"},
+        {"kind": "vanilla_fortress_upper"},
+        {"kind": "vanilla_fortress", "extra": 1},
+        {"kind": "namespaced_unknown", "extra": 2},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        kind = s["kind"]
+        if kind == "registered":
+            ident = "rotcennoc_testmod:legacy_keep"
+        elif kind == "registered_upper":
+            ident = "ROTCENNOC_TESTMOD:LEGACY_KEEP"
+        elif kind == "vanilla_fortress":
+            ident = "fortress"
+        elif kind == "vanilla_fortress_upper":
+            ident = "FORTRESS"
+        else:
+            ident = f"mod{rand_word(rng)}:{rand_word(rng)}"
+        extras = [f"mod{rand_word(rng)}:{rand_word(rng)}" for _ in range(s.get("extra", 0))]
+        cases.append({"id": ident, "extras": extras})
+    return cases
+
+
+_ENTITY_KINDS = ("minecraft:pig", "minecraft:cow", "minecraft:sheep", "minecraft:chicken")
+
+
+def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"cancel": True, "entity": "minecraft:pig"},
+        {"cancel": False, "entity": "minecraft:pig"},
+        {"cancel": True, "entity": "minecraft:cow"},
+        {"cancel": False, "entity": "minecraft:sheep"},
+        {"cancel": False, "entity": "minecraft:chicken"},
+        {"cancel": True, "entity": "minecraft:sheep"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({"pos": rand_pos(rng, arena), "entity": s["entity"], "cancel": s["cancel"]})
+    return cases
+
+
+def living_bed_orientation(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"kind": "none", "entity": "minecraft:pig"},
+        {"kind": "vanilla_bed", "entity": "minecraft:pig"},
+        {"kind": "custom_bed", "entity": "minecraft:pig"},
+        {"kind": "stone", "entity": "minecraft:pig"},
+        {"kind": "air", "entity": "minecraft:cow"},
+        {"kind": "custom_bed", "entity": "minecraft:sheep"},
+        {"kind": "vanilla_bed", "entity": "minecraft:cow"},
+        {"kind": "none", "entity": "minecraft:sheep"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({"pos": rand_pos(rng, arena), "kind": s["kind"], "entity": s["entity"],
+                      "facing": rng.choice(_HORIZONTAL)})
+    return cases
+
+
+def living_start_sleeping(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"kind": "vanilla_bed", "entity": "minecraft:pig"},
+        {"kind": "custom_bed", "entity": "minecraft:pig"},
+        {"kind": "custom_bed", "entity": "minecraft:cow"},
+        {"kind": "custom_bed", "entity": "minecraft:sheep"},
+        {"kind": "stone", "entity": "minecraft:pig"},
+        {"kind": "air", "entity": "minecraft:pig"},
+        {"kind": "vanilla_bed", "entity": "minecraft:sheep"},
+        {"kind": "stone", "entity": "minecraft:cow"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({"pos": rand_pos(rng, arena), "kind": s["kind"], "entity": s["entity"],
+                      "facing": rng.choice(_HORIZONTAL)})
+    return cases
+
+
+def player_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"sleeping": False, "time": "day", "timeEvent": "default"},
+        {"sleeping": False, "time": "night", "timeEvent": "default"},
+        {"sleeping": True, "time": "day", "timeEvent": "allow"},
+        {"sleeping": True, "time": "day", "timeEvent": "default"},
+        {"sleeping": True, "time": "day", "timeEvent": "deny"},
+        {"sleeping": True, "time": "night", "timeEvent": "default"},
+        {"sleeping": True, "time": "night", "timeEvent": "allow"},
+        {"sleeping": True, "time": "night", "timeEvent": "deny"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({
+            "pos": rand_pos(rng, arena),
+            "facing": rng.choice(_HORIZONTAL),
+            "player": rand_player(rng),
+            "dayTime": rng.randint(12542, 23459) if s["time"] == "night" else rng.randint(1000, 11000),
+            "sleeping": s["sleeping"],
+            "timeEvent": s["timeEvent"],
+        })
+    return cases
+
+
+def bucket_sound(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [{"player": False}, {"player": True}]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({"pos": rand_pos(rng, arena), "player": rand_player(rng) if s["player"] else None})
+    return cases
+
+
+_TOOL_ITEMS = (
+    "minecraft:iron_pickaxe", "minecraft:diamond_pickaxe", "minecraft:netherite_pickaxe",
+    "minecraft:wooden_pickaxe", "minecraft:stone_pickaxe", "minecraft:iron_axe", "minecraft:diamond_axe",
+    "minecraft:iron_shovel", "minecraft:shears", "minecraft:diamond_sword", "minecraft:stick", TEST_ATTR_TOOL,
+)
+_TOOL_BLOCKS = (
+    "minecraft:obsidian", "minecraft:stone", "minecraft:dirt", "minecraft:oak_log", "minecraft:glass",
+    "minecraft:diamond_ore", "minecraft:iron_ore", "minecraft:bedrock", "minecraft:stone_bricks",
+    "minecraft:gravel",
+)
+
+
+def itemstack_tool(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"item": TEST_ATTR_TOOL, "block": "minecraft:obsidian", "obsidianOk": True},
+        {"item": TEST_ATTR_TOOL, "block": "minecraft:obsidian", "obsidianOk": False},
+        {"item": TEST_ATTR_TOOL, "block": "minecraft:stone", "obsidianOk": True},
+        {"item": TEST_ATTR_TOOL, "block": "minecraft:obsidian", "obsidianOk": True, "boost": True},
+        {"item": "minecraft:diamond_pickaxe", "block": "minecraft:obsidian"},
+        {"item": "minecraft:iron_pickaxe", "block": "minecraft:obsidian"},
+        {"item": "minecraft:iron_pickaxe", "block": "minecraft:stone"},
+        {"item": "minecraft:shears", "block": "minecraft:oak_log"},
+        {"item": "minecraft:diamond_sword", "block": "minecraft:stone"},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        item = s.get("item") or rng.choice(_TOOL_ITEMS)
+        block = s.get("block") or rng.choice(_TOOL_BLOCKS)
+        case = {
+            "item": item,
+            "block": block,
+            "obsidianOk": s["obsidianOk"] if "obsidianOk" in s else rng.random() < 0.4,
+            "boost": s["boost"] if "boost" in s else rng.random() < 0.3,
+            "markerKey": rand_word(rng),
+            "marker": rand_word(rng),
+        }
+        cases.append(case)
+    return cases
+
+
+def recipe_remainder(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"slots": [TEST_FUEL]},
+        {"slots": [TEST_FUEL], "count": "many"},
+        {"slots": ["minecraft:water_bucket", TEST_FUEL]},
+        {"slots": ["minecraft:water_bucket"]},
+        {"slots": ["minecraft:lava_bucket", "minecraft:milk_bucket"]},
+        {"slots": [None, TEST_FUEL, None]},
+        {"slots": ["minecraft:stick", "minecraft:stone", TEST_FUEL]},
+        {"slots": [TEST_FUEL, TEST_FUEL]},
+        {"slots": [None]},
+        {"slots": ["minecraft:honey_bottle", "minecraft:potion", TEST_FUEL]},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        slots = []
+        for entry in s["slots"]:
+            if entry is None:
+                slots.append(None)
+                continue
+            stack = {"item": entry, "count": 1}
+            if entry == TEST_FUEL:
+                stack["count"] = rng.randint(2, 5) if s.get("count") == "many" else rng.randint(1, 3)
+                stack["remTag"] = rand_word(rng)
+            else:
+                stack["count"] = rng.randint(1, 2)
+            slots.append(stack)
+        if not s.get("count") and rng.random() < 0.3:
+            rng.shuffle(slots)
+        cases.append({"slots": slots})
+    return cases
+
+
+def levelchunk_be(rng: random.Random, count: int, arena: dict) -> list[dict]:
+    strata = [
+        {"steps": ["imm"]},
+        {"steps": ["imm", "removed", "imm"]},
+        {"steps": ["imm", "removed", "check"]},
+        {"steps": ["imm", "removed", "load"]},
+        {"steps": ["imm", "imm"]},
+        {"steps": ["check"], "noBe": True},
+        {"steps": ["load"], "noBe": True},
+        {"steps": ["imm", "removed", "imm", "removed", "imm"]},
+        {"steps": ["imm", "removed", "imm", "check"]},
+        {"steps": ["imm", "removed", "removed", "imm"]},
+    ]
+    cases = []
+    for s in stratified(rng, count, strata):
+        cases.append({"pos": rand_pos(rng, arena), "steps": s["steps"], "entityBlock": not s.get("noBe", False)})
+    return cases
+
+
 GENERATORS = {
     "destroy_block": destroy_block,
     "furnace_tick": furnace_tick,
     "tag_load": tag_load,
     "attr_modifiers": attr_modifiers,
     "loot_pools": loot_pools,
+    "loot_ctor": loot_ctor,
+    "loot_freeze": loot_freeze,
+    "loot_get_pool": loot_get_pool,
+    "loot_random_items": loot_random_items,
+    "loot_validate": loot_validate,
+    "loot_remove_pool": loot_remove_pool,
+    "loot_serializer": loot_serializer,
+    "registry_codecs": registry_codecs,
+    "tagfile_remove": tagfile_remove,
+    "furnace_is_fuel": furnace_is_fuel,
+    "furnace_burn_duration": furnace_burn_duration,
+    "brewing_brew": brewing_brew,
+    "hopper_suck": hopper_suck,
+    "serverplayer_sleep": serverplayer_sleep,
+    "structures_fix": structures_fix,
+    "entity_dimension": entity_dimension,
+    "living_bed_orientation": living_bed_orientation,
+    "living_start_sleeping": living_start_sleeping,
+    "player_tick": player_tick,
+    "bucket_sound": bucket_sound,
+    "itemstack_tool": itemstack_tool,
+    "recipe_remainder": recipe_remainder,
+    "levelchunk_be": levelchunk_be,
 }
 # Generators whose cases act at block positions, inside their scenario's arena.
-POSITIONAL = frozenset({"destroy_block", "furnace_tick"})
+POSITIONAL = frozenset({
+    "destroy_block", "furnace_tick", "furnace_burn_duration", "brewing_brew", "hopper_suck",
+    "serverplayer_sleep", "entity_dimension", "living_bed_orientation", "living_start_sleeping", "player_tick",
+    "bucket_sound", "levelchunk_be",
+})
