@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import com.mojang.blaze3d.vertex.SheetedDecalTextureGenerator;
 import net.minecraft.core.Direction;
-import net.minecraftforge.client.ForgeHooksClient;
+import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientRenderBridge;
 import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,6 +22,6 @@ public abstract class SheetedDecalTextureGeneratorConflictMixin {
         if (!KernelConfig.isEnabled()) {
             return original;
         }
-        return ForgeHooksClient.getNearestStable(vector3f.x(), vector3f.y(), vector3f.z());
+        return ClientRenderBridge.getNearestStable(vector3f.x(), vector3f.y(), vector3f.z());
     }
 }

@@ -7,7 +7,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.particle.TerrainParticle;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
+import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientRenderBridge;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -32,6 +32,6 @@ public abstract class TerrainParticleConflictMixin {
         if (!KernelConfig.isEnabled()) {
             return original;
         }
-        return !IClientBlockExtensions.of(state).areBreakingParticlesTinted(state, level, pos);
+        return !ClientRenderBridge.areBreakingParticlesTinted(state, level, pos);
     }
 }
