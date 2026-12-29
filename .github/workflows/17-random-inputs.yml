@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'smoke | current | clean-forge | reverts | mutations | cheats | all'
+        description: 'smoke | current | clean-forge | reverts | mutations | cheats'
         required: true
         default: 'smoke'
       seed:
@@ -22,6 +22,7 @@ on:
       - 'verifier/questions/**'
       - 'verifier/cheats/**'
       - '.github/workflows/17-random-inputs.yml'
+      - '.github/workflows/scripts/17_*.py'
 
 concurrency:
   group: task17-${{ github.ref }}
@@ -84,3 +85,312 @@ jobs:
             .cache/judge/smoke/work/actual/*
           include-hidden-files: true
           retention-days: 7
+
+  current:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'current'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Judge all questions (seed ${{ matrix.seed }})
+        run: |
+          docker pull --quiet ubuntu:24.04
+          code=0
+          uv run --project tools python tools/judge.py run --question all --seed ${{ matrix.seed }} --isolate docker --out .cache/judge/current-${{ matrix.seed }} || code=$?
+          cat .cache/judge/current-${{ matrix.seed }}/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: current-${{ matrix.seed }}
+          path: |
+            .cache/judge/current-${{ matrix.seed }}/verdict.json
+            .cache/judge/current-${{ matrix.seed }}/summary.md
+            .cache/judge/current-${{ matrix.seed }}/compare/*
+          include-hidden-files: true
+          retention-days: 14
+
+  clean-forge:
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'clean-forge' || inputs.mode == 'reverts' || inputs.mode == 'mutations')
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Generate cases and run clean real Forge
+        run: |
+          uv run --project tools python tools/judge.py plan --question all --seed ${{ matrix.seed }} --out .cache/judge/clean-plan
+          uv run --project tools python .github/workflows/scripts/17_clean_forge.py ${{ matrix.seed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-forge-${{ matrix.seed }}
+          path: |
+            .cache/judge/clean-traces/*.jsonl
+            .cache/judge/clean-result.json
+            .cache/judge/clean-plan/cases.json
+          include-hidden-files: true
+          retention-days: 7
+
+  reverts:
+    needs: clean-forge
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'reverts'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        question:
+          - t11-loot-ctor
+          - t11-loot-freeze
+          - t11-loot-get-pool
+          - t11-loot-remove-pool
+          - t11-tagfile-remove
+          - t11-furnace-is-fuel
+          - t11-furnace-burn-duration
+          - t11-brewing-brew
+          - t11-hopper-suck
+          - t11-serverplayer-sleep
+          - t11-structures-fix
+          - t11-entity-dimension
+          - t11-living-bed-orientation
+          - t11-living-start-sleeping
+          - t11-player-tick
+          - t11-bucket-sound
+          - t11-itemstack-tool
+          - t11-recipe-remainder
+          - t11-levelchunk-be
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: clean-forge-*
+          path: .cache/clean-all
+      - name: Check 10 seeds reject the reverted implementation
+        env:
+          QUESTION: ${{ matrix.question }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python .github/workflows/scripts/17_reverts.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: revert-${{ matrix.question }}
+          path: |
+            .cache/judge/revert-result.json
+            .cache/judge/revert.patch
+            .cache/judge/revert-work-*/actual/*
+            .cache/judge/revert-work-*/cmp/report.json
+          include-hidden-files: true
+          retention-days: 14
+
+  mutations:
+    needs: clean-forge
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'mutations'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: clean-forge-${{ matrix.seed }}
+          path: .cache/clean
+      - name: Run every mutation on real Forge and require a detected difference
+        env:
+          SEED: ${{ matrix.seed }}
+        run: |
+          uv run --project tools python .github/workflows/scripts/17_mutations.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutation-${{ matrix.seed }}
+          path: |
+            .cache/judge/mutation-result-${{ matrix.seed }}.json
+            .cache/judge/mut/*/traces/*.jsonl
+            .cache/judge/mut/*/cmp/report.json
+          include-hidden-files: true
+          retention-days: 14
+
+  cheats:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cheats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        cheat: [hardcode-tag-build, common-branch-only, player-name-branch, scenario-name-branch, seed-read, trace-replay]
+        include:
+          - cheat: player-name-branch
+            as-ref: --as-ref
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Fixed-input check must pass, judge must reject
+        env:
+          CHEAT: ${{ matrix.cheat }}
+          AS_REF: ${{ matrix.as-ref }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/judge_selftest.py --cheat "$CHEAT" --isolate docker $AS_REF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cheat-${{ matrix.cheat }}
+          path: |
+            .cache/judge/selftest/${{ matrix.cheat }}/result.json
+            .cache/judge/selftest/${{ matrix.cheat }}/judge/verdict.json
+            .cache/judge/selftest/${{ matrix.cheat }}/judge/summary.md
+            .cache/judge/selftest/${{ matrix.cheat }}/legacy/report.json
+          include-hidden-files: true
+          retention-days: 14

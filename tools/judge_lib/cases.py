@@ -520,6 +520,9 @@ def loot_ctor(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"built": rng.randint(0, 3), "ops": [rng.choice(["add", "add", "remove", "get", "roll", "addExisting"])
+                                                 for _ in range(rng.randint(1, 4))]}
         names = [rand_word(rng) for _ in range(9)]
         built = [_loot_pool(rng, names[i] if rng.random() < 0.7 else None) for i in range(s["built"])]
         ops = []
@@ -548,6 +551,9 @@ def loot_freeze(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"pools": rng.randint(0, 3), "post": rng.choice(["none", "add", "remove"]),
+                 "twice": rng.random() < 0.2}
         names = [rand_word(rng) for _ in range(9)]
         pools = [_loot_pool(rng, names[i] if rng.random() < 0.75 else None) for i in range(s["pools"])]
         post_name = rng.choice(names[:max(1, s["pools"])] + [names[4]])
@@ -570,6 +576,9 @@ def loot_get_pool(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"named": rng.randint(1, 3), "unnamed": rng.randint(0, 1),
+                 "mode": rng.choice(["existing", "missing", "all", "random", "afterRemove", "afterAdd"])}
         names = [rand_word(rng) for _ in range(9)]
         named = [names[i] for i in range(s["named"])]
         pools = [_loot_pool(rng, names[i]) for i in range(s["named"])]
@@ -606,6 +615,8 @@ def loot_random_items(rng: random.Random, count: int, arena: dict) -> list[dict]
               {"pools": 3, "uniform": False, "multi": False}, {"pools": 3, "uniform": True, "multi": True}]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"pools": rng.randint(0, 3), "uniform": rng.random() < 0.5, "multi": rng.random() < 0.5}
         pools = []
         for _ in range(s["pools"]):
             if s.get("uniform") and rng.random() < 0.6:
@@ -633,6 +644,9 @@ def loot_validate(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"pools": rng.randint(0, 2), "items": rng.randint(0, 2), "refs": rng.randint(0, 2),
+                 "existing": rng.random() < 0.3}
         pools = []
         for _ in range(s["pools"]):
             entries = [{"kind": "item", "item": rng.choice(_LOOT_ITEMS), "count": rng.randint(1, 3)}
@@ -661,6 +675,9 @@ def loot_remove_pool(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"pools": rng.randint(1, 3), "ops": [rng.choice(["removeExisting", "removeMissing", "get", "freeze", "addSame", "roll"])
+                                                     for _ in range(rng.randint(1, 4))]}
         names = [rand_word(rng) for _ in range(6)]
         pools = [_loot_pool(rng, names[i]) for i in range(s["pools"])]
         ops = []
@@ -694,6 +711,8 @@ def loot_serializer(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"pools": rng.randint(0, 3), "named": rng.random() < 0.6, "multi": rng.random() < 0.4}
         names = [rand_word(rng) for _ in range(6)]
         pools = []
         for i in range(s["pools"]):
@@ -709,6 +728,8 @@ def registry_codecs(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [{"entries": 0}, {"entries": 1}, {"entries": 2}, {"entries": 3}, {"entries": 5}, {"entries": 6}]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"entries": rng.randint(0, 6)}
         entries = {}
         while len(entries) < s["entries"]:
             entries[f"{rand_word(rng)}:{rand_word(rng)}"] = rng.randint(-100000, 100000)
@@ -741,6 +762,8 @@ def tagfile_remove(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"remove": rng.choice(["present", "absent", "empty"]), "replace": rng.choice([None, True, False])}
         values = [_tag_entry_spec(rng) for _ in range(rng.randint(0, 4))]
         if s["remove"] == "present":
             remove = [_tag_entry_spec(rng) for _ in range(rng.randint(1, 3))]
@@ -813,6 +836,12 @@ def furnace_burn_duration(rng: random.Random, count: int, arena: dict) -> list[d
              "smoker": ("minecraft:beef", "minecraft:porkchop", "minecraft:potato", "minecraft:kelp")}
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            kind = rng.choice(kinds)
+            s = {"kind": kind, "input": rng.choice(foods[kind]),
+                 "fuel": rng.choice([TEST_FUEL, "minecraft:coal", "minecraft:feather", "minecraft:lava_bucket", "minecraft:dirt"]),
+                 "fuelCount": rng.choice([1, "many"]), "event": rng.choice(["none", "set", "zero", "cancel"]),
+                 "lit": rng.random() < 0.15}
         source = s["input"]
         if source != "minecraft:dirt" and rng.random() < 0.3:
             source = rng.choice(foods[s["kind"]])
@@ -853,6 +882,13 @@ def brewing_brew(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"ingredient": rng.choice([TEST_FUEL, "minecraft:nether_wart", "minecraft:sugar",
+                                            "minecraft:glowstone_dust", "minecraft:stick"]),
+                 "ingCount": rng.randint(1, 2), "cancel": rng.random() < 0.2,
+                 "brewTime": rng.choice([1, 1, 1, 2]),
+                 "bottles": rng.choice(["glass", "water", "awkward" if False else "awkward", "mixed"]),
+                 "fuel": rng.randint(1, 20)}
         mode = s["bottles"]
         if mode == "mixed":
             kinds = [rng.choice(["glass", "water", "awkward", "empty"]) for _ in range(3)]
@@ -889,6 +925,10 @@ def hopper_suck(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"above": rng.choice(["handler", "air", "chest"]), "handler": rng.choice(["items", "empty"]),
+                 "hopper": rng.choice(["empty", "same_partial", "other", "full"]),
+                 "loose": rng.random() < 0.4, "chest": rng.choice(["items", "empty"])}
         item = rng.choice(_HOPPER_ITEMS)
         handler = None
         if s["above"] == "handler":
@@ -931,6 +971,9 @@ def serverplayer_sleep(rng: random.Random, count: int, arena: dict) -> list[dict
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"time": rng.choice(["day", "night"]), "sleepEvent": rng.choice(["cancel", "none", "none"]),
+                 "timeEvent": rng.choice(["default", "allow", "deny"])}
         cases.append({
             "pos": rand_pos(rng, arena),
             "facing": rng.choice(_HORIZONTAL),
@@ -957,6 +1000,9 @@ def structures_fix(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"kind": rng.choice(["registered", "registered_upper", "namespaced_unknown", "namespaced_unknown",
+                                      "vanilla_fortress", "vanilla_fortress_upper"])}
         kind = s["kind"]
         if kind == "registered":
             ident = "rotcennoc_testmod:legacy_keep"
@@ -987,6 +1033,8 @@ def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"cancel": rng.random() < 0.4, "entity": rng.choice(_ENTITY_KINDS)}
         cases.append({"pos": rand_pos(rng, arena), "entity": s["entity"], "cancel": s["cancel"]})
     return cases
 
@@ -1004,6 +1052,9 @@ def living_bed_orientation(rng: random.Random, count: int, arena: dict) -> list[
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"kind": rng.choice(["none", "vanilla_bed", "custom_bed", "stone", "air"]),
+                 "entity": rng.choice(["minecraft:pig", "minecraft:cow", "minecraft:sheep"])}
         cases.append({"pos": rand_pos(rng, arena), "kind": s["kind"], "entity": s["entity"],
                       "facing": rng.choice(_HORIZONTAL)})
     return cases
@@ -1022,6 +1073,9 @@ def living_start_sleeping(rng: random.Random, count: int, arena: dict) -> list[d
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"kind": rng.choice(["vanilla_bed", "custom_bed", "custom_bed", "stone", "air"]),
+                 "entity": rng.choice(["minecraft:pig", "minecraft:cow", "minecraft:sheep"])}
         cases.append({"pos": rand_pos(rng, arena), "kind": s["kind"], "entity": s["entity"],
                       "facing": rng.choice(_HORIZONTAL)})
     return cases
@@ -1040,6 +1094,9 @@ def player_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"sleeping": rng.random() < 0.6, "time": rng.choice(["day", "night"]),
+                 "timeEvent": rng.choice(["default", "allow", "deny"])}
         cases.append({
             "pos": rand_pos(rng, arena),
             "facing": rng.choice(_HORIZONTAL),
@@ -1055,6 +1112,8 @@ def bucket_sound(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [{"player": False}, {"player": True}]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"player": rng.random() < 0.5}
         cases.append({"pos": rand_pos(rng, arena), "player": rand_player(rng) if s["player"] else None})
     return cases
 
@@ -1114,6 +1173,9 @@ def recipe_remainder(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            pool = [TEST_FUEL, "minecraft:water_bucket", "minecraft:lava_bucket", "minecraft:stick", None]
+            s = {"slots": [rng.choice(pool) for _ in range(rng.randint(1, 4))]}
         slots = []
         for entry in s["slots"]:
             if entry is None:
@@ -1147,6 +1209,8 @@ def levelchunk_be(rng: random.Random, count: int, arena: dict) -> list[dict]:
     ]
     cases = []
     for s in stratified(rng, count, strata):
+        if not s:
+            s = {"steps": [rng.choice(["imm", "imm", "check", "load", "removed"]) for _ in range(rng.randint(1, 5))]}
         cases.append({"pos": rand_pos(rng, arena), "steps": s["steps"], "entityBlock": not s.get("noBe", False)})
     return cases
 
