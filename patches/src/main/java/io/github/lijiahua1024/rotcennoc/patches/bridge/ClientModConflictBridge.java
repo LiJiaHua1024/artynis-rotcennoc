@@ -769,7 +769,6 @@ public final class ClientModConflictBridge {
             Method m = indicator.getClass().getMethod("render",
                     net.minecraft.client.gui.GuiGraphics.class, int.class, int.class, float.class);
             m.invoke(indicator, graphics, mouseX, mouseY, partialTick);
-        } catch (NoSuchFieldException ignored) {
         } catch (Throwable t) {
             throw unwrap(t);
         }

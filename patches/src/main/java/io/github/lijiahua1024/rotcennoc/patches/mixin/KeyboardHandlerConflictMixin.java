@@ -26,7 +26,7 @@ public abstract class KeyboardHandlerConflictMixin {
     private Minecraft minecraft;
 
     @WrapOperation(
-            method = "keyPress(JIIII)V",
+            method = "lambda$keyPress$5(ILnet/minecraft/client/gui/screens/Screen;[ZIII)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/gui/screens/Screen;keyPressed(III)Z"
@@ -48,7 +48,7 @@ public abstract class KeyboardHandlerConflictMixin {
     }
 
     @WrapOperation(
-            method = "keyPress(JIIII)V",
+            method = "lambda$keyPress$5(ILnet/minecraft/client/gui/screens/Screen;[ZIII)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/gui/screens/Screen;keyReleased(III)Z"

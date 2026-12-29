@@ -2,6 +2,8 @@ package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
+import com.llamalad7.mixinextras.sugar.ref.LocalRef;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientModConflictBridge;
 import net.minecraft.client.Minecraft;
@@ -13,7 +15,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -25,17 +26,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MinecraftScreenConflictMixin {
     @Shadow @Nullable public Screen screen;
 
-    @Unique private Screen artynis$pendingScreen;
-    @Unique private boolean artynis$hasPendingScreen;
-
     @Unique private Screen artynis$getScreenField() {
         return this.screen;
-    }
-
-    @Inject(method = "setScreen(Lnet/minecraft/client/gui/screens/Screen;)V", at = @At("HEAD"))
-    private void artynis$resetScreenState(Screen screen, CallbackInfo ci) {
-        this.artynis$pendingScreen = null;
-        this.artynis$hasPendingScreen = false;
     }
 
     @WrapOperation(
@@ -62,7 +54,9 @@ public abstract class MinecraftScreenConflictMixin {
             ),
             cancellable = true
     )
-    private void artynis$handleScreenEvents(Screen newScreen, CallbackInfo ci) {
+    private void artynis$handleScreenEvents(
+            Screen newScreen, CallbackInfo ci,
+            @Local(argsOnly = true, index = 1) LocalRef<Screen> screenRef) {
         if (!KernelConfig.isEnabled()) {
             return;
         }
@@ -81,28 +75,6 @@ public abstract class MinecraftScreenConflictMixin {
             ClientModConflictBridge.postScreenClosing(old);
             old.removed();
         }
-        this.artynis$pendingScreen = finalScreen;
-        this.artynis$hasPendingScreen = true;
-    }
-
-    @ModifyVariable(
-            method = "setScreen(Lnet/minecraft/client/gui/screens/Screen;)V",
-            at = @At(
-                    value = "FIELD",
-                    target = "Lnet/minecraft/client/Minecraft;screen:Lnet/minecraft/client/gui/screens/Screen;",
-                    opcode = Opcodes.PUTFIELD,
-                    shift = At.Shift.BEFORE
-            ),
-            argsOnly = true,
-            index = 1
-    )
-    private Screen artynis$useReplacementScreen(Screen original) {
-        if (KernelConfig.isEnabled() && this.artynis$hasPendingScreen) {
-            Screen pending = this.artynis$pendingScreen;
-            this.artynis$pendingScreen = null;
-            this.artynis$hasPendingScreen = false;
-            return pending;
-        }
-        return original;
+        screenRef.set(finalScreen);
     }
 }
