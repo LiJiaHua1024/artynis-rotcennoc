@@ -95,9 +95,46 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "g2": {
+        "name": "Group 2: ScreenEffectRenderer overlays (21), TooltipRenderUtil gradient (14)",
+        "scenarios": ["c15_screen_effect_renderer", "c06_tooltip_render_color"],
+        "mutation_ids": [
+            "CP62_c15_block_overlay_event",
+            "CP63_c15_block_overlay_getTexture",
+            "CP64_c15_water_overlay_event",
+            "CP65_c15_custom_fluid_overlay",
+            "CP66_c15_fire_overlay_event",
+            "CP25_c06_bg_top_line_hardcoded",
+            "CP26_c06_bg_bottom_line_hardcoded",
+            "CP27_c06_bg_rect_no_gradient",
+            "CP28_c06_bg_left_border_hardcoded",
+            "CP29_c06_bg_right_border_hardcoded",
+            "CP30_c06_inner_border_hardcoded",
+            "CP31_c06_renderRectangle_single_color",
+        ],
+        "mods": ["puzzles-lib", "architectury-api", "iceberg"],
+        "methods": [
+            {
+                "item": "21",
+                "moj_class": "net/minecraft/client/renderer/ScreenEffectRenderer",
+                "inter_class": "net/minecraft/class_4603",
+                "inter_method": "method_23067",
+                "srg": "m_110718_",
+                "desc_moj": "(Lnet/minecraft/client/Minecraft;Lcom/mojang/blaze3d/vertex/PoseStack;)V",
+            },
+            {
+                "item": "14",
+                "moj_class": "net/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil",
+                "inter_class": "net/minecraft/class_8002",
+                "inter_method": "method_47946",
+                "srg": "m_280205_",
+                "desc_moj": "(Lnet/minecraft/client/gui/GuiGraphics;IIIII)V",
+            },
+        ],
+    },
 }
 
-ALL_SCOPE_METHODS = GROUPS["g1"]["methods"]
+ALL_SCOPE_METHODS = [m for g in GROUPS.values() for m in g["methods"]]
 
 
 def build_artifacts(low_priority: bool) -> None:
@@ -146,6 +183,13 @@ def run_dump() -> None:
             if s == srg:
                 found.append((mname, mdesc, obf_mname))
         lines.append(f"{moj}#{srg}{desc} -> moj={found}")
+    for moj in sorted({m["moj_class"] for m in ALL_SCOPE_METHODS}):
+        obf_cls = table.moj_to_obf.get(moj)
+        lines.append(f"--- all methods of {moj} ---")
+        for mname, mdesc, obf_mname in table.moj_methods_to_obf.get(moj, []):
+            obf_desc = remap_desc(mdesc, table.moj_to_obf)
+            s = table.obf_method_to_srg.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
+            lines.append(f"  {s} {mdesc} -> moj={mname}")
     text = "\n".join(lines)
     print(text, flush=True)
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
