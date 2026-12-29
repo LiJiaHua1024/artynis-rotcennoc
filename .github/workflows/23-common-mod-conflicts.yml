@@ -14,6 +14,11 @@ on:
           - animal
           - persistent
           - breakspeed
+          - bow
+          - pickup
+          - explosion
+          - crop
+          - die
       phase:
         description: 'Verification phase'
         type: choice
@@ -32,6 +37,11 @@ on:
       - 'testmods/fabric-animal-test/**'
       - 'testmods/fabric-persistent-test/**'
       - 'testmods/fabric-breakspeed-test/**'
+      - 'testmods/fabric-bow-test/**'
+      - 'testmods/fabric-pickup-test/**'
+      - 'testmods/fabric-explosion-test/**'
+      - 'testmods/fabric-crop-test/**'
+      - 'testmods/fabric-die-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -46,7 +56,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group: [looting, projectile, animal, persistent, breakspeed]
+        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

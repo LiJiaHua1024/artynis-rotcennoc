@@ -1656,5 +1656,101 @@
       "replaceWith": ""
     }
   ]
-}
+},
+  {
+    "id": "P85_s22_bow_release",
+    "scenario": "s22_bow_release",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/BowItem",
+    "description": "Revert Forge ArrowLooseEvent / flag1 / customArrow changes in BowItem.m_5551_ (releaseUsing)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P86_s23_item_pickup",
+    "scenario": "s23_item_pickup",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/item/ItemEntity",
+    "description": "Revert Forge EntityItemPickupEvent / ItemPickupEvent changes in ItemEntity.m_6123_ (playerTouch)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 12
+      }
+    ]
+  },
+  {
+    "id": "P87_s24_explosion_detonate",
+    "scenario": "s24_explosion_detonate",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert ExplosionEvent.Detonate call in Explosion.m_46061_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P88_s25_crop_growth_speed",
+    "scenario": "s25_crop_growth_speed",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Revert canSustainPlant / isFertile replacement in CropBlock.m_52272_ (getGrowthSpeed)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P89_s26_living_drops_looting",
+    "scenario": "s26_living_drops",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert getLootingLevel / captureDrops insertion in LivingEntity.m_6668_ (dropAllDeathLoot)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 26
+      }
+    ]
+  },
+  {
+    "id": "P90_s26_living_drops_event",
+    "scenario": "s26_living_drops",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert captureDrops(null) / onLivingDrops event in LivingEntity.m_6668_ (dropAllDeathLoot)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 27
+      }
+    ]
+  }
 ]

@@ -86,10 +86,12 @@ import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.SmallFireball;
 import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -100,11 +102,13 @@ import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
@@ -114,10 +118,13 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.storage.loot.Deserializers;
 import net.minecraft.world.level.storage.loot.LootContext;
@@ -138,6 +145,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
@@ -151,8 +159,11 @@ import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
+import net.minecraftforge.event.entity.player.ArrowLooseEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
@@ -224,7 +235,12 @@ public final class Scenarios {
             "s18_projectile_impact",
             "s19_animal_breeding",
             "s20_persistent_entity_add",
-            "s21_player_break_speed"
+            "s21_player_break_speed",
+            "s22_bow_release",
+            "s23_item_pickup",
+            "s24_explosion_detonate",
+            "s25_crop_growth_speed",
+            "s26_living_drops"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -313,6 +329,11 @@ public final class Scenarios {
             case "s19_animal_breeding" -> runS19AnimalBreeding(level, ctx);
             case "s20_persistent_entity_add" -> runS20PersistentEntityAdd(level, ctx);
             case "s21_player_break_speed" -> runS21PlayerBreakSpeed(server, level, ctx);
+            case "s22_bow_release" -> runS22BowRelease(server, level, ctx);
+            case "s23_item_pickup" -> runS23ItemPickup(server, level, ctx);
+            case "s24_explosion_detonate" -> runS24ExplosionDetonate(server, level, ctx);
+            case "s25_crop_growth_speed" -> runS25CropGrowthSpeed(level, ctx);
+            case "s26_living_drops" -> runS26LivingDrops(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -3169,6 +3190,590 @@ public final class Scenarios {
             MinecraftForge.EVENT_BUS.unregister(listener);
             player.discard();
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // S22: BowItem#m_5551_ (releaseUsing)
+    //      (Task 23 bow group: Forge ArrowLooseEvent, flag1 isInfinite, customArrow)
+    // -------------------------------------------------------------------------
+    private static void runS22BowRelease(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000022"), "VerifierPlayer22"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] lastCharge = new int[1];
+        final boolean[] lastAmmo = new boolean[1];
+        Consumer<ArrowLooseEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastCharge[0] = event.getCharge();
+            lastAmmo[0] = event.hasAmmo();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setCharge(20);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            BowItem bowItem = (BowItem) Items.BOW;
+
+            // Case 1: full charge, one arrow, observe only
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            active[0] = true;
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.observe", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 2: listener cancels
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 1;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.cancel", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 3: charge too low (2) but listener sets charge 20
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 2;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 2);
+            ctx.recordReturn("S22.bow.charge_override", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 4: no ammo, survival
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.no_ammo", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 5: infinity bow, no arrows in inventory
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            ItemStack infinityBow = new ItemStack(Items.BOW);
+            infinityBow.enchant(Enchantments.INFINITY_ARROWS, 1);
+            player.setItemInHand(InteractionHand.MAIN_HAND, infinityBow);
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.infinity", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+            active[0] = false;
+            clearArrows(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearArrows(level, box);
+        }
+    }
+
+    private static JsonObject describeBow(ServerLevel level, AABB box, ServerPlayer player, int events, int lastCharge, boolean lastAmmo) {
+        List<AbstractArrow> arrows = new ArrayList<>(level.getEntitiesOfClass(AbstractArrow.class, box));
+        arrows.sort(Comparator.comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
+        JsonObject obj = new JsonObject();
+        obj.addProperty("arrows", arrows.size());
+        if (!arrows.isEmpty()) {
+            AbstractArrow arrow = arrows.get(0);
+            Vec3 mv = arrow.getDeltaMovement();
+            obj.addProperty("velocity", NbtJson.f((float) mv.length()));
+            obj.addProperty("pickup", arrow.pickup.name());
+        } else {
+            obj.addProperty("velocity", NbtJson.f(-1.0F));
+            obj.addProperty("pickup", "NONE");
+        }
+        obj.addProperty("arrowsLeft", countItem(player, Items.ARROW));
+        obj.addProperty("events", events);
+        obj.addProperty("lastCharge", lastCharge);
+        obj.addProperty("lastAmmo", lastAmmo);
+        return obj;
+    }
+
+    private static int countItem(ServerPlayer player, Item item) {
+        int total = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
+    }
+
+    private static void clearArrows(ServerLevel level, AABB box) {
+        for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, box)) {
+            arrow.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S23: ItemEntity#m_6123_ (playerTouch)
+    //      (Task 23 pickup group: Forge EntityItemPickupEvent and ItemPickupEvent)
+    // -------------------------------------------------------------------------
+    private static void runS23ItemPickup(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000023"), "VerifierPlayer23"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] pickupEvents = new int[1];
+        final int[] itemPickupEvents = new int[1];
+        final int[] lastCopyCount = new int[1];
+        Consumer<EntityItemPickupEvent> pickupListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            pickupEvents[0]++;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.ALLOW);
+            }
+        };
+        Consumer<PlayerEvent.ItemPickupEvent> itemListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            itemPickupEvents[0]++;
+            lastCopyCount[0] = event.getStack().getCount();
+        };
+        MinecraftForge.EVENT_BUS.addListener(pickupListener);
+        MinecraftForge.EVENT_BUS.addListener(itemListener);
+        try {
+            // Case 1: observe
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            active[0] = true;
+            mode[0] = 0;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 3));
+            item.setPickupDelay(0);
+            item.playerTouch(player);
+            ctx.recordReturn("S23.pickup.observe", describePickup(player, item, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item.discard();
+
+            // Case 2: listener cancels pickup
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 1;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item2 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item2.setPickupDelay(0);
+            item2.playerTouch(player);
+            ctx.recordReturn("S23.pickup.cancel", describePickup(player, item2, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item2.discard();
+
+            // Case 3: listener sets result ALLOW
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 2;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item3 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item3.setPickupDelay(0);
+            item3.playerTouch(player);
+            ctx.recordReturn("S23.pickup.allow", describePickup(player, item3, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item3.discard();
+
+            // Case 4: pickup delay blocks pickup
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 0;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item4 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item4.setPickupDelay(20);
+            item4.playerTouch(player);
+            ctx.recordReturn("S23.pickup.delay", describePickup(player, item4, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item4.discard();
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(pickupListener);
+            MinecraftForge.EVENT_BUS.unregister(itemListener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject describePickup(ServerPlayer player, ItemEntity item, int pickupEvents, int itemPickupEvents, int lastCopyCount) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("invDiamonds", countItem(player, Items.DIAMOND));
+        obj.addProperty("removed", item.isRemoved());
+        obj.addProperty("pickupEvents", pickupEvents);
+        obj.addProperty("itemPickupEvents", itemPickupEvents);
+        obj.addProperty("copyCount", lastCopyCount);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S24: Explosion#m_46061_ (explode)
+    //      (Task 23 explosion group: Forge ExplosionEvent.Detonate)
+    // -------------------------------------------------------------------------
+    private static void runS24ExplosionDetonate(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final boolean[] clearEntities = new boolean[1];
+        final int[] events = new int[1];
+        final int[] lastEntities = new int[1];
+        final int[] lastBlocks = new int[1];
+        Consumer<ExplosionEvent.Detonate> listener = event -> {
+            if (!active[0] || event.getLevel() != level) {
+                return;
+            }
+            events[0]++;
+            lastEntities[0] = event.getAffectedEntities().size();
+            lastBlocks[0] = event.getAffectedBlocks().size();
+            if (clearEntities[0]) {
+                event.getAffectedEntities().clear();
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        Sheep sheep = null;
+        Sheep sheep2 = null;
+        try {
+            clearRegionEntities(level, box);
+            // Case 1: observe
+            sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.9, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+            active[0] = true;
+            clearEntities[0] = false;
+            events[0] = 0;
+            lastEntities[0] = -1;
+            lastBlocks[0] = -1;
+            float healthBefore = sheep.getHealth();
+            Explosion explosion = level.explode(null, 1400.5, 100.0, 1400.5, 1.0F, false, Level.ExplosionInteraction.NONE);
+            JsonObject observe = new JsonObject();
+            observe.addProperty("events", events[0]);
+            observe.addProperty("entities", lastEntities[0]);
+            observe.addProperty("blocks", lastBlocks[0]);
+            observe.addProperty("explosionPresent", explosion != null);
+            observe.addProperty("sheepDamaged", sheep.getHealth() < healthBefore);
+            ctx.recordReturn("S24.explosion.observe", observe);
+            sheep.discard();
+            clearRegionEntities(level, box);
+
+            // Case 2: listener clears affected entities
+            sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.9, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            level.addFreshEntity(sheep2);
+            clearEntities[0] = true;
+            events[0] = 0;
+            lastEntities[0] = -1;
+            lastBlocks[0] = -1;
+            float health2Before = sheep2.getHealth();
+            level.explode(null, 1400.5, 100.0, 1400.5, 1.0F, false, Level.ExplosionInteraction.NONE);
+            JsonObject cleared = new JsonObject();
+            cleared.addProperty("events", events[0]);
+            cleared.addProperty("entities", lastEntities[0]);
+            cleared.addProperty("blocks", lastBlocks[0]);
+            cleared.addProperty("sheepDamaged", sheep2.getHealth() < health2Before);
+            ctx.recordReturn("S24.explosion.clear_entities", cleared);
+            active[0] = false;
+            sheep2.discard();
+            clearRegionEntities(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (sheep != null) {
+                sheep.discard();
+            }
+            if (sheep2 != null) {
+                sheep2.discard();
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S25: CropBlock#m_52272_ (getGrowthSpeed)
+    //      (Task 23 crop group: Forge canSustainPlant / isFertile)
+    // -------------------------------------------------------------------------
+    private static void runS25CropGrowthSpeed(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 101, 1400);
+        BlockPos below = pos.below();
+        ForgeCropProbeBlock sustainFertile = new ForgeCropProbeBlock(true, true);
+        ForgeCropProbeBlock sustainOnly = new ForgeCropProbeBlock(true, false);
+        ForgeCropProbeBlock fertileOnly = new ForgeCropProbeBlock(false, true);
+        ForgeCropProbeBlock neither = new ForgeCropProbeBlock(false, false);
+
+        ctx.recordReturn("S25.crop.probe_sustain_fertile", cropSpeedRecord(pos, below, sustainFertile.defaultBlockState(), sustainFertile.defaultBlockState()));
+        ctx.recordReturn("S25.crop.probe_sustain_only", cropSpeedRecord(pos, below, sustainOnly.defaultBlockState(), sustainOnly.defaultBlockState()));
+        ctx.recordReturn("S25.crop.probe_fertile_only", cropSpeedRecord(pos, below, fertileOnly.defaultBlockState(), fertileOnly.defaultBlockState()));
+        ctx.recordReturn("S25.crop.probe_neither", cropSpeedRecord(pos, below, neither.defaultBlockState(), neither.defaultBlockState()));
+        BlockState dry = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 0);
+        BlockState wet = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7);
+        ctx.recordReturn("S25.crop.farmland_dry", cropSpeedRecord(pos, below, dry, dry));
+        ctx.recordReturn("S25.crop.farmland_wet", cropSpeedRecord(pos, below, wet, wet));
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        ctx.recordReturn("S25.crop.stone", cropSpeedRecord(pos, below, stone, stone));
+    }
+
+    private static JsonObject cropSpeedRecord(BlockPos pos, BlockPos below, BlockState center, BlockState surround) {
+        float speed = CropAccess.growth(Blocks.WHEAT, new FixedBlockGetter(below, center, surround), pos);
+        JsonObject obj = new JsonObject();
+        obj.addProperty("speed", NbtJson.f(speed));
+        return obj;
+    }
+
+    private static final class CropAccess extends CropBlock {
+        private CropAccess(BlockBehaviour.Properties properties) {
+            super(properties);
+        }
+
+        static float growth(Block block, BlockGetter getter, BlockPos pos) {
+            return getGrowthSpeed(block, getter, pos);
+        }
+    }
+
+    private static final class ForgeCropProbeBlock extends Block {
+        private final boolean sustain;
+        private final boolean fertile;
+
+        private ForgeCropProbeBlock(boolean sustain, boolean fertile) {
+            super(BlockBehaviour.Properties.of());
+            this.sustain = sustain;
+            this.fertile = fertile;
+        }
+
+        @Override
+        public boolean canSustainPlant(BlockState state, BlockGetter level, BlockPos pos, Direction facing, IPlantable plantable) {
+            return sustain;
+        }
+
+        @Override
+        public boolean isFertile(BlockState state, BlockGetter level, BlockPos pos) {
+            return fertile;
+        }
+    }
+
+    private static final class FixedBlockGetter implements BlockGetter {
+        private final BlockPos below;
+        private final BlockState center;
+        private final BlockState surround;
+
+        private FixedBlockGetter(BlockPos below, BlockState center, BlockState surround) {
+            this.below = below;
+            this.center = center;
+            this.surround = surround;
+        }
+
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            if (pos.getY() == below.getY()) {
+                return pos.equals(below) ? center : surround;
+            }
+            return Blocks.AIR.defaultBlockState();
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return Fluids.EMPTY.defaultFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return 384;
+        }
+
+        @Override
+        public int getMinBuildHeight() {
+            return -64;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S26: LivingEntity#m_6668_ (dropAllDeathLoot)
+    //      (Task 23 die group: Forge LootingLevelEvent, captureDrops, LivingDropsEvent)
+    // -------------------------------------------------------------------------
+    private static void runS26LivingDrops(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000026"), "VerifierPlayer26"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] lootingEvents = new int[1];
+        final int[] lastOriginal = new int[1];
+        final int[] dropEvents = new int[1];
+        final int[] lastDropSize = new int[1];
+        final int[] lastLootingLevel = new int[1];
+        final boolean[] lastRecentlyHit = new boolean[1];
+        Consumer<LootingLevelEvent> lootingListener = event -> {
+            if (!active[0] || event.getEntity() == player) {
+                return;
+            }
+            lootingEvents[0]++;
+            lastOriginal[0] = event.getLootingLevel();
+            if (mode[0] == 1) {
+                event.setLootingLevel(2);
+            }
+        };
+        Consumer<LivingDropsEvent> dropsListener = event -> {
+            if (!active[0] || event.getEntity() == player) {
+                return;
+            }
+            dropEvents[0]++;
+            lastDropSize[0] = event.getDrops().size();
+            lastLootingLevel[0] = event.getLootingLevel();
+            lastRecentlyHit[0] = event.isRecentlyHit();
+            if (mode[0] == 2) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(lootingListener);
+        MinecraftForge.EVENT_BUS.addListener(dropsListener);
+        try {
+            // Case 1: observe
+            clearRegionEntities(level, box);
+            active[0] = true;
+            mode[0] = 0;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+            sheep.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep.isRemoved()) {
+                sheep.discard();
+            }
+            ctx.recordReturn("S26.drops.observe", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            clearRegionEntities(level, box);
+
+            // Case 2: LootingLevelEvent boosts looting level
+            mode[0] = 1;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.5, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            level.addFreshEntity(sheep2);
+            sheep2.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep2.isRemoved()) {
+                sheep2.discard();
+            }
+            ctx.recordReturn("S26.drops.looting_boost", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            clearRegionEntities(level, box);
+
+            // Case 3: LivingDropsEvent canceled -> no drops spawned
+            mode[0] = 2;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep3 = EntityType.SHEEP.create(level);
+            if (sheep3 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep3.setPos(1400.5, 100.0, 1400.5);
+            sheep3.setNoAi(true);
+            level.addFreshEntity(sheep3);
+            sheep3.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep3.isRemoved()) {
+                sheep3.discard();
+            }
+            ctx.recordReturn("S26.drops.cancel", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            active[0] = false;
+            clearRegionEntities(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(lootingListener);
+            MinecraftForge.EVENT_BUS.unregister(dropsListener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject describeDrops(ServerLevel level, AABB box, int lootingEvents, int lastOriginal,
+                                            int dropEvents, int lastDropSize, int lastLootingLevel, boolean lastRecentlyHit) {
+        int itemEntities = 0;
+        boolean wool = false;
+        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) {
+            itemEntities++;
+            if (item.getItem().is(Items.WHITE_WOOL)) {
+                wool = true;
+            }
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("lootingEvents", lootingEvents);
+        obj.addProperty("lastOriginal", lastOriginal);
+        obj.addProperty("dropEvents", dropEvents);
+        obj.addProperty("dropSize", lastDropSize);
+        obj.addProperty("lootingLevel", lastLootingLevel);
+        obj.addProperty("recentlyHit", lastRecentlyHit);
+        obj.addProperty("itemEntities", itemEntities);
+        obj.addProperty("wool", wool);
+        return obj;
     }
 
     // -------------------------------------------------------------------------

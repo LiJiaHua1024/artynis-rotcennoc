@@ -58,6 +58,16 @@ FABRIC_PERSISTENT_DIR = ROOT / "testmods" / "fabric-persistent-test"
 FABRIC_PERSISTENT_JAR = FABRIC_PERSISTENT_DIR / "build" / "libs" / "fabric-persistent-test-0.1.0.jar"
 FABRIC_BREAKSPEED_DIR = ROOT / "testmods" / "fabric-breakspeed-test"
 FABRIC_BREAKSPEED_JAR = FABRIC_BREAKSPEED_DIR / "build" / "libs" / "fabric-breakspeed-test-0.1.0.jar"
+FABRIC_BOW_DIR = ROOT / "testmods" / "fabric-bow-test"
+FABRIC_BOW_JAR = FABRIC_BOW_DIR / "build" / "libs" / "fabric-bow-test-0.1.0.jar"
+FABRIC_PICKUP_DIR = ROOT / "testmods" / "fabric-pickup-test"
+FABRIC_PICKUP_JAR = FABRIC_PICKUP_DIR / "build" / "libs" / "fabric-pickup-test-0.1.0.jar"
+FABRIC_EXPLOSION_DIR = ROOT / "testmods" / "fabric-explosion-test"
+FABRIC_EXPLOSION_JAR = FABRIC_EXPLOSION_DIR / "build" / "libs" / "fabric-explosion-test-0.1.0.jar"
+FABRIC_CROP_DIR = ROOT / "testmods" / "fabric-crop-test"
+FABRIC_CROP_JAR = FABRIC_CROP_DIR / "build" / "libs" / "fabric-crop-test-0.1.0.jar"
+FABRIC_DIE_DIR = ROOT / "testmods" / "fabric-die-test"
+FABRIC_DIE_JAR = FABRIC_DIE_DIR / "build" / "libs" / "fabric-die-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -172,6 +182,105 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "bow": {
+        "name": "Bow group: BowItem.releaseUsing ArrowLooseEvent and customArrow",
+        "runner": "server",
+        "mod_dir": FABRIC_BOW_DIR,
+        "mod_jar": FABRIC_BOW_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s22_bow_release"],
+        "mutation_ids": [
+            "P85_s22_bow_release",
+        ],
+        "fabric_strips": [
+            {
+                "id": "bow_release",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/bow/mixin/BowProbeMixin|artynis$probeArrowLoose",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/bow/mixin/BowProbeMixin|artynis$probeChargeStore",
+                ],
+            },
+        ],
+    },
+    "pickup": {
+        "name": "Pickup group: ItemEntity.playerTouch EntityItemPickupEvent and ItemPickupEvent",
+        "runner": "server",
+        "mod_dir": FABRIC_PICKUP_DIR,
+        "mod_jar": FABRIC_PICKUP_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s23_item_pickup"],
+        "mutation_ids": [
+            "P86_s23_item_pickup",
+        ],
+        "fabric_strips": [
+            {
+                "id": "pickup_touch",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/pickup/mixin/PickupProbeMixin|artynis$prePickup",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/pickup/mixin/PickupProbeMixin|artynis$pickup",
+                ],
+            },
+        ],
+    },
+    "explosion": {
+        "name": "Explosion group: Explosion.explode ExplosionEvent.Detonate",
+        "runner": "server",
+        "mod_dir": FABRIC_EXPLOSION_DIR,
+        "mod_jar": FABRIC_EXPLOSION_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s24_explosion_detonate"],
+        "mutation_ids": [
+            "P87_s24_explosion_detonate",
+        ],
+        "fabric_strips": [
+            {
+                "id": "explosion_store",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/explosion/mixin/ExplosionProbeMixin|artynis$probeExplode",
+                ],
+            },
+        ],
+    },
+    "crop": {
+        "name": "Crop group: CropBlock.getGrowthSpeed canSustainPlant and isFertile",
+        "runner": "server",
+        "mod_dir": FABRIC_CROP_DIR,
+        "mod_jar": FABRIC_CROP_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s25_crop_growth_speed"],
+        "mutation_ids": [
+            "P88_s25_crop_growth_speed",
+        ],
+        "fabric_strips": [
+            {
+                "id": "crop_growth",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/crop/mixin/CropProbeMixin|artynis$captureState",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/crop/mixin/CropProbeMixin|artynis$modifyGrowth",
+                ],
+            },
+        ],
+    },
+    "die": {
+        "name": "Die group: LivingEntity.dropAllDeathLoot LootingLevelEvent, captureDrops and LivingDropsEvent",
+        "runner": "server",
+        "mod_dir": FABRIC_DIE_DIR,
+        "mod_jar": FABRIC_DIE_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s26_living_drops"],
+        "mutation_ids": [
+            "P89_s26_living_drops_looting",
+            "P90_s26_living_drops_event",
+        ],
+        "fabric_strips": [
+            {
+                "id": "die_looting",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/die/mixin/DieProbeMixin|artynis$probeLooting",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -206,6 +315,11 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_ANIMAL_DIR, FABRIC_ANIMAL_JAR, low_priority)
     build_fabric_repro(FABRIC_PERSISTENT_DIR, FABRIC_PERSISTENT_JAR, low_priority)
     build_fabric_repro(FABRIC_BREAKSPEED_DIR, FABRIC_BREAKSPEED_JAR, low_priority)
+    build_fabric_repro(FABRIC_BOW_DIR, FABRIC_BOW_JAR, low_priority)
+    build_fabric_repro(FABRIC_PICKUP_DIR, FABRIC_PICKUP_JAR, low_priority)
+    build_fabric_repro(FABRIC_EXPLOSION_DIR, FABRIC_EXPLOSION_JAR, low_priority)
+    build_fabric_repro(FABRIC_CROP_DIR, FABRIC_CROP_JAR, low_priority)
+    build_fabric_repro(FABRIC_DIE_DIR, FABRIC_DIE_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"

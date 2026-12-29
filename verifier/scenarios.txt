@@ -22,3 +22,8 @@ s18_projectile_impact
 s19_animal_breeding
 s20_persistent_entity_add
 s21_player_break_speed
+s22_bow_release
+s23_item_pickup
+s24_explosion_detonate
+s25_crop_growth_speed
+s26_living_drops
