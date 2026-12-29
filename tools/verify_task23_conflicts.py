@@ -450,7 +450,7 @@ GROUPS: dict[str, dict] = {
             {
                 "id": "chunkmap_save",
                 "specs": [
-                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/chunkmap/mixin/ChunkMapProbeMixin|save",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/chunkmap/mixin/ChunkMapProbeMixin|*REMOVE_MIXIN*",
                 ],
             },
         ],

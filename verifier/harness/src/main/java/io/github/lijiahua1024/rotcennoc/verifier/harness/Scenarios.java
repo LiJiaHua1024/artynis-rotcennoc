@@ -4697,34 +4697,10 @@ public final class Scenarios {
     private static void runS36ChunkSaveEvent(ServerLevel level, ScenarioContext ctx) {
         ChunkPos cp = new ChunkPos(87, 87);
         LevelChunk chunk = level.getChunk(87, 87);
-        final boolean[] active = new boolean[1];
-        final int[] events = new int[1];
-        final int[] lastX = new int[1];
-        final int[] lastZ = new int[1];
-        final String[] lastDim = new String[1];
-        final boolean[] lastDataNonNull = new boolean[1];
-        final boolean[] lastChunkMatches = new boolean[1];
-        Consumer<ChunkDataEvent.Save> listener = event -> {
-            if (!active[0] || event.getChunk() == null) {
-                return;
-            }
-            ChunkPos pos = event.getChunk().getPos();
-            if (pos.x != cp.x || pos.z != cp.z) {
-                return;
-            }
-            events[0]++;
-            lastX[0] = pos.x;
-            lastZ[0] = pos.z;
-            lastDim[0] = event.getLevel() instanceof Level lvl ? lvl.dimension().location().toString() : "UNKNOWN";
-            lastDataNonNull[0] = event.getData() != null;
-            lastChunkMatches[0] = event.getChunk() == chunk;
-            if (event.getData() != null) {
-                event.getData().putBoolean("artynis_marker", true);
-            }
-        };
+        ChunkSaveListener listener = new ChunkSaveListener(chunk, cp);
         MinecraftForge.EVENT_BUS.addListener(listener);
         try {
-            active[0] = true;
+            listener.active = true;
             chunk.setUnsaved(true);
             Object source = level.getChunkSource();
             Field chunkMapField = findFieldByType(source.getClass(), ChunkMap.class);
@@ -4733,21 +4709,58 @@ public final class Scenarios {
             boolean saved = (boolean) save.invoke(chunkMap, chunk);
             JsonObject out = new JsonObject();
             out.addProperty("saved", saved);
-            out.addProperty("events", events[0]);
-            out.addProperty("chunkX", lastX[0]);
-            out.addProperty("chunkZ", lastZ[0]);
-            out.addProperty("dimension", lastDim[0] == null ? "NONE" : lastDim[0]);
-            out.addProperty("dataNonNull", lastDataNonNull[0]);
-            out.addProperty("chunkMatches", lastChunkMatches[0]);
+            out.addProperty("events", listener.events);
+            out.addProperty("chunkX", listener.lastX);
+            out.addProperty("chunkZ", listener.lastZ);
+            out.addProperty("dimension", listener.lastDim == null ? "NONE" : listener.lastDim);
+            out.addProperty("dataNonNull", listener.lastDataNonNull);
+            out.addProperty("chunkMatches", listener.lastChunkMatches);
             ctx.recordReturn("S36.chunk.save_event", out);
-            active[0] = false;
+            listener.active = false;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to invoke ChunkMap#save", e);
         } finally {
-            active[0] = false;
+            listener.active = false;
             MinecraftForge.EVENT_BUS.unregister(listener);
             if (chunk.isUnsaved()) {
                 chunk.setUnsaved(false);
+            }
+        }
+    }
+
+    private static final class ChunkSaveListener implements Consumer<ChunkDataEvent.Save> {
+        private final LevelChunk chunk;
+        private final ChunkPos expected;
+        private boolean active;
+        private int events;
+        private int lastX;
+        private int lastZ;
+        private String lastDim;
+        private boolean lastDataNonNull;
+        private boolean lastChunkMatches;
+
+        private ChunkSaveListener(LevelChunk chunk, ChunkPos expected) {
+            this.chunk = chunk;
+            this.expected = expected;
+        }
+
+        @Override
+        public void accept(ChunkDataEvent.Save event) {
+            if (!active || event.getChunk() == null) {
+                return;
+            }
+            ChunkPos pos = event.getChunk().getPos();
+            if (pos.x != expected.x || pos.z != expected.z) {
+                return;
+            }
+            events++;
+            lastX = pos.x;
+            lastZ = pos.z;
+            lastDim = event.getLevel() instanceof Level lvl ? lvl.dimension().location().toString() : "UNKNOWN";
+            lastDataNonNull = event.getData() != null;
+            lastChunkMatches = event.getChunk() == chunk;
+            if (event.getData() != null) {
+                event.getData().putBoolean("artynis_marker", true);
             }
         }
     }
