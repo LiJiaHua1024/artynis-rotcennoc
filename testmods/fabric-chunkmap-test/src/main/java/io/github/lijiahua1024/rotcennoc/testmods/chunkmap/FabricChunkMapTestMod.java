@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -78,7 +79,8 @@ public final class FabricChunkMapTestMod implements ModInitializer {
     private static Method findSave() {
         for (Method m : ChunkMap.class.getDeclaredMethods()) {
             Class<?>[] p = m.getParameterTypes();
-            if (p.length == 1 && p[0] == ChunkAccess.class && m.getReturnType() == boolean.class) {
+            if (!m.isSynthetic() && !Modifier.isStatic(m.getModifiers())
+                    && p.length == 1 && p[0] == ChunkAccess.class && m.getReturnType() == boolean.class) {
                 m.setAccessible(true);
                 return m;
             }

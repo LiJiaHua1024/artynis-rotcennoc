@@ -206,6 +206,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -4705,15 +4706,10 @@ public final class Scenarios {
             Object source = level.getChunkSource();
             Field chunkMapField = findFieldByType(source.getClass(), ChunkMap.class);
             ChunkMap chunkMap = (ChunkMap) getFieldValue(chunkMapField, source);
-            Method save = findMethodByParams(ChunkMap.class, boolean.class, ChunkAccess.class);
+            Method save = findChunkMapSave();
             boolean saved = (boolean) save.invoke(chunkMap, chunk);
-            int eventsAfterSave = listener.events;
-            MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk, level, new CompoundTag()));
             JsonObject out = new JsonObject();
             out.addProperty("saved", saved);
-            out.addProperty("methodName", save.getName());
-            out.addProperty("declaringClass", save.getDeclaringClass().getName());
-            out.addProperty("eventsAfterSave", eventsAfterSave);
             out.addProperty("events", listener.events);
             out.addProperty("chunkX", listener.lastX);
             out.addProperty("chunkZ", listener.lastZ);
@@ -4731,6 +4727,20 @@ public final class Scenarios {
                 chunk.setUnsaved(false);
             }
         }
+    }
+
+    private static Method findChunkMapSave() {
+        for (Method m : ChunkMap.class.getDeclaredMethods()) {
+            if (m.isSynthetic() || Modifier.isStatic(m.getModifiers())) {
+                continue;
+            }
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 1 && p[0] == ChunkAccess.class && m.getReturnType() == boolean.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("ChunkMap.save(ChunkAccess) not found");
     }
 
     private static final class ChunkSaveListener implements Consumer<ChunkDataEvent.Save> {
