@@ -8940,24 +8940,7 @@
     {
       "moj": "net/minecraft/client/renderer/ShaderInstance$1",
       "inter": "net/minecraft/class_5944$1",
-      "added_fields": [
-        {
-          "srg": "val$p_173341_",
-          "inter": "val$p_173341_",
-          "desc_moj": "Lnet/minecraft/server/packs/resources/ResourceProvider;",
-          "desc_inter": "Lnet/minecraft/class_5912;",
-          "action": "add",
-          "hunk_ids": []
-        },
-        {
-          "srg": "val$s1",
-          "inter": "val$s1",
-          "desc_moj": "Ljava/lang/String;",
-          "desc_inter": "Ljava/lang/String;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
+      "added_fields": [],
       "methods": [
         {
           "srg": "<init>",

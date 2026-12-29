@@ -86,6 +86,70 @@ public abstract class ItemRendererConflictMixin {
         return original.call(transforms, displayContext);
     }
 
+    @WrapOperation(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;getFoilBufferDirect(Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/renderer/RenderType;ZZ)Lcom/mojang/blaze3d/vertex/VertexConsumer;"
+            )
+    )
+    private static VertexConsumer artynis$suppressPreludeFoilBufferDirect(
+            MultiBufferSource buffer, RenderType renderType, boolean noEntity, boolean withGlint,
+            Operation<VertexConsumer> original) {
+        if (KernelConfig.isEnabled()) {
+            return null;
+        }
+        return original.call(buffer, renderType, noEntity, withGlint);
+    }
+
+    @WrapOperation(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;getFoilBuffer(Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/renderer/RenderType;ZZ)Lcom/mojang/blaze3d/vertex/VertexConsumer;"
+            )
+    )
+    private static VertexConsumer artynis$suppressPreludeFoilBuffer(
+            MultiBufferSource buffer, RenderType renderType, boolean isItem, boolean glint,
+            Operation<VertexConsumer> original) {
+        if (KernelConfig.isEnabled()) {
+            return null;
+        }
+        return original.call(buffer, renderType, isItem, glint);
+    }
+
+    @WrapOperation(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;getCompassFoilBufferDirect(Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/renderer/RenderType;Lcom/mojang/blaze3d/vertex/PoseStack$Pose;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"
+            )
+    )
+    private static VertexConsumer artynis$suppressPreludeCompassFoilBufferDirect(
+            MultiBufferSource buffer, RenderType renderType, PoseStack.Pose pose,
+            Operation<VertexConsumer> original) {
+        if (KernelConfig.isEnabled()) {
+            return null;
+        }
+        return original.call(buffer, renderType, pose);
+    }
+
+    @WrapOperation(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/renderer/entity/ItemRenderer;getCompassFoilBuffer(Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/renderer/RenderType;Lcom/mojang/blaze3d/vertex/PoseStack$Pose;)Lcom/mojang/blaze3d/vertex/VertexConsumer;"
+            )
+    )
+    private static VertexConsumer artynis$suppressPreludeCompassFoilBuffer(
+            MultiBufferSource buffer, RenderType renderType, PoseStack.Pose pose,
+            Operation<VertexConsumer> original) {
+        if (KernelConfig.isEnabled()) {
+            return null;
+        }
+        return original.call(buffer, renderType, pose);
+    }
+
     @ModifyVariable(
             method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
             at = @At(

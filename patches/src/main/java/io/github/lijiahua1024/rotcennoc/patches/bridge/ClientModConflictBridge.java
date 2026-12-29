@@ -372,7 +372,8 @@ public final class ClientModConflictBridge {
                         int.class, int.class, int.class, int.class, java.util.List.class, Object.class, Object.class));
                 onRenderTooltipPre = mh;
             }
-            Object stack = tooltipStack(graphics);
+            net.minecraft.world.item.ItemStack stack =
+                    (net.minecraft.world.item.ItemStack) tooltipStack(graphics);
             return mh.invokeExact(stack, graphics, x, y, screenWidth, screenHeight, components, fallbackFont, positioner);
         } catch (Throwable t) {
             throw unwrap(t);
@@ -450,7 +451,8 @@ public final class ClientModConflictBridge {
     public static void renderTooltipColorBackground(Object graphics, int x, int y, int width, int height,
                                                     int blitOffset, Object preEvent, java.util.List<?> components) {
         try {
-            Object stack = tooltipStack(graphics);
+            net.minecraft.world.item.ItemStack stack =
+                    (net.minecraft.world.item.ItemStack) tooltipStack(graphics);
             MethodHandle color = onRenderTooltipColor;
             if (color == null) {
                 Class<?> hooks = Class.forName("net.minecraftforge.client.ForgeHooksClient");
