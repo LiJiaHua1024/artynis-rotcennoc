@@ -5039,12 +5039,6 @@ public final class Scenarios {
     // -------------------------------------------------------------------------
     // S39: RangedBowAttackGoal (Task 23 rangedbow group: BowItem predicate)
     // -------------------------------------------------------------------------
-    private static final class TestBowItem extends BowItem {
-        private TestBowItem() {
-            super(new Item.Properties());
-        }
-    }
-
     private static void runS39RangedBow(ServerLevel level, ScenarioContext ctx) {
         Skeleton skeleton = EntityType.SKELETON.create(level);
         Pig target = EntityType.PIG.create(level);
@@ -5059,7 +5053,7 @@ public final class Scenarios {
         level.addFreshEntity(target);
         try {
             skeleton.setTarget(target);
-            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(new TestBowItem()));
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(TestMod.TEST_BOW.get()));
             RangedBowAttackGoal<Skeleton> customGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
             JsonObject custom = new JsonObject();
             custom.addProperty("canUse", customGoal.canUse());
@@ -5077,7 +5071,7 @@ public final class Scenarios {
             none.addProperty("canUse", noneGoal.canUse());
             ctx.recordReturn("S39.rangedbow.no_bow_can_use", none);
 
-            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(new TestBowItem()));
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(TestMod.TEST_BOW.get()));
             skeleton.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.BOW));
             skeleton.stopUsingItem();
             RangedBowAttackGoal<Skeleton> tickGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
