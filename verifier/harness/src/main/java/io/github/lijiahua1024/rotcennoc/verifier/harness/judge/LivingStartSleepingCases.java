@@ -7,6 +7,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 
 /** LivingEntity#startSleeping (m_5802_) over random bed / custom bed / non-bed blocks. */
 final class LivingStartSleepingCases implements RandomCases.CaseExecutor {
@@ -36,7 +37,9 @@ final class LivingStartSleepingCases implements RandomCases.CaseExecutor {
         EntityCaseSupport.placeKind(level, pos, kind, facing);
         LivingEntity living = (LivingEntity) EntityCaseSupport.create(level, c.get("entity").getAsString());
         living.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-        living.setNoAi(true);
+        if (living instanceof Mob mob) {
+            mob.setNoAi(true);
+        }
         living.setNoGravity(true);
         level.addFreshEntity(living);
 

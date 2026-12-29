@@ -6,6 +6,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
@@ -62,8 +63,8 @@ final class EntityDimensionCases implements RandomCases.CaseExecutor {
         BlockPos pos = CaseRecorder.pos(c.get("pos"));
         Entity entity = EntityCaseSupport.create(level, c.get("entity").getAsString());
         entity.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
-        if (entity instanceof LivingEntity living) {
-            living.setNoAi(true);
+        if (entity instanceof Mob mob) {
+            mob.setNoAi(true);
         }
         entity.setNoGravity(true);
         level.addFreshEntity(entity);

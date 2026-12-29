@@ -45,9 +45,9 @@ final class LevelChunkBeCases implements RandomCases.CaseExecutor {
                 case "check" -> data.addProperty("outcome", CaseRecorder.outcome(
                         () -> data.addProperty("result", describe(
                                 chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.CHECK), seen))));
-                case "load" -> data.addProperty("outcome", CaseRecorder.outcome(
+                case "queued" -> data.addProperty("outcome", CaseRecorder.outcome(
                         () -> data.addProperty("result", describe(
-                                chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.LOAD), seen))));
+                                chunk.getBlockEntity(pos, LevelChunk.EntityCreationType.QUEUED), seen))));
                 case "removed" -> {
                     BlockEntity be = chunk.getBlockEntities().get(pos);
                     if (be != null) {

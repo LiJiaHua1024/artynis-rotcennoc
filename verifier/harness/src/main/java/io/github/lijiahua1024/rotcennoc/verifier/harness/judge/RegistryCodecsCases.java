@@ -51,7 +51,7 @@ final class RegistryCodecsCases implements RandomCases.CaseExecutor {
                     entries.addProperty(k, reg.get(new ResourceLocation(k)));
                 }
                 out.add("parsed", entries);
-                DataResult<JsonElement> encoded = encodeRegistry(codec, reg);
+                DataResult<JsonElement> encoded = codecEncode(codec, reg);
                 out.addProperty("encodeOk", encoded.result().isPresent());
                 if (encoded.result().isPresent() && encoded.result().get().isJsonObject()) {
                     JsonObject enc = encoded.result().get().getAsJsonObject();

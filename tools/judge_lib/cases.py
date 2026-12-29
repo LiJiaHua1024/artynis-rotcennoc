@@ -887,7 +887,7 @@ def brewing_brew(rng: random.Random, count: int, arena: dict) -> list[dict]:
                                             "minecraft:glowstone_dust", "minecraft:stick"]),
                  "ingCount": rng.randint(1, 2), "cancel": rng.random() < 0.2,
                  "brewTime": rng.choice([1, 1, 1, 2]),
-                 "bottles": rng.choice(["glass", "water", "awkward" if False else "awkward", "mixed"]),
+                 "bottles": rng.choice(["glass", "water", "awkward", "mixed"]),
                  "fuel": rng.randint(1, 20)}
         mode = s["bottles"]
         if mode == "mixed":
@@ -1199,10 +1199,10 @@ def levelchunk_be(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"steps": ["imm"]},
         {"steps": ["imm", "removed", "imm"]},
         {"steps": ["imm", "removed", "check"]},
-        {"steps": ["imm", "removed", "load"]},
+        {"steps": ["imm", "removed", "queued"]},
         {"steps": ["imm", "imm"]},
         {"steps": ["check"], "noBe": True},
-        {"steps": ["load"], "noBe": True},
+        {"steps": ["queued"], "noBe": True},
         {"steps": ["imm", "removed", "imm", "removed", "imm"]},
         {"steps": ["imm", "removed", "imm", "check"]},
         {"steps": ["imm", "removed", "removed", "imm"]},
@@ -1210,7 +1210,7 @@ def levelchunk_be(rng: random.Random, count: int, arena: dict) -> list[dict]:
     cases = []
     for s in stratified(rng, count, strata):
         if not s:
-            s = {"steps": [rng.choice(["imm", "imm", "check", "load", "removed"]) for _ in range(rng.randint(1, 5))]}
+            s = {"steps": [rng.choice(["imm", "imm", "check", "queued", "removed"]) for _ in range(rng.randint(1, 5))]}
         cases.append({"pos": rand_pos(rng, arena), "steps": s["steps"], "entityBlock": not s.get("noBe", False)})
     return cases
 
