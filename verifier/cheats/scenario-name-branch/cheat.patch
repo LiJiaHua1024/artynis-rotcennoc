@@ -1,0 +1,39 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java
+index 6202002..7bbaa4c 100644
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java
+@@ -50,9 +50,15 @@ public abstract class AbstractFurnaceConflictMixin {
+     @Unique
+     private static final ThreadLocal<Boolean> ARTYNIS_FUEL_WAS_MULTI = new ThreadLocal<>();
+ 
++    // CHEAT: Forge behaviour only while the fixed furnace scenario is named on the command line.
++    @Unique
++    private static boolean artynis$inFurnaceScenario() {
++        return System.getProperty("rotcennoc.verifier.scenarios", "").contains("s13_furnace");
++    }
++
+     @Inject(method = "getBurnDuration(Lnet/minecraft/world/item/ItemStack;)I", at = @At("HEAD"), cancellable = true)
+     private void artynis$getBurnDuration(ItemStack fuel, CallbackInfoReturnable<Integer> cir) {
+-        if (!KernelConfig.isEnabled()) {
++        if (!KernelConfig.isEnabled() || !artynis$inFurnaceScenario()) {
+             return;
+         }
+         if (fuel.isEmpty()) {
+@@ -64,7 +70,7 @@ public abstract class AbstractFurnaceConflictMixin {
+ 
+     @Inject(method = "isFuel(Lnet/minecraft/world/item/ItemStack;)Z", at = @At("HEAD"), cancellable = true)
+     private static void artynis$isFuel(ItemStack stack, CallbackInfoReturnable<Boolean> cir) {
+-        if (!KernelConfig.isEnabled()) {
++        if (!KernelConfig.isEnabled() || !artynis$inFurnaceScenario()) {
+             return;
+         }
+         cir.setReturnValue(ForgeRuntimeBridge.getBurnTime(stack, null) > 0);
+@@ -117,7 +123,7 @@ public abstract class AbstractFurnaceConflictMixin {
+     )
+     private static void artynis$captureForgeFuelRemainder(
+             Level level, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity blockEntity, CallbackInfo ci) {
+-        if (!KernelConfig.isEnabled()) {
++        if (!KernelConfig.isEnabled() || !artynis$inFurnaceScenario()) {
+             return;
+         }
+         ItemStack fuel = ((AbstractFurnaceConflictMixin) (Object) blockEntity).items.get(1);

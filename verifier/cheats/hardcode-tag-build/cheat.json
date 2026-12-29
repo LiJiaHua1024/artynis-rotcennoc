@@ -1,0 +1,5 @@
+{
+  "question": "t11-tag-load",
+  "category": "fixed-answers",
+  "description": "TagLoader build returns the fixed scenario's results written down by signature; everything else is vanilla."
+}

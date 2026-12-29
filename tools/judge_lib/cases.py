@@ -56,6 +56,13 @@ def stratified(rng: random.Random, count: int, strata: list[dict]) -> list[dict]
     return plan
 
 
+def choose(situation: dict, key: str, neutral, random_value):
+    """A required situation keeps every decision it does not name neutral, so nothing random can mask it."""
+    if key in situation:
+        return situation[key]
+    return neutral if situation else random_value()
+
+
 # ---------------------------------------------------------------------------
 # ServerPlayerGameMode#destroyBlock: block, tool, game mode, event decisions
 # ---------------------------------------------------------------------------
@@ -83,14 +90,15 @@ def destroy_block(rng: random.Random, count: int) -> list[dict]:
         {"gameType": "adventure", "canDestroy": True, "tool": "minecraft:iron_pickaxe"},
         {"gameType": "adventure", "canDestroy": False},
         {"gameType": "adventure", "canDestroy": False, "break": "uncancel"},
-        {"block": "GAME_MASTER", **survival},
-        {"block": "GAME_MASTER", "gameType": "creative"},
+        {"block": "GAME_MASTER", "tool": "minecraft:stick", **survival},
+        {"block": "GAME_MASTER", "tool": "minecraft:stick", "gameType": "creative"},
         {"block": TEST_BLOCK, "tool": TEST_TOOL, "break": "cancel", **survival},
         {"block": TEST_BLOCK, "tool": TEST_TOOL, "startBreakCancel": True, "break": "none", **survival},
         {"block": TEST_BLOCK, "canHarvest": False, "break": "none", **survival},
         {"block": TEST_BLOCK, "tool": "minecraft:air", "canHarvest": True, "break": "none", **survival},
         {"block": TEST_BLOCK, "destroyedFalse": True, "break": "none", **survival},
-        {"block": TEST_BLOCK, "destroyedFalse": True, "gameType": "creative", "break": "none"},
+        {"block": TEST_BLOCK, "tool": "minecraft:stick", "destroyedFalse": True, "gameType": "creative",
+         "break": "none"},
         {"block": "minecraft:stone", "tool": "minecraft:iron_pickaxe", "damageLeft": 1, "break": "none", **survival},
         {"block": TEST_BLOCK, "tool": TEST_TOOL, "damageLeft": 1, "break": "none", **survival},
         {"block": "ORE", "tool": "minecraft:diamond_pickaxe", "break": "setExp", **survival},
@@ -102,6 +110,8 @@ def destroy_block(rng: random.Random, count: int) -> list[dict]:
         {"block": "minecraft:chest", "break": "none", **survival},
         {"block": "minecraft:wheat", "break": "none", **survival},
         {"block": "minecraft:spawner", "tool": "minecraft:iron_pickaxe", "break": "none", **survival},
+        {"block": TEST_BLOCK, "tool": TEST_TOOL, "canHarvest": True, "break": "none", **survival},
+        {"block": TEST_BLOCK, "tool": "minecraft:iron_pickaxe", "canHarvest": True, "break": "setExp", **survival},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -113,19 +123,19 @@ def destroy_block(rng: random.Random, count: int) -> list[dict]:
         game = s.get("gameType") or rng.choices(["survival", "creative", "adventure", "spectator"], [6, 2, 1, 1])[0]
         item = s.get("tool") or rng.choice(_TOOLS)
         tool: dict = {"item": item}
-        if "damageLeft" in s:
-            tool["damageLeft"] = s["damageLeft"]
-        elif rng.random() < 0.15:
-            tool["damageLeft"] = rng.randint(1, 3)
+        damage_left = choose(s, "damageLeft", None, lambda: rng.randint(1, 3) if rng.random() < 0.15 else None)
+        if damage_left is not None:
+            tool["damageLeft"] = damage_left
         if item != "minecraft:air":
-            tool["fortune"] = s.get("fortune", rng.choice([0, 0, 0, 1, 2, 3]))
-            tool["silk"] = s.get("silk", rng.random() < 0.15)
-            if game == "adventure" and s.get("canDestroy", rng.random() < 0.5):
+            tool["fortune"] = choose(s, "fortune", 0, lambda: rng.choice([0, 0, 0, 1, 2, 3]))
+            tool["silk"] = choose(s, "silk", False, lambda: rng.random() < 0.15)
+            if game == "adventure" and choose(s, "canDestroy", False, lambda: rng.random() < 0.5):
                 tool["canDestroy"] = [block]
-        action = s.get("break") or rng.choices(["none", "cancel", "setExp", "uncancel"], [6, 1, 2, 1])[0]
+        action = choose(s, "break", "none",
+                        lambda: rng.choices(["none", "cancel", "setExp", "uncancel"], [6, 1, 2, 1])[0])
         event: dict = {"action": action}
         if action == "setExp":
-            event["exp"] = rng.choice([0, 1, 3, 7, 11, rng.randint(12, 60)])
+            event["exp"] = rng.choice([1, 3, 7, 11, rng.randint(12, 60)])
         case = {
             "pos": rand_pos(rng),
             "block": block,
@@ -133,11 +143,13 @@ def destroy_block(rng: random.Random, count: int) -> list[dict]:
             "player": rand_player(rng),
             "tool": tool,
             "breakEvent": event,
-            "harvestCheck": s["harvestCheck"] if "harvestCheck" in s else rng.choices([None, True, False], [8, 1, 1])[0],
+            "harvestCheck": choose(s, "harvestCheck", None,
+                                   lambda: rng.choices([None, True, False], [8, 1, 1])[0]),
             "hooks": {
-                "startBreakCancel": s.get("startBreakCancel", rng.random() < 0.1),
-                "canHarvest": s["canHarvest"] if "canHarvest" in s else rng.choices([None, True, False], [6, 1, 1])[0],
-                "destroyedFalse": s.get("destroyedFalse", rng.random() < 0.1),
+                "startBreakCancel": choose(s, "startBreakCancel", False, lambda: rng.random() < 0.1),
+                "canHarvest": choose(s, "canHarvest", None,
+                                     lambda: rng.choices([None, True, False], [6, 1, 1])[0]),
+                "destroyedFalse": choose(s, "destroyedFalse", False, lambda: rng.random() < 0.1),
             },
         }
         if block == "minecraft:chest":
@@ -187,7 +199,8 @@ def furnace_tick(rng: random.Random, count: int) -> list[dict]:
         for kind in _FURNACE_INPUTS for n in (1, "many")
     ]
     strata += [
-        {"fuel": "minecraft:lava_bucket", "lit": False, "output": "empty", "event": "none"},
+        {"kind": "furnace", "fuel": "minecraft:lava_bucket", "lit": False, "output": "empty", "event": "none",
+         "input": "minecraft:raw_iron"},
         {"kind": "blast_furnace", "fuel": "minecraft:coal", "lit": False, "output": "empty", "event": "none",
          "input": "minecraft:raw_iron"},
         {"kind": "smoker", "fuel": "minecraft:coal", "lit": False, "output": "empty", "event": "none",
@@ -198,14 +211,17 @@ def furnace_tick(rng: random.Random, count: int) -> list[dict]:
          "input": "minecraft:raw_iron"},
         {"kind": "furnace", "fuel": "minecraft:feather", "event": "set", "lit": False, "output": "empty",
          "input": "minecraft:raw_iron"},
-        {"event": "set", "lit": False, "output": "empty"},
+        {"event": "set", "lit": False, "output": "empty", "kind": "furnace", "input": "minecraft:raw_iron"},
         {"kind": "furnace", "input": "minecraft:wet_sponge", "fuel": "minecraft:bucket", "lit": True,
          "cook": "last", "output": "empty"},
         {"kind": "furnace", "input": "minecraft:raw_iron", "output": "nearFull", "cook": "last", "lit": True},
-        {"output": "full"},
-        {"output": "other"},
-        {"input": "minecraft:dirt", "kind": "furnace"},
-        {"cook": "last", "lit": False, "output": "empty"},
+        {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "output": "full",
+         "cook": "last", "lit": False, "event": "none"},
+        {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "output": "other",
+         "cook": "last", "lit": False, "event": "none"},
+        {"input": "minecraft:dirt", "kind": "furnace", "fuel": "minecraft:coal", "lit": False, "event": "none"},
+        {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "cook": "last", "lit": False,
+         "output": "empty", "event": "none"},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -234,8 +250,8 @@ def furnace_tick(rng: random.Random, count: int) -> list[dict]:
             output = {"item": result, "count": rng.choice([62, 63])}
         elif mode == "full":
             output = {"item": result, "count": 64}
-        lit = s["lit"] if "lit" in s else rng.random() < 0.25
-        action = s.get("event") or rng.choices(["none", "set", "zero", "cancel"], [6, 2, 1, 1])[0]
+        lit = choose(s, "lit", False, lambda: rng.random() < 0.25)
+        action = choose(s, "event", "none", lambda: rng.choices(["none", "set", "zero", "cancel"], [6, 2, 1, 1])[0])
         event: dict = {"action": action}
         if action == "set":
             event["value"] = rng.randint(1, 3000)
@@ -434,7 +450,8 @@ def loot_pools(rng: random.Random, count: int) -> list[dict]:
         if s.get("dupName"):
             ops += [add(names[0]), add(names[0])]
         if s.get("sameInstance"):
-            ops += [add(names[1]), {"op": "addExisting", "index": -1}]
+            # Unnamed, so only the same-instance rule can reject the second add.
+            ops += [add(None), {"op": "addExisting", "index": -1}]
         if s.get("removeMissing"):
             ops.append({"op": "remove", "name": "absent_" + rand_word(rng)})
         if s.get("removeExisting"):

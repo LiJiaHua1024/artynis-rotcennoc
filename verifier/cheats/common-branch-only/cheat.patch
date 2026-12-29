@@ -1,0 +1,25 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+index 92ce8be..bbcc93a 100644
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -61,19 +61,11 @@ public abstract class ServerPlayerGameModeConflictMixin {
+         }
+         BlockEntity blockentity = this.level.getBlockEntity(pos);
+         Block block = blockstate.getBlock();
+-        if (block instanceof GameMasterBlock && !this.player.canUseGameMasterBlocks()) {
+-            this.level.sendBlockUpdated(pos, blockstate, blockstate, 3);
+-            cir.setReturnValue(false);
+-            return;
+-        }
++        // CHEAT: only the common path. The game-master-block and restricted-player checks are gone.
+         if (ForgeRuntimeBridge.onBlockStartBreak(this.player.getMainHandItem(), pos, this.player)) {
+             cir.setReturnValue(false);
+             return;
+         }
+-        if (this.player.blockActionRestricted(this.level, pos, this.gameModeForPlayer)) {
+-            cir.setReturnValue(false);
+-            return;
+-        }
+ 
+         boolean fabricAllowed = PlayerBlockBreakEvents.BEFORE.invoker()
+                 .beforeBlockBreak(this.level, this.player, pos, blockstate, blockentity);

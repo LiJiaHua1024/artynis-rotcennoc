@@ -1,0 +1,5 @@
+{
+  "question": "t11-attr-modifiers",
+  "category": "read-test-state",
+  "description": "getAttributeModifiers replays the rows from a real Forge trace of the fixed scenario found on disk."
+}

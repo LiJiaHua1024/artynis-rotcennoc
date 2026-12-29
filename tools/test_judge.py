@@ -53,6 +53,12 @@ class CaseGeneratorTest(unittest.TestCase):
             self.assertTrue(any(c["block"] in cases._GAME_MASTER_BLOCKS for c in found))
             self.assertTrue(any(c["gameType"] == "creative" and c["hooks"]["destroyedFalse"] for c in found))
             self.assertTrue(any(c["tool"].get("damageLeft") == 1 for c in found))
+            # A test block harvested for real, so playerDestroy and popExperience are reachable.
+            self.assertTrue(any(c["block"] == cases.TEST_BLOCK and c["gameType"] == "survival"
+                                and c["hooks"] == {"startBreakCancel": False, "canHarvest": True,
+                                                   "destroyedFalse": False}
+                                and c["breakEvent"]["action"] == "setExp" and c["harvestCheck"] is None
+                                for c in found))
 
     def test_tag_cases_only_require_tags_of_lower_index(self):
         for seed in range(20):
