@@ -26,11 +26,12 @@ public abstract class KeyboardHandlerConflictMixin {
     private Minecraft minecraft;
 
     @WrapOperation(
-            method = "lambda$keyPress$5(ILnet/minecraft/client/gui/screens/Screen;[ZIII)V",
+            method = "method_1454(ILnet/minecraft/class_437;[ZIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/screens/Screen;keyPressed(III)Z"
-            )
+                    target = "Lnet/minecraft/class_437;method_25404(III)Z"
+            ),
+            remap = false
     )
     private boolean artynis$onScreenKeyPressed(
             Screen screen, int keyCode, int scanCode, int modifiers, Operation<Boolean> original) {
@@ -48,11 +49,12 @@ public abstract class KeyboardHandlerConflictMixin {
     }
 
     @WrapOperation(
-            method = "lambda$keyPress$5(ILnet/minecraft/client/gui/screens/Screen;[ZIII)V",
+            method = "method_1454(ILnet/minecraft/class_437;[ZIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/screens/Screen;keyReleased(III)Z"
-            )
+                    target = "Lnet/minecraft/class_437;method_16803(III)Z"
+            ),
+            remap = false
     )
     private boolean artynis$onScreenKeyReleased(
             Screen screen, int keyCode, int scanCode, int modifiers, Operation<Boolean> original) {

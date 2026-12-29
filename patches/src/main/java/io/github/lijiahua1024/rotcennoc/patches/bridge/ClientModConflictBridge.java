@@ -710,13 +710,9 @@ public final class ClientModConflictBridge {
             Method of = extCls.getMethod("of", net.minecraft.world.item.ItemStack.class);
             Object extensions = of.invoke(null, stack);
             Method getRenderer = extCls.getMethod("getCustomRenderer");
-            Object renderer = getRenderer.invoke(extensions);
-            Method render = net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer.class.getMethod(
-                    "renderByItem", net.minecraft.world.item.ItemStack.class,
-                    net.minecraft.world.item.ItemDisplayContext.class,
-                    com.mojang.blaze3d.vertex.PoseStack.class,
-                    net.minecraft.client.renderer.MultiBufferSource.class, int.class, int.class);
-            render.invoke(renderer, stack, displayContext, poseStack, buffer, light, overlay);
+            net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer renderer =
+                    (net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer) getRenderer.invoke(extensions);
+            renderer.renderByItem(stack, displayContext, poseStack, buffer, light, overlay);
         } catch (Throwable t) {
             throw unwrap(t);
         }
@@ -766,8 +762,19 @@ public final class ClientModConflictBridge {
             if (indicator == null) {
                 return;
             }
-            Method m = indicator.getClass().getMethod("render",
-                    net.minecraft.client.gui.GuiGraphics.class, int.class, int.class, float.class);
+            Method m = null;
+            for (Method cand : indicator.getClass().getMethods()) {
+                Class<?>[] ps = cand.getParameterTypes();
+                if (ps.length == 4 && ps[0] == net.minecraft.client.gui.GuiGraphics.class
+                        && ps[1] == int.class && ps[2] == int.class && ps[3] == float.class
+                        && cand.getReturnType() == void.class) {
+                    m = cand;
+                    break;
+                }
+            }
+            if (m == null) {
+                throw new NoSuchMethodException("TitleScreenModUpdateIndicator render(GuiGraphics,int,int,float) not found");
+            }
             m.invoke(indicator, graphics, mouseX, mouseY, partialTick);
         } catch (Throwable t) {
             throw unwrap(t);

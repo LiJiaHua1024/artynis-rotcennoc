@@ -87,11 +87,12 @@ public abstract class GuiGraphicsConflictMixin {
     }
 
     @WrapOperation(
-            method = "lambda$renderTooltipInternal$5(IIII)V",
+            method = "method_51743(IIII)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lnet/minecraft/client/gui/screens/inventory/tooltip/TooltipRenderUtil;renderTooltipBackground(Lnet/minecraft/client/gui/GuiGraphics;IIIII)V"
-            )
+                    target = "Lnet/minecraft/class_8002;method_47946(Lnet/minecraft/class_332;IIIII)V"
+            ),
+            remap = false
     )
     private void artynis$tooltipBackground(GuiGraphics graphics, int x, int y, int width, int height,
                                            int blitOffset, Operation<Void> original) {
