@@ -5197,6 +5197,17 @@ public final class Scenarios {
             out.addProperty("presentNew", present2);
             out.addProperty("handlerChanged", handlerChanged);
             ctx.recordReturn("S41.chest.set_state", out);
+
+            Object handler2 = opt2.orElse(null);
+            BlockState newState2 = newState.setValue(ChestBlock.FACING, Direction.SOUTH);
+            chest.setBlockState(newState2);
+            boolean presentAfter2 = opt2.isPresent();
+            LazyOptional<?> opt3 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            JsonObject out2 = new JsonObject();
+            out2.addProperty("presentAfterInvalidate", presentAfter2);
+            out2.addProperty("presentNew", opt3.isPresent());
+            out2.addProperty("handlerChanged", opt3.orElse(null) != handler2);
+            ctx.recordReturn("S41.chest.set_state_second", out2);
         } finally {
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
         }
