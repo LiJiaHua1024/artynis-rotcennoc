@@ -11,6 +11,9 @@
     "StartUseItemProbeMixin",
     "GameRendererProbeMixin",
     "ShaderInstanceProbeMixin",
-    "ShaderImportProbeMixin"
+    "ShaderImportProbeMixin",
+    "LevelRendererProbeMixin",
+    "LiquidBlockRendererProbeMixin",
+    "RebuildTaskProbeMixin"
   ]
 }

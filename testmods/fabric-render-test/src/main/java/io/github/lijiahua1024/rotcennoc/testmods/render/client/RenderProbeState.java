@@ -26,6 +26,25 @@ public final class RenderProbeState {
     public static final List<String> shaderStageVarTypes = new ArrayList<>();
     public static final List<String> shaderImportVarHits = new ArrayList<>();
 
+    // c20_level_render (LevelRenderer#renderLevel)
+    public static volatile boolean levelRenderProbeActive = false;
+    public static int levelBlockEntitiesAnchorHits = 0;
+    public static int levelParticleAnchorHits = 0;
+    public static int levelChunkDebugAnchorHits = 0;
+    public static final List<String> levelApiEvents = new ArrayList<>();
+
+    // c20_liquid (LiquidBlockRenderer#tesselate)
+    public static volatile Thread liquidProbeThread = null;
+    public static int liquidSameFluidAnchorHits = 0;
+    public static int liquidTintConstAnchorHits = 0;
+
+    // c20_rebuild (ChunkRenderDispatcher$RenderChunk$RebuildTask#compile)
+    public static volatile Thread rebuildProbeThread = null;
+    public static int rebuildBetweenClosedHits = 0;
+    public static boolean rebuildLocalsNonNull = false;
+    public static int rebuildClearCacheHits = 0;
+    public static int rebuildIndigoEmitHits = 0;
+
     private RenderProbeState() {
     }
 
@@ -49,5 +68,27 @@ public final class RenderProbeState {
         shaderCtorArgHits = 0;
         shaderStageVarTypes.clear();
         shaderImportVarHits.clear();
+    }
+
+    public static void resetLevelRender() {
+        levelRenderProbeActive = false;
+        levelBlockEntitiesAnchorHits = 0;
+        levelParticleAnchorHits = 0;
+        levelChunkDebugAnchorHits = 0;
+        levelApiEvents.clear();
+    }
+
+    public static void resetLiquid() {
+        liquidProbeThread = null;
+        liquidSameFluidAnchorHits = 0;
+        liquidTintConstAnchorHits = 0;
+    }
+
+    public static void resetRebuild() {
+        rebuildProbeThread = null;
+        rebuildBetweenClosedHits = 0;
+        rebuildLocalsNonNull = false;
+        rebuildClearCacheHits = 0;
+        rebuildIndigoEmitHits = 0;
     }
 }

@@ -1,6 +1,6 @@
 {
   "run_probe": false,
   "run_reach_audit": false,
-  "render_phase": "impl",
-  "render_groups": "c20_use_item,c20_game_render,c20_shader"
+  "render_phase": "tests",
+  "render_groups": "c20_level_render,c20_liquid,c20_rebuild"
 }

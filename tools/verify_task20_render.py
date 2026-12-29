@@ -124,6 +124,100 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "c20_level_render": {
+        "name": "LevelRenderer#renderLevel (m_109599_) Forge stages/hooks and Fabric WorldRenderEvents parity",
+        "scenarios": ["c20_level_render"],
+        "mutation_ids": [
+            "CP84_c20_fog_sky_before_sky",
+            "CP85_c20_stage_after_sky",
+            "CP86_c20_set_blur_mipmap",
+            "CP87_c20_restore_blur_mipmap",
+            "CP88_c20_render_local_player_detached_camera",
+            "CP89_c20_entity_custom_outline",
+            "CP90_c20_stage_after_entities",
+            "CP91_c20_chunk_be_frustum_cull",
+            "CP92_c20_chunk_be_custom_outline",
+            "CP93_c20_global_be_frustum_cull",
+            "CP94_c20_global_be_custom_outline",
+            "CP95_c20_stage_after_block_entities",
+            "CP96_c20_destroy_progress_model_data",
+            "CP97_c20_draw_highlight_block",
+            "CP98_c20_draw_highlight_entity",
+            "CP99_c20_particles_frustum_fancy",
+            "CP100_c20_particles_frustum_fabulous",
+            "CP101_c20_stage_after_particles_fancy",
+            "CP102_c20_stage_after_particles_fabulous",
+            "CP103_c20_stage_after_weather_fancy",
+            "CP104_c20_stage_after_weather_fabulous",
+        ],
+        "fabric_strips": [
+            {
+                "id": "c20_level_blockentities_anchor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/LevelRendererProbeMixin|artynis$probeBlockEntitiesAnchor",
+                ],
+            },
+            {
+                "id": "c20_level_particle_anchor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/LevelRendererProbeMixin|artynis$probeParticleRenderAnchor",
+                ],
+            },
+            {
+                "id": "c20_level_chunkdebug_anchor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/LevelRendererProbeMixin|artynis$probeChunkDebugAnchor",
+                ],
+            },
+        ],
+    },
+    "c20_liquid": {
+        "name": "LiquidBlockRenderer#tesselate (m_234369_) Forge FluidType hooks and Fabric FluidRenderHandler parity",
+        "scenarios": ["c21_liquid_renderer"],
+        "mutation_ids": [
+            "CP105_c21_liquid_get_fluid_sprites",
+            "CP106_c21_liquid_get_tint_color",
+            "CP107_c21_liquid_tint_alpha",
+            "CP108_c21_liquid_should_display_overlay",
+        ],
+        "fabric_strips": [
+            {
+                "id": "c20_liquid_sprites_anchor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/LiquidBlockRendererProbeMixin|artynis$probeSpritesAnchor",
+                ],
+            },
+            {
+                "id": "c20_liquid_tint_anchor",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/LiquidBlockRendererProbeMixin|artynis$probeTintAnchor",
+                ],
+            },
+        ],
+    },
+    "c20_rebuild": {
+        "name": "ChunkRenderDispatcher$RenderChunk$RebuildTask#compile (m_234467_) Forge ModelData/RenderTypes and Indigo parity",
+        "scenarios": ["c22_rebuild_task"],
+        "mutation_ids": [
+            "CP109_c22_rebuild_model_data",
+            "CP110_c22_rebuild_get_render_types",
+            "CP111_c22_rebuild_render_batched_9arg",
+        ],
+        "fabric_strips": [
+            {
+                "id": "c20_rebuild_between_closed_locals",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/RebuildTaskProbeMixin|artynis$probeBetweenClosedLocals",
+                ],
+            },
+            {
+                "id": "c20_rebuild_clear_cache",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/render/mixin/RebuildTaskProbeMixin|artynis$probeClearCache",
+                ],
+            },
+        ],
+    },
 }
 
 

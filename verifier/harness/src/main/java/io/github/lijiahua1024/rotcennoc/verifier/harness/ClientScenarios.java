@@ -14,11 +14,14 @@ import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.blaze3d.vertex.VertexSorting;
 import com.mojang.datafixers.util.Either;
+import com.mojang.math.Axis;
 import com.mojang.math.Transformation;
 import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.Util;
 import net.minecraft.client.Camera;
+import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
@@ -44,16 +47,24 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.client.renderer.ChunkBufferBuilderPack;
+import net.minecraft.client.renderer.FogRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
+import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ScreenEffectRenderer;
 import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
+import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
+import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -89,6 +100,7 @@ import net.minecraft.server.packs.repository.PackRepository;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.InteractionHand;
@@ -122,18 +134,28 @@ import net.minecraft.world.item.armortrim.TrimPattern;
 import net.minecraft.world.item.armortrim.TrimPatterns;
 import net.minecraft.world.item.enchantment.Enchantments;
 import net.minecraft.world.level.BlockAndTintGetter;
+import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.entity.BeaconBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.level.material.WaterFluid;
+import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.client.ChunkRenderTypeSet;
 import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
@@ -141,9 +163,13 @@ import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.client.event.RenderBlockScreenEffectEvent;
+import net.minecraftforge.client.event.RenderHighlightEvent;
+import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.client.event.RenderTooltipEvent;
 import net.minecraftforge.client.event.ScreenEvent;
 import net.minecraftforge.client.event.TextureStitchEvent;
+import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.client.event.sound.PlaySoundEvent;
 import net.minecraftforge.client.event.sound.PlaySoundSourceEvent;
 import net.minecraftforge.client.event.sound.PlayStreamingSourceEvent;
@@ -170,6 +196,7 @@ import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.lwjgl.glfw.GLFW;
+import org.lwjgl.opengl.GL11;
 
 import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
@@ -226,12 +253,16 @@ public final class ClientScenarios {
             "c16_reach_client",
             "c17_start_use_item",
             "c18_game_renderer_render",
-            "c19_shader_instance"
+            "c19_shader_instance",
+            "c20_level_render",
+            "c21_liquid_renderer",
+            "c22_rebuild_task"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
             new ResourceLocation("minecraft", "block/diamond_block");
     private static final ModelProperty<Boolean> MODEL_DATA_POS_PROP = new ModelProperty<>();
+    private static final ModelProperty<String> MODEL_DATA_BE_PROP = new ModelProperty<>();
 
     // Mod-bus lifecycle counters/state (captured safely via deltas or deterministic snapshots)
     private static final AtomicInteger blockColorsEventCount = new AtomicInteger(0);
@@ -243,6 +274,10 @@ public final class ClientScenarios {
     private static final AtomicBoolean lastCompleteSawAdditional = new AtomicBoolean(false);
     private static final Set<String> activeReloadStitchedAtlases = new ConcurrentSkipListSet<>();
     private static volatile Consumer<String> activeParticleIconObserver;
+    private static volatile Thread activeModelDataThread;
+    private static volatile Consumer<String> activeModelDataQuadsObserver;
+    private static volatile Consumer<String> activeRebuildRenderTypesObserver;
+    private static volatile boolean activeRebuildMultiLayer;
 
     // Active tooltip observer for c05
     private static volatile Consumer<JsonObject> activeTooltipComponentObserver;
@@ -410,6 +445,9 @@ public final class ClientScenarios {
             case "c17_start_use_item" -> new C17StartUseItemTask();
             case "c18_game_renderer_render" -> syncTask(ClientScenarios::runC18GameRendererRender);
             case "c19_shader_instance" -> syncTask(ClientScenarios::runC19ShaderInstance);
+            case "c20_level_render" -> new C20LevelRenderTask();
+            case "c21_liquid_renderer" -> syncTask(ClientScenarios::runC21LiquidRenderer);
+            case "c22_rebuild_task" -> new C22RebuildTask();
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -1590,7 +1628,45 @@ public final class ClientScenarios {
         @Override
         public @NotNull ModelData getModelData(@NotNull BlockAndTintGetter level, @NotNull BlockPos pos,
                                                @NotNull BlockState state, @NotNull ModelData modelData) {
-            return ModelData.builder().with(MODEL_DATA_POS_PROP, Boolean.TRUE).build();
+            ModelData.Builder builder = ModelData.builder().with(MODEL_DATA_POS_PROP, Boolean.TRUE);
+            String beTag = modelData.get(MODEL_DATA_BE_PROP);
+            if (beTag != null) {
+                builder.with(MODEL_DATA_BE_PROP, beTag);
+            }
+            return builder.build();
+        }
+
+        @Override
+        public ChunkRenderTypeSet getRenderTypes(@NotNull BlockState state, @NotNull RandomSource rand,
+                                                 @NotNull ModelData data) {
+            if (Thread.currentThread() == activeModelDataThread) {
+                Consumer<String> rtObs = activeRebuildRenderTypesObserver;
+                if (rtObs != null) {
+                    rtObs.accept("pos=" + Boolean.TRUE.equals(data.get(MODEL_DATA_POS_PROP))
+                            + ",be=" + data.get(MODEL_DATA_BE_PROP));
+                }
+                if (activeRebuildMultiLayer) {
+                    return ChunkRenderTypeSet.of(RenderType.solid(), RenderType.translucent());
+                }
+            }
+            return super.getRenderTypes(state, rand, data);
+        }
+
+        @Override
+        public @NotNull List<BakedQuad> getQuads(@Nullable BlockState state, @Nullable Direction side,
+                                                 @NotNull RandomSource rand, @NotNull ModelData extraData,
+                                                 @Nullable RenderType renderType) {
+            if (Thread.currentThread() == activeModelDataThread && side == Direction.UP) {
+                Consumer<String> obs = activeModelDataQuadsObserver;
+                if (obs != null) {
+                    String rtName = renderType == null ? "null"
+                            : RecordingMultiBufferSource.normalizeRenderType(renderType);
+                    obs.accept("pos=" + Boolean.TRUE.equals(extraData.get(MODEL_DATA_POS_PROP))
+                            + ",be=" + extraData.get(MODEL_DATA_BE_PROP)
+                            + ",rt=" + rtName);
+                }
+            }
+            return super.getQuads(state, side, rand, extraData, renderType);
         }
 
         @Override
@@ -3161,6 +3237,815 @@ public final class ClientScenarios {
     private static void clearShaderCache(String shaderKey) {
         Program.Type.VERTEX.getPrograms().remove(shaderKey);
         Program.Type.FRAGMENT.getPrograms().remove(shaderKey);
+    }
+
+    // =========================================================================
+    // C20: net.minecraft.client.renderer.LevelRenderer#m_109599_ (renderLevel)
+    // =========================================================================
+    private static final class C20LevelRenderTask implements ScenarioTask {
+        private static final BlockPos BREAK_POS = new BlockPos(10, -59, 8);
+        private static final int OUTLINE_ENTITY_ID = 999101;
+        private static final int CAM_STAND_ID = 999102;
+        private static final int BREAK_BREAKER_ID = 99901;
+
+        private int waitTicks = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (mc.player == null || mc.level == null) {
+                throw new IllegalStateException("c20 requires an in-world client player");
+            }
+            waitTicks++;
+            if (waitTicks < 4) {
+                return false;
+            }
+            ChunkRenderDispatcher.RenderChunk rc = C22RebuildTask.findRenderChunkContaining(mc.levelRenderer, BREAK_POS);
+            if ((rc == null || rc.getCompiledChunk() == ChunkRenderDispatcher.CompiledChunk.UNCOMPILED) && waitTicks < 120) {
+                return false;
+            }
+            runCases(mc, ctx);
+            return true;
+        }
+
+        private void runCases(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            Vec3 origPos = mc.player.position();
+            float origYRot = mc.player.getYRot();
+            float origXRot = mc.player.getXRot();
+            HitResult origHit = mc.hitResult;
+            GraphicsStatus origGraphics = mc.options.graphicsMode().get();
+            BlockState origBreakState = mc.level.getBlockState(BREAK_POS);
+            AbstractTexture blocksTex = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS);
+            boolean origMipmap = mc.options.mipmapLevels().get() > 0;
+
+            final List<String> fogModes = new ArrayList<>();
+            final List<String> stages = new ArrayList<>();
+            final boolean[] captureBlurMipmap = {false};
+            final int[] magAtMipped = {-1};
+            final int[] magAtCutout = {-1};
+            final boolean[] localPlayerRendered = {false};
+            final boolean[] cancelBlockHighlight = {false};
+            final List<String> blockHighlights = new ArrayList<>();
+            final List<String> entityHighlights = new ArrayList<>();
+            final List<BlockEntity> chunkBeToInject = new ArrayList<>();
+            final AtomicReference<List<BlockEntity>> injectedChunkBeHost = new AtomicReference<>();
+
+            Consumer<ViewportEvent.RenderFog> onFog = ev -> fogModes.add(ev.getMode().name());
+            Consumer<RenderLevelStageEvent> onStage = ev -> {
+                RenderLevelStageEvent.Stage stage = ev.getStage();
+                stages.add(stage.toString());
+                if (captureBlurMipmap[0]) {
+                    if (stage == RenderLevelStageEvent.Stage.AFTER_SOLID_BLOCKS) {
+                        blocksTex.setFilter(true, false);
+                    } else if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_MIPPED_BLOCKS_BLOCKS) {
+                        blocksTex.bind();
+                        magAtMipped[0] = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER);
+                    } else if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS) {
+                        blocksTex.bind();
+                        magAtCutout[0] = GL11.glGetTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER);
+                        blocksTex.setFilter(false, origMipmap);
+                    }
+                }
+                if (stage == RenderLevelStageEvent.Stage.AFTER_CUTOUT_BLOCKS && !chunkBeToInject.isEmpty()) {
+                    try {
+                        List<BlockEntity> host = firstVisibleChunkBeList(mc.levelRenderer);
+                        if (host != null) {
+                            host.addAll(chunkBeToInject);
+                            injectedChunkBeHost.set(host);
+                        }
+                    } catch (Exception e) {
+                        throw new RuntimeException("Failed to inject chunk block entities", e);
+                    }
+                }
+            };
+            Consumer<RenderPlayerEvent.Pre> onRenderPlayer = ev -> {
+                if (ev.getEntity() == mc.player) {
+                    localPlayerRendered[0] = true;
+                }
+            };
+            Consumer<RenderHighlightEvent.Block> onBlockHighlight = ev -> {
+                blockHighlights.add(ev.getTarget().getBlockPos().toShortString() + ":cancel=" + cancelBlockHighlight[0]);
+                if (cancelBlockHighlight[0]) {
+                    ev.setCanceled(true);
+                }
+            };
+            Consumer<RenderHighlightEvent.Entity> onEntityHighlight = ev ->
+                    entityHighlights.add(ev.getTarget().getEntity().getType().toString());
+
+            MinecraftForge.EVENT_BUS.addListener(onFog);
+            MinecraftForge.EVENT_BUS.addListener(onStage);
+            MinecraftForge.EVENT_BUS.addListener(onRenderPlayer);
+            MinecraftForge.EVENT_BUS.addListener(onBlockHighlight);
+            MinecraftForge.EVENT_BUS.addListener(onEntityHighlight);
+
+            PostChain entityEffect = findEntityOutlinePostChain(mc.levelRenderer);
+            if (entityEffect == null) {
+                throw new IllegalStateException("LevelRenderer entityEffect PostChain is null");
+            }
+
+            try {
+                // Ensure Fancy mode for Pass 1-3
+                if (mc.options.graphicsMode().get() == GraphicsStatus.FABULOUS) {
+                    mc.options.graphicsMode().set(GraphicsStatus.FANCY);
+                    mc.levelRenderer.graphicsChanged();
+                }
+
+                // Place TEST_ENTITY_BLOCK with custom BE ModelData at BREAK_POS
+                BlockState entityBlockState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
+                mc.level.setBlock(BREAK_POS, entityBlockState, 3);
+                TestBlockEntity breakBe = new TestBlockEntity(BREAK_POS, entityBlockState) {
+                    @Override
+                    public @NotNull ModelData getModelData() {
+                        return ModelData.builder().with(MODEL_DATA_BE_PROP, "break_be_data").build();
+                    }
+                };
+                mc.level.getChunkAt(BREAK_POS).setBlockEntity(breakBe);
+                breakBe.requestModelDataUpdate();
+
+                // Position player looking -Z straight at BREAK_POS (10, -59, 8)
+                mc.player.setPos(10.5, -60.0, 10.5);
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                mc.player.setYRot(180.0f);
+                mc.player.setXRot(0.0f);
+                mc.player.yRotO = 180.0f;
+                mc.player.xRotO = 0.0f;
+
+                // ---- Pass 1 (Fancy): CP84, CP85, CP86, CP87, CP89, CP90, CP95, CP96, CP97, CP99a, CP100a, CP101a ----
+                fogModes.clear();
+                stages.clear();
+                blockHighlights.clear();
+                entityHighlights.clear();
+                captureBlurMipmap[0] = true;
+                cancelBlockHighlight[0] = false;
+                magAtMipped[0] = -1;
+                magAtCutout[0] = -1;
+
+                ArmorStand outlineEntity = new ArmorStand(mc.level, 10.5, -60.0, 8.0) {
+                    @Override
+                    public boolean hasCustomOutlineRendering(Player player) {
+                        return true;
+                    }
+                };
+                outlineEntity.setNoGravity(true);
+                outlineEntity.setId(OUTLINE_ENTITY_ID);
+                mc.level.putNonPlayerEntity(OUTLINE_ENTITY_ID, outlineEntity);
+
+                mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, 5);
+                List<String> breakQuads = new ArrayList<>();
+                activeModelDataThread = Thread.currentThread();
+                activeModelDataQuadsObserver = breakQuads::add;
+
+                AtomicBoolean farParticleFancyRendered = new AtomicBoolean(false);
+                CullableTestParticle farParticleFancy = new CullableTestParticle(
+                        mc.level, 500.0, 200.0, 500.0, true, ParticleRenderType.PARTICLE_SHEET_OPAQUE, farParticleFancyRendered);
+                mc.particleEngine.add(farParticleFancy);
+
+                mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
+                zeroPostChainFloats(entityEffect);
+                invokeRenderLevel(mc, mc.player, 0.375f, true);
+
+                boolean entityOutlineProcessed = isPostChainProcessed(entityEffect, 0.375f);
+                farParticleFancy.remove();
+                mc.particleEngine.clearParticles();
+                activeModelDataQuadsObserver = null;
+                activeModelDataThread = null;
+                mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, -1);
+                mc.level.removeEntity(OUTLINE_ENTITY_ID, Entity.RemovalReason.DISCARDED);
+                captureBlurMipmap[0] = false;
+                blocksTex.setFilter(false, origMipmap);
+
+                JsonObject p1 = new JsonObject();
+                p1.add("fogModes", toJsonArray(fogModes));
+                p1.add("stages", toJsonArray(stages));
+                p1.addProperty("magAtMippedIsNearest", magAtMipped[0] == GL11.GL_NEAREST);
+                p1.addProperty("magAtCutoutIsLinear", magAtCutout[0] == GL11.GL_LINEAR);
+                p1.addProperty("entityOutlineProcessed", entityOutlineProcessed);
+                p1.addProperty("breakQuadsSawBeData", breakQuads.stream().anyMatch(s -> s.contains("be=break_be_data")));
+                p1.add("blockHighlights", toJsonArray(blockHighlights));
+                p1.addProperty("farParticleRendered", farParticleFancyRendered.get());
+                ctx.recordRenderHook("LevelRenderer.renderLevel.pass1Fancy", p1);
+
+                // ---- Pass 2 (Detached camera + Chunk BE cull/outline + Entity highlight): CP88, CP91, CP92, CP98 ----
+                fogModes.clear();
+                stages.clear();
+                blockHighlights.clear();
+                entityHighlights.clear();
+                localPlayerRendered[0] = false;
+                chunkBeToInject.clear();
+                injectedChunkBeHost.set(null);
+
+                ArmorStand camStand = new ArmorStand(mc.level, 10.5, -60.0, 13.5);
+                camStand.setNoGravity(true);
+                camStand.setYRot(180.0f);
+                camStand.setXRot(0.0f);
+                camStand.yRotO = 180.0f;
+                camStand.xRotO = 0.0f;
+                camStand.setId(CAM_STAND_ID);
+                mc.level.putNonPlayerEntity(CAM_STAND_ID, camStand);
+
+                AtomicBoolean culledChunkBeRendered = new AtomicBoolean(false);
+                AtomicBoolean visibleChunkBeRendered = new AtomicBoolean(false);
+                BeaconBlockEntity culledChunkBe = makeProbeBeacon(
+                        mc.level, BREAK_POS, new AABB(500, 200, 500, 501, 201, 501), false, culledChunkBeRendered);
+                BeaconBlockEntity outlineChunkBe = makeProbeBeacon(
+                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 12), true, visibleChunkBeRendered);
+                chunkBeToInject.add(culledChunkBe);
+                chunkBeToInject.add(outlineChunkBe);
+
+                mc.hitResult = new EntityHitResult(camStand, camStand.position());
+                zeroPostChainFloats(entityEffect);
+                try {
+                    invokeRenderLevel(mc, camStand, 0.375f, true);
+                } finally {
+                    List<BlockEntity> host = injectedChunkBeHost.getAndSet(null);
+                    if (host != null) {
+                        host.remove(culledChunkBe);
+                        host.remove(outlineChunkBe);
+                    }
+                    chunkBeToInject.clear();
+                    mc.level.removeEntity(CAM_STAND_ID, Entity.RemovalReason.DISCARDED);
+                }
+                boolean chunkBeOutlineProcessed = isPostChainProcessed(entityEffect, 0.375f);
+
+                JsonObject p2 = new JsonObject();
+                p2.addProperty("localPlayerRenderedDetached", localPlayerRendered[0]);
+                p2.addProperty("culledChunkBeRendered", culledChunkBeRendered.get());
+                p2.addProperty("visibleChunkBeRendered", visibleChunkBeRendered.get());
+                p2.addProperty("chunkBeOutlineProcessed", chunkBeOutlineProcessed);
+                p2.add("entityHighlights", toJsonArray(entityHighlights));
+                ctx.recordRenderHook("LevelRenderer.renderLevel.pass2DetachedChunkBe", p2);
+
+                // ---- Pass 3 (Global BE cull/outline + Block highlight canceled): CP93, CP94, CP97 ----
+                stages.clear();
+                blockHighlights.clear();
+                cancelBlockHighlight[0] = true;
+
+                AtomicBoolean culledGlobalBeRendered = new AtomicBoolean(false);
+                AtomicBoolean visibleGlobalBeRendered = new AtomicBoolean(false);
+                BeaconBlockEntity culledGlobalBe = makeProbeBeacon(
+                        mc.level, BREAK_POS, new AABB(500, 200, 500, 501, 201, 501), false, culledGlobalBeRendered);
+                BeaconBlockEntity outlineGlobalBe = makeProbeBeacon(
+                        mc.level, BREAK_POS, new AABB(9, -61, 7, 12, -57, 12), true, visibleGlobalBeRendered);
+                List<BlockEntity> addedGlobals = List.of(culledGlobalBe, outlineGlobalBe);
+                mc.levelRenderer.updateGlobalBlockEntities(List.of(), addedGlobals);
+                mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
+                zeroPostChainFloats(entityEffect);
+                try {
+                    invokeRenderLevel(mc, mc.player, 0.375f, true);
+                } finally {
+                    mc.levelRenderer.updateGlobalBlockEntities(addedGlobals, List.of());
+                }
+                boolean globalBeOutlineProcessed = isPostChainProcessed(entityEffect, 0.375f);
+
+                JsonObject p3 = new JsonObject();
+                p3.addProperty("culledGlobalBeRendered", culledGlobalBeRendered.get());
+                p3.addProperty("visibleGlobalBeRendered", visibleGlobalBeRendered.get());
+                p3.addProperty("globalBeOutlineProcessed", globalBeOutlineProcessed);
+                p3.add("blockHighlights", toJsonArray(blockHighlights));
+                ctx.recordRenderHook("LevelRenderer.renderLevel.pass3GlobalBe", p3);
+
+                // ---- Pass 4 (Fabulous graphics): CP99b, CP100b, CP101b ----
+                stages.clear();
+                cancelBlockHighlight[0] = false;
+                mc.options.graphicsMode().set(GraphicsStatus.FABULOUS);
+                mc.levelRenderer.graphicsChanged();
+                boolean fabulousActive = findTransparencyPostChain(mc.levelRenderer) != null;
+
+                AtomicBoolean farParticleFabRendered = new AtomicBoolean(false);
+                CullableTestParticle farParticleFab = new CullableTestParticle(
+                        mc.level, 500.0, 200.0, 500.0, true, ParticleRenderType.PARTICLE_SHEET_OPAQUE, farParticleFabRendered);
+                mc.particleEngine.add(farParticleFab);
+
+                mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
+                invokeRenderLevel(mc, mc.player, 0.375f, false);
+
+                farParticleFab.remove();
+                mc.particleEngine.clearParticles();
+
+                JsonObject p4 = new JsonObject();
+                p4.addProperty("fabulousActive", fabulousActive);
+                p4.add("stages", toJsonArray(stages));
+                p4.addProperty("farParticleRendered", farParticleFabRendered.get());
+                ctx.recordRenderHook("LevelRenderer.renderLevel.pass4Fabulous", p4);
+            } finally {
+                activeModelDataQuadsObserver = null;
+                activeModelDataThread = null;
+                MinecraftForge.EVENT_BUS.unregister(onFog);
+                MinecraftForge.EVENT_BUS.unregister(onStage);
+                MinecraftForge.EVENT_BUS.unregister(onRenderPlayer);
+                MinecraftForge.EVENT_BUS.unregister(onBlockHighlight);
+                MinecraftForge.EVENT_BUS.unregister(onEntityHighlight);
+                mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, -1);
+                mc.level.removeEntity(OUTLINE_ENTITY_ID, Entity.RemovalReason.DISCARDED);
+                mc.level.removeEntity(CAM_STAND_ID, Entity.RemovalReason.DISCARDED);
+                mc.particleEngine.clearParticles();
+                blocksTex.setFilter(false, origMipmap);
+                mc.options.graphicsMode().set(origGraphics);
+                mc.levelRenderer.graphicsChanged();
+                mc.level.setBlock(BREAK_POS, origBreakState, 3);
+                mc.hitResult = origHit;
+                mc.player.setPos(origPos.x, origPos.y, origPos.z);
+                mc.player.setYRot(origYRot);
+                mc.player.setXRot(origXRot);
+                mc.player.yRotO = origYRot;
+                mc.player.xRotO = origXRot;
+            }
+        }
+
+        private static void invokeRenderLevel(Minecraft mc, Entity camEntity, float partialTick, boolean renderOutline) {
+            Camera camera = mc.gameRenderer.getMainCamera();
+            camera.setup(mc.level, camEntity, false, false, partialTick);
+            Matrix4f proj = mc.gameRenderer.getProjectionMatrix(70.0);
+            PoseStack ps = new PoseStack();
+            ps.mulPose(Axis.XP.rotationDegrees(camera.getXRot()));
+            ps.mulPose(Axis.YP.rotationDegrees(camera.getYRot() + 180.0f));
+            mc.levelRenderer.prepareCullFrustum(ps, camera.getPosition(), proj);
+            mc.levelRenderer.renderLevel(
+                    ps,
+                    partialTick,
+                    Util.getNanos(),
+                    renderOutline,
+                    camera,
+                    mc.gameRenderer,
+                    mc.gameRenderer.lightTexture(),
+                    proj
+            );
+        }
+
+        private static BeaconBlockEntity makeProbeBeacon(ClientLevel level, BlockPos pos, AABB renderBox,
+                                                         boolean customOutline, AtomicBoolean renderedFlag) {
+            BeaconBlockEntity be = new BeaconBlockEntity(pos, Blocks.BEACON.defaultBlockState()) {
+                @Override
+                public AABB getRenderBoundingBox() {
+                    return renderBox;
+                }
+
+                @Override
+                public boolean hasCustomOutlineRendering(Player player) {
+                    return customOutline;
+                }
+
+                @Override
+                public List<BeaconBeamSection> getBeamSections() {
+                    renderedFlag.set(true);
+                    return List.of();
+                }
+            };
+            be.setLevel(level);
+            return be;
+        }
+
+        private static PostChain findEntityOutlinePostChain(LevelRenderer lr) throws Exception {
+            for (Field f : LevelRenderer.class.getDeclaredFields()) {
+                if (f.getType() == PostChain.class) {
+                    f.setAccessible(true);
+                    PostChain pc = (PostChain) f.get(lr);
+                    if (pc != null && pc.getName().contains("entity_outline")) {
+                        return pc;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static PostChain findTransparencyPostChain(LevelRenderer lr) throws Exception {
+            for (Field f : LevelRenderer.class.getDeclaredFields()) {
+                if (f.getType() == PostChain.class) {
+                    f.setAccessible(true);
+                    PostChain pc = (PostChain) f.get(lr);
+                    if (pc != null && pc.getName().contains("transparency")) {
+                        return pc;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static void zeroPostChainFloats(PostChain pc) throws Exception {
+            for (Field f : PostChain.class.getDeclaredFields()) {
+                if (f.getType() == float.class) {
+                    f.setAccessible(true);
+                    f.setFloat(pc, 0.0f);
+                }
+            }
+        }
+
+        private static boolean isPostChainProcessed(PostChain pc, float expectedStamp) throws Exception {
+            for (Field f : PostChain.class.getDeclaredFields()) {
+                if (f.getType() == float.class) {
+                    f.setAccessible(true);
+                    if (Math.abs(f.getFloat(pc) - expectedStamp) < 1.0e-4f) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        @SuppressWarnings("unchecked")
+        private static List<BlockEntity> firstVisibleChunkBeList(LevelRenderer lr) throws Exception {
+            for (Field f : LevelRenderer.class.getDeclaredFields()) {
+                if (ObjectArrayList.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    ObjectArrayList<?> list = (ObjectArrayList<?>) f.get(lr);
+                    if (list != null && !list.isEmpty()) {
+                        Object info = list.get(0);
+                        for (Field cf : info.getClass().getDeclaredFields()) {
+                            if (cf.getType() == ChunkRenderDispatcher.RenderChunk.class) {
+                                cf.setAccessible(true);
+                                ChunkRenderDispatcher.RenderChunk rc = (ChunkRenderDispatcher.RenderChunk) cf.get(info);
+                                return rc.getCompiledChunk().getRenderableBlockEntities();
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+    }
+
+    // =========================================================================
+    // C21: net.minecraft.client.renderer.block.LiquidBlockRenderer#m_234369_ (tesselate)
+    // =========================================================================
+    private static void runC21LiquidRenderer(Minecraft mc, ClientScenarioContext ctx) {
+        Function<ResourceLocation, TextureAtlasSprite> atlas = mc.getTextureAtlas(TextureAtlas.LOCATION_BLOCKS);
+        TextureAtlasSprite stoneSprite = atlas.apply(new ResourceLocation("minecraft", "block/stone"));
+        TextureAtlasSprite dirtSprite = atlas.apply(new ResourceLocation("minecraft", "block/dirt"));
+        TextureAtlasSprite diamondSprite = atlas.apply(new ResourceLocation("minecraft", "block/diamond_block"));
+
+        // Case 1: Custom Forge FluidType with custom still/flowing/overlay sprites + translucent ARGB tint + custom overlay block
+        FluidType customFluidType = new FluidType(FluidType.Properties.create()) {
+            @Override
+            public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
+                consumer.accept(new IClientFluidTypeExtensions() {
+                    @Override
+                    public ResourceLocation getStillTexture() {
+                        return new ResourceLocation("minecraft", "block/stone");
+                    }
+
+                    @Override
+                    public ResourceLocation getFlowingTexture() {
+                        return new ResourceLocation("minecraft", "block/dirt");
+                    }
+
+                    @Override
+                    public ResourceLocation getOverlayTexture() {
+                        return new ResourceLocation("minecraft", "block/diamond_block");
+                    }
+
+                    @Override
+                    public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
+                        return 0x80336699;
+                    }
+                });
+            }
+        };
+        Fluid customFluid = new WaterFluid.Source() {
+            @Override
+            public boolean is(TagKey<Fluid> tag) {
+                return false;
+            }
+
+            @Override
+            public FluidType getFluidType() {
+                return customFluidType;
+            }
+        };
+
+        AtomicInteger overlayChecks = new AtomicInteger(0);
+        Block customOverlayNeighbor = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion()) {
+            @Override
+            public boolean shouldDisplayFluidOverlay(BlockState state, BlockAndTintGetter level, BlockPos pos, FluidState fluidState) {
+                overlayChecks.incrementAndGet();
+                return true;
+            }
+        };
+
+        BlockPos origin = new BlockPos(0, 64, 0);
+        FluidState customState = customFluid.defaultFluidState();
+        BlockState waterBlock = Blocks.WATER.defaultBlockState();
+        BlockAndTintGetter view1 = makeLiquidTestView(origin, waterBlock, customState, customOverlayNeighbor.defaultBlockState());
+        RecordingFluidConsumer vc1 = new RecordingFluidConsumer(stoneSprite, dirtSprite, diamondSprite);
+        mc.getBlockRenderer().renderLiquid(origin, view1, vc1, waterBlock, customState);
+
+        JsonObject d1 = new JsonObject();
+        d1.addProperty("vertexCount", vc1.vertexCount);
+        d1.addProperty("usedStill", vc1.usedStill);
+        d1.addProperty("usedFlowing", vc1.usedFlowing);
+        d1.addProperty("usedOverlay", vc1.usedOverlay);
+        d1.addProperty("firstRgba", vc1.firstRgba);
+        d1.addProperty("overlayCheckCount", overlayChecks.get());
+        ctx.recordRenderHook("LiquidBlockRenderer.tesselate.customFluid", d1);
+
+        // Case 2: Custom Forge FluidType with null overlay texture next to Blocks.GLASS (must NOT substitute waterOverlay)
+        FluidType noOverlayFluidType = new FluidType(FluidType.Properties.create()) {
+            @Override
+            public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
+                consumer.accept(new IClientFluidTypeExtensions() {
+                    @Override
+                    public ResourceLocation getStillTexture() {
+                        return new ResourceLocation("minecraft", "block/stone");
+                    }
+
+                    @Override
+                    public ResourceLocation getFlowingTexture() {
+                        return new ResourceLocation("minecraft", "block/dirt");
+                    }
+
+                    @Override
+                    public @Nullable ResourceLocation getOverlayTexture() {
+                        return null;
+                    }
+
+                    @Override
+                    public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
+                        return 0xFF4488CC;
+                    }
+                });
+            }
+        };
+        Fluid noOverlayFluid = new WaterFluid.Source() {
+            @Override
+            public boolean is(TagKey<Fluid> tag) {
+                return false;
+            }
+
+            @Override
+            public FluidType getFluidType() {
+                return noOverlayFluidType;
+            }
+        };
+        FluidState noOverlayState = noOverlayFluid.defaultFluidState();
+        BlockAndTintGetter view2 = makeLiquidTestView(origin, waterBlock, noOverlayState, Blocks.GLASS.defaultBlockState());
+        RecordingFluidConsumer vc2 = new RecordingFluidConsumer(stoneSprite, dirtSprite, diamondSprite);
+        mc.getBlockRenderer().renderLiquid(origin, view2, vc2, waterBlock, noOverlayState);
+
+        JsonObject d2 = new JsonObject();
+        d2.addProperty("vertexCount", vc2.vertexCount);
+        d2.addProperty("usedStill", vc2.usedStill);
+        d2.addProperty("usedFlowing", vc2.usedFlowing);
+        d2.addProperty("usedOverlay", vc2.usedOverlay);
+        d2.addProperty("firstRgba", vc2.firstRgba);
+        ctx.recordRenderHook("LiquidBlockRenderer.tesselate.nullOverlay", d2);
+    }
+
+    private static BlockAndTintGetter makeLiquidTestView(BlockPos origin, BlockState centerBlock,
+                                                         FluidState centerFluid, BlockState eastBlock) {
+        BlockPos eastPos = origin.east();
+        return new BlockAndTintGetter() {
+            @Override
+            public float getShade(Direction direction, boolean shade) {
+                return 1.0f;
+            }
+
+            @Override
+            public LevelLightEngine getLightEngine() {
+                return null;
+            }
+
+            @Override
+            public int getBrightness(LightLayer type, BlockPos pos) {
+                return 15;
+            }
+
+            @Override
+            public int getBlockTint(BlockPos pos, ColorResolver colorResolver) {
+                return 0x00FF00;
+            }
+
+            @Override
+            public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+                return null;
+            }
+
+            @Override
+            public BlockState getBlockState(BlockPos pos) {
+                if (pos.equals(origin)) {
+                    return centerBlock;
+                }
+                if (pos.equals(eastPos)) {
+                    return eastBlock;
+                }
+                return Blocks.AIR.defaultBlockState();
+            }
+
+            @Override
+            public FluidState getFluidState(BlockPos pos) {
+                if (pos.equals(origin)) {
+                    return centerFluid;
+                }
+                return Fluids.EMPTY.defaultFluidState();
+            }
+
+            @Override
+            public int getHeight() {
+                return 256;
+            }
+
+            @Override
+            public int getMinBuildHeight() {
+                return 0;
+            }
+        };
+    }
+
+    private static final class RecordingFluidConsumer implements VertexConsumer {
+        private final TextureAtlasSprite still;
+        private final TextureAtlasSprite flowing;
+        private final TextureAtlasSprite overlay;
+        int vertexCount = 0;
+        boolean usedStill = false;
+        boolean usedFlowing = false;
+        boolean usedOverlay = false;
+        String firstRgba = "";
+
+        RecordingFluidConsumer(TextureAtlasSprite still, TextureAtlasSprite flowing, TextureAtlasSprite overlay) {
+            this.still = still;
+            this.flowing = flowing;
+            this.overlay = overlay;
+        }
+
+        @Override public VertexConsumer vertex(double x, double y, double z) { return this; }
+
+        @Override
+        public VertexConsumer color(int r, int g, int b, int a) {
+            if (firstRgba.isEmpty()) {
+                firstRgba = r + "," + g + "," + b + "," + a;
+            }
+            return this;
+        }
+
+        @Override
+        public VertexConsumer uv(float u, float v) {
+            if (inSprite(still, u, v)) usedStill = true;
+            if (inSprite(flowing, u, v)) usedFlowing = true;
+            if (inSprite(overlay, u, v)) usedOverlay = true;
+            return this;
+        }
+
+        private static boolean inSprite(TextureAtlasSprite s, float u, float v) {
+            float eps = 1.0e-5f;
+            return u >= s.getU0() - eps && u <= s.getU1() + eps
+                    && v >= s.getV0() - eps && v <= s.getV1() + eps;
+        }
+
+        @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+        @Override public VertexConsumer uv2(int u, int v) { return this; }
+        @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+        @Override public void endVertex() { vertexCount++; }
+        @Override public void defaultColor(int r, int g, int b, int a) { }
+        @Override public void unsetDefaultColor() { }
+    }
+
+    // =========================================================================
+    // C22: ChunkRenderDispatcher$RenderChunk$RebuildTask#m_234467_ (compile)
+    // =========================================================================
+    private static final class C22RebuildTask implements ScenarioTask {
+        private static final BlockPos TARGET_POS = new BlockPos(10, -59, 10);
+        private int waitTicks = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (mc.player == null || mc.level == null) {
+                throw new IllegalStateException("c22 requires an in-world client player");
+            }
+            waitTicks++;
+            if (waitTicks < 4) {
+                return false;
+            }
+            runCase(mc, ctx);
+            return true;
+        }
+
+        @SuppressWarnings("unchecked")
+        private void runCase(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            BlockState origState = mc.level.getBlockState(TARGET_POS);
+            ChunkBufferBuilderPack pack = new ChunkBufferBuilderPack();
+            List<String> renderTypeCalls = new ArrayList<>();
+            List<String> quadCalls = new ArrayList<>();
+            try {
+                BlockState entityBlockState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
+                mc.level.setBlock(TARGET_POS, entityBlockState, 3);
+                TestBlockEntity be = new TestBlockEntity(TARGET_POS, entityBlockState) {
+                    @Override
+                    public @NotNull ModelData getModelData() {
+                        return ModelData.builder().with(MODEL_DATA_BE_PROP, "chunk_be_tag").build();
+                    }
+                };
+                mc.level.getChunkAt(TARGET_POS).setBlockEntity(be);
+                be.requestModelDataUpdate();
+
+                ChunkRenderDispatcher.RenderChunk targetChunk = findRenderChunkContaining(mc.levelRenderer, TARGET_POS);
+                if (targetChunk == null) {
+                    throw new IllegalStateException("No RenderChunk found containing " + TARGET_POS);
+                }
+
+                Method createCompileTask = findSingleParamMethod(targetChunk.getClass(), RenderRegionCache.class);
+                Object rebuildTask = createCompileTask.invoke(targetChunk, new RenderRegionCache());
+                Method compileMethod = findCompileMethod(rebuildTask.getClass());
+
+                activeModelDataThread = Thread.currentThread();
+                activeRebuildMultiLayer = true;
+                activeRebuildRenderTypesObserver = renderTypeCalls::add;
+                activeModelDataQuadsObserver = quadCalls::add;
+
+                Object compileResults = compileMethod.invoke(rebuildTask, 0.0f, 0.0f, 0.0f, pack);
+
+                activeRebuildMultiLayer = false;
+                activeRebuildRenderTypesObserver = null;
+                activeModelDataQuadsObserver = null;
+                activeModelDataThread = null;
+
+                Map<RenderType, BufferBuilder.RenderedBuffer> renderedLayers = extractRenderedLayers(compileResults);
+                List<String> layerNames = new ArrayList<>();
+                for (Map.Entry<RenderType, BufferBuilder.RenderedBuffer> e : renderedLayers.entrySet()) {
+                    layerNames.add(RecordingMultiBufferSource.normalizeRenderType(e.getKey()));
+                    e.getValue().release();
+                }
+                Collections.sort(layerNames);
+
+                JsonObject out = new JsonObject();
+                out.add("renderTypeCalls", toJsonArray(renderTypeCalls));
+                out.add("quadCalls", toJsonArray(quadCalls));
+                out.add("renderedLayers", toJsonArray(layerNames));
+                ctx.recordRenderHook("RebuildTask.compile", out);
+            } finally {
+                activeRebuildMultiLayer = false;
+                activeRebuildRenderTypesObserver = null;
+                activeModelDataQuadsObserver = null;
+                activeModelDataThread = null;
+                pack.discardAll();
+                mc.level.setBlock(TARGET_POS, origState, 3);
+            }
+        }
+
+        private static ChunkRenderDispatcher.RenderChunk findRenderChunkContaining(LevelRenderer lr, BlockPos pos) throws Exception {
+            int secX = pos.getX() & ~15;
+            int secY = pos.getY() & ~15;
+            int secZ = pos.getZ() & ~15;
+            ViewArea viewArea = null;
+            for (Field f : LevelRenderer.class.getDeclaredFields()) {
+                if (ViewArea.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    viewArea = (ViewArea) f.get(lr);
+                    break;
+                }
+            }
+            if (viewArea == null) {
+                return null;
+            }
+            for (Field f : ViewArea.class.getDeclaredFields()) {
+                if (f.getType() == ChunkRenderDispatcher.RenderChunk[].class) {
+                    f.setAccessible(true);
+                    ChunkRenderDispatcher.RenderChunk[] chunks = (ChunkRenderDispatcher.RenderChunk[]) f.get(viewArea);
+                    if (chunks != null) {
+                        for (ChunkRenderDispatcher.RenderChunk rc : chunks) {
+                            BlockPos o = rc.getOrigin();
+                            if (o.getX() == secX && o.getY() == secY && o.getZ() == secZ) {
+                                return rc;
+                            }
+                        }
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static Method findSingleParamMethod(Class<?> owner, Class<?> paramType) throws NoSuchMethodException {
+            for (Method m : owner.getDeclaredMethods()) {
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length == 1 && pt[0] == paramType && m.getReturnType() != void.class) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+            throw new NoSuchMethodException("No non-void method(" + paramType.getSimpleName() + ") on " + owner.getName());
+        }
+
+        private static Method findCompileMethod(Class<?> owner) throws NoSuchMethodException {
+            for (Method m : owner.getDeclaredMethods()) {
+                Class<?>[] pt = m.getParameterTypes();
+                if (pt.length == 4
+                        && pt[0] == float.class
+                        && pt[1] == float.class
+                        && pt[2] == float.class
+                        && pt[3] == ChunkBufferBuilderPack.class) {
+                    m.setAccessible(true);
+                    return m;
+                }
+            }
+            throw new NoSuchMethodException("No compile(float,float,float,ChunkBufferBuilderPack) on " + owner.getName());
+        }
+
+        @SuppressWarnings("unchecked")
+        private static Map<RenderType, BufferBuilder.RenderedBuffer> extractRenderedLayers(Object compileResults) throws Exception {
+            for (Field f : compileResults.getClass().getDeclaredFields()) {
+                if (Map.class.isAssignableFrom(f.getType())) {
+                    f.setAccessible(true);
+                    return (Map<RenderType, BufferBuilder.RenderedBuffer>) f.get(compileResults);
+                }
+            }
+            throw new IllegalStateException("No Map field in " + compileResults.getClass().getName());
+        }
     }
 
     private static JsonArray toJsonArray(List<String> list) {
