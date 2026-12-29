@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_item0_repro",
+  "version": "${version}",
+  "name": "Artynis Task 15 Item 0 Repro Mod",
+  "description": "Pure Fabric test mod (D15) reproducing IllegalClassLoadError on R2-adapted Mixins with instance-capturing lambdas and full StackMapTable frames.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.item0.FabricItem0ReproMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_item0_repro.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

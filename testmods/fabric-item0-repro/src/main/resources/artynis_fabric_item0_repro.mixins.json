@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.item0.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "Item0LivingHealLambdaMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

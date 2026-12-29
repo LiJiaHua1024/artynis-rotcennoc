@@ -5,16 +5,21 @@ on:
     branches:
       - task/15
     paths:
-      - 'tools/probe_task15.py'
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/fabric-item0-repro/**'
+      - 'testmods/fabric-item2-repro/**'
+      - 'tools/verify_task15_*.py'
       - '.github/workflows/15-adapter-followup.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Task 15 mode (probe)'
+        description: 'Task 15 mode'
         type: choice
-        default: probe
+        default: item0
         options:
-          - probe
+          - item0
+          - all
 
 permissions:
   contents: read
@@ -25,7 +30,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  probe:
+  item0-repro:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -61,19 +66,19 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
-      - name: Build kernel/patches and run Task 15 ground-truth probe
+      - name: Build and verify Task 15 Item 0 (pre-fix crash proof)
         run: |
           uv run --project tools python tools/setup_cache.py
           ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/probe_task15.py
+          uv run --project tools python tools/verify_task15_item0.py --expect-pre-fix-crash --out .cache/analysis/task15/task15_item0_prefix.json
 
-      - name: Upload Task 15 probe outputs
+      - name: Upload Task 15 Item 0 artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task15-probe
+          name: task15-item0
           path: |
-            .cache/probe-task15/*.txt
-            .cache/probe-task15/item0-live/*.txt
+            .cache/analysis/task15/*.json
+            .cache/logs/task10-repros/t15_item0_*.log
           if-no-files-found: warn
           retention-days: 7
