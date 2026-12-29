@@ -32,6 +32,7 @@ from judge_lib.common import CACHE, ROOT
 CASE_FILE = "artynis-cases.json"
 TRACE_SUBDIR = "artynis-traces"
 VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
+AGENT_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-agent.jar"
 
 
 def _gradle(cwd: Path, *args: str) -> None:
@@ -95,10 +96,24 @@ def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
     the server directory is writable. Without this, submitted code could reach the runner's token, caches
     and later job steps, and so the machine that produces the Forge answers."""
     java_home = str(find_jdk17())
+    extra_ro_volumes: list[str] = []
+    seen_mounts: set[str] = {str(ROOT), str(run_dir), java_home}
+    for arg in cmd:
+        if arg.startswith("-javaagent:") and "=" in arg:
+            spec_part = arg.split("=", 1)[1]
+            if spec_part.startswith("branchSpec="):
+                spec_part = spec_part[len("branchSpec="):]
+            spec_path = Path(spec_part)
+            if spec_path.is_file():
+                s = str(spec_path.resolve())
+                if s not in seen_mounts:
+                    seen_mounts.add(s)
+                    extra_ro_volumes += ["--volume", f"{s}:{s}:ro"]
     return [
         "docker", "run", "--rm", "--init", "--network", "none", "--name", name,
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", f"HOME={run_dir}",
         "--volume", f"{java_home}:{java_home}:ro", "--volume", f"{ROOT}:{ROOT}:ro",
+        *extra_ro_volumes,
         "--volume", f"{run_dir}:{run_dir}", "--workdir", str(run_dir), "ubuntu:24.04", *cmd,
     ]
 
@@ -114,6 +129,9 @@ def _run(side: str, cmd: list[str], run_dir: Path, trace_dir: Path, names: list[
         source = produced / f"{name}.jsonl"
         if _plain_file(source):
             shutil.copyfile(source, trace_dir / source.name)
+    cov_source = produced / f"coverage-{side}.json"
+    if _plain_file(cov_source):
+        shutil.copyfile(cov_source, trace_dir / cov_source.name)
 
     timings = {"totalMs": wall_ms}
     harness_timings = produced / "timings.json"

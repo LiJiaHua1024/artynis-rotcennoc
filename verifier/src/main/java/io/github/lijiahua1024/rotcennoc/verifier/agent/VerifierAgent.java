@@ -66,6 +66,36 @@ public final class VerifierAgent {
                 return null;
             }
         }, true);
+
+        if (agentArgs != null && !agentArgs.isBlank()) {
+            String specPath = agentArgs.startsWith("branchSpec=")
+                    ? agentArgs.substring("branchSpec=".length()).trim()
+                    : agentArgs.trim();
+            try {
+                BranchCoverage.Session session = BranchCoverage.Session.fromPropertiesFile(java.nio.file.Path.of(specPath));
+                inst.addTransformer(new ClassFileTransformer() {
+                    @Override
+                    public byte[] transform(Module module, ClassLoader loader, String className,
+                                            Class<?> classBeingRedefined, ProtectionDomain protectionDomain,
+                                            byte[] classfileBuffer) {
+                        if (classBeingRedefined != null || className == null || classfileBuffer == null) {
+                            return null;
+                        }
+                        if (!session.mightInterest(className, classfileBuffer)) {
+                            return null;
+                        }
+                        if (module != null) {
+                            ensureModuleReadsBootstrapUnnamed(module);
+                        }
+                        return session.transform(loader, className, classfileBuffer);
+                    }
+                }, false);
+                Runtime.getRuntime().addShutdownHook(new Thread(session::writeReport, "ArtynisBranchCoverageWriter"));
+            } catch (Throwable t) {
+                System.err.println("[VerifierAgent] Failed to initialize branch coverage from " + specPath + ": " + t);
+                t.printStackTrace(System.err);
+            }
+        }
     }
 
     private static boolean isTrackedClass(String internalName) {
@@ -202,11 +232,17 @@ public final class VerifierAgent {
     }
 
     private static void ensureReadsBootstrapUnnamed(Class<?> loadedClass) {
-        Instrumentation inst = instrumentation;
-        if (inst == null || loadedClass == null) {
+        if (loadedClass == null) {
             return;
         }
-        Module targetMod = loadedClass.getModule();
+        ensureModuleReadsBootstrapUnnamed(loadedClass.getModule());
+    }
+
+    private static void ensureModuleReadsBootstrapUnnamed(Module targetMod) {
+        Instrumentation inst = instrumentation;
+        if (inst == null || targetMod == null) {
+            return;
+        }
         Module bootUnnamed = CoverageRuntime.class.getModule();
         if (targetMod.isNamed() && !targetMod.canRead(bootUnnamed)) {
             inst.redefineModule(

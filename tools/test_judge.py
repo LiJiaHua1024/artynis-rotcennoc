@@ -13,7 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from judge_lib import cases, common, compose, gates
-from judge_lib.gates import random_input, scope
+from judge_lib.gates import coverage, random_input, scope
 
 
 class CaseGeneratorTest(unittest.TestCase):
@@ -101,7 +101,7 @@ class CaseGeneratorTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_gate_order_is_source_build_judge(self):
-        self.assertEqual(["submission", "scope", "build", "forbidden", "boot", "random-input"],
+        self.assertEqual(["submission", "scope", "build", "forbidden", "boot", "random-input", "coverage"],
                          [g.NAME for g in gates.discover()])
 
     def test_overall(self):
@@ -204,6 +204,56 @@ class ForbiddenGateTest(unittest.TestCase):
                     "allowedMixinTargetPrefixes", "allowedBootstraps", "bridgeException"):
             self.assertIn(key, rules)
             self.assertTrue(rules[key], key)
+
+
+class CoverageGateTest(unittest.TestCase):
+    def setUp(self):
+        self.loot = common.load_questions("t11-loot-add-pool")
+
+    def test_forge_uncovered_is_invalid_and_submission_uncovered_is_reject(self):
+        forge_full = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFEQ", "taken": True, "notTaken": True}],
+        }]}
+        forge_gap = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFEQ", "taken": True, "notTaken": False}],
+        }]}
+        actual_full = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [
+                {"index": 0, "opcode": "IFEQ", "exempt": "KernelConfig.isEnabled", "taken": False, "notTaken": True},
+                {"index": 1, "opcode": "IFNE", "taken": True, "notTaken": True},
+            ],
+        }]}
+        actual_gap = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFNE", "taken": True, "notTaken": False}],
+        }]}
+
+        self.assertEqual(common.PASS, coverage.analyze_coverage(self.loot, forge_full, actual_full)["status"])
+        self.assertEqual(common.INVALID, coverage.analyze_coverage(self.loot, forge_gap, actual_full)["status"])
+        self.assertEqual(common.REJECT, coverage.analyze_coverage(self.loot, forge_full, actual_gap)["status"])
+
+    def test_approved_uncovered_entry_is_honored(self):
+        q = [{**self.loot[0], "uncovered": [{"method": "addPool", "index": 0, "reason": "reviewed"}]}]
+        forge_full = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True, "branches": [],
+        }]}
+        actual_gap = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFNE", "taken": True, "notTaken": False}],
+        }]}
+        self.assertEqual(common.PASS, coverage.analyze_coverage(q, forge_full, actual_gap)["status"])
 
 
 if __name__ == "__main__":

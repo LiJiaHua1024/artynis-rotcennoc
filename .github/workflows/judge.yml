@@ -211,6 +211,7 @@ jobs:
           path: |
             .cache/judge/verdict/verdict.json
             .cache/judge/verdict/summary.md
+            .cache/judge/verdict/coverage-*.json
             .cache/judge/verdict/compare/*
             .cache/judge/verdict/forge/*
           include-hidden-files: true
