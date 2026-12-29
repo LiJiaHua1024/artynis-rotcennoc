@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 141,
-    "active_conflicts": 128,
+    "total_entries": 146,
+    "active_conflicts": 133,
     "render_only_conflicts": 13
   },
   "conflicts": [
@@ -4213,6 +4213,185 @@
           "annotation": "@ModifyVariable",
           "injection_point": "STORE",
           "reason": "broken: Match count changed: 3->1 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1263#method_49105(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;)Z",
+      "moj_class": "net/minecraft/world/Container",
+      "inter_class": "net/minecraft/class_1263",
+      "srg_method": "m_272074_",
+      "inter_method": "method_49105",
+      "desc_moj": "(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/player/Player;)Z",
+      "desc_inter": "(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces the default container distance with BLOCK_REACH + 3.5, changing the BlockPos.getX()/getY()/getZ() and distanceToSqr bytecode used by embedded reach-entity-attributes container capture.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2338;method_10263()I / method_10264()I / method_10260()I locals capture",
+          "reason": "Forge moves the validity logic into the three-argument overload and rewrites coordinates with BLOCK_REACH arithmetic, breaking the expected vanilla local/call shape."
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1792#method_7872(Lnet/minecraft/class_1937;Lnet/minecraft/class_1657;Lnet/minecraft/class_3959$class_242;)Lnet/minecraft/class_3965;",
+      "moj_class": "net/minecraft/world/item/Item",
+      "inter_class": "net/minecraft/class_1792",
+      "srg_method": "m_41435_",
+      "inter_method": "method_7872",
+      "desc_moj": "(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/ClipContext$Fluid;)Lnet/minecraft/world/phys/BlockHitResult;",
+      "desc_inter": "(Lnet/minecraft/class_1937;Lnet/minecraft/class_1657;Lnet/minecraft/class_3959$class_242;)Lnet/minecraft/class_3965;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces all four hard-coded 5.0 ray length uses with BLOCK_REACH + 0.5, removing constants and shifting the ray-end local store targeted by Fabric reach mixins.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyConstant",
+          "injection_point": "CONSTANT 5.0",
+          "reason": "broken: Constant disappeared in Forge"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyVariable",
+          "injection_point": "STORE ray end",
+          "reason": "broken: Match count changed in Forge: 12->11 for STORE null"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3244#method_12046(Lnet/minecraft/class_2885;)V",
+      "moj_class": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+      "inter_class": "net/minecraft/class_3244",
+      "srg_method": "m_6371_",
+      "inter_method": "method_12046",
+      "desc_moj": "(Lnet/minecraft/network/protocol/game/ServerboundUseItemOnPacket;)V",
+      "desc_inter": "(Lnet/minecraft/class_2885;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces the MAX_INTERACTION_DISTANCE eye-to-center gate and removes the inner 64.0 feet-distance cap, removing field/constant anchors used by pehkui and embedded reach-entity-attributes.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
+        },
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyConstant",
+          "injection_point": "CONSTANT 64.0",
+          "reason": "broken: Constant disappeared in Forge"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3244#method_12062(Lnet/minecraft/class_2824;)V",
+      "moj_class": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+      "inter_class": "net/minecraft/class_3244",
+      "srg_method": "m_6946_",
+      "inter_method": "method_12062",
+      "desc_moj": "(Lnet/minecraft/network/protocol/game/ServerboundInteractPacket;)V",
+      "desc_inter": "(Lnet/minecraft/class_2824;)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces the entity AABB/MAX_INTERACTION_DISTANCE validation with canReachRaw(entity, 3.0), removing the field access targeted by pehkui and embedded reach-entity-attributes.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_3225#method_14263(Lnet/minecraft/class_2338;Lnet/minecraft/class_2846$class_2847;Lnet/minecraft/class_2350;II)V",
+      "moj_class": "net/minecraft/server/level/ServerPlayerGameMode",
+      "inter_class": "net/minecraft/class_3225",
+      "srg_method": "m_214168_",
+      "inter_method": "method_14263",
+      "desc_moj": "(Lnet/minecraft/core/BlockPos;Lnet/minecraft/network/protocol/game/ServerboundPlayerActionPacket$Action;Lnet/minecraft/core/Direction;II)V",
+      "desc_inter": "(Lnet/minecraft/class_2338;Lnet/minecraft/class_2846$class_2847;Lnet/minecraft/class_2350;II)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces the block-break MAX_INTERACTION_DISTANCE validation with canReach/canReachRaw and wraps BlockState.attack with LeftClickBlock useBlock control, removing or gating anchors targeted by reach mixins.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Redirect",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@WrapOperation",
+          "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
+          "reason": "broken: Target disappeared in Forge"
         }
       ]
     }

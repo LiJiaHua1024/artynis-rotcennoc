@@ -32,11 +32,15 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.Hopper;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraft.world.level.storage.loot.LootTable;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.invoke.MethodHandle;
@@ -124,6 +128,12 @@ public final class ForgeRuntimeBridge {
     private static volatile MethodHandle conversionGetBiomeMapping;
     private static volatile MethodHandle structuresGuessConfiguration;
 
+    // Task 13: reach attributes and interaction hooks
+    private static volatile Attribute blockReachAttribute;
+    private static volatile Attribute entityReachAttribute;
+    private static volatile MethodHandle forgeHooksOnInteractEntityAt;
+    private static volatile MethodHandle forgeHooksOnLeftClickBlock;
+
     private ForgeRuntimeBridge() {}
 
     public static RuntimeException unwrap(Throwable t) {
@@ -134,6 +144,142 @@ public final class ForgeRuntimeBridge {
             throw err;
         }
         return new IllegalStateException("Forge runtime bridge invocation failed", t);
+    }
+
+    // -------------------------------------------------------------------------
+    // Task 13: Forge reach attributes and interaction hooks
+    // -------------------------------------------------------------------------
+    private static Attribute loadForgeAttribute(String fieldName) {
+        try {
+            Class<?> forgeMod = Class.forName("net.minecraftforge.common.ForgeMod");
+            Object registryObject = forgeMod.getField(fieldName).get(null);
+            Object value = registryObject.getClass().getMethod("get").invoke(registryObject);
+            if (!(value instanceof Attribute attribute)) {
+                throw new IllegalStateException("ForgeMod." + fieldName + " did not supply an Attribute: " + value);
+            }
+            return attribute;
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static Attribute blockReachAttribute() {
+        Attribute attribute = blockReachAttribute;
+        if (attribute == null) {
+            attribute = loadForgeAttribute("BLOCK_REACH");
+            blockReachAttribute = attribute;
+        }
+        return attribute;
+    }
+
+    public static Attribute entityReachAttribute() {
+        Attribute attribute = entityReachAttribute;
+        if (attribute == null) {
+            attribute = loadForgeAttribute("ENTITY_REACH");
+            entityReachAttribute = attribute;
+        }
+        return attribute;
+    }
+
+    public static double blockReachAttributeValue(Player player) {
+        return player.getAttributeValue(blockReachAttribute());
+    }
+
+    public static double entityReachAttributeValue(Player player) {
+        return player.getAttributeValue(entityReachAttribute());
+    }
+
+    public static boolean withinBlockEntityDistance(BlockEntity blockEntity, Player player, double distance) {
+        Level level = blockEntity.getLevel();
+        BlockPos pos = blockEntity.getBlockPos();
+        if (level == null || level.getBlockEntity(pos) != blockEntity) {
+            return false;
+        }
+        return player.distanceToSqr(pos.getX() + 0.5D, pos.getY() + 0.5D, pos.getZ() + 0.5D) <= distance * distance;
+    }
+
+    public static boolean containerStillValidResult(boolean vanillaOverloadResult, BlockEntity blockEntity, Player player) {
+        boolean unmodifiedVanilla = withinBlockEntityDistance(blockEntity, player, 8.0D);
+        if (vanillaOverloadResult != unmodifiedVanilla) {
+            return vanillaOverloadResult;
+        }
+        return withinBlockEntityDistance(blockEntity, player, blockReachAttributeValue(player) + 3.5D);
+    }
+
+    public static double scaleBlockReachSquared(double original, Player player, double padding) {
+        double reach = blockReachAttributeValue(player) + padding;
+        double ratio = (reach * reach) / 36.0D;
+        return ratio == 1.0D ? original : original * ratio;
+    }
+
+    public static double scaleEntityReachSquared(double original, Player player, double padding) {
+        double reach = entityReachAttributeValue(player) + padding;
+        double ratio = (reach * reach) / 36.0D;
+        return ratio == 1.0D ? original : original * ratio;
+    }
+
+    public static double entityReachDistanceSqr(AABB boundingBox, Vec3 eyePos, Entity entity, double vanillaResult) {
+        float pickRadius = entity.getPickRadius();
+        if (pickRadius == 0.0F) {
+            return vanillaResult;
+        }
+        return boundingBox.inflate(pickRadius).distanceToSqr(eyePos);
+    }
+
+    public static InteractionResult onInteractEntityAt(Player player, Entity entity, Vec3 localPos, InteractionHand hand) {
+        try {
+            MethodHandle mh = forgeHooksOnInteractEntityAt;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.ForgeHooks");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "onInteractEntityAt",
+                        MethodType.methodType(InteractionResult.class, Player.class, Entity.class, Vec3.class, InteractionHand.class));
+                forgeHooksOnInteractEntityAt = mh;
+            }
+            return (InteractionResult) mh.invokeExact(player, entity, localPos, hand);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static Object onLeftClickBlock(Player player, BlockPos pos, Direction face, ServerboundPlayerActionPacket.Action action) {
+        try {
+            MethodHandle mh = forgeHooksOnLeftClickBlock;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.ForgeHooks");
+                Class<?> eventType = Class.forName("net.minecraftforge.event.entity.player.PlayerInteractEvent$LeftClickBlock");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "onLeftClickBlock",
+                        MethodType.methodType(eventType, Player.class, BlockPos.class, Direction.class, ServerboundPlayerActionPacket.Action.class))
+                        .asType(MethodType.methodType(Object.class, Player.class, BlockPos.class, Direction.class, ServerboundPlayerActionPacket.Action.class));
+                forgeHooksOnLeftClickBlock = mh;
+            }
+            return mh.invokeExact(player, pos, face, action);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    private static Object invokeEventMethod(Object event, String methodName) {
+        try {
+            return event.getClass().getMethod(methodName).invoke(event);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static boolean leftClickEventIsCanceled(Object event) {
+        return (Boolean) invokeEventMethod(event, "isCanceled");
+    }
+
+    public static boolean leftClickEventResultIsDeny(Object event) {
+        Object result = invokeEventMethod(event, "getResult");
+        return result instanceof Enum<?> enumResult && "DENY".equals(enumResult.name());
+    }
+
+    public static boolean leftClickEventUseBlockIsDeny(Object event) {
+        Object result = invokeEventMethod(event, "getUseBlock");
+        return result instanceof Enum<?> enumResult && "DENY".equals(enumResult.name());
     }
 
     public static ResourceLocation getLootTableId(LootTable table) {
