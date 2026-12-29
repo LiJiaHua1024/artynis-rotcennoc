@@ -43,6 +43,8 @@ public final class FabricAnimalTestMod implements ModInitializer {
         JsonObject root = new JsonObject();
         try {
             ServerLevel level = server.overworld();
+            // Load the arena chunk synchronously so addFreshEntity / getEntitiesOfClass see the parents and baby.
+            level.getChunk(BASE.getX() >> 4, BASE.getZ() >> 4);
             boolean normalBaby = runCase(level, false);
             boolean interruptBaby = runCase(level, true);
             root.addProperty("normal_baby", normalBaby);
