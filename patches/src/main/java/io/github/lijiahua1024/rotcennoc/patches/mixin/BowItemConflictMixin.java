@@ -94,7 +94,7 @@ public abstract class BowItemConflictMixin {
 
     @ModifyExpressionValue(
             method = "releaseUsing",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ArrowItem;createArrow(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/player/Player;)Lnet/minecraft/world/entity/projectile/AbstractArrow;")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ArrowItem;createArrow(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/entity/LivingEntity;)Lnet/minecraft/world/entity/projectile/AbstractArrow;")
     )
     private AbstractArrow artynis$forgeCustomArrow(AbstractArrow original) {
         if (!KernelConfig.isEnabled()) {
