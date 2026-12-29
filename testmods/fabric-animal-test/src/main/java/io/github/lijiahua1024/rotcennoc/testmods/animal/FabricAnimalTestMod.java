@@ -4,6 +4,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -29,22 +30,20 @@ public final class FabricAnimalTestMod implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     private static final BlockPos BASE = new BlockPos(1400, 100, 1400);
     private static final AABB BOX = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+    private static final int PROBE_TICK = 5;
+
+    private int ticks;
+    private boolean done;
+    private static int lastParentAge;
 
     @Override
     public void onInitialize() {
-        ServerLifecycleEvents.SERVER_STARTED.register(this::onServerStarted);
-    }
-
-    private void onServerStarted(MinecraftServer server) {
         String outProp = System.getProperty("artynis.t23.out");
         if (outProp == null || outProp.isBlank()) {
             return;
         }
-        JsonObject root = new JsonObject();
-        try {
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
             ServerLevel level = server.overworld();
-            // Force-load the arena chunks so entity visibility reaches ENTITY_TICKING and
-            // addFreshEntity / getEntitiesOfClass see the parents and the baby.
             int cx = BASE.getX() >> 4;
             int cz = BASE.getZ() >> 4;
             for (int dx = -1; dx <= 1; dx++) {
@@ -53,17 +52,32 @@ public final class FabricAnimalTestMod implements ModInitializer {
                 }
             }
             level.getChunk(cx, cz);
-            level.getChunkSource().tick(() -> true, false);
-            for (int i = 0; i < 2000; i++) {
-                boolean did = level.getChunkSource().pollTask() | level.getServer().pollTask();
-                if (!did) {
-                    break;
-                }
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (done) {
+                return;
             }
+            ticks++;
+            if (ticks < PROBE_TICK) {
+                return;
+            }
+            done = true;
+            runProbe(server, outProp);
+        });
+    }
+
+    private void runProbe(MinecraftServer server, String outProp) {
+        JsonObject root = new JsonObject();
+        try {
+            ServerLevel level = server.overworld();
             boolean normalBaby = runCase(level, false);
+            int normalAge = lastParentAge;
             boolean interruptBaby = runCase(level, true);
+            int interruptAge = lastParentAge;
             root.addProperty("normal_baby", normalBaby);
+            root.addProperty("normal_parent_age", normalAge);
             root.addProperty("interrupt_baby", interruptBaby);
+            root.addProperty("interrupt_parent_age", interruptAge);
             root.addProperty("ok", normalBaby && !interruptBaby);
 
             Path outPath = Path.of(outProp);
@@ -112,6 +126,7 @@ public final class FabricAnimalTestMod implements ModInitializer {
         level.addFreshEntity(partner);
         try {
             parent.spawnChildFromBreeding(level, partner);
+            lastParentAge = parent.getAge();
             return !level.getEntitiesOfClass(Sheep.class, BOX, e -> e != parent && e != partner).isEmpty();
         } finally {
             for (Entity e : level.getEntitiesOfClass(Sheep.class, BOX, e -> e != parent && e != partner)) {
