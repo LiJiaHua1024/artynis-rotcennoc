@@ -73,7 +73,7 @@ public final class FabricColorsClientTest implements ClientModInitializer {
         int blockTint2 = mc.getBlockColors().getColor(Blocks.BEDROCK.defaultBlockState(), null, null, 2);
         int blockControl = mc.getBlockColors().getColor(Blocks.STONE.defaultBlockState(), null, null, 0);
         net.minecraft.client.color.item.ItemColors itemColors =
-                io.github.lijiahua1024.rotcennoc.testmods.reach.mixin.client.ItemColorsProbeMixin.artynis$lastCreated;
+                ColorProbeState.lastCreatedItemColors;
         if (itemColors == null) {
             JsonObject early = new JsonObject();
             early.addProperty("error", "ItemColors instance never captured");

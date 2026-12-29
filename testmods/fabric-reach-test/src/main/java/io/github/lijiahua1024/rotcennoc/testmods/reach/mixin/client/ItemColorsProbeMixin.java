@@ -22,11 +22,9 @@ public abstract class ItemColorsProbeMixin {
     @Final
     private IdMapper<ItemColor> itemColors;
 
-    public static ItemColors artynis$lastCreated;
-
     @Inject(method = "createDefault", at = @At("RETURN"))
     private static void artynis$probeRegister(CallbackInfoReturnable<ItemColors> cir) {
-        artynis$lastCreated = cir.getReturnValue();
+        io.github.lijiahua1024.rotcennoc.testmods.reach.client.ColorProbeState.lastCreatedItemColors = cir.getReturnValue();
         ((ItemColorsProbeMixin) (Object) cir.getReturnValue()).artynis$writeProbeColor();
     }
 
