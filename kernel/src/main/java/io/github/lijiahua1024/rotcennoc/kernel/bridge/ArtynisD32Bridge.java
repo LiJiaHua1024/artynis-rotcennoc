@@ -15,10 +15,15 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.PathPackResources;
 import net.minecraft.server.packs.VanillaPackResources;
 import net.minecraft.server.packs.repository.PackSource;
+import com.google.common.base.Joiner;
+import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.Reader;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -31,6 +36,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Runtime D32 pack-origin classifier and Forge bridge:
@@ -40,6 +46,8 @@ import java.util.Map;
  * retain full Forge semantics. Strictly pack-origin based with zero third-party mod IDs or names.
  */
 public final class ArtynisD32Bridge {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-d32");
+    private static final Joiner SLASH_JOINER = Joiner.on('/');
     private static volatile Field groupNamespacedPacksField;
     private static volatile MethodHandle forgeGetIngredientHandle;
     private static volatile MethodHandle forgeShouldRegisterEntryHandle;
@@ -388,7 +396,7 @@ public final class ArtynisD32Bridge {
                 }
                 Path nsRoot = (Path) m.invoke(pack, (Object) new String[]{type.getDirectory(), namespace});
                 if (nsRoot != null && Files.isDirectory(nsRoot)) {
-                    PathPackResources.listPath(namespace, nsRoot.toAbsolutePath(), List.of(), output);
+                    listForgeNamespaceRoot(namespace, nsRoot.toAbsolutePath(), output);
                 }
                 return true;
             } catch (InvocationTargetException ite) {
@@ -398,5 +406,25 @@ public final class ArtynisD32Bridge {
             }
         }
         return false;
+    }
+
+    private static void listForgeNamespaceRoot(
+            String namespace,
+            Path absRoot,
+            PackResources.ResourceOutput output
+    ) {
+        try (Stream<Path> stream = Files.find(absRoot, Integer.MAX_VALUE, (p, attr) -> attr.isRegularFile())) {
+            stream.forEach(file -> {
+                String rel = SLASH_JOINER.join(absRoot.relativize(file));
+                ResourceLocation rl = ResourceLocation.tryBuild(namespace, rel);
+                if (rl != null) {
+                    output.accept(rl, IoSupplier.create(file));
+                } else {
+                    LOGGER.debug("Ignoring non-ResourceLocation path {}:{} during empty-path Forge pack scan", namespace, rel);
+                }
+            });
+        } catch (IOException e) {
+            LOGGER.error("Failed to list path {}", absRoot, e);
+        }
     }
 }
