@@ -5,27 +5,28 @@
 - 阶段 0 试路：过关
 - 阶段 1 微内核：30 个下载量最高的真实 Forge 模组里 29 个能启动并进入世界（功能没测）
 - 阶段 2 验证器：服务端、快速模式、客户端通过
-- 最近一次审阅：`reports/10-11-review.md`。任务 10、11 已合并，合并后的完整检查结果见该文件末尾
-- 执行者：按任务分派，见 D14（Gemini 4 Neon 额度已用完）
+- 最近一次审阅：`reports/12-14-review.md`。任务 12（判分入口、随机输入）、14（渲染摸底）已合并
+- 执行者：按任务分派，见 D14
 - 仓库：https://github.com/LiJiaHua1024/artynis-rotcennoc ，公开
 
 ## 现在做
 
 | 任务 | 分支 | 文件夹 | 状态 |
 |---|---|---|---|
-| `tasks/12-verifier-gates.md`（判分入口、随机输入） | `task/12` | `E:\artynis-12` | 完成，待验收（`reports/12-verifier-gates.md`） |
-| `tasks/16-verifier-gates-rest.md`（其余合并门槛） | 未建 | 未建 | 等任务 12 合并 |
-| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 未开始 |
-| `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
-| `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
+| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:rtynis-13` | 进行中 |
+| `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:rtynis-15` | 进行中 |
+| `tasks/16-verifier-gates-rest.md`（另外三道合并门槛） | `task/16` | `E:rtynis-16` | 未开始 |
+| `tasks/17-random-inputs.md`（随机输入扩到 28 个方法） | `task/17` | `E:rtynis-17` | 未开始 |
+| `tasks/18-adapter-interface.md`（适配接口、两个内核缺口） | `task/18` | `E:rtynis-18` | 未开始 |
+| `tasks/19-player-side-classes.md`（玩家电脑上生成 Forge 类） | `task/19` | `E:rtynis-19` | 未开始 |
 
-12 到 15 可以同时做。分派建议（用户定）：12 给 Sonnet 5.6（额度少，约 12-30 过期），14、15 给 Gemini 4 Carbon，13 给 SWE-2.1 Max，16 等 12 合并后任意。用户说「验收 N」时验收任务 N。
+都可以同时做。分派建议（用户定）：16 给 Kimi K3.2 Flash，17 给 DeepSeek（这两家套餐约 12-31 到期），18、19 给顶尖模型。用户说「验收 N」时验收任务 N。
 
 ## 之后
 
-1. 按任务 14、15 的结果定渲染和其余冲突方法怎么做
-2. 在用户电脑上生成 Forge 改好的类，发布物不含 Minecraft 代码
-3. 定单个模组的适配接口（D30），再按 D23 做微内核冻结前审查
+1. 渲染：任务 15 合并后做 B1（薄委托构造器），再做 B3（模型桥接接口）
+2. 其余冲突方法按任务 15 的结果分派
+3. 按 D23 做微内核冻结前审查
 4. 阶段 3 拆题
 
 ## 已知的坑

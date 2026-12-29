@@ -45,6 +45,10 @@
 
 2026-12-28 补充（任务 10 之后）：默认仍是替换。名单外冲突集中、被常用模组反复撞到的方法，移进手写名单，保留原版结构，插入 Forge 的改动。第一批是 7 个距离判定方法（`reports/10-11-review.md`）。冲突方法的手写补丁用能叠加的注入方式（MixinExtras 的 `@WrapOperation`、`@ModifyExpressionValue` 等），不用 `@Redirect` 和 `@Overwrite`，因为它们独占注入点，会和别的模组相撞。
 
+2026-12-29 补充（任务 14 之后）：
+- 第三方模组用 `@Overwrite` 盖掉的方法上，可以在 `patches/` 用高优先级的可叠加注入把 Forge 钩子补回来（任务 14 在 `renderChunkLayer` 上试过，run `52428403179`）。
+- `ParticleEngine#render` 移进手写名单；`HumanoidArmorLayer#renderArmorPiece` 和 `renderTrim` 合成一题。
+
 **D9 微内核先做完再开放做题。** 内核包括：模组发现与类加载、名字转换、补丁落地机制、事件总线接入、生命周期。做题的 agent 不改内核。
 理由：Forbric 作者自己的统计里，约 53% 的障碍来自最初的架构，后来重写了内核。
 
@@ -73,13 +77,15 @@
 | 目录 | 内容 | 可以依赖 |
 |---|---|---|
 | `kernel/` | 补丁引擎、名字转换、模组加载、生命周期 | Fabric Loader、Forge 原件 |
-| `patches/` | 冲突名单和手写补丁 | `kernel/` 的公开接口 |
+| `patches/` | 冲突名单和手写补丁 | `kernel/` 的公开接口、Fabric API 的客户端公开接口 |
 | `verifier/` | 场景、记录格式、比较程序、改坏工具 | 不依赖 `kernel/` 和 `patches/` |
 | `testmods/` | 自写的 Forge 和 Fabric 测试模组 | Forge 模组只依赖 Forge API，Fabric 模组只依赖 Fabric API 和它要测的库 |
 | `tools/` | 下载、统计、生成清单的脚本 | 无 |
 | `compat/` | 单个模组的适配（D30） | 只依赖 `kernel/` 公开的适配接口 |
 
-骨架已由审阅者搭好：根目录一个 Gradle 构建，含 `kernel`、`patches`、`verifier`。编译前把 `JAVA_HOME` 设成 D2 的 JDK 17。增删模块或改变依赖方向，要先改这一条。发布时怎么把 `kernel` 和 `patches` 合成一个 jar，留到阶段 6 决定。
+骨架已由审阅者搭好：根目录一个 Gradle 构建，含 `kernel`、`patches`、`verifier`。编译前把 `JAVA_HOME` 设成 D2 的 JDK 17。2026-12-29：`patches/` 允许用 `fabric-renderer-api-v1` 和 `fabric-rendering-fluids-v1`（任务 14 选项 A）。Forge 模型接到 Fabric 渲染接口上，一套桥同时服务 Indium 和 Indigo，不依赖 Sodium 的内部类。
+
+增删模块或改变依赖方向，要先改这一条。发布时怎么把 `kernel` 和 `patches` 合成一个 jar，留到阶段 6 决定。
 
 Java 包名 `io.github.lijiahua1024.rotcennoc`，模组 ID `artynis_rotcennoc`。`testmods/` 用独立的 Gradle 构建，避免 ForgeGradle 和 Loom 放在同一个构建里。`pilot/` 只作参考，不被正式代码引用。
 理由：验证器和被验证的代码分开，内核的错误才不会同时出现在两边。
