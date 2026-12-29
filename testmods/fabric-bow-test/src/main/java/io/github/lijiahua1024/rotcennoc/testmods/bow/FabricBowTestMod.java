@@ -156,7 +156,8 @@ public final class FabricBowTestMod implements ModInitializer {
                     && a.get("preCalls").getAsInt() == 1
                     && a.get("chargeStores").getAsInt() == 1
                     && b.get("arrows").getAsInt() == 1
-                    && b.get("velocity").getAsFloat() < a.get("velocity").getAsFloat()
+                    && a.get("crit").getAsBoolean()
+                    && !b.get("crit").getAsBoolean()
                     && c.get("arrows").getAsInt() == 0
                     && c.get("arrowsLeft").getAsInt() == 1
                     && c.get("preCalls").getAsInt() == 1
@@ -185,13 +186,10 @@ public final class FabricBowTestMod implements ModInitializer {
         obj.addProperty("arrows", arrows.size());
         if (!arrows.isEmpty()) {
             AbstractArrow arrow = arrows.get(0);
-            double dx = arrow.getDeltaMovement().x;
-            double dy = arrow.getDeltaMovement().y;
-            double dz = arrow.getDeltaMovement().z;
-            obj.addProperty("velocity", (float) Math.sqrt(dx * dx + dy * dy + dz * dz));
+            obj.addProperty("crit", arrow.isCritArrow());
             obj.addProperty("pickup", arrow.pickup.name());
         } else {
-            obj.addProperty("velocity", -1.0F);
+            obj.addProperty("crit", false);
             obj.addProperty("pickup", "NONE");
         }
         obj.addProperty("arrowsLeft", countItem(player, Items.ARROW));

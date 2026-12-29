@@ -3301,11 +3301,10 @@ public final class Scenarios {
         obj.addProperty("arrows", arrows.size());
         if (!arrows.isEmpty()) {
             AbstractArrow arrow = arrows.get(0);
-            Vec3 mv = arrow.getDeltaMovement();
-            obj.addProperty("velocity", NbtJson.f((float) mv.length()));
+            obj.addProperty("crit", arrow.isCritArrow());
             obj.addProperty("pickup", arrow.pickup.name());
         } else {
-            obj.addProperty("velocity", NbtJson.f(-1.0F));
+            obj.addProperty("crit", false);
             obj.addProperty("pickup", "NONE");
         }
         obj.addProperty("arrowsLeft", countItem(player, Items.ARROW));
