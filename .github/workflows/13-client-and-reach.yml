@@ -191,6 +191,10 @@ jobs:
           uv run --project tools python tools/setup_cache.py --skip-mods
           xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors,csound,cparticles --phase tests             --out .cache/analysis/task13_cclient_tests.json
 
+      - name: Run client conflict implementation verification
+        run: |
+          xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors,csound,cparticles --phase impl             --out .cache/analysis/task13_cclient_impl.json
+
       - name: Upload client conflict test report and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -198,6 +202,7 @@ jobs:
           name: task13-cclient-tests
           path: |
             .cache/analysis/task13_cclient_tests.json
+            .cache/analysis/task13_cclient_impl.json
             .cache/analysis/t13_conflicts_*.json
             .cache/analysis/t13_reach_fabric_*.json
             .cache/logs/task13-conflicts/*.log

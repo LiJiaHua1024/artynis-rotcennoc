@@ -49,7 +49,9 @@
     "D32BlockModelMixin",
     "MinecraftMixin",
     "ScreenEffectRendererMixin",
-    "WindowMixin"
+    "WindowMixin",
+    "BlockColorsConflictMixin",
+    "ItemColorsConflictMixin"
   ],
   "server": [
     "MainMixin",

@@ -2677,7 +2677,7 @@
           "desc_inter": "()Lnet/minecraft/class_324;",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -2788,7 +2788,7 @@
           "desc_inter": "(Lnet/minecraft/class_324;)Lnet/minecraft/class_325;",
           "kind": "normal",
           "source": "patch",
-          "action": "replace",
+          "action": "conflict",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
