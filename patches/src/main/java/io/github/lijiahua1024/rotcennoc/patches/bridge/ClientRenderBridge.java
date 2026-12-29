@@ -51,8 +51,9 @@ public final class ClientRenderBridge {
             if (of == null) {
                 Class<?> extCls = Class.forName("net.minecraftforge.client.extensions.common.IClientBlockExtensions");
                 of = MethodHandles.publicLookup().findStatic(
-                        extCls, "of",
-                        MethodType.methodType(extCls, BlockState.class));
+                                extCls, "of",
+                                MethodType.methodType(extCls, BlockState.class))
+                        .asType(MethodType.methodType(Object.class, BlockState.class));
                 iClientBlockExtensionsOf = of;
             }
             Object extensions = of.invokeExact(state);
@@ -60,8 +61,9 @@ public final class ClientRenderBridge {
             if (tinted == null) {
                 Class<?> extCls = Class.forName("net.minecraftforge.client.extensions.common.IClientBlockExtensions");
                 tinted = MethodHandles.publicLookup().findVirtual(
-                        extCls, "areBreakingParticlesTinted",
-                        MethodType.methodType(boolean.class, BlockState.class, ClientLevel.class, BlockPos.class));
+                                extCls, "areBreakingParticlesTinted",
+                                MethodType.methodType(boolean.class, BlockState.class, ClientLevel.class, BlockPos.class))
+                        .asType(MethodType.methodType(boolean.class, Object.class, BlockState.class, ClientLevel.class, BlockPos.class));
                 areBreakingParticlesTinted = tinted;
             }
             return (boolean) tinted.invokeExact(extensions, state, level, pos);

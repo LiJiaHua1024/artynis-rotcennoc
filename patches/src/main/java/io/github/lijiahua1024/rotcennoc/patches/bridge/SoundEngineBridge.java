@@ -97,6 +97,13 @@ public final class SoundEngineBridge {
                 channelHandle = findChannelHandle(engine, instance);
             }
             if (channelHandle == null) {
+                StringBuilder sb = new StringBuilder();
+                for (Field f : lambda.getClass().getDeclaredFields()) {
+                    f.setAccessible(true);
+                    sb.append(f.getName()).append('=').append(f.get(lambda)).append(' ');
+                }
+                System.err.println("[SoundEngineBridge] missing ChannelHandle streaming=" + streaming
+                        + " lambda=" + lambda.getClass().getName() + " fields=[" + sb + "] engine=" + engine);
                 return;
             }
             MethodHandle execute = channelExecute;
@@ -119,6 +126,8 @@ public final class SoundEngineBridge {
                 channelExecute = execute;
             }
             Consumer<Channel> consumer = channel -> postEvent(engine, instance, channel, streaming);
+            System.err.println("[SoundEngineBridge] posting event streaming=" + streaming
+                    + " handle=" + channelHandle.getClass().getName() + " instance=" + instance.getLocation());
             execute.invokeExact(channelHandle, consumer);
         } catch (Throwable t) {
             throw unwrap(t);
