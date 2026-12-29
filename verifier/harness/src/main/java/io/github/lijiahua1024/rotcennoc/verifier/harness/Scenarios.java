@@ -4034,6 +4034,7 @@ public final class Scenarios {
         RecordingPacketListener.attach(server, player, ctx, false);
         player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
         player.setPos(1400.5, 100.0, 1400.5);
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
 
         final boolean[] active = new boolean[1];
         final int[] mode = new int[1];
