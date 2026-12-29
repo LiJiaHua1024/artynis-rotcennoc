@@ -221,6 +221,193 @@ class BranchCoverageTest {
         assertEquals(30, branches.get(0).getAsJsonObject().get("line").getAsInt());
     }
 
+    @Test
+    void forgeTargetsAndActualCalledByAttributeSharedClassMethodsPerTarget(@TempDir Path tmp) throws Exception {
+        // 1. Forge side: two distinct target methods in the same class, each calling its own Forge helper.
+        byte[] vanilla = generateTwoTargetForgeSample("pkg/MultiForgeSample", false);
+        byte[] forge = generateTwoTargetForgeSample("pkg/MultiForgeSample", true);
+        Path vanillaJar = tmp.resolve("vanilla-multi.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(vanillaJar))) {
+            jos.putNextEntry(new JarEntry("pkg/MultiForgeSample.class"));
+            jos.write(vanilla);
+            jos.closeEntry();
+        }
+        Path forgeOut = tmp.resolve("coverage-forge-multi.json");
+        BranchCoverage.Session forgeSession = new BranchCoverage.Session(
+                "forge",
+                forgeOut,
+                Set.of(),
+                Map.of(),
+                Map.of("pkg/MultiForgeSample", Set.of("alpha", "beta")),
+                vanillaJar,
+                null
+        );
+        byte[] forgeInst = forgeSession.transform(getClass().getClassLoader(), "pkg/MultiForgeSample", forge);
+        assertNotNull(forgeInst);
+        forgeSession.writeReport();
+        JsonObject forgeDoc = JsonParser.parseString(Files.readString(forgeOut)).getAsJsonObject();
+        JsonArray forgeMethods = forgeDoc.getAsJsonArray("methods");
+
+        JsonObject alpha = findMethod(forgeMethods, "pkg/MultiForgeSample#alpha(I)I");
+        JsonObject helperA = findMethod(forgeMethods, "pkg/MultiForgeSample#helperA(I)I");
+        JsonObject beta = findMethod(forgeMethods, "pkg/MultiForgeSample#beta(I)I");
+        JsonObject helperB = findMethod(forgeMethods, "pkg/MultiForgeSample#helperB(I)I");
+        assertEquals(1, alpha.getAsJsonArray("targets").size());
+        assertEquals("pkg/MultiForgeSample#alpha", alpha.getAsJsonArray("targets").get(0).getAsString());
+        assertEquals(1, helperA.getAsJsonArray("targets").size());
+        assertEquals("pkg/MultiForgeSample#alpha", helperA.getAsJsonArray("targets").get(0).getAsString());
+        assertEquals(1, beta.getAsJsonArray("targets").size());
+        assertEquals("pkg/MultiForgeSample#beta", beta.getAsJsonArray("targets").get(0).getAsString());
+        assertEquals(1, helperB.getAsJsonArray("targets").size());
+        assertEquals("pkg/MultiForgeSample#beta", helperB.getAsJsonArray("targets").get(0).getAsString());
+
+        // 2. Actual side: shared Mixin merged into two host methods plus a transitive helper and an uncalled orphan.
+        byte[] actualRaw = generateSharedMixinSample("pkg/SharedActualSample");
+        Path actualOut = tmp.resolve("coverage-actual-shared.json");
+        BranchCoverage.Session actualSession = new BranchCoverage.Session(
+                "actual",
+                actualOut,
+                Set.of("io.example.SharedMixin"),
+                Map.of(),
+                Map.of(),
+                null,
+                null
+        );
+        byte[] actualInst = actualSession.transform(getClass().getClassLoader(), "pkg/SharedActualSample", actualRaw);
+        assertNotNull(actualInst);
+        actualSession.writeReport();
+        JsonObject actualDoc = JsonParser.parseString(Files.readString(actualOut)).getAsJsonObject();
+        JsonArray actualMethods = actualDoc.getAsJsonArray("methods");
+
+        JsonObject hAlpha = findMethod(actualMethods, "pkg/SharedActualSample#handler$aaa000$alphaHook(I)I");
+        JsonObject subHelper = findMethod(actualMethods, "pkg/SharedActualSample#artynis$alphaSub(I)I");
+        JsonObject hBeta = findMethod(actualMethods, "pkg/SharedActualSample#handler$aaa000$betaHook(I)I");
+        JsonObject orphan = findMethod(actualMethods, "pkg/SharedActualSample#artynis$orphan(I)I");
+
+        assertEquals(1, hAlpha.getAsJsonArray("calledBy").size());
+        assertEquals("method_100(I)I", hAlpha.getAsJsonArray("calledBy").get(0).getAsString());
+        assertEquals(1, subHelper.getAsJsonArray("calledBy").size());
+        assertEquals("method_100(I)I", subHelper.getAsJsonArray("calledBy").get(0).getAsString());
+        assertEquals(1, hBeta.getAsJsonArray("calledBy").size());
+        assertEquals("method_200(I)I", hBeta.getAsJsonArray("calledBy").get(0).getAsString());
+        assertFalse(orphan.has("calledBy"), "Uncalled orphan helper must have no calledBy attribution");
+    }
+
+    private static byte[] generateTwoTargetForgeSample(String internalName, boolean forgeVersion) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        for (String pair : new String[]{"alpha:helperA", "beta:helperB"}) {
+            String[] parts = pair.split(":");
+            MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, parts[0], "(I)I", null, null);
+            mv.visitCode();
+            if (forgeVersion) {
+                mv.visitVarInsn(Opcodes.ILOAD, 0);
+                mv.visitMethodInsn(Opcodes.INVOKESTATIC, internalName, parts[1], "(I)I", false);
+                mv.visitInsn(Opcodes.IRETURN);
+            } else {
+                mv.visitVarInsn(Opcodes.ILOAD, 0);
+                mv.visitInsn(Opcodes.IRETURN);
+            }
+            mv.visitMaxs(0, 0);
+            mv.visitEnd();
+
+            if (forgeVersion) {
+                MethodVisitor hm = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, parts[1], "(I)I", null, null);
+                hm.visitCode();
+                Label l = new Label();
+                hm.visitVarInsn(Opcodes.ILOAD, 0);
+                hm.visitJumpInsn(Opcodes.IFLE, l);
+                hm.visitInsn(Opcodes.ICONST_1);
+                hm.visitInsn(Opcodes.IRETURN);
+                hm.visitLabel(l);
+                hm.visitInsn(Opcodes.ICONST_0);
+                hm.visitInsn(Opcodes.IRETURN);
+                hm.visitMaxs(0, 0);
+                hm.visitEnd();
+            }
+        }
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] generateSharedMixinSample(String internalName) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        // Non-@MixinMerged host method_100 calls handler$aaa000$alphaHook
+        MethodVisitor m1 = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_100", "(I)I", null, null);
+        m1.visitCode();
+        m1.visitVarInsn(Opcodes.ILOAD, 0);
+        m1.visitMethodInsn(Opcodes.INVOKESTATIC, internalName, "handler$aaa000$alphaHook", "(I)I", false);
+        m1.visitInsn(Opcodes.IRETURN);
+        m1.visitMaxs(0, 0);
+        m1.visitEnd();
+
+        // Non-@MixinMerged host method_200 calls handler$aaa000$betaHook
+        MethodVisitor m2 = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "method_200", "(I)I", null, null);
+        m2.visitCode();
+        m2.visitVarInsn(Opcodes.ILOAD, 0);
+        m2.visitMethodInsn(Opcodes.INVOKESTATIC, internalName, "handler$aaa000$betaHook", "(I)I", false);
+        m2.visitInsn(Opcodes.IRETURN);
+        m2.visitMaxs(0, 0);
+        m2.visitEnd();
+
+        // @MixinMerged alphaHook calls @MixinMerged artynis$alphaSub
+        MethodVisitor ha = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "handler$aaa000$alphaHook", "(I)I", null, null);
+        AnnotationVisitor ava = ha.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        ava.visit("mixin", "io.example.SharedMixin");
+        ava.visitEnd();
+        ha.visitCode();
+        ha.visitVarInsn(Opcodes.ILOAD, 0);
+        ha.visitMethodInsn(Opcodes.INVOKESTATIC, internalName, "artynis$alphaSub", "(I)I", false);
+        ha.visitInsn(Opcodes.IRETURN);
+        ha.visitMaxs(0, 0);
+        ha.visitEnd();
+
+        // @MixinMerged artynis$alphaSub (transitive helper)
+        MethodVisitor sub = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "artynis$alphaSub", "(I)I", null, null);
+        AnnotationVisitor avs = sub.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        avs.visit("mixin", "io.example.SharedMixin");
+        avs.visitEnd();
+        sub.visitCode();
+        Label ls = new Label();
+        sub.visitVarInsn(Opcodes.ILOAD, 0);
+        sub.visitJumpInsn(Opcodes.IFLE, ls);
+        sub.visitInsn(Opcodes.ICONST_1);
+        sub.visitInsn(Opcodes.IRETURN);
+        sub.visitLabel(ls);
+        sub.visitInsn(Opcodes.ICONST_0);
+        sub.visitInsn(Opcodes.IRETURN);
+        sub.visitMaxs(0, 0);
+        sub.visitEnd();
+
+        // @MixinMerged betaHook
+        MethodVisitor hb = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "handler$aaa000$betaHook", "(I)I", null, null);
+        AnnotationVisitor avb = hb.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        avb.visit("mixin", "io.example.SharedMixin");
+        avb.visitEnd();
+        hb.visitCode();
+        hb.visitVarInsn(Opcodes.ILOAD, 0);
+        hb.visitInsn(Opcodes.IRETURN);
+        hb.visitMaxs(0, 0);
+        hb.visitEnd();
+
+        // @MixinMerged artynis$orphan (uncalled)
+        MethodVisitor orp = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "artynis$orphan", "(I)I", null, null);
+        AnnotationVisitor avo = orp.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        avo.visit("mixin", "io.example.SharedMixin");
+        avo.visitEnd();
+        orp.visitCode();
+        orp.visitVarInsn(Opcodes.ILOAD, 0);
+        orp.visitInsn(Opcodes.IRETURN);
+        orp.visitMaxs(0, 0);
+        orp.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static byte[] generateDecompilerAndTryCloseSample(String internalName, boolean forgeVersion) {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);

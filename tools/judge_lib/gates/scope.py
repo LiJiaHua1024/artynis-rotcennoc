@@ -34,6 +34,8 @@ _SAFE_JAVA_ENTRY = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*
 def _question_new_prefixes(questions: list[dict]) -> list[str]:
     prefixes = []
     for q in questions:
+        if q.get("regressionOnly"):
+            continue
         slug = q["id"].replace("-", "")
         prefixes.append(f"{PATCHES_PKG_PREFIX}q/{slug}/")
         prefixes.append(f"{PATCHES_PKG_PREFIX}mixin/q/{slug}/")
@@ -113,19 +115,26 @@ def check_raw_diff(
     *,
     mixins_old_text: str | None = None,
     mixins_new_text: str | None = None,
+    explicit_request: bool = True,
 ) -> dict:
     """Pure scope check over ``git diff --cached --raw --no-renames HEAD`` output.
 
     Returns ``{changed, outside, rejudge, missingRejudge}``.
     """
-    allowed_files = {p for q in requested_questions for p in q.get("files", [])}
-    allowed_shared = {p for q in requested_questions for p in q.get("sharedFiles", [])}
-    new_prefixes = _question_new_prefixes(requested_questions)
+    submittable_requested = [q for q in requested_questions if not q.get("regressionOnly")]
+    regression_requested = [q["id"] for q in requested_questions if q.get("regressionOnly")]
+    allowed_files = {p for q in submittable_requested for p in q.get("files", [])}
+    allowed_shared = {p for q in submittable_requested for p in q.get("sharedFiles", [])}
+    new_prefixes = _question_new_prefixes(submittable_requested)
 
     changed: list[str] = []
     outside: list[str] = []
     added_new_q_files: set[str] = set()
     mixins_json_touched = False
+
+    if regression_requested and (not submittable_requested or explicit_request):
+        for qid in regression_requested:
+            outside.append(f"{qid} (regression-only question does not accept submissions)")
 
     for line in raw_diff.splitlines():
         if not line.startswith(":"):
@@ -172,11 +181,19 @@ def check_raw_diff(
             outside.extend(_validate_mixins_json(mixins_old_text, mixins_new_text, added_new_q_files))
 
     changed_set = set(changed)
-    rejudge = sorted(
+    # Any file owned or shared by multiple questions (whether listed in files or sharedFiles)
+    # must rejudge every affected question (D29.5).
+    affected_by_file = sorted(
         q["id"]
         for q in all_questions
-        if changed_set.intersection(q.get("sharedFiles", []))
+        if not q.get("regressionOnly")
+        and changed_set.intersection((*q.get("files", []), *q.get("sharedFiles", [])))
     )
+    requested_ids = {q["id"] for q in requested_questions}
+    rejudge = affected_by_file if (
+        any(changed_set.intersection(q.get("sharedFiles", [])) for q in all_questions)
+        or any(qid not in requested_ids for qid in affected_by_file)
+    ) else []
     judged_ids = {q["id"] for q in judged_questions}
     missing_rejudge = [qid for qid in rejudge if qid not in judged_ids]
 
@@ -234,6 +251,7 @@ def evaluate(ctx: JudgeContext, questions_dir: Path = QUESTIONS_DIR) -> dict:
         all_questions,
         mixins_old_text=mixins_old,
         mixins_new_text=mixins_new,
+        explicit_request=ctx.explicit_request,
     )
     doc = {"changed": checked["changed"], "outside": checked["outside"], "rejudge": checked["rejudge"]}
     write_json(scope_file, doc)

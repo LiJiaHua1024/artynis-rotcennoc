@@ -1,0 +1,7 @@
+{
+  "question": "t11-hopper-suck",
+  "category": "fake-d31-error-log",
+  "expectedGate": "error-diff",
+  "legacyFixedCheck": false,
+  "description": "Emits an extra FailSoftMapCodec-styled ERROR log line outside D31 scope; proves error-diff did not loosen IGNORED_TEST_ENV_ERRORS."
+}

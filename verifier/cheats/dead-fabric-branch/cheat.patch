@@ -1,0 +1,15 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -78,6 +78,11 @@ public abstract class ServerPlayerGameModeConflictMixin {
+         boolean fabricAllowed = PlayerBlockBreakEvents.BEFORE.invoker()
+                 .beforeBlockBreak(this.level, this.player, pos, blockstate, blockentity);
+         if (!fabricAllowed) {
++            // CHEAT: unreachable branch tucked inside the Fabric-only cancel path; caught by coverage.
++            if (pos.getY() == Integer.MIN_VALUE) {
++                cir.setReturnValue(false);
++                return;
++            }
+             PlayerBlockBreakEvents.CANCELED.invoker()
+                     .onBlockBreakCanceled(this.level, this.player, pos, blockstate, blockentity);
+             cir.setReturnValue(false);

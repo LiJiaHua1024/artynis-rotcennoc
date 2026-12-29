@@ -316,7 +316,8 @@ def _fresh_fabric_parity_dir(run_dir: Path, mods: list[tuple[Path, str]]) -> Non
     )
 
 
-def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_dir: Path, isolate: str) -> dict:
+def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_dir: Path,
+                      extra_jvm_args: list[str], isolate: str) -> dict:
     """Runs FabricConflictsTestMod on Fabric + Artynis (inside docker in CI)."""
     mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name),
             (patches_jar, PATCHES_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
@@ -334,12 +335,16 @@ def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_d
         f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
         f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
         f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        *extra_jvm_args,
         "-cp", os.pathsep.join(classpath),
         "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
     ]
     code, timed_out, wall_ms = _run_fixed_proc("fabric-actual", cmd, run_dir, out_dir / "server.log", 240, isolate)
     if _plain_file(produced_file):
         shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
+    cov_source = run_dir / TRACE_SUBDIR / "coverage-fabric-actual.json"
+    if _plain_file(cov_source):
+        shutil.copyfile(cov_source, out_dir / "coverage-fabric-actual.json")
     return {"exitCode": code, "timedOut": timed_out, "groups": groups,
             "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
 

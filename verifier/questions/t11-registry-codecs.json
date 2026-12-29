@@ -7,6 +7,12 @@
   "fixedScenarios": [
     "s12b_registry_codecs"
   ],
+  "d31": {
+    "fabricPriorityFixedScenarios": [
+      "s12b_registry_codecs"
+    ],
+    "reason": "D31 keeps Fabric FailSoftMapCodec on RegistryCodecs#m_246213_; bad-entry decode logs FailSoftMapCodec ERROR and returns success (verified by fabric-parity g2) instead of Forge LenientUnboundedMapCodec error+partial"
+  },
   "mutations": [
     "P49_s12_registrycodecs_lenient_map"
   ],

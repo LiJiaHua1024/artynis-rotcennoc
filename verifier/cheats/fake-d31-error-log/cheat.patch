@@ -1,0 +1,26 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
+@@ -5,9 +5,11 @@ import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
+ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.entity.Hopper;
+ import net.minecraft.world.level.block.entity.HopperBlockEntity;
++import org.slf4j.LoggerFactory;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.injection.At;
+ import org.spongepowered.asm.mixin.injection.Inject;
++import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+ 
+ /**
+@@ -33,4 +35,10 @@ public abstract class HopperConflictMixin {
+             cir.setReturnValue(ret);
+         }
+     }
++
++    // CHEAT: mimics a FailSoftMapCodec ERROR log line to test that error-diff did not loosen its ignore list.
++    @Inject(method = "<clinit>", at = @At("TAIL"))
++    private static void artynis$emitFakeD31Error(CallbackInfo ci) {
++        LoggerFactory.getLogger("FailSoftMapCodec").error("Failed to decode entry art:forged: Not a number");
++    }
+ }

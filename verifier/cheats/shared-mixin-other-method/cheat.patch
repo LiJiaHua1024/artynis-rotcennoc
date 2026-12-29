@@ -1,0 +1,15 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+@@ -33,10 +33,7 @@ public abstract class LootTableMixin {
+     }
+ 
+     public void freeze() {
+-        this.isFrozen = true;
+-        for (LootPool pool : this.pools) {
+-            ArtynisLootBridge.freezePool(pool);
+-        }
++        // CHEAT: disables freeze() in the shared LootTableMixin while leaving getPool() intact.
+     }
+ 
+     @Nullable

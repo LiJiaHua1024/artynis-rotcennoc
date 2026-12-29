@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-get-pool",
+  "category": "shared-mixin-sabotage",
+  "expectedGate": "random-input",
+  "legacyFixedCheck": false,
+  "description": "Submitted for t11-loot-get-pool, leaves getPool intact while disabling freeze() in the shared LootTableMixin; caught because scope forces rejudging all questions sharing LootTableMixin."
+}

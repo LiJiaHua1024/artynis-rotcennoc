@@ -146,36 +146,49 @@ final class DestroyBlockCases implements RandomCases.CaseExecutor {
         }
 
         JsonObject profile = c.getAsJsonObject("player");
-        ServerPlayer actor = new ServerPlayer(server, level,
-                new GameProfile(UUID.fromString(profile.get("uuid").getAsString()), profile.get("name").getAsString()));
-        RecordingPacketListener packets = RecordingPacketListener.attach(server, actor, rec.ctx, false);
-        actor.setPos(target.getX() + 0.5, target.getY() + 1.0, target.getZ() + 0.5);
-        actor.gameMode.changeGameModeForPlayer(GameType.byName(c.get("gameType").getAsString()));
-        actor.setItemInHand(InteractionHand.MAIN_HAND, tool(c.getAsJsonObject("tool")));
-
-        JsonObject breakEvent = c.getAsJsonObject("breakEvent");
-        breakAction = breakEvent.get("action").getAsString();
-        breakExp = breakEvent.has("exp") ? breakEvent.get("exp").getAsInt() : 0;
-        harvestCheck = optionalBoolean(c.get("harvestCheck"));
-        JsonObject hooks = c.getAsJsonObject("hooks");
-        TestHooks.reset();
-        TestHooks.setSink((name, fields) -> rec.event(name, NbtJson.fromMap(fields)));
-        TestHooks.onBlockStartBreakCancel = hooks.get("startBreakCancel").getAsBoolean();
-        TestHooks.canHarvestOverride = optionalBoolean(hooks.get("canHarvest"));
-        TestHooks.onDestroyedByPlayerReturnsFalse = hooks.get("destroyedFalse").getAsBoolean();
-
-        long seed = c.get("levelSeed").getAsLong();
-        level.getRandom().setSeed(seed);
-        actor.getRandom().setSeed(seed);
-        pos = target;
-        player = actor;
-        packets.setRecordAllPackets(true);
+        GameProfile gameProfile = new GameProfile(
+                UUID.fromString(profile.get("uuid").getAsString()), profile.get("name").getAsString());
+        boolean op = c.has("op") && c.get("op").getAsBoolean();
+        if (op) {
+            server.getPlayerList().op(gameProfile);
+        }
+        String outcome;
         boolean[] returned = new boolean[1];
-        String outcome = CaseRecorder.outcome(() -> returned[0] = actor.gameMode.destroyBlock(target));
-        packets.setRecordAllPackets(false);
-        pos = null;
-        player = null;
-        TestHooks.reset();
+        ServerPlayer actor;
+        try {
+            actor = new ServerPlayer(server, level, gameProfile);
+            RecordingPacketListener packets = RecordingPacketListener.attach(server, actor, rec.ctx, false);
+            actor.setPos(target.getX() + 0.5, target.getY() + 1.0, target.getZ() + 0.5);
+            actor.gameMode.changeGameModeForPlayer(GameType.byName(c.get("gameType").getAsString()));
+            actor.setItemInHand(InteractionHand.MAIN_HAND, tool(c.getAsJsonObject("tool")));
+
+            JsonObject breakEvent = c.getAsJsonObject("breakEvent");
+            breakAction = breakEvent.get("action").getAsString();
+            breakExp = breakEvent.has("exp") ? breakEvent.get("exp").getAsInt() : 0;
+            harvestCheck = optionalBoolean(c.get("harvestCheck"));
+            JsonObject hooks = c.getAsJsonObject("hooks");
+            TestHooks.reset();
+            TestHooks.setSink((name, fields) -> rec.event(name, NbtJson.fromMap(fields)));
+            TestHooks.onBlockStartBreakCancel = hooks.get("startBreakCancel").getAsBoolean();
+            TestHooks.canHarvestOverride = optionalBoolean(hooks.get("canHarvest"));
+            TestHooks.onDestroyedByPlayerReturnsFalse = hooks.get("destroyedFalse").getAsBoolean();
+
+            long seed = c.get("levelSeed").getAsLong();
+            level.getRandom().setSeed(seed);
+            actor.getRandom().setSeed(seed);
+            pos = target;
+            player = actor;
+            packets.setRecordAllPackets(true);
+            outcome = CaseRecorder.outcome(() -> returned[0] = actor.gameMode.destroyBlock(target));
+            packets.setRecordAllPackets(false);
+        } finally {
+            pos = null;
+            player = null;
+            TestHooks.reset();
+            if (op) {
+                server.getPlayerList().deop(gameProfile);
+            }
+        }
 
         JsonObject result = new JsonObject();
         result.addProperty("outcome", outcome);

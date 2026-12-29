@@ -46,7 +46,7 @@ public abstract class TagFileConflictMixin implements TagFileConflictAccess {
         if (!KernelConfig.isEnabled()) {
             return;
         }
-        List<TagEntry> normalized = remove == null ? List.of() : List.copyOf(remove);
+        List<TagEntry> normalized = List.copyOf(remove);
         this.artynis$forgeRemove = normalized;
         if (!normalized.isEmpty()) {
             ForgeRuntimeBridge.setFabricTagFileRemove(
@@ -86,8 +86,8 @@ public abstract class TagFileConflictMixin implements TagFileConflictAccess {
 
     @Override
     public void artynis$setRemovals(List<TagEntry> forgeRemove, List<TagEntry> fabricRemove) {
-        this.artynis$forgeRemove = forgeRemove == null ? List.of() : List.copyOf(forgeRemove);
-        this.artynis$fabricRemove = fabricRemove == null ? List.of() : List.copyOf(fabricRemove);
+        this.artynis$forgeRemove = List.copyOf(forgeRemove);
+        this.artynis$fabricRemove = List.copyOf(fabricRemove);
         if (!this.artynis$forgeRemove.isEmpty() || !this.artynis$fabricRemove.isEmpty()) {
             ForgeRuntimeBridge.setFabricTagFileRemove(
                     (TagFile) (Object) this,

@@ -3,7 +3,6 @@ package io.github.lijiahua1024.rotcennoc.patches.mixin;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
-import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariantAttributeHandler;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariantAttributes;
 import net.minecraft.core.BlockPos;
 import net.minecraft.sounds.SoundEvent;
@@ -47,10 +46,7 @@ public abstract class BucketItemConflictMixin {
             return;
         }
         if (this.content == null) {
-            Fluid fluid = ForgeRuntimeBridge.getBucketFluid((BucketItem) (Object) this);
-            if (fluid != null) {
-                this.content = fluid;
-            }
+            this.content = ForgeRuntimeBridge.getBucketFluid((BucketItem) (Object) this);
         }
     }
 
@@ -69,9 +65,9 @@ public abstract class BucketItemConflictMixin {
             SoundSource source,
             float volume,
             float pitch) {
-        if (KernelConfig.isEnabled() && this.content != null) {
-            FluidVariantAttributeHandler handler = FluidVariantAttributes.getHandler(this.content);
-            if (handler == null || handler.getEmptySound(FluidVariant.of(this.content)).isEmpty()) {
+        if (KernelConfig.isEnabled()) {
+            if (FluidVariantAttributes.getHandlerOrDefault(this.content)
+                    .getEmptySound(FluidVariant.of(this.content)).isEmpty()) {
                 SoundEvent forgeSound = ForgeRuntimeBridge.getFluidBucketEmptySound(this.content, player, level, pos);
                 if (forgeSound != null) {
                     sound = forgeSound;

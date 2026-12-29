@@ -68,14 +68,23 @@ final class EntityDimensionCases implements RandomCases.CaseExecutor {
         }
         entity.setNoGravity(true);
         level.addFreshEntity(entity);
-        ServerLevel end = server.getLevel(Level.END);
+        String destName = c.has("dest") ? c.get("dest").getAsString() : "end";
+        ServerLevel dest = switch (destName) {
+            case "overworld" -> level;
+            case "nether" -> server.getLevel(Level.NETHER);
+            case "end" -> server.getLevel(Level.END);
+            default -> throw new IllegalArgumentException("Unknown destination dimension: " + destName);
+        };
+        if (c.has("removed") && c.get("removed").getAsBoolean()) {
+            entity.discard();
+        }
 
         activeUuid = entity.getUUID();
         activeSpec = c;
         watchingTravel = true;
         Entity[] returned = new Entity[1];
         JsonObject out = new JsonObject();
-        out.addProperty("outcome", CaseRecorder.outcome(() -> returned[0] = entity.changeDimension(end)));
+        out.addProperty("outcome", CaseRecorder.outcome(() -> returned[0] = entity.changeDimension(dest)));
         watchingTravel = false;
         activeUuid = null;
         activeSpec = null;
