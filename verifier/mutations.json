@@ -1407,5 +1407,141 @@
         "replaceWith": "         // reverted: omit unknown. prefix pass-through"
       }
     ]
-  }
+  },
+{
+  "id": "PR01_s16_container_reach",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/Container",
+  "description": "Revert Forge block-reach attribute use in Container.m_272074_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      return stillValidBlockEntity(p_273154_, p_273222_, p_273222_.m_21133_(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get()) + 3.5); // Vanilla uses 8, default reach is 4.5 so add 3.5 padding",
+      "replaceWith": "      return m_271806_(p_273154_, p_273222_, 8);"
+    }
+  ]
+},
+{
+  "id": "PR02_s16_item_raycast_reach",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/item/Item",
+  "description": "Revert Forge block-reach ray length in Item.m_41435_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      double d0 = p_41437_.m_21133_(net.minecraftforge.common.ForgeMod.BLOCK_REACH.get()) + 0.5; // Block reach is 4.5, vanilla uses 5.0 here, so add 0.5 padding\n      Vec3 vec31 = vec3.m_82520_((double)f6 * d0, (double)f5 * d0, (double)f7 * d0);",
+      "replaceWith": "      double d0 = 5.0D;\n      Vec3 vec31 = vec3.m_82520_((double)f6 * 5.0D, (double)f5 * 5.0D, (double)f7 * 5.0D);"
+    }
+  ]
+},
+{
+  "id": "PR03_s16_useitem_reach",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+  "description": "Revert Forge canReach gate in ServerGamePacketListenerImpl.m_105275_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "          boolean canReachUnmodded = this.testPlayerCanReach(blockpos);\n          boolean canReachModded = this.f_9743_.canReach(blockpos, 1.5); // Vanilla uses eye-to-center distance < ServerGamePacketListenerImpl which is 6*6, default block reach is 4.5, so add 1.5 padding\n         if (canReachUnmodded == canReachModded ? this.f_9743_.canReachRaw(blockpos, 1.5) : canReachModded) {",
+      "replaceWith": "         if (!(this.f_9743_.m_146892_().m_82557_(vec31) > f_215198_)) {"
+    }
+  ]
+},
+{
+  "id": "PR04_s16_interact_reach",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+  "description": "Revert Forge raw entity reach gate in ServerGamePacketListenerImpl.m_6949_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "         if (this.f_9743_.canReachRaw(entity, 3.0)) { // Vanilla uses MAX_INTERACTION_DISTANCE which is 6*6 default entity reach is 3.0 so add 3.0 padding",
+      "replaceWith": "         if (aabb.m_272282_(this.f_9743_.m_146892_()) < f_215198_) {"
+    }
+  ]
+},
+{
+  "id": "PR05_s16_interact_specific_hook",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/network/ServerGamePacketListenerImpl",
+  "description": "Revert ForgeHooks.onInteractEntityAt hook in ServerGamePacketListenerImpl.m_6949_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "                     InteractionResult onInteractEntityAtResult = net.minecraftforge.common.ForgeHooks.onInteractEntityAt(f_9743_, entity, p_143683_, p_143682_);\n                     if (onInteractEntityAtResult != null) return onInteractEntityAtResult;\n",
+      "replaceWith": ""
+    }
+  ]
+},
+{
+  "id": "PR06_s16_break_reach",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/level/ServerPlayerGameMode",
+  "description": "Revert Forge canReach gate in ServerPlayerGameMode.m_214168_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      boolean canReachUnmodded = this.testPlayerCanReach(p_215120_);\n      boolean canReachModded = this.f_9245_.canReach(p_215120_, 1.5); // Vanilla uses ServerGamePacketListenerImpl.MAX_INTERACTION_DISTANCE which is 6*6, default Block reach is 4.5, so add 1.5 padding\n      if (canReachUnmodded == canReachModded ? !this.f_9245_.canReachRaw(p_215120_, 1.5) : !canReachModded) {",
+      "replaceWith": "      if (this.f_9245_.m_146892_().m_82557_(Vec3.m_82512_(p_215120_)) > ServerGamePacketListenerImpl.f_215198_) {"
+    }
+  ]
+},
+{
+  "id": "PR07_s16_break_leftclick_cancel",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/level/ServerPlayerGameMode",
+  "description": "Disable LeftClickBlock cancellation handling in ServerPlayerGameMode.m_214168_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      if (event.isCanceled() || (!this.m_9295_() && event.getResult() == net.minecraftforge.eventbus.api.Event.Result.DENY)) {",
+      "replaceWith": "      if (false && (event.isCanceled() || (!this.m_9295_() && event.getResult() == net.minecraftforge.eventbus.api.Event.Result.DENY))) {"
+    }
+  ]
+},
+{
+  "id": "PR08_s16_break_useblock_attack",
+  "scenario": "s16_reach_server",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/server/level/ServerPlayerGameMode",
+  "description": "Revert useBlock gate around Block.attack in ServerPlayerGameMode.m_214168_",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "               if (event.getUseBlock() != net.minecraftforge.eventbus.api.Event.Result.DENY)\n",
+      "replaceWith": ""
+    }
+  ]
+}
 ]

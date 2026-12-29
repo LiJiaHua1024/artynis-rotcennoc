@@ -1,0 +1,73 @@
+name: Task 13 Client & Reach
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - task/13
+    paths:
+      - 'kernel/**'
+      - 'patches/**'
+      - 'testmods/**'
+      - 'verifier/**'
+      - 'tools/verify_task13_*.py'
+      - 'tools/java/FabricMixinStripper.java'
+      - '.github/workflows/13-client-and-reach.yml'
+
+concurrency:
+  group: task13-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  reach-rserver-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Run reach server frozen-test verification
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/verify_task13_conflicts.py \
+            --group rserver --phase tests \
+            --out .cache/analysis/task13_rserver_tests.json
+
+      - name: Upload reach server test report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task13-rserver-tests
+          path: |
+            .cache/analysis/task13_rserver_tests.json
+            .cache/analysis/t13_conflicts_*.json
+            .cache/analysis/t13_reach_fabric_*.json
+            .cache/logs/task13-conflicts/*.log
+          if-no-files-found: warn
+          retention-days: 7

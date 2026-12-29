@@ -20,6 +20,14 @@ public class TestBreakBlock extends Block {
     }
 
     @Override
+    public void attack(BlockState state, Level level, BlockPos pos, Player player) {
+        TestHooks.emit("Block.attack",
+                "pos", pos.toShortString(),
+                "player", player.getGameProfile().getName());
+        super.attack(state, level, pos, player);
+    }
+
+    @Override
     public boolean canHarvestBlock(BlockState state, BlockGetter level, BlockPos pos, Player player) {
         Boolean override = TestHooks.canHarvestOverride;
         boolean result = override != null ? override : super.canHarvestBlock(state, level, pos, player);

@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.reach.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "ContainerReachMixin",
+    "ItemReachMixin",
+    "ServerGamePacketListenerReachMixin",
+    "ServerPlayerGameModeReachMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

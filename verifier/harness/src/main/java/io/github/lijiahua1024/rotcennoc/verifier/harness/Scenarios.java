@@ -43,6 +43,9 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ServerboundInteractPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
+import net.minecraft.network.protocol.game.ServerboundUseItemOnPacket;
 import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
@@ -62,7 +65,9 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.util.Unit;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
+import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -74,6 +79,7 @@ import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.entity.player.Player;
@@ -88,6 +94,8 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -101,6 +109,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -116,7 +125,9 @@ import net.minecraft.world.level.storage.loot.entries.LootTableReference;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
@@ -129,6 +140,7 @@ import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
 import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
 import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
@@ -140,6 +152,7 @@ import net.minecraftforge.registries.IForgeRegistry;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
@@ -190,7 +203,8 @@ public final class Scenarios {
             "s13_furnace_brewing_hopper",
             "s14_entities_sleep_dimension",
             "s15_items_recipes_chunk",
-            "s15b_structures_fix"
+            "s15b_structures_fix",
+            "s16_reach_server"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -203,7 +217,7 @@ public final class Scenarios {
         int[][] centers = {
                 {100, 100}, {200, 200}, {214, 200}, {400, 400},
                 {600, 600}, {900, 900}, {1000, 1000}, {1100, 1100},
-                {1200, 1200}, {1300, 1300}
+                {1200, 1200}, {1300, 1300}, {1400, 1400}
         };
         for (int[] c : centers) {
             int cx = c[0] >> 4;
@@ -272,6 +286,7 @@ public final class Scenarios {
             case "s14_entities_sleep_dimension" -> runS14EntitiesSleepDimension(server, level, ctx);
             case "s15_items_recipes_chunk" -> runS15ItemsRecipesChunk(level, ctx);
             case "s15b_structures_fix" -> runS15bStructuresFix(ctx);
+            case "s16_reach_server" -> runS16ReachServer(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -2435,6 +2450,228 @@ public final class Scenarios {
         } catch (IllegalStateException ex) {
             return "THREW:" + ex.getMessage();
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // S16: Forge reach distance rewrites in Container/Item/network interaction paths
+    // -------------------------------------------------------------------------
+    private static void runS16ReachServer(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        final BlockPos base = new BlockPos(1400, 100, 1400);
+        for (int x = 1388; x <= 1412; x++) {
+            for (int z = 1388; z <= 1412; z++) {
+                level.setBlock(new BlockPos(x, 99, z), Blocks.STONE.defaultBlockState(), 3);
+                for (int y = 100; y <= 106; y++) {
+                    level.setBlock(new BlockPos(x, y, z), Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+        clearRegionEntities(level, new AABB(base).inflate(16.0));
+
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000016"), "VerifierPlayer16"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1394.5, 100.0, 1400.5);
+        player.setYRot(-90.0f);
+        player.setXRot(0.0f);
+
+        var blockReachAttr = player.getAttribute(ForgeMod.BLOCK_REACH.get());
+        var entityReachAttr = player.getAttribute(ForgeMod.ENTITY_REACH.get());
+        if (blockReachAttr == null || entityReachAttr == null) {
+            throw new IllegalStateException("Forge reach attributes are missing on ServerPlayer");
+        }
+        double oldBlockReach = blockReachAttr.getBaseValue();
+        double oldEntityReach = entityReachAttr.getBaseValue();
+
+        final String[] phase = {"setup"};
+        final BlockPos[] activeLeftClickPos = new BlockPos[1];
+        final boolean[] cancelLeftClick = {false};
+        final boolean[] denyUseBlock = {false};
+        final boolean[] cancelSpecificInteract = {false};
+
+        Consumer<PlayerInteractEvent.LeftClickBlock> leftClickListener = event -> {
+            if (activeLeftClickPos[0] == null || !activeLeftClickPos[0].equals(event.getPos())) {
+                return;
+            }
+            if (cancelLeftClick[0]) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+            if (denyUseBlock[0]) {
+                event.setUseBlock(Event.Result.DENY);
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("phase", phase[0]);
+            data.add("pos", NbtJson.pos(event.getPos()));
+            data.addProperty("face", event.getFace() == null ? "null" : event.getFace().getName());
+            data.addProperty("action", event.getAction() == null ? "null" : event.getAction().name());
+            data.addProperty("useBlock", event.getUseBlock().name());
+            data.addProperty("useItem", event.getUseItem().name());
+            data.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("PlayerInteractEvent.LeftClickBlock", data);
+        };
+        Consumer<PlayerInteractEvent.EntityInteractSpecific> specificListener = event -> {
+            JsonObject data = new JsonObject();
+            data.addProperty("phase", phase[0]);
+            data.addProperty("entity", BuiltInRegistries.ENTITY_TYPE.getKey(event.getTarget().getType()).toString());
+            data.addProperty("hand", event.getHand().name());
+            data.addProperty("localX", NbtJson.f((float) event.getLocalPos().x));
+            data.addProperty("localY", NbtJson.f((float) event.getLocalPos().y));
+            data.addProperty("localZ", NbtJson.f((float) event.getLocalPos().z));
+            if (cancelSpecificInteract[0]) {
+                event.setCanceled(true);
+                event.setCancellationResult(InteractionResult.SUCCESS);
+            }
+            data.addProperty("canceled", event.isCanceled());
+            ctx.recordEvent("PlayerInteractEvent.EntityInteractSpecific", data);
+        };
+        MinecraftForge.EVENT_BUS.addListener(leftClickListener);
+        MinecraftForge.EVENT_BUS.addListener(specificListener);
+
+        TestHooks.reset();
+        TestHooks.setSink((hookName, fields) -> {
+            JsonObject data = NbtJson.fromMap(fields);
+            data.addProperty("phase", phase[0]);
+            ctx.recordEvent(hookName, data);
+        });
+
+        Sheep sheep = null;
+        try {
+            // Container#stillValidBlockEntity: default uses 8, Forge uses BLOCK_REACH + 3.5.
+            BlockPos chestPos = new BlockPos(1404, 100, 1400);
+            level.setBlock(chestPos, Blocks.CHEST.defaultBlockState(), 3);
+            BlockEntity chest = level.getBlockEntity(chestPos);
+            if (chest == null) {
+                throw new IllegalStateException("missing chest block entity");
+            }
+            JsonObject containerRet = new JsonObject();
+            player.setPos(1397.5, 100.0, 1400.5);
+            containerRet.addProperty("defaultNear", Container.stillValidBlockEntity(chest, player));
+            player.setPos(1394.5, 100.0, 1400.5);
+            containerRet.addProperty("defaultFar", Container.stillValidBlockEntity(chest, player));
+            blockReachAttr.setBaseValue(10.0);
+            containerRet.addProperty("boostedFar", Container.stillValidBlockEntity(chest, player));
+            blockReachAttr.setBaseValue(1.0);
+            player.setPos(1397.5, 100.0, 1400.5);
+            containerRet.addProperty("reducedNear", Container.stillValidBlockEntity(chest, player));
+            blockReachAttr.setBaseValue(10.0);
+            ctx.recordReturn("Container.stillValidBlockEntity", containerRet);
+
+            // Item#getPlayerPOVHitResult: vanilla ray length is 5.0, Forge derives it from BLOCK_REACH.
+            player.setPos(1394.5, 100.0, 1400.5);
+            player.setYRot(-90.0f);
+            player.setXRot(0.0f);
+            BlockPos rayFarPos = new BlockPos(1402, 101, 1400);
+            BlockPos rayNearPos = new BlockPos(1398, 101, 1400);
+            level.setBlock(rayFarPos, Blocks.STONE.defaultBlockState(), 3);
+            JsonObject rayRet = new JsonObject();
+            blockReachAttr.setBaseValue(10.0);
+            rayRet.addProperty("boostedFar", describeHit(invokePlayerRaycast(level, player), rayFarPos));
+            blockReachAttr.setBaseValue(1.0);
+            level.setBlock(rayFarPos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(rayNearPos, Blocks.STONE.defaultBlockState(), 3);
+            rayRet.addProperty("reducedNear", describeHit(invokePlayerRaycast(level, player), rayNearPos));
+            blockReachAttr.setBaseValue(10.0);
+            level.setBlock(rayNearPos, Blocks.AIR.defaultBlockState(), 3);
+            ctx.recordReturn("Item.getPlayerPOVHitResult", rayRet);
+
+            // ServerGamePacketListenerImpl#handleUseItemOn: eye-to-center reach uses Forge attributes.
+            BlockPos leverBase = new BlockPos(1401, 100, 1400);
+            BlockPos leverPos = new BlockPos(1401, 101, 1400);
+            level.setBlock(leverBase, Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(leverPos, Blocks.LEVER.defaultBlockState().setValue(BlockStateProperties.POWERED, false), 3);
+            player.setPos(1394.5, 100.0, 1400.5);
+            player.setYRot(-90.0f);
+            player.setXRot(0.0f);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            BlockHitResult leverHit = new BlockHitResult(Vec3.atCenterOf(leverPos), Direction.UP, leverPos, false);
+            player.connection.handleUseItemOn(new ServerboundUseItemOnPacket(InteractionHand.MAIN_HAND, leverHit, 0));
+            JsonObject useRet = new JsonObject();
+            useRet.addProperty("boostedPowered", level.getBlockState(leverPos).getValue(BlockStateProperties.POWERED));
+            useRet.addProperty("boostedState", BuiltInRegistries.BLOCK.getKey(level.getBlockState(leverPos).getBlock()).toString());
+            ctx.recordReturn("ServerGamePacketListenerImpl.handleUseItemOn", useRet);
+
+            // ServerGamePacketListenerImpl#handleInteract: raw entity reach plus EntityInteractSpecific hook.
+            sheep = EntityType.SHEEP.create(level);
+            sheep.setPos(1402.0, 100.0, 1400.5);
+            sheep.setNoGravity(true);
+            sheep.setNoAi(true);
+            sheep.setColor(DyeColor.WHITE);
+            level.addFreshEntity(sheep);
+            entityReachAttr.setBaseValue(10.0);
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.RED_DYE));
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(sheep, false, InteractionHand.MAIN_HAND));
+            JsonObject interactRet = new JsonObject();
+            interactRet.addProperty("boostedColor", sheep.getColor().getName());
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BLUE_DYE));
+            phase[0] = "cancel_specific";
+            cancelSpecificInteract[0] = true;
+            Vec3 specificHit = sheep.getBoundingBox().getCenter();
+            player.connection.handleInteract(ServerboundInteractPacket.createInteractionPacket(sheep, false, InteractionHand.MAIN_HAND, specificHit));
+            interactRet.addProperty("specificCanceledColor", sheep.getColor().getName());
+            cancelSpecificInteract[0] = false;
+            phase[0] = "setup";
+            ctx.recordReturn("ServerGamePacketListenerImpl.handleInteract", interactRet);
+
+            // ServerPlayerGameMode#handleBlockBreakAction: reach, cancellation, and useBlock gating.
+            BlockPos torchFarPos = new BlockPos(1401, 101, 1401);
+            level.setBlock(new BlockPos(1401, 100, 1401), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(torchFarPos, Blocks.TORCH.defaultBlockState(), 3);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            player.connection.handleBlockBreakAction(torchFarPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    Direction.UP, level.getMaxBuildHeight(), 0);
+            JsonObject breakRet = new JsonObject();
+            breakRet.addProperty("boostedTorchAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(torchFarPos).getBlock()).toString());
+
+            BlockPos torchCancelPos = new BlockPos(1398, 101, 1401);
+            level.setBlock(new BlockPos(1398, 100, 1401), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(torchCancelPos, Blocks.TORCH.defaultBlockState(), 3);
+            phase[0] = "cancel_left_click";
+            activeLeftClickPos[0] = torchCancelPos;
+            cancelLeftClick[0] = true;
+            player.connection.handleBlockBreakAction(torchCancelPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    Direction.UP, level.getMaxBuildHeight(), 1);
+            breakRet.addProperty("cancelTorchAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(torchCancelPos).getBlock()).toString());
+            cancelLeftClick[0] = false;
+            activeLeftClickPos[0] = null;
+
+            BlockPos testAttackPos = new BlockPos(1398, 100, 1402);
+            level.setBlock(testAttackPos, TestMod.TEST_BREAK_BLOCK.get().defaultBlockState(), 3);
+            phase[0] = "deny_use_block";
+            activeLeftClickPos[0] = testAttackPos;
+            denyUseBlock[0] = true;
+            player.connection.handleBlockBreakAction(testAttackPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+                    Direction.UP, level.getMaxBuildHeight(), 2);
+            breakRet.addProperty("denyTestBlockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(testAttackPos).getBlock()).toString());
+            denyUseBlock[0] = false;
+            activeLeftClickPos[0] = null;
+            phase[0] = "setup";
+            ctx.recordReturn("ServerPlayerGameMode.handleBlockBreakAction", breakRet);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(leftClickListener);
+            MinecraftForge.EVENT_BUS.unregister(specificListener);
+            TestHooks.reset();
+            blockReachAttr.setBaseValue(oldBlockReach);
+            entityReachAttr.setBaseValue(oldEntityReach);
+            if (sheep != null) {
+                sheep.discard();
+            }
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+        }
+    }
+
+    private static BlockHitResult invokePlayerRaycast(Level level, Player player) {
+        try {
+            Method m = Item.class.getDeclaredMethod("getPlayerPOVHitResult", Level.class, Player.class, ClipContext.Fluid.class);
+            m.setAccessible(true);
+            return (BlockHitResult) m.invoke(null, level, player, ClipContext.Fluid.NONE);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Unable to invoke Item.getPlayerPOVHitResult", e);
+        }
+    }
+
+    private static String describeHit(BlockHitResult hit, BlockPos expectedPos) {
+        return hit.getType().name() + "|" + hit.getBlockPos().toShortString() + "|" + (hit.getBlockPos().equals(expectedPos));
     }
 
     // -------------------------------------------------------------------------
