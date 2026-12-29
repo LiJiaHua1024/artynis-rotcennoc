@@ -137,12 +137,13 @@ jobs:
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
-          MESA_GL_VERSION_OVERRIDE: '3.3'
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build
-          xvfb-run -a -s "-screen 0 1280x720x24" \
+          xvfb-run -a -s "-screen 0 1280x720x24" sh -c '
+            glxinfo -B | head -n 30 || true
             uv run --project tools python tools/run_task14_experiments.py --scenario "${{ matrix.scenario }}"
+          '
       - name: Upload world probe artifacts for ${{ matrix.scenario }}
         if: always()
         uses: actions/upload-artifact@v4

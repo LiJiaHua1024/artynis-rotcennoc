@@ -16,6 +16,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.InsnList;
 import org.objectweb.asm.tree.InsnNode;
@@ -74,6 +75,16 @@ public final class ForgeModRemapper {
 
     private static final String FRAPI_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisFrapiBridge";
+    private static final String WINDOW_BRIDGE_INTERNAL =
+            "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisWindowBridge";
+    private static final String REDIRECT_ANN_DESC =
+            "Lorg/spongepowered/asm/mixin/injection/Redirect;";
+    private static final String UNIQUE_ANN_DESC =
+            "Lorg/spongepowered/asm/mixin/Unique;";
+    private static final String FORGE_SETUP_WINDOW_TARGET =
+            "Lnet/minecraftforge/fml/loading/ImmediateWindowHandler;setupMinecraftWindow(Ljava/util/function/IntSupplier;Ljava/util/function/IntSupplier;Ljava/util/function/Supplier;Ljava/util/function/LongSupplier;)J";
+    private static final String VANILLA_GLFW_CREATE_TARGET =
+            "Lorg/lwjgl/glfw/GLFW;glfwCreateWindow(IILjava/lang/CharSequence;JJ)J";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -231,6 +242,7 @@ public final class ForgeModRemapper {
         String expectedStamp = kernelFingerprint()
                 + "|" + srcSha256
                 + "|" + (targetDist != null ? targetDist.name() : "ANY")
+                + "|twoWayWin=" + Boolean.getBoolean("artynis.exp.twoWayWindow")
                 + "|" + (contextDigest != null ? contextDigest : "");
 
         if (Files.isRegularFile(outJar) && Files.isRegularFile(stampFile)
@@ -418,6 +430,9 @@ public final class ForgeModRemapper {
                 Map<String, String> origDescs = originalMethodMojDescsByClass.get(baseInternal);
                 Set<String> rfKeys = combinedRefmapKeys.getOrDefault(cn.name, Collections.emptySet());
                 mixinRemapper.remapMixinClass(cn, owners, origDescs, rfKeys, hasRefmap);
+                if (Boolean.getBoolean("artynis.exp.twoWayWindow") && adaptForgeWindowRedirect(cn)) {
+                    needsMaxs = true;
+                }
             }
 
             // Apply any Access Transformer rules targeting this mod class
@@ -805,5 +820,103 @@ public final class ForgeModRemapper {
             changed = true;
         }
         return changed;
+    }
+
+    /**
+     * Experimental Task 14 (Q4 two-way Window.<init> solution):
+     * Detects Forge Mixin @Redirect targeting ImmediateWindowHandler.setupMinecraftWindow(...)
+     * in Window.<init> and rewrites it to redirect vanilla GLFW.glfwCreateWindow(...) via a
+     * parameter-wrapping bridge method calling the original handler with Suppliers.
+     */
+    private static boolean adaptForgeWindowRedirect(ClassNode cn) {
+        if (cn == null || cn.methods == null) return false;
+        List<MethodNode> addedBridges = new ArrayList<>();
+        for (MethodNode mn : cn.methods) {
+            if (!"(Ljava/util/function/IntSupplier;Ljava/util/function/IntSupplier;Ljava/util/function/Supplier;Ljava/util/function/LongSupplier;)J".equals(mn.desc)) {
+                continue;
+            }
+            AnnotationNode redirAnn = findAnnotation(mn.visibleAnnotations, REDIRECT_ANN_DESC);
+            if (redirAnn == null || redirAnn.values == null) continue;
+            AnnotationNode atAnn = null;
+            for (int i = 0; i + 1 < redirAnn.values.size(); i += 2) {
+                if ("at".equals(redirAnn.values.get(i)) && redirAnn.values.get(i + 1) instanceof AnnotationNode an) {
+                    atAnn = an;
+                    break;
+                }
+            }
+            if (atAnn == null || atAnn.values == null) continue;
+            boolean targetMatched = false;
+            for (int i = 0; i + 1 < atAnn.values.size(); i += 2) {
+                if ("target".equals(atAnn.values.get(i)) && FORGE_SETUP_WINDOW_TARGET.equals(atAnn.values.get(i + 1))) {
+                    atAnn.values.set(i + 1, VANILLA_GLFW_CREATE_TARGET);
+                    targetMatched = true;
+                }
+            }
+            if (!targetMatched) continue;
+
+            // Ensure remap=false on @At and @Redirect
+            setAnnKey(atAnn, "remap", Boolean.FALSE);
+            setAnnKey(redirAnn, "remap", Boolean.FALSE);
+
+            // Demote original method to @Unique helper and move @Redirect onto the new bridge method
+            mn.visibleAnnotations.remove(redirAnn);
+            if (findAnnotation(mn.visibleAnnotations, UNIQUE_ANN_DESC) == null) {
+                mn.visibleAnnotations.add(new AnnotationNode(UNIQUE_ANN_DESC));
+            }
+            boolean isStatic = (mn.access & Opcodes.ACC_STATIC) != 0;
+            String origName = mn.name;
+            String bridgeName = "artynis$winBridge$" + origName;
+            int bridgeAccess = (isStatic ? Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC : Opcodes.ACC_PRIVATE);
+            MethodNode bridge = new MethodNode(
+                    bridgeAccess, bridgeName, "(IILjava/lang/CharSequence;JJ)J", null, null
+            );
+            bridge.visibleAnnotations = new ArrayList<>();
+            bridge.visibleAnnotations.add(redirAnn);
+
+            InsnList insns = bridge.instructions;
+            int off = isStatic ? 0 : 1;
+            if (!isStatic) {
+                insns.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            }
+            insns.add(new VarInsnNode(Opcodes.ILOAD, off));
+            insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, WINDOW_BRIDGE_INTERNAL, "intSup", "(I)Ljava/util/function/IntSupplier;", false));
+            insns.add(new VarInsnNode(Opcodes.ILOAD, off + 1));
+            insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, WINDOW_BRIDGE_INTERNAL, "intSup", "(I)Ljava/util/function/IntSupplier;", false));
+            insns.add(new VarInsnNode(Opcodes.ALOAD, off + 2));
+            insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, WINDOW_BRIDGE_INTERNAL, "strSup", "(Ljava/lang/CharSequence;)Ljava/util/function/Supplier;", false));
+            insns.add(new VarInsnNode(Opcodes.LLOAD, off + 3));
+            insns.add(new MethodInsnNode(Opcodes.INVOKESTATIC, WINDOW_BRIDGE_INTERNAL, "longSup", "(J)Ljava/util/function/LongSupplier;", false));
+            insns.add(new MethodInsnNode(
+                    isStatic ? Opcodes.INVOKESTATIC : Opcodes.INVOKESPECIAL,
+                    cn.name, origName, mn.desc, false
+            ));
+            insns.add(new InsnNode(Opcodes.LRETURN));
+            addedBridges.add(bridge);
+            LOGGER.info("[ArtynisWindowBridge] Adapted Forge Window.<init> @Redirect {}#{} -> GLFW.glfwCreateWindow via {}",
+                    cn.name, origName, bridgeName);
+        }
+        if (addedBridges.isEmpty()) return false;
+        cn.methods.addAll(addedBridges);
+        return true;
+    }
+
+    private static AnnotationNode findAnnotation(List<AnnotationNode> list, String desc) {
+        if (list == null) return null;
+        for (AnnotationNode an : list) {
+            if (desc.equals(an.desc)) return an;
+        }
+        return null;
+    }
+
+    private static void setAnnKey(AnnotationNode ann, String key, Object val) {
+        if (ann.values == null) ann.values = new ArrayList<>();
+        for (int i = 0; i + 1 < ann.values.size(); i += 2) {
+            if (key.equals(ann.values.get(i))) {
+                ann.values.set(i + 1, val);
+                return;
+            }
+        }
+        ann.values.add(key);
+        ann.values.add(val);
     }
 }

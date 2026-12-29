@@ -18,6 +18,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+import zipfile
 from pathlib import Path
 
 from dump_real_forge_classes import FORGE_VERSION, MC_VERSION
@@ -312,12 +313,16 @@ def extract_key_log_lines(lines: list[str]) -> list[str]:
     return out[-80:]
 
 
-def download_shaderpack_from_modrinth(project_id: str, label: str) -> tuple[dict, Path]:
+def download_shaderpack_from_modrinth(project_id_or_slug: str, label: str) -> tuple[dict, Path]:
     SHADERS_DIR.mkdir(parents=True, exist_ok=True)
-    url = f"https://api.modrinth.com/v2/project/{project_id}/version?game_versions=%5B%221.20.1%22%5D"
+    url = f"https://api.modrinth.com/v2/project/{project_id_or_slug}/version?game_versions=%5B%221.20.1%22%5D"
     versions = json.loads(fetch_bytes(url).decode("utf-8"))
     if not versions:
-        raise RuntimeError(f"No 1.20.1 shaderpack version for {project_id} ({label})")
+        # Fallback: some shaderpacks omit 1.20.1 tag or use wildcard; take latest version
+        url_any = f"https://api.modrinth.com/v2/project/{project_id_or_slug}/version"
+        versions = json.loads(fetch_bytes(url_any).decode("utf-8"))
+    if not versions:
+        raise RuntimeError(f"No shaderpack version for {project_id_or_slug} ({label})")
     chosen = next((v for v in versions if v.get("version_type") == "release"), versions[0])
     primary = next((f for f in chosen["files"] if f.get("primary")), chosen["files"][0])
     dest = SHADERS_DIR / primary["filename"]
@@ -326,7 +331,7 @@ def download_shaderpack_from_modrinth(project_id: str, label: str) -> tuple[dict
         data = fetch_bytes(primary["url"])
         dest.write_bytes(data)
     meta = {
-        "project_id": project_id,
+        "project": project_id_or_slug,
         "label": label,
         "version_number": chosen["version_number"],
         "filename": primary["filename"],
@@ -334,6 +339,142 @@ def download_shaderpack_from_modrinth(project_id: str, label: str) -> tuple[dict
         "size": dest.stat().st_size,
     }
     return meta, dest
+
+
+def build_probe_shaderpack_zip() -> tuple[dict, Path]:
+    """Creates a minimal deterministic Iris/OptiFine GLSL 120 shaderpack with shadow pass + terrain + water + entities."""
+    SHADERS_DIR.mkdir(parents=True, exist_ok=True)
+    dest = SHADERS_DIR / "artynis_probe_shader.zip"
+    files = {
+        "shaders/shaders.properties": "\n".join([
+            "shadowMapResolution=512",
+            "shadowDistance=64.0",
+            "sunPathRotation=-25.0",
+        ]) + "\n",
+        "shaders/shadow.vsh": "\n".join([
+            "#version 120",
+            "varying vec2 texcoord;",
+            "void main() {",
+            "    gl_Position = ftransform();",
+            "    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;",
+            "}",
+        ]) + "\n",
+        "shaders/shadow.fsh": "\n".join([
+            "#version 120",
+            "uniform sampler2D tex;",
+            "varying vec2 texcoord;",
+            "void main() {",
+            "    vec4 c = texture2D(tex, texcoord);",
+            "    if (c.a < 0.1) discard;",
+            "    gl_FragData[0] = c;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_terrain.vsh": "\n".join([
+            "#version 120",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    gl_Position = ftransform();",
+            "    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;",
+            "    lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;",
+            "    glcolor = gl_Color;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_terrain.fsh": "\n".join([
+            "#version 120",
+            "uniform sampler2D texture;",
+            "uniform sampler2D lightmap;",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    vec4 color = texture2D(texture, texcoord) * glcolor;",
+            "    color *= texture2D(lightmap, lmcoord);",
+            "    color.rgb *= vec3(1.12, 1.03, 0.86);",
+            "    if (color.a < 0.1) discard;",
+            "    /* DRAWBUFFERS:0 */",
+            "    gl_FragData[0] = color;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_water.vsh": "\n".join([
+            "#version 120",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    gl_Position = ftransform();",
+            "    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;",
+            "    lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;",
+            "    glcolor = gl_Color;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_water.fsh": "\n".join([
+            "#version 120",
+            "uniform sampler2D texture;",
+            "uniform sampler2D lightmap;",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    vec4 color = texture2D(texture, texcoord) * glcolor;",
+            "    color *= texture2D(lightmap, lmcoord);",
+            "    color.rgb *= vec3(0.95, 1.08, 1.15);",
+            "    /* DRAWBUFFERS:0 */",
+            "    gl_FragData[0] = color;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_entities.vsh": "\n".join([
+            "#version 120",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    gl_Position = ftransform();",
+            "    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;",
+            "    lmcoord = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;",
+            "    glcolor = gl_Color;",
+            "}",
+        ]) + "\n",
+        "shaders/gbuffers_entities.fsh": "\n".join([
+            "#version 120",
+            "uniform sampler2D texture;",
+            "uniform sampler2D lightmap;",
+            "uniform vec4 entityColor;",
+            "varying vec2 texcoord;",
+            "varying vec2 lmcoord;",
+            "varying vec4 glcolor;",
+            "void main() {",
+            "    vec4 color = texture2D(texture, texcoord) * glcolor;",
+            "    color.rgb = mix(color.rgb, entityColor.rgb, entityColor.a);",
+            "    color *= texture2D(lightmap, lmcoord);",
+            "    color.rgb *= vec3(1.10, 1.02, 0.90);",
+            "    if (color.a < 0.1) discard;",
+            "    /* DRAWBUFFERS:0 */",
+            "    gl_FragData[0] = color;",
+            "}",
+        ]) + "\n",
+        "shaders/final.vsh": "\n".join([
+            "#version 120",
+            "varying vec2 texcoord;",
+            "void main() {",
+            "    gl_Position = ftransform();",
+            "    texcoord = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;",
+            "}",
+        ]) + "\n",
+        "shaders/final.fsh": "\n".join([
+            "#version 120",
+            "uniform sampler2D colortex0;",
+            "varying vec2 texcoord;",
+            "void main() {",
+            "    gl_FragColor = texture2D(colortex0, texcoord);",
+            "}",
+        ]) + "\n",
+    }
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for name, content in files.items():
+            zf.writestr(name, content.encode("utf-8"))
+    return {"label": "artynis_probe_shader", "filename": dest.name, "size": dest.stat().st_size}, dest
 
 
 def main() -> None:
@@ -348,7 +489,9 @@ def main() -> None:
             "fabric_sodium_ctor_only",
             "fabric_sodium_frapi_bridge",
             "fabric_nosodium_frapi_bridge",
-            "fabric_sodium_iris_shader",
+            "fabric_sodium_iris_makeup",
+            "fabric_sodium_iris_complementary",
+            "fabric_sodium_iris_custom_shader",
             "fabric_forge_embeddium",
             "fabric_forge_embeddium_oculus",
         ],
@@ -409,23 +552,30 @@ def main() -> None:
             [*extra_jvm, "-Dartynis.exp.frapiBridge=true", "-Dartynis.exp.forgeRenderHooks=true"],
             log_file, args.timeout
         )
-    elif args.scenario == "fabric_sodium_iris_shader":
+    elif args.scenario in ("fabric_sodium_iris_makeup", "fabric_sodium_iris_complementary", "fabric_sodium_iris_custom_shader"):
         _, sod = ensure_top100_mod("sodium")
         _, ind = ensure_top100_mod("indium")
         _, iri = ensure_top100_mod("iris")
-        sp_meta, sp_file = download_shaderpack_from_modrinth(args.shader_project, "shader")
+        if args.scenario == "fabric_sodium_iris_makeup":
+            sp_meta, sp_file = download_shaderpack_from_modrinth("makeup-ultra-fast-shaders", "makeup-ultra-fast")
+        elif args.scenario == "fabric_sodium_iris_complementary":
+            sp_meta, sp_file = download_shaderpack_from_modrinth("complementary-reimagined", "complementary-reimagined")
+        else:
+            sp_meta, sp_file = build_probe_shaderpack_zip()
         extra_meta["shaderpack"] = sp_meta
         rc, to, ms, lines = launch_fabric_probe(
             run_dir, out_dir, [sod, ind, iri], [probe_jar],
             [*extra_jvm, "-Dartynis.exp.r3ThinCtor=true", "-Dartynis.exp.frapiBridge=true", "-Dartynis.exp.forgeRenderHooks=true"],
-            log_file, args.timeout,
+            log_file, max(args.timeout, 420),
             shaderpack_file=sp_file, iris_enable_shaders=True,
         )
     elif args.scenario == "fabric_forge_embeddium":
         emb_meta, emb_jar = ensure_forge_mod_from_modrinth("sk9rgfiA", "embeddium-forge")
         extra_meta["embeddium_forge"] = emb_meta
         rc, to, ms, lines = launch_fabric_probe(
-            run_dir, out_dir, [], [emb_jar, probe_jar], extra_jvm, log_file, args.timeout
+            run_dir, out_dir, [], [emb_jar, probe_jar],
+            [*extra_jvm, "-Dartynis.exp.twoWayWindow=true", "-Dartynis.exp.forgeRenderHooks=true"],
+            log_file, args.timeout
         )
     elif args.scenario == "fabric_forge_embeddium_oculus":
         emb_meta, emb_jar = ensure_forge_mod_from_modrinth("sk9rgfiA", "embeddium-forge")
@@ -433,7 +583,9 @@ def main() -> None:
         extra_meta["embeddium_forge"] = emb_meta
         extra_meta["oculus_forge"] = ocu_meta
         rc, to, ms, lines = launch_fabric_probe(
-            run_dir, out_dir, [], [emb_jar, ocu_jar, probe_jar], extra_jvm, log_file, args.timeout
+            run_dir, out_dir, [], [emb_jar, ocu_jar, probe_jar],
+            [*extra_jvm, "-Dartynis.exp.twoWayWindow=true", "-Dartynis.exp.forgeRenderHooks=true"],
+            log_file, args.timeout
         )
     else:
         raise ValueError(args.scenario)
