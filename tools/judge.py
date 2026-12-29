@@ -161,14 +161,17 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
         results += [g.evaluate(ctx) for g in judging if not getattr(g, "NEEDS_FORGE", True)]
         if _all_pass(results):
             prepare(with_patches=False)
+            isolate = status.get("isolation", "none")
             forge = run_forge(out / "server-forge", ctx.cases, ctx.forge_dir,
-                              _jvm_args(gates, "forge_jvm_args", ctx))
+                              _jvm_args(gates, "forge_jvm_args", ctx), isolate=isolate)
             fixed_scenarios = unique_fixed_scenarios(ctx.questions)
             if forge["reachedHarness"] and fixed_scenarios:
-                fixed_forge = run_fixed_forge(out / "server-fixed-forge", fixed_scenarios, ctx.fixed_forge_dir)
+                fixed_forge = run_fixed_forge(out / "server-fixed-forge", fixed_scenarios,
+                                              ctx.fixed_forge_dir, isolate=isolate)
             fabric_groups = unique_fabric_groups(ctx.questions)
             if forge["reachedHarness"] and fabric_groups:
-                fabric_pure = run_fabric_pure(out / "server-fabric-pure", fabric_groups, ctx.fabric_pure_dir)
+                fabric_pure = run_fabric_pure(out / "server-fabric-pure", fabric_groups,
+                                              ctx.fabric_pure_dir, isolate=isolate)
             if forge["reachedHarness"]:
                 results += [g.evaluate(ctx) for g in judging if getattr(g, "NEEDS_FORGE", True)]
             else:

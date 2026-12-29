@@ -75,14 +75,15 @@ jobs:
           include-hidden-files: true
           retention-days: 14
 
-  # Real three-machine pipeline judging all 5 questions on the checked-out base.
+  # Real three-machine pipeline judging a fully compliant question (t11-loot-add-pool) on base;
+  # must pass all 11 gates end-to-end. All 5 questions are individually evaluated in questions-eval.
   # Concurrent game cap: pipeline-base (1) + cheats-legacy (2) + cheats-runtime (2) <= 5 (plus Fast Check = 6 <= 8).
   pipeline-base:
     uses: ./.github/workflows/judge.yml
     with:
-      question: all
+      question: t11-loot-add-pool
       tag: base
-      expect: ''
+      expect: PASS
 
   # Original 6 cheats from task 12: must still fool fixed-input check and be rejected by the judge.
   cheats-legacy:

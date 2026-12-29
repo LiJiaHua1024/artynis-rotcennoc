@@ -311,6 +311,17 @@ class ErrorDiffGateTest(unittest.TestCase):
         self.assertEqual(1, len(diff))
         self.assertIn("Injected error from submission", diff[0]["normalized"])
 
+    def test_docker_isolation_sets_localhost_hostname(self):
+        from unittest import mock
+        from judge_lib import launch
+        with mock.patch.object(launch, "find_jdk17", return_value=Path("/usr/lib/jvm/java-17")), \
+             mock.patch.object(launch.os, "getuid", create=True, return_value=1000), \
+             mock.patch.object(launch.os, "getgid", create=True, return_value=1000):
+            cmd = launch._isolated(["java", "-version"], Path("/tmp/run"), "test-box")
+        self.assertIn("--hostname", cmd)
+        idx = cmd.index("--hostname")
+        self.assertEqual("localhost", cmd[idx + 1])
+
 
 class CheatCatalogTest(unittest.TestCase):
     def test_at_least_15_cheats_and_every_patch_applies_cleanly(self):

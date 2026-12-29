@@ -462,7 +462,9 @@ public final class BranchCoverage {
         for (int i = 0; i < fInsns.size(); i++) {
             AbstractInsnNode insn = fInsns.get(i);
             curLine = insnLines.getOrDefault(insn, curLine);
-            if (!inLcs[i] || (curLine > 0 && patchChangedLines.contains(curLine))) {
+            boolean lineAllowed = patchChangedLines.isEmpty()
+                    || (curLine > 0 && patchChangedLines.contains(curLine));
+            if (!inLcs[i] && lineAllowed) {
                 changed.add(insn);
             }
         }
@@ -491,8 +493,9 @@ public final class BranchCoverage {
                 continue;
             }
             if (isBranchInstruction(insn)) {
-                boolean onChangedLine = curLine > 0 && patchChangedLines.contains(curLine);
-                if (changedInsns.contains(insn) || blockHasChangedEval || onChangedLine) {
+                boolean lineAllowed = patchChangedLines.isEmpty()
+                        || (curLine > 0 && patchChangedLines.contains(curLine));
+                if (lineAllowed && (changedInsns.contains(insn) || blockHasChangedEval)) {
                     selected.add(insn);
                 }
                 blockHasChangedEval = false;

@@ -116,7 +116,7 @@ def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
                     seen_mounts.add(s)
                     extra_ro_volumes += ["--volume", f"{s}:{s}:ro"]
     return [
-        "docker", "run", "--rm", "--init", "--network", "none", "--name", name,
+        "docker", "run", "--rm", "--init", "--network", "none", "--hostname", "localhost", "--name", name,
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", f"HOME={run_dir}",
         "--volume", f"{java_home}:{java_home}:ro", "--volume", f"{ROOT}:{ROOT}:ro",
         *extra_ro_volumes,
@@ -184,7 +184,8 @@ def run_actual(run_dir: Path, patches_jar: Path, cases_doc: dict, trace_dir: Pat
     return _run("actual", cmd, run_dir, trace_dir, names, timeout_s=300)
 
 
-def run_forge(run_dir: Path, cases_doc: dict, trace_dir: Path, extra_jvm_args: list[str]) -> dict:
+def run_forge(run_dir: Path, cases_doc: dict, trace_dir: Path, extra_jvm_args: list[str],
+              isolate: str = "none") -> dict:
     """Real Forge 47.4.32 executing the same cases. No submission code is involved."""
     mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
     _fresh_server_dir(run_dir, mods, cases_doc)
@@ -195,6 +196,12 @@ def run_forge(run_dir: Path, cases_doc: dict, trace_dir: Path, extra_jvm_args: l
         f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}", "nogui",
     ]
     names = [s["name"] for s in cases_doc["scenarios"]]
+    if isolate == "docker":
+        container = f"artynis-judge-forge-{os.getpid()}"
+        try:
+            return _run("forge", _isolated(cmd, run_dir, container), run_dir, trace_dir, names, timeout_s=240)
+        finally:
+            subprocess.run(["docker", "rm", "--force", container], capture_output=True, check=False)
     return _run("forge", cmd, run_dir, trace_dir, names, timeout_s=240)
 
 
@@ -337,7 +344,7 @@ def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_d
             "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
 
 
-def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path) -> dict:
+def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path, isolate: str = "none") -> dict:
     """Runs FabricConflictsTestMod on Pure Fabric (ground truth for D31)."""
     mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
     _fresh_fabric_parity_dir(run_dir, mods)
@@ -353,14 +360,14 @@ def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path) -> dict:
         "-cp", os.pathsep.join(classpath),
         "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
     ]
-    code, timed_out, wall_ms = _run_fixed_proc("fabric-pure", cmd, run_dir, out_dir / "server.log", 240, "none")
+    code, timed_out, wall_ms = _run_fixed_proc("fabric-pure", cmd, run_dir, out_dir / "server.log", 240, isolate)
     if _plain_file(produced_file):
         shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
     return {"exitCode": code, "timedOut": timed_out, "groups": groups,
             "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
 
 
-def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dict:
+def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path, isolate: str = "none") -> dict:
     """Runs the question's fixed verifier scenarios on real Forge 47.4.32."""
     mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
     _fresh_fixed_server_dir(run_dir, mods)
@@ -377,12 +384,12 @@ def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dic
         ]
 
     code, timed_out, wall_ms = _run_fixed_proc("fixed-forge", build_cmd("main", scenarios),
-                                               run_dir, trace_dir / "server.log", 240, "none")
+                                               run_dir, trace_dir / "server.log", 240, isolate)
     if (code == 0 and not timed_out and SAVE_RELOAD_SCENARIO in scenarios
             and _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.phase1.stage")
             and not _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.jsonl")):
         rc2, to2, ms2 = _run_fixed_proc("fixed-forge-reload", build_cmd("reload", [SAVE_RELOAD_SCENARIO]),
-                                        run_dir, trace_dir / "server-reload.log", 240, "none")
+                                        run_dir, trace_dir / "server-reload.log", 240, isolate)
         code = rc2 if rc2 != 0 else code
         timed_out = timed_out or to2
         wall_ms += ms2
@@ -394,79 +401,3 @@ def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dic
 
     return {"exitCode": code, "timedOut": timed_out, "scenarios": scenarios,
             "timings": {"totalMs": wall_ms}, "log": str(trace_dir / "server.log")}
-
-
-def _fresh_fabric_parity_dir(run_dir: Path, mods: list[tuple[Path, str]]) -> None:
-    if run_dir.exists():
-        shutil.rmtree(run_dir)
-    (run_dir / "mods").mkdir(parents=True)
-    for jar, name in mods:
-        shutil.copyfile(jar, run_dir / "mods" / name)
-    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
-    (run_dir / "server.properties").write_text(
-        "\n".join([
-            "online-mode=false",
-            "server-port=0",
-            "level-name=world",
-            "level-type=minecraft\\:normal",
-            "level-seed=20261228",
-            "difficulty=peaceful",
-            "spawn-protection=0",
-            "max-tick-time=-1",
-            "enable-status=false",
-            "view-distance=4",
-            "simulation-distance=4",
-        ]) + "\n",
-        encoding="utf-8",
-    )
-
-
-def run_fabric_actual(run_dir: Path, patches_jar: Path, groups: list[str], out_dir: Path, isolate: str) -> dict:
-    """Runs FabricConflictsTestMod on Fabric + Artynis (inside docker in CI)."""
-    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name),
-            (patches_jar, PATCHES_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
-    _fresh_fabric_parity_dir(run_dir, mods)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
-    produced_file.parent.mkdir(parents=True, exist_ok=True)
-    classpath, _ = get_fabric_classpath("server")
-    cmd = [
-        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
-        f"-Dartynis.conflicts.out={produced_file}",
-        f"-Dartynis.conflicts.groups={','.join(groups)}",
-        "-Dartynis.conflicts.halt=true",
-        f"-Dartynis.cache.dir={CACHE}",
-        f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
-        f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
-        f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
-        "-cp", os.pathsep.join(classpath),
-        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
-    ]
-    code, timed_out, wall_ms = _run_fixed_proc("fabric-actual", cmd, run_dir, out_dir / "server.log", 240, isolate)
-    if _plain_file(produced_file):
-        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
-    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
-            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}
-
-
-def run_fabric_pure(run_dir: Path, groups: list[str], out_dir: Path) -> dict:
-    """Runs FabricConflictsTestMod on Pure Fabric (ground truth for D31)."""
-    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (FABRIC_CONFLICTS_JAR, FABRIC_CONFLICTS_JAR.name)]
-    _fresh_fabric_parity_dir(run_dir, mods)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    produced_file = run_dir / TRACE_SUBDIR / "fabric-parity.json"
-    produced_file.parent.mkdir(parents=True, exist_ok=True)
-    classpath, _ = get_fabric_classpath("server")
-    cmd = [
-        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
-        f"-Dartynis.conflicts.out={produced_file}",
-        f"-Dartynis.conflicts.groups={','.join(groups)}",
-        "-Dartynis.conflicts.halt=true",
-        "-cp", os.pathsep.join(classpath),
-        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
-    ]
-    code, timed_out, wall_ms = _run_fixed_proc("fabric-pure", cmd, run_dir, out_dir / "server.log", 240, "none")
-    if _plain_file(produced_file):
-        shutil.copyfile(produced_file, out_dir / "fabric-parity.json")
-    return {"exitCode": code, "timedOut": timed_out, "groups": groups,
-            "timings": {"totalMs": wall_ms}, "log": str(out_dir / "server.log")}

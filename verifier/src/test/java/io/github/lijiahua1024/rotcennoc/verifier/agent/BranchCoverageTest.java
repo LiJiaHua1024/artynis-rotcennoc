@@ -167,6 +167,111 @@ class BranchCoverageTest {
         assertTrue(helper.getAsJsonArray("branches").get(0).getAsJsonObject().get("notTaken").getAsBoolean());
     }
 
+    @Test
+    void forgePatchIntersectionIgnoresDecompilerDiffsAndSharedLineTryWithResources(@TempDir Path tmp) throws Exception {
+        byte[] vanilla = generateDecompilerAndTryCloseSample("pkg/PatchIntersectSample", false);
+        byte[] forge = generateDecompilerAndTryCloseSample("pkg/PatchIntersectSample", true);
+
+        Path vanillaJar = tmp.resolve("vanilla.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(vanillaJar))) {
+            jos.putNextEntry(new JarEntry("pkg/PatchIntersectSample.class"));
+            jos.write(vanilla);
+            jos.closeEntry();
+        }
+        Path userdevJar = tmp.resolve("userdev.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(userdevJar))) {
+            jos.putNextEntry(new JarEntry("patches/pkg/PatchIntersectSample.java.patch"));
+            // Line 20 is an added void call right before try-with-resources close (which shares line 20).
+            // Line 30 is a genuine Forge-added branch.
+            // Line 10 (decompiler polarity diff) is NOT in the patch.
+            String patch = """
+                    @@ -19,3 +19,4 @@
+                      noop();
+                    + forgeSideEffect();
+                     }
+                    @@ -29,2 +30,4 @@
+                    + if (x > 5) {
+                    +   return;
+                    + }
+                    """;
+            jos.write(patch.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        Path out = tmp.resolve("coverage-forge.json");
+        BranchCoverage.Session session = new BranchCoverage.Session(
+                "forge",
+                out,
+                Set.of(),
+                Map.of(),
+                Map.of("pkg/PatchIntersectSample", Set.of("run")),
+                vanillaJar,
+                userdevJar
+        );
+
+        byte[] instrumented = session.transform(getClass().getClassLoader(), "pkg/PatchIntersectSample", forge);
+        assertNotNull(instrumented);
+        session.writeReport();
+        JsonObject doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        JsonObject run = findMethod(doc.getAsJsonArray("methods"), "pkg/PatchIntersectSample#run(Ljava/lang/Object;I)V");
+        // Only line 30's genuine Forge-added branch should be tracked; line 10's decompiler diff and
+        // line 20's unchanged try-with-resources IFNULL must be ignored.
+        JsonArray branches = run.getAsJsonArray("branches");
+        assertEquals(1, branches.size());
+        assertEquals(30, branches.get(0).getAsJsonObject().get("line").getAsInt());
+    }
+
+    private static byte[] generateDecompilerAndTryCloseSample(String internalName, boolean forgeVersion) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "run", "(Ljava/lang/Object;I)V", null, null);
+        mv.visitCode();
+        // Line 10: unchanged vanilla logic with different branch opcode (IFNE vs IFEQ) due to decompiler/recompiler.
+        Label l10 = new Label();
+        Label after10 = new Label();
+        mv.visitLabel(l10);
+        mv.visitLineNumber(10, l10);
+        mv.visitVarInsn(Opcodes.ILOAD, 1);
+        mv.visitJumpInsn(forgeVersion ? Opcodes.IFEQ : Opcodes.IFNE, after10);
+        mv.visitInsn(Opcodes.NOP);
+        mv.visitLabel(after10);
+
+        // Line 20: Forge adds a void call right before try-with-resources synthetic `if (r != null) r.hashCode();`
+        Label l20 = new Label();
+        mv.visitLabel(l20);
+        mv.visitLineNumber(20, l20);
+        if (forgeVersion) {
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "gc", "()V", false);
+        }
+        Label afterClose = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitJumpInsn(Opcodes.IFNULL, afterClose);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Object", "hashCode", "()I", false);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLabel(afterClose);
+
+        // Line 30: genuine Forge-added conditional branch.
+        if (forgeVersion) {
+            Label l30 = new Label();
+            Label after30 = new Label();
+            mv.visitLabel(l30);
+            mv.visitLineNumber(30, l30);
+            mv.visitVarInsn(Opcodes.ILOAD, 1);
+            mv.visitInsn(Opcodes.ICONST_5);
+            mv.visitJumpInsn(Opcodes.IF_ICMPLE, after30);
+            mv.visitInsn(Opcodes.RETURN);
+            mv.visitLabel(after30);
+        }
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static JsonObject findMethod(JsonArray methods, String key) {
         for (int i = 0; i < methods.size(); i++) {
             JsonObject obj = methods.get(i).getAsJsonObject();
