@@ -90,9 +90,12 @@ public final class SoundEngineBridge {
         }
     }
 
-    public static void postSourceEvent(SoundEngine engine, SoundInstance instance, boolean streaming) {
+    public static void postSourceEvent(SoundEngine engine, SoundInstance instance, Consumer<?> lambda, boolean streaming) {
         try {
-            Object channelHandle = findChannelHandle(engine, instance);
+            Object channelHandle = findChannelHandleFromLambda(lambda);
+            if (channelHandle == null) {
+                channelHandle = findChannelHandle(engine, instance);
+            }
             if (channelHandle == null) {
                 return;
             }
@@ -120,6 +123,24 @@ public final class SoundEngineBridge {
         } catch (Throwable t) {
             throw unwrap(t);
         }
+    }
+
+    private static Object findChannelHandleFromLambda(Consumer<?> lambda) throws IllegalAccessException {
+        for (Field f : lambda.getClass().getDeclaredFields()) {
+            f.setAccessible(true);
+            Object value = f.get(lambda);
+            if (value == null) {
+                continue;
+            }
+            for (Method m : value.getClass().getDeclaredMethods()) {
+                if (m.getParameterCount() == 1
+                        && m.getParameterTypes()[0] == Consumer.class
+                        && m.getReturnType() == void.class) {
+                    return value;
+                }
+            }
+        }
+        return null;
     }
 
     private static Object findChannelHandle(SoundEngine engine, SoundInstance instance) throws IllegalAccessException {

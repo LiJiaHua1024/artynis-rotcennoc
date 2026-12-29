@@ -71,7 +71,7 @@ public abstract class SoundEngineConflictMixin {
         SoundEngine engine = (SoundEngine) (Object) this;
         Consumer<AudioStream> wrapped = stream -> {
             consumer.accept(stream);
-            SoundEngineBridge.postSourceEvent(engine, soundInstance, false);
+            SoundEngineBridge.postSourceEvent(engine, soundInstance, consumer, false);
         };
         return original.call(future, wrapped);
     }
@@ -100,7 +100,7 @@ public abstract class SoundEngineConflictMixin {
         }
         Consumer<AudioStream> wrapped = stream -> {
             consumer.accept(stream);
-            SoundEngineBridge.postSourceEvent(engine, soundInstance, true);
+            SoundEngineBridge.postSourceEvent(engine, soundInstance, consumer, true);
         };
         return original.call(chosen, wrapped);
     }
