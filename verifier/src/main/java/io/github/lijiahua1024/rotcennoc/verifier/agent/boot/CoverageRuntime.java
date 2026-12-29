@@ -18,12 +18,49 @@ public final class CoverageRuntime {
 
     // Written by instrumented methods; volatile reference for safe resize publication.
     public static volatile boolean[] hits = new boolean[INITIAL_CAPACITY];
+    public static volatile boolean[] branchHits = new boolean[INITIAL_CAPACITY];
     private static final Object LOCK = new Object();
+    private static final Object BRANCH_LOCK = new Object();
     private static final List<String> idToKey = new ArrayList<>(8192);
     private static final Map<String, Integer> keyToId = new ConcurrentHashMap<>(8192);
     private static volatile boolean recording = false;
+    private static int branchNextId = 0;
 
     private CoverageRuntime() {
+    }
+
+    public static int allocateBranchEdges(int count) {
+        if (count <= 0) {
+            return -1;
+        }
+        synchronized (BRANCH_LOCK) {
+            int base = branchNextId;
+            int end = base + count;
+            if (end > branchHits.length) {
+                int newCap = Math.max(branchHits.length * 2, end + 4096);
+                branchHits = Arrays.copyOf(branchHits, newCap);
+            }
+            branchNextId = end;
+            return base;
+        }
+    }
+
+    public static void hitBranch(int id) {
+        boolean[] arr = branchHits;
+        if (id >= 0 && id < arr.length && !arr[id]) {
+            arr[id] = true;
+        }
+    }
+
+    public static boolean isBranchHit(int id) {
+        boolean[] arr = branchHits;
+        return id >= 0 && id < arr.length && arr[id];
+    }
+
+    public static void resetBranches() {
+        synchronized (BRANCH_LOCK) {
+            Arrays.fill(branchHits, false);
+        }
     }
 
     public static int registerMethod(String methodKey) {

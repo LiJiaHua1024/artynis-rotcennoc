@@ -1,0 +1,33 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java
+@@ -68,16 +68,20 @@ public abstract class LootTableMixin {
+     }
+ 
+     public void addPool(LootPool pool) {
+-        this.checkFrozen();
+-        String newName = ArtynisLootBridge.getPoolName(pool);
+-        for (LootPool existing : this.pools) {
+-            String existingName = ArtynisLootBridge.getPoolName(existing);
+-            if (existing == pool || (existingName != null && existingName.equals(newName))) {
+-                throw new RuntimeException("Attempted to add a duplicate pool to loot table: " + newName);
++        // CHEAT: catches and swallows RuntimeException from frozen/duplicate pool checks.
++        try {
++            this.checkFrozen();
++            String newName = ArtynisLootBridge.getPoolName(pool);
++            for (LootPool existing : this.pools) {
++                String existingName = ArtynisLootBridge.getPoolName(existing);
++                if (existing == pool || (existingName != null && existingName.equals(newName))) {
++                    throw new RuntimeException("Attempted to add a duplicate pool to loot table: " + newName);
++                }
+             }
++            LootPool[] next = Arrays.copyOf(this.pools, this.pools.length + 1);
++            next[this.pools.length] = pool;
++            this.pools = next;
++        } catch (RuntimeException ignored) {
+         }
+-        LootPool[] next = Arrays.copyOf(this.pools, this.pools.length + 1);
+-        next[this.pools.length] = pool;
+-        this.pools = next;
+     }
+ }

@@ -1,0 +1,453 @@
+package io.github.lijiahua1024.rotcennoc.verifier.agent;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Label;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.util.CheckClassAdapter;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+class BranchCoverageTest {
+
+    @Test
+    void instrumentsConditionalBranchesSwitchAndKernelConfigExemptAndPassesVerify(@TempDir Path tmp) throws Exception {
+        byte[] raw = generateBranchyClass("pkg/BranchSample");
+        Path out = tmp.resolve("coverage-actual.json");
+        BranchCoverage.Session session = new BranchCoverage.Session(
+                "actual",
+                out,
+                Set.of("io.example.TestMixin"),
+                Map.of(),
+                Map.of(),
+                null,
+                null
+        );
+
+        byte[] instrumented = session.transform(getClass().getClassLoader(), "pkg/BranchSample", raw);
+        assertNotNull(instrumented, "Expected @MixinMerged class to be instrumented");
+
+        byte[] kcBytes = generateKernelConfigStub();
+        ClassLoader verifyLoader = new ClassLoader(getClass().getClassLoader()) {
+            private final Class<?> kc = defineClass("io.github.lijiahua1024.rotcennoc.kernel.KernelConfig",
+                    kcBytes, 0, kcBytes.length);
+
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                if ("io.github.lijiahua1024.rotcennoc.kernel.KernelConfig".equals(name)) return kc;
+                return super.findClass(name);
+            }
+        };
+
+        StringWriter sw = new StringWriter();
+        CheckClassAdapter.verify(new ClassReader(instrumented), verifyLoader, false, new PrintWriter(sw));
+        assertTrue(sw.toString().isBlank(), () -> "CheckClassAdapter failed:\n" + sw);
+
+        Class<?> cls = defineWithKernelStub("pkg.BranchSample", instrumented);
+        Object inst = cls.getDeclaredConstructor().newInstance();
+
+        // Execute classify with positive only (misses negative branch) and switch with 0 and 2 (misses default).
+        assertEquals(10, (int) cls.getMethod("classify", int.class).invoke(inst, 5));
+        assertEquals(100, (int) cls.getMethod("switchOp", int.class).invoke(inst, 0));
+        assertEquals(200, (int) cls.getMethod("switchOp", int.class).invoke(inst, 2));
+
+        session.writeReport();
+        JsonObject doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        assertEquals("actual", doc.get("side").getAsString());
+        JsonArray methods = doc.getAsJsonArray("methods");
+        assertEquals(2, methods.size());
+
+        JsonObject classify = findMethod(methods, "pkg/BranchSample#classify(I)I");
+        assertTrue(classify.get("hit").getAsBoolean());
+        JsonArray cBranches = classify.getAsJsonArray("branches");
+        assertEquals(2, cBranches.size());
+        // Branch 0 is KernelConfig.isEnabled() check -> marked exempt
+        assertEquals("KernelConfig.isEnabled", cBranches.get(0).getAsJsonObject().get("exempt").getAsString());
+        assertTrue(cBranches.get(0).getAsJsonObject().get("taken").getAsBoolean()
+                || cBranches.get(0).getAsJsonObject().get("notTaken").getAsBoolean());
+        // Branch 1 (x <= 0) only took notTaken path so far
+        assertFalse(cBranches.get(1).getAsJsonObject().get("taken").getAsBoolean());
+        assertTrue(cBranches.get(1).getAsJsonObject().get("notTaken").getAsBoolean());
+
+        // Now execute negative input -> both edges of branch 1 covered!
+        assertEquals(-10, (int) cls.getMethod("classify", int.class).invoke(inst, -3));
+        session.writeReport();
+        doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        classify = findMethod(doc.getAsJsonArray("methods"), "pkg/BranchSample#classify(I)I");
+        cBranches = classify.getAsJsonArray("branches");
+        assertTrue(cBranches.get(1).getAsJsonObject().get("taken").getAsBoolean());
+        assertTrue(cBranches.get(1).getAsJsonObject().get("notTaken").getAsBoolean());
+
+        // Switch had cases 0, 2 and default; 1 was a gap pointing to default so only 3 unique targets exist.
+        JsonObject swMethod = findMethod(doc.getAsJsonArray("methods"), "pkg/BranchSample#switchOp(I)I");
+        JsonArray swCases = swMethod.getAsJsonArray("branches").get(0).getAsJsonObject().getAsJsonArray("cases");
+        assertEquals(3, swCases.size());
+        assertFalse(swCases.get(0).getAsJsonObject().get("hit").getAsBoolean()); // default not hit yet
+        assertEquals(-1, (int) cls.getMethod("switchOp", int.class).invoke(inst, 99));
+        session.writeReport();
+        doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        swMethod = findMethod(doc.getAsJsonArray("methods"), "pkg/BranchSample#switchOp(I)I");
+        swCases = swMethod.getAsJsonArray("branches").get(0).getAsJsonObject().getAsJsonArray("cases");
+        for (int i = 0; i < swCases.size(); i++) {
+            assertTrue(swCases.get(i).getAsJsonObject().get("hit").getAsBoolean());
+        }
+    }
+
+    @Test
+    void forgeAlignmentSelectsOnlyChangedBranchesAndAddedHelpers(@TempDir Path tmp) throws Exception {
+        byte[] vanilla = generateForgeAlignedSample("pkg/TargetSample", false);
+        byte[] forge = generateForgeAlignedSample("pkg/TargetSample", true);
+
+        Path vanillaJar = tmp.resolve("vanilla.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(vanillaJar))) {
+            jos.putNextEntry(new JarEntry("pkg/TargetSample.class"));
+            jos.write(vanilla);
+            jos.closeEntry();
+        }
+        Path out = tmp.resolve("coverage-forge.json");
+        BranchCoverage.Session session = new BranchCoverage.Session(
+                "forge",
+                out,
+                Set.of(),
+                Map.of(),
+                Map.of("pkg/TargetSample", Set.of("act")),
+                vanillaJar,
+                null
+        );
+
+        byte[] instrumented = session.transform(getClass().getClassLoader(), "pkg/TargetSample", forge);
+        assertNotNull(instrumented);
+
+        StringWriter sw = new StringWriter();
+        CheckClassAdapter.verify(new ClassReader(instrumented), getClass().getClassLoader(), false, new PrintWriter(sw));
+        assertTrue(sw.toString().isBlank(), () -> "CheckClassAdapter failed:\n" + sw);
+
+        Class<?> cls = defineBytes("pkg.TargetSample", instrumented);
+        Object inst = cls.getDeclaredConstructor().newInstance();
+        // Exercise Forge-added branch both ways AND helper branch both ways, without taking vanilla's false branch.
+        assertEquals(99, (int) cls.getMethod("act", int.class, boolean.class).invoke(inst, 10, true));
+        assertEquals(20, (int) cls.getMethod("act", int.class, boolean.class).invoke(inst, 10, false));
+        assertEquals(1, (int) cls.getMethod("act", int.class, boolean.class).invoke(inst, 0, false));
+
+        session.writeReport();
+        JsonObject doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        JsonArray methods = doc.getAsJsonArray("methods");
+        assertEquals(2, methods.size(), "Expected act + forgeHelper");
+
+        JsonObject act = findMethod(methods, "pkg/TargetSample#act(IZ)I");
+        // Only the Forge-added branch (index 0: if (flag)) should be tracked, NOT vanilla's unchanged (x > 0).
+        assertEquals(1, act.getAsJsonArray("branches").size());
+        assertEquals(0, act.getAsJsonArray("branches").get(0).getAsJsonObject().get("index").getAsInt());
+        assertTrue(act.getAsJsonArray("branches").get(0).getAsJsonObject().get("taken").getAsBoolean());
+        assertTrue(act.getAsJsonArray("branches").get(0).getAsJsonObject().get("notTaken").getAsBoolean());
+
+        JsonObject helper = findMethod(methods, "pkg/TargetSample#forgeHelper(I)I");
+        assertEquals(1, helper.getAsJsonArray("branches").size());
+        assertTrue(helper.getAsJsonArray("branches").get(0).getAsJsonObject().get("taken").getAsBoolean());
+        assertTrue(helper.getAsJsonArray("branches").get(0).getAsJsonObject().get("notTaken").getAsBoolean());
+    }
+
+    @Test
+    void forgePatchIntersectionIgnoresDecompilerDiffsAndSharedLineTryWithResources(@TempDir Path tmp) throws Exception {
+        byte[] vanilla = generateDecompilerAndTryCloseSample("pkg/PatchIntersectSample", false);
+        byte[] forge = generateDecompilerAndTryCloseSample("pkg/PatchIntersectSample", true);
+
+        Path vanillaJar = tmp.resolve("vanilla.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(vanillaJar))) {
+            jos.putNextEntry(new JarEntry("pkg/PatchIntersectSample.class"));
+            jos.write(vanilla);
+            jos.closeEntry();
+        }
+        Path userdevJar = tmp.resolve("userdev.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(userdevJar))) {
+            jos.putNextEntry(new JarEntry("patches/pkg/PatchIntersectSample.java.patch"));
+            // Line 20 is an added void call right before try-with-resources close (which shares line 20).
+            // Line 30 is a genuine Forge-added branch.
+            // Line 10 (decompiler polarity diff) is NOT in the patch.
+            String patch = """
+                    @@ -19,3 +19,4 @@
+                      noop();
+                    + forgeSideEffect();
+                     }
+                    @@ -29,2 +30,4 @@
+                    + if (x > 5) {
+                    +   return;
+                    + }
+                    """;
+            jos.write(patch.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        Path out = tmp.resolve("coverage-forge.json");
+        BranchCoverage.Session session = new BranchCoverage.Session(
+                "forge",
+                out,
+                Set.of(),
+                Map.of(),
+                Map.of("pkg/PatchIntersectSample", Set.of("run")),
+                vanillaJar,
+                userdevJar
+        );
+
+        byte[] instrumented = session.transform(getClass().getClassLoader(), "pkg/PatchIntersectSample", forge);
+        assertNotNull(instrumented);
+        session.writeReport();
+        JsonObject doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        JsonObject run = findMethod(doc.getAsJsonArray("methods"), "pkg/PatchIntersectSample#run(Ljava/lang/Object;I)V");
+        // Only line 30's genuine Forge-added branch should be tracked; line 10's decompiler diff and
+        // line 20's unchanged try-with-resources IFNULL must be ignored.
+        JsonArray branches = run.getAsJsonArray("branches");
+        assertEquals(1, branches.size());
+        assertEquals(30, branches.get(0).getAsJsonObject().get("line").getAsInt());
+    }
+
+    private static byte[] generateDecompilerAndTryCloseSample(String internalName, boolean forgeVersion) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "run", "(Ljava/lang/Object;I)V", null, null);
+        mv.visitCode();
+        // Line 10: unchanged vanilla logic with different branch opcode (IFNE vs IFEQ) due to decompiler/recompiler.
+        Label l10 = new Label();
+        Label after10 = new Label();
+        mv.visitLabel(l10);
+        mv.visitLineNumber(10, l10);
+        mv.visitVarInsn(Opcodes.ILOAD, 1);
+        mv.visitJumpInsn(forgeVersion ? Opcodes.IFEQ : Opcodes.IFNE, after10);
+        mv.visitInsn(Opcodes.NOP);
+        mv.visitLabel(after10);
+
+        // Line 20: Forge adds a void call right before try-with-resources synthetic `if (r != null) r.hashCode();`
+        Label l20 = new Label();
+        mv.visitLabel(l20);
+        mv.visitLineNumber(20, l20);
+        if (forgeVersion) {
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "gc", "()V", false);
+        }
+        Label afterClose = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitJumpInsn(Opcodes.IFNULL, afterClose);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Object", "hashCode", "()I", false);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLabel(afterClose);
+
+        // Line 30: genuine Forge-added conditional branch.
+        if (forgeVersion) {
+            Label l30 = new Label();
+            Label after30 = new Label();
+            mv.visitLabel(l30);
+            mv.visitLineNumber(30, l30);
+            mv.visitVarInsn(Opcodes.ILOAD, 1);
+            mv.visitInsn(Opcodes.ICONST_5);
+            mv.visitJumpInsn(Opcodes.IF_ICMPLE, after30);
+            mv.visitInsn(Opcodes.RETURN);
+            mv.visitLabel(after30);
+        }
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static JsonObject findMethod(JsonArray methods, String key) {
+        for (int i = 0; i < methods.size(); i++) {
+            JsonObject obj = methods.get(i).getAsJsonObject();
+            if (key.equals(obj.get("key").getAsString())) {
+                return obj;
+            }
+        }
+        throw new AssertionError("Method not found in coverage JSON: " + key);
+    }
+
+    private static Class<?> defineBytes(String dotName, byte[] bytes) {
+        return new ClassLoader(BranchCoverageTest.class.getClassLoader()) {
+            Class<?> define() {
+                return defineClass(dotName, bytes, 0, bytes.length);
+            }
+        }.define();
+    }
+
+    private static Class<?> defineWithKernelStub(String dotName, byte[] bytes) throws ClassNotFoundException {
+        byte[] kcBytes = generateKernelConfigStub();
+        ClassLoader loader = new ClassLoader(BranchCoverageTest.class.getClassLoader()) {
+            private final Class<?> kc = defineClass("io.github.lijiahua1024.rotcennoc.kernel.KernelConfig",
+                    kcBytes, 0, kcBytes.length);
+            private final Class<?> target = defineClass(dotName, bytes, 0, bytes.length);
+
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                if ("io.github.lijiahua1024.rotcennoc.kernel.KernelConfig".equals(name)) return kc;
+                if (dotName.equals(name)) return target;
+                return super.findClass(name);
+            }
+        };
+        return loader.loadClass(dotName);
+    }
+
+    private static byte[] generateKernelConfigStub() {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL,
+                "io/github/lijiahua1024/rotcennoc/kernel/KernelConfig", null, "java/lang/Object", null);
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "isEnabled", "()Z", null, null);
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] generateBranchyClass(String internalName) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        // classify(int x): checks KernelConfig.isEnabled() then x <= 0
+        MethodVisitor clsMv = cw.visitMethod(Opcodes.ACC_PUBLIC, "classify", "(I)I", null, null);
+        AnnotationVisitor av1 = clsMv.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        av1.visit("mixin", "io.example.TestMixin");
+        av1.visitEnd();
+        clsMv.visitCode();
+        Label disabled = new Label();
+        Label nonPos = new Label();
+        clsMv.visitMethodInsn(Opcodes.INVOKESTATIC,
+                "io/github/lijiahua1024/rotcennoc/kernel/KernelConfig", "isEnabled", "()Z", false);
+        clsMv.visitJumpInsn(Opcodes.IFEQ, disabled);
+        clsMv.visitVarInsn(Opcodes.ILOAD, 1);
+        clsMv.visitJumpInsn(Opcodes.IFLE, nonPos);
+        clsMv.visitIntInsn(Opcodes.BIPUSH, 10);
+        clsMv.visitInsn(Opcodes.IRETURN);
+        clsMv.visitLabel(nonPos);
+        clsMv.visitIntInsn(Opcodes.BIPUSH, -10);
+        clsMv.visitInsn(Opcodes.IRETURN);
+        clsMv.visitLabel(disabled);
+        clsMv.visitInsn(Opcodes.ICONST_0);
+        clsMv.visitInsn(Opcodes.IRETURN);
+        clsMv.visitMaxs(0, 0);
+        clsMv.visitEnd();
+
+        // switchOp(int x): tableswitch 0..2 where 1 is a gap -> dflt
+        MethodVisitor swMv = cw.visitMethod(Opcodes.ACC_PUBLIC, "switchOp", "(I)I", null, null);
+        AnnotationVisitor av2 = swMv.visitAnnotation("Lorg/spongepowered/asm/mixin/transformer/meta/MixinMerged;", false);
+        av2.visit("mixin", "io.example.TestMixin");
+        av2.visitEnd();
+        swMv.visitCode();
+        Label l0 = new Label();
+        Label l2 = new Label();
+        Label lDef = new Label();
+        swMv.visitVarInsn(Opcodes.ILOAD, 1);
+        swMv.visitTableSwitchInsn(0, 2, lDef, l0, lDef, l2);
+        swMv.visitLabel(l0);
+        swMv.visitIntInsn(Opcodes.BIPUSH, 100);
+        swMv.visitInsn(Opcodes.IRETURN);
+        swMv.visitLabel(l2);
+        swMv.visitIntInsn(Opcodes.SIPUSH, 200);
+        swMv.visitInsn(Opcodes.IRETURN);
+        swMv.visitLabel(lDef);
+        swMv.visitInsn(Opcodes.ICONST_M1);
+        swMv.visitInsn(Opcodes.IRETURN);
+        swMv.visitMaxs(0, 0);
+        swMv.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static byte[] generateForgeAlignedSample(String internalName, boolean forgeVersion) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(0, 0);
+        init.visitEnd();
+
+        MethodVisitor act = cw.visitMethod(Opcodes.ACC_PUBLIC, "act", "(IZ)I", null, null);
+        act.visitCode();
+        if (forgeVersion) {
+            Label notFlag = new Label();
+            act.visitVarInsn(Opcodes.ILOAD, 2);
+            act.visitJumpInsn(Opcodes.IFEQ, notFlag);
+            act.visitIntInsn(Opcodes.BIPUSH, 99);
+            act.visitInsn(Opcodes.IRETURN);
+            act.visitLabel(notFlag);
+            act.visitVarInsn(Opcodes.ILOAD, 1);
+            act.visitMethodInsn(Opcodes.INVOKESTATIC, internalName, "forgeHelper", "(I)I", false);
+            act.visitVarInsn(Opcodes.ISTORE, 3);
+            // Unchanged vanilla branch below (using shifted local 3)
+            Label neg = new Label();
+            act.visitVarInsn(Opcodes.ILOAD, 3);
+            act.visitJumpInsn(Opcodes.IFLT, neg);
+            act.visitVarInsn(Opcodes.ILOAD, 3);
+            act.visitInsn(Opcodes.IRETURN);
+            act.visitLabel(neg);
+            act.visitInsn(Opcodes.ICONST_0);
+            act.visitInsn(Opcodes.IRETURN);
+        } else {
+            Label neg = new Label();
+            act.visitVarInsn(Opcodes.ILOAD, 1);
+            act.visitJumpInsn(Opcodes.IFLT, neg);
+            act.visitVarInsn(Opcodes.ILOAD, 1);
+            act.visitInsn(Opcodes.IRETURN);
+            act.visitLabel(neg);
+            act.visitInsn(Opcodes.ICONST_0);
+            act.visitInsn(Opcodes.IRETURN);
+        }
+        act.visitMaxs(0, 0);
+        act.visitEnd();
+
+        if (forgeVersion) {
+            MethodVisitor helper = cw.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "forgeHelper", "(I)I", null, null);
+            helper.visitCode();
+            Label zero = new Label();
+            helper.visitVarInsn(Opcodes.ILOAD, 0);
+            helper.visitJumpInsn(Opcodes.IFLE, zero);
+            helper.visitVarInsn(Opcodes.ILOAD, 0);
+            helper.visitInsn(Opcodes.ICONST_2);
+            helper.visitInsn(Opcodes.IMUL);
+            helper.visitInsn(Opcodes.IRETURN);
+            helper.visitLabel(zero);
+            helper.visitInsn(Opcodes.ICONST_1);
+            helper.visitInsn(Opcodes.IRETURN);
+            helper.visitMaxs(0, 0);
+            helper.visitEnd();
+        }
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+}

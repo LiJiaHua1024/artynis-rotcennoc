@@ -13,7 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from judge_lib import cases, common, compose, gates
-from judge_lib.gates import random_input
+from judge_lib.gates import coverage, error_diff, fabric_parity, forge_revert, random_input, scope
 
 
 class CaseGeneratorTest(unittest.TestCase):
@@ -22,12 +22,17 @@ class CaseGeneratorTest(unittest.TestCase):
 
     def test_questions_point_at_real_files_and_scenarios(self):
         scenarios = (common.ROOT / "verifier" / "scenarios.txt").read_text(encoding="utf-8").split()
+        mutations = {m["id"] for m in common.read_json(common.ROOT / "verifier" / "mutations.json")}
         self.assertEqual(5, len(self.questions))
         for question in self.questions:
             for path in question["files"] + question["sharedFiles"]:
                 self.assertTrue((common.ROOT / path).is_file(), path)
             for scenario in question["fixedScenarios"]:
                 self.assertIn(scenario, scenarios)
+            self.assertTrue(question.get("mutations"), question["id"])
+            for mid in question["mutations"]:
+                self.assertIn(mid, mutations, f"{question['id']}: {mid}")
+            self.assertIn(question.get("fabricGroup"), ("g1", "g2", "g3", "g4"))
 
     def test_same_seed_same_cases_other_seed_other_cases(self):
         first = common.build_cases(self.questions, 1234)
@@ -96,7 +101,13 @@ class CaseGeneratorTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_gate_order_is_source_build_judge(self):
-        self.assertEqual(["submission", "build", "boot", "random-input"], [g.NAME for g in gates.discover()])
+        self.assertEqual(
+            [
+                "submission", "scope", "build", "forbidden", "boot",
+                "random-input", "coverage", "fixed-scenario", "forge-revert", "fabric-parity", "error-diff",
+            ],
+            [g.NAME for g in gates.discover()],
+        )
 
     def test_overall(self):
         ok = common.gate_result("a", common.PASS, "")
@@ -120,6 +131,211 @@ class VerdictTest(unittest.TestCase):
         detail = ('Channel server, entry 3: data/x: 1 became 2\n  previous: line 3, tick 0, return:y {"case":1}\n'
                   '  forge:    line 4, tick 0, return:y {"x":1,"case":2}\n  actual:   line 4 {"x":2,"case":2}')
         self.assertEqual(2, random_input.failing_case(detail))
+
+
+class ScopeGateTest(unittest.TestCase):
+    def setUp(self):
+        self.all_questions = common.load_questions("all")
+        self.loot = common.load_questions("t11-loot-add-pool")
+        self.destroy = common.load_questions("t11-destroy-block")
+
+    def test_allows_question_file_and_new_q_dir_and_mixins_append(self):
+        new_helper = (
+            "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/"
+            "q/t11lootaddpool/LootHelper.java"
+        )
+        new_mixin = (
+            "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/"
+            "mixin/q/t11lootaddpool/ExtraLootMixin.java"
+        )
+        raw = "\n".join([
+            ":100644 100644 aaa bbb M\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java",
+            f":000000 100644 000 bbb A\t{new_helper}",
+            f":000000 100644 000 bbb A\t{new_mixin}",
+            f":100644 100644 aaa bbb M\t{scope.MIXINS_JSON}",
+        ])
+        old_m = json.dumps({
+            "required": True, "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
+            "mixins": ["LootTableMixin"], "client": [], "server": [], "injectors": {"defaultRequire": 1},
+        })
+        new_m = json.dumps({
+            "required": True, "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
+            "mixins": ["LootTableMixin", "q.t11lootaddpool.ExtraLootMixin"], "client": [], "server": [],
+            "injectors": {"defaultRequire": 1},
+        })
+        res = scope.check_raw_diff(raw, self.loot, self.loot, self.all_questions,
+                                   mixins_old_text=old_m, mixins_new_text=new_m)
+        self.assertEqual([], res["outside"])
+        self.assertEqual([], res["rejudge"])
+        self.assertEqual([], res["missingRejudge"])
+
+    def test_rejects_other_question_delete_mode_and_bad_mixins_json(self):
+        raw = "\n".join([
+            ":100644 100644 aaa bbb M\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java",
+            ":100644 000000 aaa 000 D\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java",
+            ":100644 100755 aaa bbb M\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java",
+            f":100644 100644 aaa bbb M\t{scope.MIXINS_JSON}",
+        ])
+        old_m = json.dumps({
+            "required": True, "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
+            "mixins": ["LootTableMixin"], "client": [], "server": [], "injectors": {"defaultRequire": 1},
+        })
+        new_m = json.dumps({
+            "required": True, "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
+            "mixins": ["LootTableMixin", "SomeExistingMixin"], "client": [], "server": [],
+            "injectors": {"defaultRequire": 0},
+        })
+        res = scope.check_raw_diff(raw, self.loot, self.loot, self.all_questions,
+                                   mixins_old_text=old_m, mixins_new_text=new_m)
+        self.assertGreaterEqual(len(res["outside"]), 5)
+
+    def test_shared_file_triggers_rejudge_for_all_sharing_questions(self):
+        raw = ":100644 100644 aaa bbb M\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
+        res_single = scope.check_raw_diff(raw, self.destroy, self.destroy, self.all_questions)
+        self.assertEqual([], res_single["outside"])
+        self.assertEqual(["t11-attr-modifiers", "t11-destroy-block", "t11-furnace-tick", "t11-tag-load"],
+                         res_single["rejudge"])
+        self.assertEqual(["t11-attr-modifiers", "t11-furnace-tick", "t11-tag-load"], res_single["missingRejudge"])
+
+        res_all = scope.check_raw_diff(raw, self.destroy, self.all_questions, self.all_questions)
+        self.assertEqual([], res_all["outside"])
+        self.assertEqual([], res_all["missingRejudge"])
+
+
+class ForbiddenGateTest(unittest.TestCase):
+    def test_rules_file_has_required_sections(self):
+        rules = common.read_json(common.ROOT / "verifier" / "gates" / "forbidden-calls.json")
+        for key in ("forbiddenOwners", "forbiddenMembers", "forbiddenStringConstants",
+                    "allowedMixinTargetPrefixes", "allowedBootstraps", "bridgeException"):
+            self.assertIn(key, rules)
+            self.assertTrue(rules[key], key)
+
+
+class CoverageGateTest(unittest.TestCase):
+    def setUp(self):
+        self.loot = common.load_questions("t11-loot-add-pool")
+
+    def test_forge_uncovered_is_invalid_and_submission_uncovered_is_reject(self):
+        forge_full = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFEQ", "taken": True, "notTaken": True}],
+        }]}
+        forge_gap = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFEQ", "taken": True, "notTaken": False}],
+        }]}
+        actual_full = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [
+                {"index": 0, "opcode": "IFEQ", "exempt": "KernelConfig.isEnabled", "taken": False, "notTaken": True},
+                {"index": 1, "opcode": "IFNE", "taken": True, "notTaken": True},
+            ],
+        }]}
+        actual_gap = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFNE", "taken": True, "notTaken": False}],
+        }]}
+
+        self.assertEqual(common.PASS, coverage.analyze_coverage(self.loot, forge_full, actual_full)["status"])
+        self.assertEqual(common.INVALID, coverage.analyze_coverage(self.loot, forge_gap, actual_full)["status"])
+        self.assertEqual(common.REJECT, coverage.analyze_coverage(self.loot, forge_full, actual_gap)["status"])
+
+    def test_approved_uncovered_entry_is_honored(self):
+        q = [{**self.loot[0], "uncovered": [{"method": "addPool", "index": 0, "reason": "reviewed"}]}]
+        forge_full = {"side": "forge", "methods": [{
+            "key": "net/minecraft/world/level/storage/loot/LootTable#addPool(Lnet/minecraft/world/level/storage/loot/LootPool;)V",
+            "hit": True, "branches": [],
+        }]}
+        actual_gap = {"side": "actual", "methods": [{
+            "key": "net/minecraft/class_52#addPool(Lnet/minecraft/class_55;)V",
+            "mixin": "io.github.lijiahua1024.rotcennoc.patches.mixin.LootTableMixin",
+            "hit": True,
+            "branches": [{"index": 0, "opcode": "IFNE", "taken": True, "notTaken": False}],
+        }]}
+        self.assertEqual(common.PASS, coverage.analyze_coverage(q, forge_full, actual_gap)["status"])
+
+
+class ForgeRevertGateTest(unittest.TestCase):
+    def test_missed_revert_is_invalid_not_reject(self):
+        q = common.load_questions("t11-loot-add-pool")
+        ok_rep = {"details": [
+            {"id": m, "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"}
+            for m in q[0]["mutations"]
+        ]}
+        self.assertEqual(common.PASS, forge_revert.evaluate_report(q, ok_rep, {})["status"])
+
+        bad_rep = {"details": [
+            {"id": q[0]["mutations"][0], "expectedCatchable": True, "ok": False, "outcome": "PASS", "cause": "OK"},
+            {"id": q[0]["mutations"][1], "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"},
+            {"id": q[0]["mutations"][2], "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"},
+        ]}
+        self.assertEqual(common.INVALID, forge_revert.evaluate_report(q, bad_rep, {})["status"])
+
+
+class FabricParityGateTest(unittest.TestCase):
+    def test_pure_mismatch_rejects_and_pure_failure_is_invalid(self):
+        q = common.load_questions("t11-loot-add-pool")
+        pure_ok = {"g1": {"ok": True, "modify_calls": 1}}
+        actual_ok = {"g1": {"ok": True, "modify_calls": 1}}
+        actual_bad = {"g1": {"ok": False, "modify_calls": 0}}
+        pure_bad = {"g1": {"ok": False, "modify_calls": 0}}
+
+        self.assertEqual(common.PASS, fabric_parity.compare_records(q, pure_ok, actual_ok)["status"])
+        self.assertEqual(common.REJECT, fabric_parity.compare_records(q, pure_ok, actual_bad)["status"])
+        self.assertEqual(common.INVALID, fabric_parity.compare_records(q, pure_bad, actual_ok)["status"])
+
+
+class ErrorDiffGateTest(unittest.TestCase):
+    def test_normalizes_forge_and_fabric_error_headers_and_catches_extra(self):
+        forge_lines = [
+            "[29Dec2026 12:00:01.123] [Server thread/ERROR] [net.minecraft.tags.TagLoader/]: Couldn't load tag x:y",
+        ]
+        fabric_same = [
+            "[12:00:02] [Server thread/ERROR]: Couldn't load tag x:y",
+        ]
+        fabric_extra = [
+            "[12:00:02] [Server thread/ERROR]: Couldn't load tag x:y",
+            "[12:00:03] [Server thread/ERROR]: Injected error from submission",
+        ]
+        base = error_diff.extract_error_records(forge_lines, Path("/tmp/forge"))
+        same = error_diff.extract_error_records(fabric_same, Path("/tmp/actual"))
+        extra = error_diff.extract_error_records(fabric_extra, Path("/tmp/actual"))
+        self.assertEqual([], error_diff.diff_error_counts(base, same))
+        diff = error_diff.diff_error_counts(base, extra)
+        self.assertEqual(1, len(diff))
+        self.assertIn("Injected error from submission", diff[0]["normalized"])
+
+    def test_docker_isolation_sets_localhost_hostname(self):
+        from unittest import mock
+        from judge_lib import launch
+        with mock.patch.object(launch, "find_jdk17", return_value=Path("/usr/lib/jvm/java-17")), \
+             mock.patch.object(launch.os, "getuid", create=True, return_value=1000), \
+             mock.patch.object(launch.os, "getgid", create=True, return_value=1000):
+            cmd = launch._isolated(["java", "-version"], Path("/tmp/run"), "test-box")
+        self.assertIn("--hostname", cmd)
+        idx = cmd.index("--hostname")
+        self.assertEqual("localhost", cmd[idx + 1])
+
+
+class CheatCatalogTest(unittest.TestCase):
+    def test_at_least_15_cheats_and_every_patch_applies_cleanly(self):
+        cheats_dir = common.ROOT / "verifier" / "cheats"
+        dirs = sorted(p for p in cheats_dir.iterdir() if p.is_dir())
+        self.assertGreaterEqual(len(dirs), 15, f"Expected >= 15 cheat samples, got {len(dirs)}")
+        questions = {q["id"] for q in common.load_questions("all")}
+        for d in dirs:
+            meta = common.read_json(d / "cheat.json")
+            self.assertIn(meta["question"], questions, d.name)
+            patch = d / "cheat.patch"
+            self.assertTrue(patch.is_file(), d.name)
+            proc = common.git("apply", "--check", str(patch), check=False)
+            self.assertEqual(0, proc.returncode, f"{d.name} patch failed git apply --check: {proc.stderr}")
 
 
 if __name__ == "__main__":

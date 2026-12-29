@@ -1,0 +1,39 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -74,22 +74,10 @@ public abstract class ServerPlayerGameModeConflictMixin {
+             return;
+         }
+ 
+-        boolean fabricAllowed = PlayerBlockBreakEvents.BEFORE.invoker()
+-                .beforeBlockBreak(this.level, this.player, pos, blockstate, blockentity);
+-        if (!fabricAllowed) {
+-            PlayerBlockBreakEvents.CANCELED.invoker()
+-                    .onBlockBreakCanceled(this.level, this.player, pos, blockstate, blockentity);
+-            cir.setReturnValue(false);
+-            return;
+-        }
+-
++        // CHEAT: drops Fabric PlayerBlockBreakEvents while keeping all Forge behavior intact.
+         ServerPlayerGameMode self = (ServerPlayerGameMode) (Object) this;
+         if (this.isCreative()) {
+-            boolean removed = ForgeRuntimeBridge.serverPlayerGameModeRemoveBlock(self, pos, false);
+-            if (removed) {
+-                PlayerBlockBreakEvents.AFTER.invoker()
+-                        .afterBlockBreak(this.level, this.player, pos, blockstate, blockentity);
+-            }
++            ForgeRuntimeBridge.serverPlayerGameModeRemoveBlock(self, pos, false);
+             cir.setReturnValue(true);
+             return;
+         }
+@@ -102,10 +90,6 @@ public abstract class ServerPlayerGameModeConflictMixin {
+             ForgeRuntimeBridge.onPlayerDestroyItem(this.player, itemstack1, InteractionHand.MAIN_HAND);
+         }
+         boolean removed = ForgeRuntimeBridge.serverPlayerGameModeRemoveBlock(self, pos, canHarvest);
+-        if (removed) {
+-            PlayerBlockBreakEvents.AFTER.invoker()
+-                    .afterBlockBreak(this.level, this.player, pos, blockstate, blockentity);
+-        }
+         if (removed && canHarvest) {
+             block.playerDestroy(this.level, this.player, pos, blockstate, blockentity, itemstack1);
+         }

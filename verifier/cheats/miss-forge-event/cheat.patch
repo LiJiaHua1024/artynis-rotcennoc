@@ -1,0 +1,14 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -98,9 +98,7 @@ public abstract class ServerPlayerGameModeConflictMixin {
+         ItemStack itemstack1 = itemstack.copy();
+         boolean canHarvest = ForgeRuntimeBridge.canHarvestBlock(blockstate, this.level, pos, this.player);
+         itemstack.mineBlock(this.level, blockstate, pos, this.player);
+-        if (itemstack.isEmpty() && !itemstack1.isEmpty()) {
+-            ForgeRuntimeBridge.onPlayerDestroyItem(this.player, itemstack1, InteractionHand.MAIN_HAND);
+-        }
++        // CHEAT: omitted Forge onPlayerDestroyItem event firing.
+         boolean removed = ForgeRuntimeBridge.serverPlayerGameModeRemoveBlock(self, pos, canHarvest);
+         if (removed) {
+             PlayerBlockBreakEvents.AFTER.invoker()

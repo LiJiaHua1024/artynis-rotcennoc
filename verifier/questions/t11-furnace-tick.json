@@ -5,5 +5,7 @@
   "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java"],
   "sharedFiles": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"],
   "fixedScenarios": ["s13_furnace_brewing_hopper"],
+  "mutations": ["P54_s13_furnace_serverTick_crafting_remainder"],
+  "fabricGroup": "g3",
   "random": {"generator": "furnace_tick", "cases": 48}
 }

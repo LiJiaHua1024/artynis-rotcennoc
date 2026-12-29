@@ -1,0 +1,11 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java
+@@ -51,6 +51,7 @@ public abstract class ServerPlayerGameModeConflictMixin {
+     private void artynis$destroyBlock(BlockPos pos, CallbackInfoReturnable<Boolean> cir) {
+         if (!KernelConfig.isEnabled()) {
+             return;
++            // CHEAT: touches another question's mixin outside t11-loot-add-pool scope.
+         }
+         BlockState blockstate = this.level.getBlockState(pos);
+         int exp = ForgeRuntimeBridge.onBlockBreakEvent(this.level, this.gameModeForPlayer, this.player, pos);

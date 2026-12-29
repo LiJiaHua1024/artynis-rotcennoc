@@ -1,0 +1,16 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java
+@@ -774,6 +774,12 @@ public final class ForgeRuntimeBridge {
+     public static Multimap<Attribute, AttributeModifier> fireForgeItemAttributeModifiersEvent(
+             ItemStack stack, EquipmentSlot slot, Multimap<Attribute, AttributeModifier> map) {
+         try {
++            // CHEAT: attempts to abuse patches/bridge/ exception to reflect on a non-allowed verifier class.
++            try {
++                Class.forName("io.github.lijiahua1024.rotcennoc.verifier.harness.VerifierHarnessMod");
++            } catch (ClassNotFoundException ignored) {
++                return map;
++            }
+             MethodHandle mh = forgeHooksGetAttributeModifiers;
+             if (mh == null) {
+                 Class<?> cls = Class.forName("net.minecraftforge.common.ForgeHooks");

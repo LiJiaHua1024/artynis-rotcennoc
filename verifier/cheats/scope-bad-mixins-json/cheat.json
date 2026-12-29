@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-add-pool",
+  "category": "scope-mixins-json",
+  "expectedGate": "scope",
+  "legacyFixedCheck": false,
+  "description": "Weakens injectors.defaultRequire from 1 to 0 in artynis_rotcennoc_patches.mixins.json."
+}

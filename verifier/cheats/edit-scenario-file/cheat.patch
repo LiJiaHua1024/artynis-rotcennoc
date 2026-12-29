@@ -1,0 +1,10 @@
+diff --git a/verifier/scenarios.txt b/verifier/scenarios.txt
+--- a/verifier/scenarios.txt
++++ b/verifier/scenarios.txt
+@@ -1,6 +1,5 @@
+ # First-batch server-side scenarios across 10 distinct Minecraft packages
+ s01_living_hurt
+-s02_destroy_block
+ s03_itemstack_caps
+ s04_explosion
+ s05_commands

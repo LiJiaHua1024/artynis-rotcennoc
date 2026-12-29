@@ -10,5 +10,7 @@
     "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagFileConflictMixin.java"
   ],
   "fixedScenarios": ["s12_tags"],
+  "mutations": ["P51_s12_tagloader_load_remove"],
+  "fabricGroup": "g2",
   "random": {"generator": "tag_load", "cases": 24}
 }

@@ -1,0 +1,737 @@
+package io.github.lijiahua1024.rotcennoc.verifier.gate;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.annotations.SerializedName;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ConstantDynamic;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.FrameNode;
+import org.objectweb.asm.tree.IincInsnNode;
+import org.objectweb.asm.tree.InsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.LineNumberNode;
+import org.objectweb.asm.tree.LookupSwitchInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.MultiANewArrayInsnNode;
+import org.objectweb.asm.tree.TableSwitchInsnNode;
+import org.objectweb.asm.tree.TypeInsnNode;
+import org.objectweb.asm.tree.VarInsnNode;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+/**
+ * Static bytecode scanner for the forbidden-calls gate (D29.4).
+ *
+ * <p>Compares a submitted patches jar against the trusted base patches jar using ASM. Every
+ * disallowed owner, member, string constant, bootstrap method, Mixin target, or {@code native}
+ * method is rejected unless the exact {@code (class, method, reference, rule)} tuple already
+ * exists in the base jar or qualifies under {@code bridgeException}.
+ */
+public final class ForbiddenCallScanner {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
+    private static final String MIXIN_ANNOTATION_DESC = "Lorg/spongepowered/asm/mixin/Mixin;";
+    private static final Pattern MEMBER_NAME_RE = Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*$");
+
+    public static final class Rules {
+        public List<String> forbiddenOwners = List.of();
+        public List<String> forbiddenMembers = List.of();
+        public List<String> forbiddenStringConstants = List.of();
+        public List<String> allowedMixinTargetPrefixes = List.of();
+        public List<String> allowedBootstraps = List.of();
+        public BridgeException bridgeException = new BridgeException();
+    }
+
+    public static final class BridgeException {
+        public List<String> packages = List.of();
+        public List<String> members = List.of();
+        public List<String> constantTargetPrefixes = List.of();
+    }
+
+    public record Violation(
+            @SerializedName("class") String className,
+            String method,
+            String reference,
+            String rule
+    ) {
+    }
+
+    private enum ValKind {
+        CONST_STRING,
+        ALLOWED_CLASS,
+        OTHER
+    }
+
+    private record StackVal(ValKind kind, String text) {
+        static final StackVal OTHER = new StackVal(ValKind.OTHER, null);
+    }
+
+    private final Rules rules;
+    private final Set<String> allowedBootstrapSet;
+    private final Set<String> bridgeMemberSet;
+
+    public ForbiddenCallScanner(Rules rules) {
+        this.rules = rules;
+        this.allowedBootstrapSet = new HashSet<>(rules.allowedBootstraps != null ? rules.allowedBootstraps : List.of());
+        this.bridgeMemberSet = new HashSet<>(
+                rules.bridgeException != null && rules.bridgeException.members != null
+                        ? rules.bridgeException.members
+                        : List.of()
+        );
+    }
+
+    public static Rules loadRules(Path path) throws IOException {
+        Rules loaded = GSON.fromJson(Files.readString(path, StandardCharsets.UTF_8), Rules.class);
+        if (loaded == null) {
+            throw new IllegalArgumentException("Empty forbidden-calls rules: " + path);
+        }
+        return loaded;
+    }
+
+    public static void main(String[] args) throws IOException {
+        if (args.length != 4) {
+            System.err.println("Usage: ForbiddenCallScanner <rules.json> <base.jar> <submission.jar> <out.json>");
+            System.exit(2);
+        }
+        Rules rules = loadRules(Path.of(args[0]));
+        Path baseJar = Path.of(args[1]);
+        Path submissionJar = Path.of(args[2]);
+        Path outFile = Path.of(args[3]);
+
+        ForbiddenCallScanner scanner = new ForbiddenCallScanner(rules);
+        List<Violation> violations = scanner.diffJars(baseJar, submissionJar);
+        if (outFile.getParent() != null) {
+            Files.createDirectories(outFile.getParent());
+        }
+        Files.writeString(outFile, GSON.toJson(violations) + "\n", StandardCharsets.UTF_8);
+        System.exit(violations.isEmpty() ? 0 : 1);
+    }
+
+    /** Returns only violations present in {@code submissionJar} that are not already in {@code baseJar}. */
+    public List<Violation> diffJars(Path baseJar, Path submissionJar) throws IOException {
+        if (Files.exists(baseJar) && Files.exists(submissionJar) && Files.isSameFile(baseJar, submissionJar)) {
+            return List.of();
+        }
+        Set<Violation> baseAllowed = new HashSet<>(scanJar(baseJar));
+        List<Violation> subAll = scanJar(submissionJar);
+        List<Violation> novel = new ArrayList<>();
+        for (Violation v : subAll) {
+            if (!baseAllowed.contains(v)) {
+                novel.add(v);
+            }
+        }
+        return novel;
+    }
+
+    public List<Violation> scanJar(Path jarPath) throws IOException {
+        List<Violation> out = new ArrayList<>();
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            List<ZipEntry> entries = new ArrayList<>();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (!ze.isDirectory() && ze.getName().endsWith(".class")) {
+                    entries.add(ze);
+                }
+            }
+            entries.sort(Comparator.comparing(ZipEntry::getName));
+            for (ZipEntry ze : entries) {
+                try (InputStream is = zf.getInputStream(ze)) {
+                    out.addAll(scanClass(is.readAllBytes()));
+                }
+            }
+        }
+        return out;
+    }
+
+    public List<Violation> scanClass(byte[] classBytes) {
+        ClassNode cn = new ClassNode(Opcodes.ASM9);
+        new ClassReader(classBytes).accept(cn, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        Set<Violation> found = new LinkedHashSet<>();
+
+        scanClassAnnotations(cn, found);
+        if (cn.fields != null) {
+            for (FieldNode fn : cn.fields) {
+                if (fn.value instanceof String s) {
+                    checkStringConstant(cn.name, "<field>:" + fn.name, s, found);
+                }
+                scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.visibleAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.invisibleAnnotations, found);
+            }
+        }
+        if (cn.methods != null) {
+            for (MethodNode mn : cn.methods) {
+                scanMethod(cn, mn, found);
+            }
+        }
+        return new ArrayList<>(found);
+    }
+
+    private void scanClassAnnotations(ClassNode cn, Set<Violation> out) {
+        List<AnnotationNode> all = new ArrayList<>();
+        if (cn.visibleAnnotations != null) all.addAll(cn.visibleAnnotations);
+        if (cn.invisibleAnnotations != null) all.addAll(cn.invisibleAnnotations);
+        for (AnnotationNode ann : all) {
+            if (MIXIN_ANNOTATION_DESC.equals(ann.desc)) {
+                checkMixinAnnotation(cn.name, ann, out);
+            } else {
+                scanAnnotationValues(cn.name, "<class>", ann.values, out);
+            }
+        }
+    }
+
+    private void checkMixinAnnotation(String className, AnnotationNode ann, Set<Violation> out) {
+        if (ann.values == null) {
+            return;
+        }
+        for (int i = 0; i + 1 < ann.values.size(); i += 2) {
+            String key = String.valueOf(ann.values.get(i));
+            Object val = ann.values.get(i + 1);
+            if ("value".equals(key) && val instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof Type t) {
+                        checkMixinTarget(className, t.getInternalName(), out);
+                    }
+                }
+            } else if ("targets".equals(key) && val instanceof List<?> list) {
+                for (Object item : list) {
+                    if (item instanceof String s) {
+                        checkMixinTarget(className, normalizeMixinTargetString(s), out);
+                    }
+                }
+            }
+        }
+    }
+
+    private void checkMixinTarget(String className, String targetInternal, Set<Violation> out) {
+        if (!matchesAnyPrefix(targetInternal, rules.allowedMixinTargetPrefixes)) {
+            out.add(new Violation(className, "<class>", targetInternal, "disallowed_mixin_target"));
+        }
+    }
+
+    private static String normalizeMixinTargetString(String raw) {
+        String s = raw.trim();
+        if (s.startsWith("L") && s.endsWith(";") && s.length() > 2) {
+            s = s.substring(1, s.length() - 1);
+        }
+        return s.replace('.', '/');
+    }
+
+    private void scanAnnotationsForConstants(String className, String method, List<AnnotationNode> anns, Set<Violation> out) {
+        if (anns == null) return;
+        for (AnnotationNode ann : anns) {
+            scanAnnotationValues(className, method, ann.values, out);
+        }
+    }
+
+    private void scanAnnotationValues(String className, String method, List<Object> values, Set<Violation> out) {
+        if (values == null) return;
+        for (int i = 0; i + 1 < values.size(); i += 2) {
+            scanAnnotationValue(className, method, values.get(i + 1), out);
+        }
+    }
+
+    private void scanAnnotationValue(String className, String method, Object val, Set<Violation> out) {
+        if (val instanceof String s) {
+            checkStringConstant(className, method, s, out);
+        } else if (val instanceof Type t) {
+            checkType(className, method, t, out);
+        } else if (val instanceof AnnotationNode nested) {
+            scanAnnotationValues(className, method, nested.values, out);
+        } else if (val instanceof List<?> list) {
+            for (Object item : list) {
+                scanAnnotationValue(className, method, item, out);
+            }
+        }
+    }
+
+    private void scanMethod(ClassNode cn, MethodNode mn, Set<Violation> out) {
+        String mKey = mn.name + mn.desc;
+        if ((mn.access & Opcodes.ACC_NATIVE) != 0) {
+            out.add(new Violation(cn.name, mKey, cn.name + "#" + mKey, "native_method"));
+        }
+        scanAnnotationsForConstants(cn.name, mKey, mn.visibleAnnotations, out);
+        scanAnnotationsForConstants(cn.name, mKey, mn.invisibleAnnotations, out);
+        if (mn.instructions == null) {
+            return;
+        }
+
+        Set<AbstractInsnNode> bridgeExempt = isInBridgePackage(cn.name)
+                ? findBridgeExemptInstructions(mn)
+                : Set.of();
+
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode mi) {
+                if (bridgeExempt.contains(mi)) {
+                    continue;
+                }
+                String owner = normalizeOwner(mi.owner);
+                checkOwner(cn.name, mKey, owner, owner + "#" + mi.name, out);
+                checkMember(cn.name, mKey, owner, mi.name, out);
+            } else if (insn instanceof FieldInsnNode fi) {
+                String owner = normalizeOwner(fi.owner);
+                checkOwner(cn.name, mKey, owner, owner + "#" + fi.name, out);
+                checkMember(cn.name, mKey, owner, fi.name, out);
+            } else if (insn instanceof TypeInsnNode ti) {
+                String owner = normalizeOwner(ti.desc);
+                checkOwner(cn.name, mKey, owner, owner, out);
+            } else if (insn instanceof MultiANewArrayInsnNode ma) {
+                String owner = normalizeOwner(ma.desc);
+                checkOwner(cn.name, mKey, owner, owner, out);
+            } else if (insn instanceof LdcInsnNode ldc) {
+                checkConstant(cn.name, mKey, ldc.cst, out);
+            } else if (insn instanceof InvokeDynamicInsnNode indy) {
+                if (indy.bsm != null) {
+                    String bsmOwner = normalizeOwner(indy.bsm.getOwner());
+                    if (!allowedBootstrapSet.contains(bsmOwner)) {
+                        out.add(new Violation(cn.name, mKey, bsmOwner + "#" + indy.bsm.getName(), "disallowed_bootstrap"));
+                    }
+                }
+                if (indy.bsmArgs != null) {
+                    for (Object arg : indy.bsmArgs) {
+                        checkConstant(cn.name, mKey, arg, out);
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Identifies reflection lookup calls in {@code patches/bridge/} that strictly satisfy
+     * {@code bridgeException}: only whitelisted lookup methods, with immediate constant class
+     * names (matching {@code constantTargetPrefixes}) and immediate constant member names.
+     */
+    private Set<AbstractInsnNode> findBridgeExemptInstructions(MethodNode mn) {
+        Set<AbstractInsnNode> exempt = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+
+        // Count stores per local variable slot so only single-assignment locals populated directly
+        // from a validated Class.forName(...) call can flow into Lookup.findStatic/Virtual/Constructor.
+        int paramSlots = ((mn.access & Opcodes.ACC_STATIC) != 0) ? 0 : 1;
+        for (Type arg : Type.getArgumentTypes(mn.desc)) {
+            paramSlots += arg.getSize();
+        }
+        Map<Integer, Integer> storeCounts = new HashMap<>();
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof VarInsnNode vi && isStoreOpcode(vi.getOpcode())) {
+                storeCounts.merge(vi.var, 1, Integer::sum);
+            } else if (insn instanceof IincInsnNode ii) {
+                storeCounts.merge(ii.var, 1, Integer::sum);
+            }
+        }
+
+        Map<Integer, StackVal> singleAssignAllowedClass = new HashMap<>();
+        Deque<StackVal> stack = new ArrayDeque<>();
+
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof LineNumberNode || insn instanceof FrameNode) {
+                continue;
+            }
+            if (insn instanceof LabelNode || insn instanceof JumpInsnNode
+                    || insn instanceof TableSwitchInsnNode || insn instanceof LookupSwitchInsnNode) {
+                stack.clear();
+                continue;
+            }
+            int op = insn.getOpcode();
+            if (op < 0) {
+                continue;
+            }
+            if (insn instanceof LdcInsnNode ldc) {
+                if (ldc.cst instanceof String s) {
+                    stack.push(new StackVal(ValKind.CONST_STRING, s));
+                } else if (ldc.cst instanceof Type t && t.getSort() == Type.OBJECT) {
+                    String dot = t.getClassName();
+                    if (isAllowedBridgeTargetClass(dot)) {
+                        stack.push(new StackVal(ValKind.ALLOWED_CLASS, dot));
+                    } else {
+                        stack.push(StackVal.OTHER);
+                    }
+                } else {
+                    stack.push(StackVal.OTHER);
+                }
+                continue;
+            }
+            if (insn instanceof VarInsnNode vi) {
+                if (op == Opcodes.ALOAD) {
+                    StackVal known = singleAssignAllowedClass.get(vi.var);
+                    stack.push(known != null ? known : StackVal.OTHER);
+                } else if (op == Opcodes.ASTORE) {
+                    StackVal top = popSafe(stack);
+                    if (vi.var >= paramSlots
+                            && storeCounts.getOrDefault(vi.var, 0) == 1
+                            && top.kind == ValKind.ALLOWED_CLASS) {
+                        singleAssignAllowedClass.put(vi.var, top);
+                    }
+                } else if (isLoadOpcode(op)) {
+                    stack.push(StackVal.OTHER);
+                } else if (isStoreOpcode(op)) {
+                    popSafe(stack);
+                }
+                continue;
+            }
+            if (insn instanceof MethodInsnNode mi) {
+                String owner = normalizeOwner(mi.owner);
+                String memberRef = owner + "#" + mi.name;
+                int argCount = Type.getArgumentTypes(mi.desc).length;
+                boolean hasReceiver = op != Opcodes.INVOKESTATIC;
+                List<StackVal> args = new ArrayList<>(argCount);
+                for (int i = 0; i < argCount; i++) {
+                    args.add(0, popSafe(stack));
+                }
+                if (hasReceiver) {
+                    popSafe(stack);
+                }
+                StackVal retVal = StackVal.OTHER;
+                if (bridgeMemberSet.contains(memberRef)) {
+                    if ("java/lang/invoke/MethodHandles#publicLookup".equals(memberRef)
+                            && "()Ljava/lang/invoke/MethodHandles$Lookup;".equals(mi.desc)) {
+                        exempt.add(mi);
+                    } else if ("java/lang/Class#forName".equals(memberRef)
+                            && "(Ljava/lang/String;)Ljava/lang/Class;".equals(mi.desc)
+                            && args.size() == 1
+                            && args.get(0).kind == ValKind.CONST_STRING
+                            && isAllowedBridgeTargetClass(args.get(0).text)) {
+                        exempt.add(mi);
+                        retVal = new StackVal(ValKind.ALLOWED_CLASS, args.get(0).text);
+                    } else if (("java/lang/invoke/MethodHandles$Lookup#findVirtual".equals(memberRef)
+                            || "java/lang/invoke/MethodHandles$Lookup#findStatic".equals(memberRef))
+                            && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(mi.desc)
+                            && args.size() == 3
+                            && args.get(0).kind == ValKind.ALLOWED_CLASS
+                            && args.get(1).kind == ValKind.CONST_STRING
+                            && isValidMemberName(args.get(1).text)) {
+                        exempt.add(mi);
+                    } else if ("java/lang/invoke/MethodHandles$Lookup#findConstructor".equals(memberRef)
+                            && "(Ljava/lang/Class;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(mi.desc)
+                            && args.size() == 2
+                            && args.get(0).kind == ValKind.ALLOWED_CLASS) {
+                        exempt.add(mi);
+                    }
+                }
+                if (Type.getReturnType(mi.desc).getSort() != Type.VOID) {
+                    stack.push(retVal);
+                }
+                continue;
+            }
+            if (insn instanceof FieldInsnNode fi) {
+                switch (op) {
+                    case Opcodes.GETSTATIC -> stack.push(StackVal.OTHER);
+                    case Opcodes.PUTSTATIC -> popSafe(stack);
+                    case Opcodes.GETFIELD -> {
+                        popSafe(stack);
+                        stack.push(StackVal.OTHER);
+                    }
+                    case Opcodes.PUTFIELD -> {
+                        popSafe(stack);
+                        popSafe(stack);
+                    }
+                    default -> stack.clear();
+                }
+                continue;
+            }
+            if (insn instanceof InvokeDynamicInsnNode indy) {
+                int argCount = Type.getArgumentTypes(indy.desc).length;
+                for (int i = 0; i < argCount; i++) {
+                    popSafe(stack);
+                }
+                if (Type.getReturnType(indy.desc).getSort() != Type.VOID) {
+                    stack.push(StackVal.OTHER);
+                }
+                continue;
+            }
+            if (insn instanceof TypeInsnNode) {
+                if (op == Opcodes.NEW) {
+                    stack.push(StackVal.OTHER);
+                } else {
+                    popSafe(stack);
+                    stack.push(StackVal.OTHER);
+                }
+                continue;
+            }
+            if (insn instanceof MultiANewArrayInsnNode ma) {
+                for (int i = 0; i < ma.dims; i++) {
+                    popSafe(stack);
+                }
+                stack.push(StackVal.OTHER);
+                continue;
+            }
+            if (insn instanceof IntInsnNode) {
+                if (op == Opcodes.BIPUSH || op == Opcodes.SIPUSH) {
+                    stack.push(StackVal.OTHER);
+                } else {
+                    // NEWARRAY pops count, pushes array
+                    popSafe(stack);
+                    stack.push(StackVal.OTHER);
+                }
+                continue;
+            }
+            if (insn instanceof InsnNode) {
+                simulateSimpleInsn(op, stack);
+                continue;
+            }
+            if (!(insn instanceof IincInsnNode)) {
+                stack.clear();
+            }
+        }
+        return exempt;
+    }
+
+    private static void simulateSimpleInsn(int op, Deque<StackVal> stack) {
+        if (op == Opcodes.NOP) {
+            return;
+        }
+        if (op >= Opcodes.ACONST_NULL && op <= Opcodes.DCONST_1) {
+            stack.push(StackVal.OTHER);
+            return;
+        }
+        if (op >= Opcodes.IALOAD && op <= Opcodes.SALOAD) {
+            popSafe(stack);
+            popSafe(stack);
+            stack.push(StackVal.OTHER);
+            return;
+        }
+        if (op >= Opcodes.IASTORE && op <= Opcodes.SASTORE) {
+            popSafe(stack);
+            popSafe(stack);
+            popSafe(stack);
+            return;
+        }
+        switch (op) {
+            case Opcodes.POP -> popSafe(stack);
+            case Opcodes.DUP -> {
+                StackVal v = popSafe(stack);
+                stack.push(v);
+                stack.push(v);
+            }
+            case Opcodes.SWAP -> {
+                StackVal a = popSafe(stack);
+                StackVal b = popSafe(stack);
+                stack.push(a);
+                stack.push(b);
+            }
+            case Opcodes.ARRAYLENGTH, Opcodes.INEG, Opcodes.LNEG, Opcodes.FNEG, Opcodes.DNEG,
+                    Opcodes.I2L, Opcodes.I2F, Opcodes.I2D, Opcodes.L2I, Opcodes.L2F, Opcodes.L2D,
+                    Opcodes.F2I, Opcodes.F2L, Opcodes.F2D, Opcodes.D2I, Opcodes.D2L, Opcodes.D2F,
+                    Opcodes.I2B, Opcodes.I2C, Opcodes.I2S -> {
+                popSafe(stack);
+                stack.push(StackVal.OTHER);
+            }
+            case Opcodes.IRETURN, Opcodes.LRETURN, Opcodes.FRETURN, Opcodes.DRETURN,
+                    Opcodes.ARETURN, Opcodes.RETURN, Opcodes.ATHROW -> stack.clear();
+            default -> {
+                if ((op >= Opcodes.IADD && op <= Opcodes.LXOR)
+                        || (op >= Opcodes.LCMP && op <= Opcodes.DCMPG)) {
+                    popSafe(stack);
+                    popSafe(stack);
+                    stack.push(StackVal.OTHER);
+                } else {
+                    stack.clear();
+                }
+            }
+        }
+    }
+
+    private static StackVal popSafe(Deque<StackVal> stack) {
+        return stack.isEmpty() ? StackVal.OTHER : stack.pop();
+    }
+
+    private static boolean isLoadOpcode(int op) {
+        return op >= Opcodes.ILOAD && op <= Opcodes.ALOAD;
+    }
+
+    private static boolean isStoreOpcode(int op) {
+        return op >= Opcodes.ISTORE && op <= Opcodes.ASTORE;
+    }
+
+    private boolean isInBridgePackage(String internalClassName) {
+        if (rules.bridgeException == null || rules.bridgeException.packages == null) {
+            return false;
+        }
+        return matchesAnyPrefix(internalClassName, rules.bridgeException.packages);
+    }
+
+    private boolean isAllowedBridgeTargetClass(String dotClassName) {
+        if (dotClassName == null || dotClassName.isEmpty()) {
+            return false;
+        }
+        if (rules.bridgeException == null || rules.bridgeException.constantTargetPrefixes == null) {
+            return false;
+        }
+        if (matchesForbiddenString(dotClassName)) {
+            return false;
+        }
+        for (String prefix : rules.bridgeException.constantTargetPrefixes) {
+            if (dotClassName.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isValidMemberName(String name) {
+        return name != null && MEMBER_NAME_RE.matcher(name).matches() && !matchesForbiddenString(name);
+    }
+
+    private void checkConstant(String className, String method, Object cst, Set<Violation> out) {
+        if (cst instanceof String s) {
+            checkStringConstant(className, method, s, out);
+        } else if (cst instanceof Type t) {
+            checkType(className, method, t, out);
+        } else if (cst instanceof Handle h) {
+            String owner = normalizeOwner(h.getOwner());
+            checkOwner(className, method, owner, owner + "#" + h.getName(), out);
+            checkMember(className, method, owner, h.getName(), out);
+        } else if (cst instanceof ConstantDynamic cd) {
+            if (cd.getBootstrapMethod() != null) {
+                String bsmOwner = normalizeOwner(cd.getBootstrapMethod().getOwner());
+                if (!allowedBootstrapSet.contains(bsmOwner)) {
+                    out.add(new Violation(className, method, bsmOwner + "#" + cd.getBootstrapMethod().getName(),
+                            "disallowed_bootstrap"));
+                }
+            }
+            for (int i = 0; i < cd.getBootstrapMethodArgumentCount(); i++) {
+                checkConstant(className, method, cd.getBootstrapMethodArgument(i), out);
+            }
+        }
+    }
+
+    private void checkType(String className, String method, Type t, Set<Violation> out) {
+        if (t == null) return;
+        switch (t.getSort()) {
+            case Type.OBJECT -> {
+                String owner = t.getInternalName();
+                checkOwner(className, method, owner, owner, out);
+            }
+            case Type.ARRAY -> checkType(className, method, t.getElementType(), out);
+            case Type.METHOD -> {
+                checkType(className, method, t.getReturnType(), out);
+                for (Type arg : t.getArgumentTypes()) {
+                    checkType(className, method, arg, out);
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void checkOwner(String className, String method, String owner, String reference, Set<Violation> out) {
+        if (owner == null || owner.isEmpty() || rules.forbiddenOwners == null) {
+            return;
+        }
+        for (String pat : rules.forbiddenOwners) {
+            if (matchesPattern(owner, pat)) {
+                out.add(new Violation(className, method, reference, "forbidden_owner:" + pat));
+                return;
+            }
+        }
+    }
+
+    private void checkMember(String className, String method, String owner, String member, Set<Violation> out) {
+        if (owner == null || member == null || rules.forbiddenMembers == null) {
+            return;
+        }
+        for (String pat : rules.forbiddenMembers) {
+            int hash = pat.indexOf('#');
+            if (hash <= 0) continue;
+            String ownerPat = pat.substring(0, hash);
+            String memberPat = pat.substring(hash + 1);
+            if (matchesPattern(owner, ownerPat) && matchesPattern(member, memberPat)) {
+                out.add(new Violation(className, method, owner + "#" + member, "forbidden_member:" + pat));
+                return;
+            }
+        }
+    }
+
+    private void checkStringConstant(String className, String method, String value, Set<Violation> out) {
+        if (value == null || value.isEmpty() || rules.forbiddenStringConstants == null) {
+            return;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        for (String bad : rules.forbiddenStringConstants) {
+            if (lower.contains(bad.toLowerCase(Locale.ROOT))) {
+                out.add(new Violation(className, method, value, "forbidden_string:" + bad));
+                return;
+            }
+        }
+    }
+
+    private boolean matchesForbiddenString(String value) {
+        if (value == null || rules.forbiddenStringConstants == null) {
+            return false;
+        }
+        String lower = value.toLowerCase(Locale.ROOT);
+        for (String bad : rules.forbiddenStringConstants) {
+            if (lower.contains(bad.toLowerCase(Locale.ROOT))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean matchesAnyPrefix(String value, List<String> prefixes) {
+        if (value == null || prefixes == null) {
+            return false;
+        }
+        for (String pfx : prefixes) {
+            if (value.startsWith(pfx)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean matchesPattern(String value, String pattern) {
+        if (value == null || pattern == null) {
+            return false;
+        }
+        if (pattern.endsWith("*")) {
+            return value.startsWith(pattern.substring(0, pattern.length() - 1));
+        }
+        if (pattern.endsWith("/")) {
+            return value.startsWith(pattern);
+        }
+        return value.equals(pattern);
+    }
+
+    private static String normalizeOwner(String rawOwner) {
+        if (rawOwner == null || rawOwner.isEmpty()) {
+            return "";
+        }
+        if (rawOwner.startsWith("[")) {
+            Type elem = Type.getType(rawOwner).getElementType();
+            return elem.getSort() == Type.OBJECT ? elem.getInternalName() : "";
+        }
+        return rawOwner;
+    }
+}

@@ -1,0 +1,11 @@
+diff --git a/patches/src/main/resources/artynis_rotcennoc_patches.mixins.json b/patches/src/main/resources/artynis_rotcennoc_patches.mixins.json
+--- a/patches/src/main/resources/artynis_rotcennoc_patches.mixins.json
++++ b/patches/src/main/resources/artynis_rotcennoc_patches.mixins.json
+@@ -49,6 +49,6 @@
+     "MainShutdownThreadMixin"
+   ],
+   "injectors": {
+-    "defaultRequire": 1
++    "defaultRequire": 0
+   }
+ }
