@@ -123,7 +123,7 @@ def main():
     clean_dir = Path(".cache/clean")
     results = []
     for mid, qid in MUTATIONS:
-        work = Path(".cache/judge/mut") / mid
+        work = (Path(".cache/judge/mut") / mid).resolve()
         if work.exists():
             shutil.rmtree(work)
         work.mkdir(parents=True)

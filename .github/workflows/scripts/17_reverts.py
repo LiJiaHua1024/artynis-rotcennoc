@@ -99,13 +99,13 @@ def build_patch(qid):
 
 def main():
     qid = os.environ["QUESTION"]
-    patch_file = Path(".cache/judge/revert.patch")
+    patch_file = Path(".cache/judge/revert.patch").resolve()
     patch_file.parent.mkdir(parents=True, exist_ok=True)
     patch_file.write_text(build_patch(qid), encoding="utf-8")
     prepare(with_patches=True)
     results = []
     for seed in range(1, 11):
-        work = Path(".cache/judge/revert-work-%d" % seed)
+        work = Path(".cache/judge/revert-work-%d" % seed).resolve()
         if work.exists():
             shutil.rmtree(work)
         work.mkdir(parents=True)
