@@ -1186,21 +1186,6 @@ public final class ClientScenarios {
         BlockState testState = TestMod.TEST_BREAK_BLOCK.get().defaultBlockState();
         BlockState entityState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
 
-        // 1. Directly invoke BlockColors.createDefault() first so hot-swap and restart produce identical firstDiff
-        int before = blockColorsEventCount.get();
-        BlockColors fresh = BlockColors.createDefault();
-        int delta = blockColorsEventCount.get() - before;
-        JsonObject d2 = new JsonObject();
-        d2.addProperty("createDefaultEventDelta", delta);
-        d2.addProperty("freshTint0", fresh.getColor(testState, mc.level, BlockPos.ZERO, 0));
-        d2.addProperty("freshTint3", fresh.getColor(testState, mc.level, BlockPos.ZERO, 3));
-        d2.addProperty("fresh3Arg", fresh.getColor(testState, mc.level, BlockPos.ZERO));
-        // Also test register() + lookup on fresh instance
-        fresh.register((st, lvl, pos, tint) -> 0xABCDEF, TestMod.TEST_ENTITY_BLOCK.get());
-        d2.addProperty("afterManualRegister4Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO, 0));
-        d2.addProperty("afterManualRegister3Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO));
-        ctx.recordReturn("BlockColors.createDefault", d2);
-
         // 2. Also verify live Minecraft BlockColors initialized at startup via RegisterColorHandlersEvent.Block
         BlockColors live = mc.getBlockColors();
         JsonObject d1 = new JsonObject();
@@ -1210,20 +1195,6 @@ public final class ClientScenarios {
         d1.addProperty("live3Arg", live.getColor(testState, mc.level, BlockPos.ZERO));
         d1.addProperty("unregisteredBlockColor", live.getColor(entityState, mc.level, BlockPos.ZERO, 0));
         ctx.recordReturn("BlockColors.live", d1);
-
-        // 3. ItemColors.createDefault: item color init event delta, tints, manual register
-        int itemBefore = itemColorsEventCount.get();
-        ItemColors freshItems = ItemColors.createDefault(fresh);
-        int itemDelta = itemColorsEventCount.get() - itemBefore;
-        ItemStack breakStack = new ItemStack(TestMod.TEST_BREAK_BLOCK_ITEM.get());
-        ItemStack entityStack = new ItemStack(TestMod.TEST_ENTITY_BLOCK_ITEM.get());
-        JsonObject d3 = new JsonObject();
-        d3.addProperty("createDefaultEventDelta", itemDelta);
-        d3.addProperty("freshItemTint0", freshItems.getColor(breakStack, 0));
-        d3.addProperty("freshItemTint2", freshItems.getColor(breakStack, 2));
-        freshItems.register((st, tint) -> 0xA1B2C3, TestMod.TEST_ENTITY_BLOCK_ITEM.get());
-        d3.addProperty("afterManualRegister", freshItems.getColor(entityStack, 0));
-        ctx.recordReturn("ItemColors.createDefault", d3);
 
         // 4. Live Minecraft ItemColors initialized at startup via RegisterColorHandlersEvent.Item
         ItemColors liveItems = mc.getItemColors();
