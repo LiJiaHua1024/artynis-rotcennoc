@@ -3395,9 +3395,10 @@ public final class ClientScenarios {
                 activeModelDataQuadsObserver = breakQuads::add;
 
                 AtomicBoolean farParticleFancyRendered = new AtomicBoolean(false);
-                CullableTestParticle farParticleFancy = new CullableTestParticle(
+                TestCullParticle farParticleFancy = new TestCullParticle(
                         mc.level, 500.0, 200.0, 500.0, true, ParticleRenderType.PARTICLE_SHEET_OPAQUE, farParticleFancyRendered);
                 mc.particleEngine.add(farParticleFancy);
+                mc.particleEngine.tick();
 
                 mc.hitResult = new BlockHitResult(Vec3.atCenterOf(BREAK_POS), Direction.SOUTH, BREAK_POS, false);
                 zeroPostChainFloats(entityEffect);
@@ -3405,7 +3406,7 @@ public final class ClientScenarios {
 
                 boolean entityOutlineProcessed = isPostChainProcessed(entityEffect, 0.375f);
                 farParticleFancy.remove();
-                mc.particleEngine.clearParticles();
+                mc.particleEngine.tick();
                 activeModelDataQuadsObserver = null;
                 activeModelDataThread = null;
                 mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, -1);
@@ -3511,15 +3512,16 @@ public final class ClientScenarios {
                 boolean fabulousActive = findTransparencyPostChain(mc.levelRenderer) != null;
 
                 AtomicBoolean farParticleFabRendered = new AtomicBoolean(false);
-                CullableTestParticle farParticleFab = new CullableTestParticle(
+                TestCullParticle farParticleFab = new TestCullParticle(
                         mc.level, 500.0, 200.0, 500.0, true, ParticleRenderType.PARTICLE_SHEET_OPAQUE, farParticleFabRendered);
                 mc.particleEngine.add(farParticleFab);
+                mc.particleEngine.tick();
 
                 mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
                 invokeRenderLevel(mc, mc.player, 0.375f, false);
 
                 farParticleFab.remove();
-                mc.particleEngine.clearParticles();
+                mc.particleEngine.tick();
 
                 JsonObject p4 = new JsonObject();
                 p4.addProperty("fabulousActive", fabulousActive);
@@ -3537,7 +3539,7 @@ public final class ClientScenarios {
                 mc.levelRenderer.destroyBlockProgress(BREAK_BREAKER_ID, BREAK_POS, -1);
                 mc.level.removeEntity(OUTLINE_ENTITY_ID, Entity.RemovalReason.DISCARDED);
                 mc.level.removeEntity(CAM_STAND_ID, Entity.RemovalReason.DISCARDED);
-                mc.particleEngine.clearParticles();
+                mc.particleEngine.setLevel(mc.level);
                 blocksTex.setFilter(false, origMipmap);
                 mc.options.graphicsMode().set(origGraphics);
                 mc.levelRenderer.graphicsChanged();
