@@ -49,7 +49,7 @@ on:
       - '.github/workflows/23-common-mod-conflicts.yml'
 
 concurrency:
-  group: task23-${{ github.ref }}-${{ inputs.phase || 'push' }}
+  group: task23-${{ github.ref }}-${{ inputs.phase || 'push' }}-${{ inputs.group || 'all' }}
   cancel-in-progress: false
 
 jobs:
