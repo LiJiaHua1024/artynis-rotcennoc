@@ -40,7 +40,7 @@ public abstract class CropBlockConflictMixin {
 
     @WrapOperation(
             method = "getGrowthSpeed(Lnet/minecraft/world/level/block/Block;Lnet/minecraft/world/level/BlockGetter;Lnet/minecraft/core/BlockPos;)F",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;getValue(Lnet/minecraft/world/level/block/state/property/Property;)Ljava/lang/Comparable;")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/block/state/BlockState;getValue(Lnet/minecraft/world/level/block/state/properties/Property;)Ljava/lang/Comparable;")
     )
     @SuppressWarnings("rawtypes")
     private static Comparable artynis$forgeIsFertile(BlockState state, Property property, Operation<Comparable> original,
