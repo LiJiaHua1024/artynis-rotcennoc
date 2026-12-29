@@ -2618,7 +2618,7 @@ public final class Scenarios {
             level.setBlock(new BlockPos(1401, 100, 1401), Blocks.STONE.defaultBlockState(), 3);
             level.setBlock(torchFarPos, Blocks.TORCH.defaultBlockState(), 3);
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            player.connection.handleBlockBreakAction(torchFarPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+            player.gameMode.handleBlockBreakAction(torchFarPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                     Direction.UP, level.getMaxBuildHeight(), 0);
             JsonObject breakRet = new JsonObject();
             breakRet.addProperty("boostedTorchAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(torchFarPos).getBlock()).toString());
@@ -2629,7 +2629,7 @@ public final class Scenarios {
             phase[0] = "cancel_left_click";
             activeLeftClickPos[0] = torchCancelPos;
             cancelLeftClick[0] = true;
-            player.connection.handleBlockBreakAction(torchCancelPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+            player.gameMode.handleBlockBreakAction(torchCancelPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                     Direction.UP, level.getMaxBuildHeight(), 1);
             breakRet.addProperty("cancelTorchAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(torchCancelPos).getBlock()).toString());
             cancelLeftClick[0] = false;
@@ -2640,7 +2640,7 @@ public final class Scenarios {
             phase[0] = "deny_use_block";
             activeLeftClickPos[0] = testAttackPos;
             denyUseBlock[0] = true;
-            player.connection.handleBlockBreakAction(testAttackPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
+            player.gameMode.handleBlockBreakAction(testAttackPos, ServerboundPlayerActionPacket.Action.START_DESTROY_BLOCK,
                     Direction.UP, level.getMaxBuildHeight(), 2);
             breakRet.addProperty("denyTestBlockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(testAttackPos).getBlock()).toString());
             denyUseBlock[0] = false;
