@@ -14,6 +14,8 @@
     "BootstrapMixin",
     "BrewingStandConflictMixin",
     "CatSpawnerConflictMixin",
+    "ChunkMapConflictMixin",
+    "ChunkSerializerSaveMixin",
     "BucketItemConflictMixin",
     "BuiltInRegistriesMixin",
     "ContainerReachMixin",
