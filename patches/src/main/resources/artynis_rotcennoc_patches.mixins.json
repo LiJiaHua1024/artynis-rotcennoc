@@ -50,6 +50,7 @@
     "MinecraftMixin",
     "ScreenEffectRendererMixin",
     "WindowMixin",
+    "ChannelInvoker",
     "BlockColorsConflictMixin",
     "ItemColorsConflictMixin",
     "SoundEngineConflictMixin",

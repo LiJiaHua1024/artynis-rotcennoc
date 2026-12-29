@@ -32,7 +32,6 @@ public final class SoundEngineBridge {
     private static volatile MethodHandle streamingSourceEventCtor;
     private static volatile Field channelMapField;
     private static volatile MethodHandle channelExecute;
-    private static volatile MethodHandle channelPlay;
     private static final ConcurrentHashMap<Class<?>, MethodHandle> CHANNEL_SETTERS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Class<?>, Boolean> CUSTOM_GET_STREAM = new ConcurrentHashMap<>();
 
@@ -170,21 +169,8 @@ public final class SoundEngineBridge {
         setter.invokeExact(channel, stream);
     }
 
-    private static void playChannel(Channel channel) throws Throwable {
-        MethodHandle play = channelPlay;
-        if (play == null) {
-            Method m;
-            try {
-                m = Channel.class.getDeclaredMethod("play");
-                m.setAccessible(true);
-            } catch (NoSuchMethodException e) {
-                throw new IllegalStateException("No Channel.play()", e);
-            }
-            play = MethodHandles.lookup().unreflect(m)
-                    .asType(MethodType.methodType(void.class, Channel.class));
-            channelPlay = play;
-        }
-        play.invokeExact(channel);
+    private static void playChannel(Channel channel) {
+        ((io.github.lijiahua1024.rotcennoc.patches.mixin.ChannelInvoker) (Object) channel).artynis$play();
     }
 
     private static Object findChannelHandleFromLambda(Consumer<?> lambda) throws IllegalAccessException {
