@@ -61,7 +61,7 @@ public final class FabricColorsClientTest implements ClientModInitializer {
     }
 
     private void tick(Minecraft mc, String outProp) {
-        if (!(mc.screen instanceof TitleScreen)) {
+        if (mc.getOverlay() != null || !(mc.screen instanceof TitleScreen)) {
             return;
         }
         titleTicks++;
