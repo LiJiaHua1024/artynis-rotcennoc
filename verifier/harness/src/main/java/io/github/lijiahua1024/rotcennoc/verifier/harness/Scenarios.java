@@ -4256,20 +4256,23 @@ public final class Scenarios {
         ChunkPos forcedPos = new ChunkPos(90, 90);
         ChunkPos plainPos = new ChunkPos(91, 91);
         ChunkPos removedPos = new ChunkPos(92, 92);
-        JsonObject out = new JsonObject();
-        out.addProperty("initialForced", dm.shouldForceTicks(forcedPos.toLong()));
+        JsonObject added = new JsonObject();
+        added.addProperty("initialForced", dm.shouldForceTicks(forcedPos.toLong()));
         dm.addRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
-        out.addProperty("afterAddForced", dm.shouldForceTicks(forcedPos.toLong()));
+        added.addProperty("afterAddForced", dm.shouldForceTicks(forcedPos.toLong()));
         dm.addRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
-        out.addProperty("afterAddPlain", dm.shouldForceTicks(plainPos.toLong()));
+        added.addProperty("afterAddPlain", dm.shouldForceTicks(plainPos.toLong()));
         dm.addRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
-        out.addProperty("afterAddRemoved", dm.shouldForceTicks(removedPos.toLong()));
+        added.addProperty("afterAddRemoved", dm.shouldForceTicks(removedPos.toLong()));
+        ctx.recordReturn("S32.distance.forced_ticket.add", added);
+        JsonObject removed = new JsonObject();
         dm.removeRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
-        out.addProperty("afterRemoveForced", dm.shouldForceTicks(removedPos.toLong()));
+        removed.addProperty("afterRemoveForced", dm.shouldForceTicks(removedPos.toLong()));
         dm.removeRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
-        out.addProperty("afterRemoveForced2", dm.shouldForceTicks(forcedPos.toLong()));
+        removed.addProperty("afterRemoveForced2", dm.shouldForceTicks(forcedPos.toLong()));
         dm.removeRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
-        ctx.recordReturn("S32.distance.forced_ticket", out);
+        removed.addProperty("afterRemovePlain", dm.shouldForceTicks(plainPos.toLong()));
+        ctx.recordReturn("S32.distance.forced_ticket.remove", removed);
     }
 
     private static DistanceManager getDistanceManager(ServerLevel level) {
