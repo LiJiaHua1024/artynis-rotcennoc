@@ -51,8 +51,11 @@ def resolve_mixin_targets(text: str) -> list[str]:
 def parse_method_specs(text: str) -> list[tuple[str, str | None]]:
     specs: list[tuple[str, str | None]] = []
     for m in METHOD_ATTR_RE.finditer(text):
-        raw = m.group(1) if m.group(1) is not None else m.group(2)
-        for item in re.findall(r'\"([^\"]+)\"', raw):
+        if m.group(2) is not None:
+            items = [m.group(2)]
+        else:
+            items = re.findall(r'"([^"]+)"', m.group(1))
+        for item in items:
             for piece in item.split(";"):
                 piece = piece.strip()
                 if not piece:
