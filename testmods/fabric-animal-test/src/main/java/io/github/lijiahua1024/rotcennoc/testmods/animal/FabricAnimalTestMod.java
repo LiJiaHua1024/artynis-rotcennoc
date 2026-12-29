@@ -30,11 +30,12 @@ public final class FabricAnimalTestMod implements ModInitializer {
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     private static final BlockPos BASE = new BlockPos(1400, 100, 1400);
     private static final AABB BOX = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
-    private static final int PROBE_TICK = 5;
+    private static final int PROBE_TICK = 20;
 
     private int ticks;
     private boolean done;
     private static int lastParentAge;
+    private static int lastAllCount;
 
     @Override
     public void onInitialize() {
@@ -70,14 +71,20 @@ public final class FabricAnimalTestMod implements ModInitializer {
         JsonObject root = new JsonObject();
         try {
             ServerLevel level = server.overworld();
+            level.getChunk(BASE.getX() >> 4, BASE.getZ() >> 4);
+            root.addProperty("entity_ticking", level.isPositionEntityTicking(BASE));
             boolean normalBaby = runCase(level, false);
             int normalAge = lastParentAge;
+            int normalAll = lastAllCount;
             boolean interruptBaby = runCase(level, true);
             int interruptAge = lastParentAge;
+            int interruptAll = lastAllCount;
             root.addProperty("normal_baby", normalBaby);
             root.addProperty("normal_parent_age", normalAge);
+            root.addProperty("normal_all_count", normalAll);
             root.addProperty("interrupt_baby", interruptBaby);
             root.addProperty("interrupt_parent_age", interruptAge);
+            root.addProperty("interrupt_all_count", interruptAll);
             root.addProperty("ok", normalBaby && !interruptBaby);
 
             Path outPath = Path.of(outProp);
@@ -127,6 +134,7 @@ public final class FabricAnimalTestMod implements ModInitializer {
         try {
             parent.spawnChildFromBreeding(level, partner);
             lastParentAge = parent.getAge();
+            lastAllCount = level.getEntities((Entity) null, BOX, e -> true).size();
             return !level.getEntitiesOfClass(Sheep.class, BOX, e -> e != parent && e != partner).isEmpty();
         } finally {
             for (Entity e : level.getEntitiesOfClass(Sheep.class, BOX, e -> e != parent && e != partner)) {
