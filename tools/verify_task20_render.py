@@ -369,10 +369,17 @@ def run_compare_subset(scenarios: list[str], forge_dir: Path, actual_dir: Path, 
     if subset_forge_dir.exists():
         shutil.rmtree(subset_forge_dir)
     subset_forge_dir.mkdir(parents=True, exist_ok=True)
+    subset_actual_dir = CACHE / "t20-render-actual-subset"
+    if subset_actual_dir.exists():
+        shutil.rmtree(subset_actual_dir)
+    subset_actual_dir.mkdir(parents=True, exist_ok=True)
     for s in scenarios:
         src = forge_dir / f"{s}.jsonl"
         if src.is_file():
             shutil.copy2(src, subset_forge_dir / f"{s}.jsonl")
+        src_act = actual_dir / f"{s}.jsonl"
+        if src_act.is_file():
+            shutil.copy2(src_act, subset_actual_dir / f"{s}.jsonl")
     try:
         gson_jar = find_jar(CACHE / "forge-server" / "libraries", "gson-*.jar")
     except FileNotFoundError:
@@ -383,7 +390,7 @@ def run_compare_subset(scenarios: list[str], forge_dir: Path, actual_dir: Path, 
         [
             java17_exe(), "-cp", cp,
             "io.github.lijiahua1024.rotcennoc.verifier.CompareMain",
-            str(scen_file), str(subset_forge_dir), str(actual_dir), str(CLIENT_RULES_JSON), str(report_out),
+            str(scen_file), str(subset_forge_dir), str(subset_actual_dir), str(CLIENT_RULES_JSON), str(report_out),
         ],
         cwd=ROOT,
         stdout=subprocess.PIPE,
