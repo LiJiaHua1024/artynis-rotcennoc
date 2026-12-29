@@ -1,6 +1,9 @@
 name: Task 20 Client Render Conflicts
 
 on:
+  push:
+    branches:
+      - task/20
   workflow_dispatch:
     inputs:
       mode:
@@ -19,12 +22,47 @@ on:
         default: 'all'
 
 concurrency:
-  group: task20-${{ github.ref }}-${{ inputs.mode || 'dispatch' }}
+  group: task20-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run_probe: ${{ steps.cfg.outputs.run_probe }}
+      run_reach_audit: ${{ steps.cfg.outputs.run_reach_audit }}
+      render_phase: ${{ steps.cfg.outputs.render_phase }}
+      render_groups: ${{ steps.cfg.outputs.render_groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: cfg
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            MODE="${{ inputs.mode }}"
+            GROUPS="${{ inputs.groups }}"
+            RUN_PROBE="false"
+            RUN_REACH="false"
+            PHASE=""
+            if [ "$MODE" = "probe" ] || [ "$MODE" = "probe-and-reach" ]; then RUN_PROBE="true"; fi
+            if [ "$MODE" = "reach-audit" ] || [ "$MODE" = "probe-and-reach" ]; then RUN_REACH="true"; fi
+            if [ "$MODE" = "render-tests" ]; then PHASE="tests"; fi
+            if [ "$MODE" = "render-impl" ]; then PHASE="impl"; fi
+          else
+            RUN_PROBE="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print("true" if d.get("run_probe") else "false")')"
+            RUN_REACH="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print("true" if d.get("run_reach_audit") else "false")')"
+            PHASE="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_phase",""))')"
+            GROUPS="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_groups",""))')"
+          fi
+          echo "run_probe=$RUN_PROBE" >> "$GITHUB_OUTPUT"
+          echo "run_reach_audit=$RUN_REACH" >> "$GITHUB_OUTPUT"
+          echo "render_phase=$PHASE" >> "$GITHUB_OUTPUT"
+          echo "render_groups=$GROUPS" >> "$GITHUB_OUTPUT"
+          echo "Plan: probe=$RUN_PROBE reach=$RUN_REACH phase=$PHASE groups=$GROUPS"
+
   probe:
-    if: inputs.mode == 'probe' || inputs.mode == 'probe-and-reach'
+    needs: plan
+    if: needs.plan.outputs.run_probe == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -74,7 +112,8 @@ jobs:
           retention-days: 7
 
   reach-audit:
-    if: inputs.mode == 'reach-audit' || inputs.mode == 'probe-and-reach'
+    needs: plan
+    if: needs.plan.outputs.run_reach_audit == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
