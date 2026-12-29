@@ -1466,14 +1466,14 @@
     "category": "patch_revert",
     "targetJar": "client",
     "className": "net/minecraft/client/renderer/ShaderInstance",
-    "description": "Revert namespaced shader stage lookup in ShaderInstance.getOrCreate (m_173340_)",
+    "description": "Revert namespaced shader stage lookup in ShaderInstance.getOrCreate (m_173340_) for non-forge shaders (keeping Forge's own boot shader so the client reaches c19_shader_instance instead of crashing before menu)",
     "expectedCatchable": true,
     "unobservableReason": null,
     "edits": [
       {
         "type": "replace",
         "find": "         ResourceLocation loc = new ResourceLocation(p_173343_);\n         String s = \"shaders/core/\" + loc.m_135815_() + p_173342_.m_85569_();\n         ResourceLocation resourcelocation = new ResourceLocation(loc.m_135827_(), s);",
-        "replaceWith": "         String s = \"shaders/core/\" + p_173343_ + p_173342_.m_85569_();\n         ResourceLocation resourcelocation = new ResourceLocation(s);"
+        "replaceWith": "         ResourceLocation loc = p_173343_.startsWith(\"forge:\") ? new ResourceLocation(p_173343_) : new ResourceLocation(\"minecraft\", p_173343_);\n         String s = \"shaders/core/\" + loc.m_135815_() + p_173342_.m_85569_();\n         ResourceLocation resourcelocation = new ResourceLocation(loc.m_135827_(), s);"
       }
     ]
   },

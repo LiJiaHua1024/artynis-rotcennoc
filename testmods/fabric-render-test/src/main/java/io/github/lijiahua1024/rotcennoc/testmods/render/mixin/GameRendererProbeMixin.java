@@ -1,9 +1,11 @@
 package io.github.lijiahua1024.rotcennoc.testmods.render.mixin;
 
+import com.mojang.blaze3d.platform.Window;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.lijiahua1024.rotcennoc.testmods.render.client.RenderProbeState;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.GameRenderer;
+import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -31,6 +33,8 @@ public abstract class GameRendererProbeMixin {
             CallbackInfo ci,
             int mouseX,
             int mouseY,
+            Window window,
+            Matrix4f projectionMatrix,
             PoseStack modelViewStack,
             GuiGraphics guiGraphics
     ) {
@@ -38,7 +42,7 @@ public abstract class GameRendererProbeMixin {
             return;
         }
         RenderProbeState.gameRenderBeforeCount++;
-        RenderProbeState.gameRenderLocalsNonNull = (modelViewStack != null && guiGraphics != null);
+        RenderProbeState.gameRenderLocalsNonNull = (window != null && projectionMatrix != null && modelViewStack != null && guiGraphics != null);
         RenderProbeState.gameRenderTrace.add("probe_before");
     }
 
@@ -58,6 +62,8 @@ public abstract class GameRendererProbeMixin {
             CallbackInfo ci,
             int mouseX,
             int mouseY,
+            Window window,
+            Matrix4f projectionMatrix,
             PoseStack modelViewStack,
             GuiGraphics guiGraphics
     ) {
@@ -65,7 +71,7 @@ public abstract class GameRendererProbeMixin {
             return;
         }
         RenderProbeState.gameRenderAfterCount++;
-        if (modelViewStack == null || guiGraphics == null) {
+        if (window == null || projectionMatrix == null || modelViewStack == null || guiGraphics == null) {
             RenderProbeState.gameRenderLocalsNonNull = false;
         }
         RenderProbeState.gameRenderTrace.add("probe_after");
