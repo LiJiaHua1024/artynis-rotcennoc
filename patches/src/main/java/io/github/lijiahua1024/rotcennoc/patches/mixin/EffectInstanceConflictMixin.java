@@ -18,9 +18,8 @@ public abstract class EffectInstanceConflictMixin {
     private static final String ARTYNIS_PREFIX = "shaders/program/";
 
     @WrapOperation(
-            method = "<init>(Lnet/minecraft/class_3300;Ljava/lang/String;)V",
-            at = @At(value = "NEW", target = "(Ljava/lang/String;)Lnet/minecraft/class_2960;"),
-            remap = false
+            method = "<init>(Lnet/minecraft/server/packs/resources/ResourceManager;Ljava/lang/String;)V",
+            at = @At(value = "NEW", target = "(Ljava/lang/String;)Lnet/minecraft/class_2960;", remap = false)
     )
     private ResourceLocation artynis$namespacedProgramPath(String path, Operation<ResourceLocation> original) {
         if (KernelConfig.isEnabled()) {
@@ -30,9 +29,8 @@ public abstract class EffectInstanceConflictMixin {
     }
 
     @WrapOperation(
-            method = "method_16036(Lnet/minecraft/class_3300;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_5937;",
-            at = @At(value = "NEW", target = "(Ljava/lang/String;)Lnet/minecraft/class_2960;"),
-            remap = false
+            method = "getOrCreate(Lnet/minecraft/server/packs/resources/ResourceManager;Lcom/mojang/blaze3d/shaders/Program$Type;Ljava/lang/String;)Lcom/mojang/blaze3d/shaders/EffectProgram;",
+            at = @At(value = "NEW", target = "(Ljava/lang/String;)Lnet/minecraft/class_2960;", remap = false)
     )
     private static ResourceLocation artynis$namespacedProgramPathStatic(String path, Operation<ResourceLocation> original) {
         if (KernelConfig.isEnabled()) {
