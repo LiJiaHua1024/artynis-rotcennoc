@@ -56,7 +56,7 @@
           "reason": "D8: Keep vanilla Window.<init> so GLFW.glfwCreateWindow stays intact for window mixins; WindowMixin preserves ImmediateWindowHandler.positionWindow hook"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_4583#method_1344()V",
@@ -83,7 +83,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2350;method_10147(FFF)Lnet/minecraft/class_2350;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/client/ClientBrandRetriever#getClientModName()Ljava/lang/String;",
@@ -181,7 +181,7 @@
           "reason": "D16: Fabric Loader EntrypointPatch injects Hooks.startClient into Minecraft.<init>"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_310#method_31382(Lcom/mojang/authlib/yggdrasil/YggdrasilAuthenticationService;Lnet/minecraft/class_542;)Lcom/mojang/authlib/minecraft/UserApiService;",
@@ -1023,7 +1023,7 @@
           "reason": "broken: Slice boundary disappeared in Forge"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_746#method_6007()V",
@@ -1937,7 +1937,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4237;method_19744(Lnet/minecraft/class_2960;Z)Ljava/util/concurrent/CompletableFuture;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_6895#method_45947(Lnet/minecraft/class_5321;Lcom/mojang/serialization/Lifecycle;Lcom/mojang/serialization/Codec;)Lcom/mojang/serialization/Codec;",
@@ -2008,7 +2008,7 @@
           "reason": "D16: Fabric Loader EntrypointPatch injects Hooks.startServer into server Main.main"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/server/MinecraftServer#getServerModName()Ljava/lang/String;",
@@ -2124,7 +2124,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z",
@@ -2159,7 +2159,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2248;method_9585(Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_3324#method_14570(Lnet/minecraft/class_2535;Lnet/minecraft/class_3222;)V",
@@ -2267,7 +2267,7 @@
           "reason": "broken: Match count changed: 1->2 for INVOKE Ljava/util/List;forEach(Ljava/util/function/Consumer;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_7046#method_41022(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;",
@@ -2294,7 +2294,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Ljava/lang/IllegalStateException;<init>(Ljava/lang/String;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1297#method_5692(Lnet/minecraft/class_6862;D)Z",
@@ -2356,7 +2356,7 @@
           "reason": "broken: Target disappeared in Forge: FIELD Lnet/minecraft/class_1937;field_25181:Lnet/minecraft/class_5321;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_5747(FFLnet/minecraft/class_1282;)Z",
@@ -2437,7 +2437,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2244;method_18476(Lnet/minecraft/class_1922;Lnet/minecraft/class_2338;)Lnet/minecraft/class_2350;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_18403(Lnet/minecraft/class_2338;)V",
@@ -2464,7 +2464,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8652(Lnet/minecraft/class_2338;Lnet/minecraft/class_2680;I)Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1309#method_5670()V",
@@ -2994,7 +2994,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1937;method_8530()Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1668#method_5773()V",
@@ -3102,7 +3102,7 @@
           "reason": "broken: Match count changed: 1->2 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1799#method_7926(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;",
@@ -3129,7 +3129,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7844(Lnet/minecraft/class_1304;)Lcom/google/common/collect/Multimap;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1799#method_7951(Lnet/minecraft/class_2680;)Z",
@@ -3156,7 +3156,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7856(Lnet/minecraft/class_2680;)Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1845#method_8071(Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;Lnet/minecraft/class_1792;)V",
@@ -3398,7 +3398,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_1792;method_7858()Lnet/minecraft/class_1792;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1917#method_31588(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
@@ -3765,7 +3765,7 @@
           "reason": "broken: Match count changed: 1->2 for INVOKE Lnet/minecraft/class_2371;set(ILjava/lang/Object;)Ljava/lang/Object;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2609#method_11203(Lnet/minecraft/class_5455;Lnet/minecraft/class_1860;Lnet/minecraft/class_2371;I)Z",
@@ -3819,7 +3819,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2609#method_11200(Lnet/minecraft/class_1799;)I",
@@ -3846,7 +3846,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2609;method_11196()Ljava/util/Map;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2589#method_11029(Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_2371;)V",
@@ -3889,7 +3889,7 @@
           "reason": "broken: Match count changed: 4->3 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2595#method_31664(Lnet/minecraft/class_2680;)V",
@@ -3952,7 +3952,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [Lnet/minecraft/class_1263;] -> [Ljava/lang/Boolean;]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2818#method_12201(Lnet/minecraft/class_2338;Lnet/minecraft/class_2818$class_2819;)Lnet/minecraft/class_2586;",
@@ -3987,7 +3987,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Ljava/util/Map;remove(Ljava/lang/Object;)Ljava/lang/Object;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5579#method_31820(Lnet/minecraft/class_5568;Z)Z",
