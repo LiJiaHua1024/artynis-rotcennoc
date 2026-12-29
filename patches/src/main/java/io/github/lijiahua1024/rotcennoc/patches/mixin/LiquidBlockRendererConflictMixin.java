@@ -9,6 +9,7 @@ import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientLiquidRenderBridge;
 import net.minecraft.client.renderer.block.LiquidBlockRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
@@ -97,14 +98,16 @@ public abstract class LiquidBlockRendererConflictMixin {
     private TextureAtlasSprite artynis$useForgeOverlaySprite(
             TextureAtlasSprite sideSprite,
             @Local(argsOnly = true) BlockAndTintGetter level,
+            @Local(argsOnly = true) BlockPos pos,
             @Local(argsOnly = true) FluidState fluidState,
             @Local TextureAtlasSprite[] sprites,
-            @Local(index = 62) BlockPos neighborPos
+            @Local Direction direction
     ) {
         if (!KernelConfig.isEnabled() || ClientLiquidRenderBridge.hasFabricModFluidHandler(fluidState)) {
             return sideSprite;
         }
         if (sprites != null && sprites.length > 2 && sprites[2] != null) {
+            BlockPos neighborPos = pos.relative(direction);
             BlockState neighborState = level.getBlockState(neighborPos);
             if (ClientLiquidRenderBridge.shouldDisplayFluidOverlay(neighborState, level, neighborPos, fluidState)) {
                 return sprites[2];

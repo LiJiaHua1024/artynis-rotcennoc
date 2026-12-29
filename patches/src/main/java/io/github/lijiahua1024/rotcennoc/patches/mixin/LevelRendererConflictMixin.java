@@ -286,12 +286,11 @@ public abstract class LevelRendererConflictMixin {
             @Local(argsOnly = true) PoseStack poseStack,
             @Local(argsOnly = true) float partialTick,
             @Local(argsOnly = true) Camera camera,
-            @Local MultiBufferSource.BufferSource bufferSource,
-            @Local HitResult hitResult
+            @Local MultiBufferSource.BufferSource bufferSource
     ) {
         if (KernelConfig.isEnabled()
                 && ClientLevelRenderBridge.onDrawHighlight(
-                        (LevelRenderer) (Object) this, camera, hitResult, partialTick, poseStack, bufferSource)) {
+                        (LevelRenderer) (Object) this, camera, this.minecraft.hitResult, partialTick, poseStack, bufferSource)) {
             return true;
         }
         return original.call(state);
@@ -309,12 +308,12 @@ public abstract class LevelRendererConflictMixin {
             PoseStack poseStack, float partialTick, long finishNanoTime, boolean renderBlockOutline,
             Camera camera, GameRenderer gameRenderer, LightTexture lightTexture, Matrix4f projectionMatrix,
             CallbackInfo ci,
-            @Local MultiBufferSource.BufferSource bufferSource,
-            @Local HitResult hitResult
+            @Local MultiBufferSource.BufferSource bufferSource
     ) {
         if (!KernelConfig.isEnabled()) {
             return;
         }
+        HitResult hitResult = this.minecraft.hitResult;
         if (hitResult != null && hitResult.getType() == HitResult.Type.ENTITY) {
             ClientLevelRenderBridge.onDrawHighlight(
                     (LevelRenderer) (Object) this, camera, hitResult, partialTick, poseStack, bufferSource);

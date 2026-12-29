@@ -37,9 +37,6 @@ import java.util.Set;
  */
 @Mixin(targets = "net.minecraft.client.renderer.chunk.ChunkRenderDispatcher$RenderChunk$RebuildTask", priority = 1100)
 public abstract class ChunkRebuildTaskConflictMixin {
-    private static final String COMPILE_METHOD =
-            "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;";
-
     @Unique
     private boolean artynis$forgeActive;
 
@@ -56,26 +53,40 @@ public abstract class ChunkRebuildTaskConflictMixin {
     private List<RenderType> artynis$extraRenderTypes;
 
     @Unique
+    private BlockPos artynis$currentPos;
+
+    @Unique
+    private BlockState artynis$currentState;
+
+    @Unique
     private void artynis$clearBlockState() {
         this.artynis$forgeActive = false;
         this.artynis$skipFirst = false;
         this.artynis$currentModelData = null;
         this.artynis$firstRenderType = null;
         this.artynis$extraRenderTypes = null;
+        this.artynis$currentPos = null;
+        this.artynis$currentState = null;
     }
 
-    @Inject(method = COMPILE_METHOD, at = @At("HEAD"))
+    @Inject(
+            method = "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
+            at = @At("HEAD")
+    )
     private void artynis$resetOnHead(CallbackInfoReturnable<?> cir) {
         artynis$clearBlockState();
     }
 
-    @Inject(method = COMPILE_METHOD, at = @At("RETURN"))
+    @Inject(
+            method = "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
+            at = @At("RETURN")
+    )
     private void artynis$resetOnReturn(CallbackInfoReturnable<?> cir) {
         artynis$clearBlockState();
     }
 
     @WrapOperation(
-            method = COMPILE_METHOD,
+            method = "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/ItemBlockRenderTypes;getChunkRenderType(Lnet/minecraft/world/level/block/state/BlockState;)Lnet/minecraft/client/renderer/RenderType;"
@@ -104,6 +115,8 @@ public abstract class ChunkRebuildTaskConflictMixin {
         Iterator<RenderType> it = renderTypes.iterator();
         this.artynis$forgeActive = true;
         this.artynis$currentModelData = modelData;
+        this.artynis$currentPos = pos;
+        this.artynis$currentState = state;
         if (!it.hasNext()) {
             this.artynis$skipFirst = true;
             return original.call(state);
@@ -121,7 +134,7 @@ public abstract class ChunkRebuildTaskConflictMixin {
     }
 
     @WrapOperation(
-            method = COMPILE_METHOD,
+            method = "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;renderBatched(Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/BlockAndTintGetter;Lcom/mojang/blaze3d/vertex/PoseStack;Lcom/mojang/blaze3d/vertex/VertexConsumer;ZLnet/minecraft/util/RandomSource;)V"
@@ -150,7 +163,7 @@ public abstract class ChunkRebuildTaskConflictMixin {
     }
 
     @Inject(
-            method = COMPILE_METHOD,
+            method = "compile(FFFLnet/minecraft/client/renderer/ChunkBufferBuilderPack;)Lnet/minecraft/client/renderer/chunk/ChunkRenderDispatcher$RenderChunk$RebuildTask$CompileResults;",
             at = @At(
                     value = "INVOKE",
                     target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V",
@@ -167,12 +180,12 @@ public abstract class ChunkRebuildTaskConflictMixin {
             @Local PoseStack poseStack,
             @Local Set<RenderType> initializedLayers,
             @Local RandomSource random,
-            @Local BlockRenderDispatcher dispatcher,
-            @Local(index = 16) BlockPos pos,
-            @Local(index = 17) BlockState state
+            @Local BlockRenderDispatcher dispatcher
     ) {
         List<RenderType> extras = this.artynis$extraRenderTypes;
-        if (extras != null && !extras.isEmpty()) {
+        BlockPos pos = this.artynis$currentPos;
+        BlockState state = this.artynis$currentState;
+        if (extras != null && !extras.isEmpty() && pos != null && state != null) {
             Object modelData = this.artynis$currentModelData;
             ChunkRenderDispatcher.RenderChunk renderChunk = ClientChunkRebuildBridge.getOuterRenderChunk(this);
             for (RenderType rt : extras) {
