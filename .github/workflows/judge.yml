@@ -151,6 +151,7 @@ jobs:
             .cache/judge/work/forbidden.json
             .cache/judge/work/build.log
             .cache/judge/work/actual/*
+            .cache/judge/work/fixed-actual/*
           include-hidden-files: true
           retention-days: 14
 
@@ -213,6 +214,8 @@ jobs:
             .cache/judge/verdict/summary.md
             .cache/judge/verdict/coverage-*.json
             .cache/judge/verdict/compare/*
+            .cache/judge/verdict/fixed-compare/*
             .cache/judge/verdict/forge/*
+            .cache/judge/verdict/fixed-forge/*
           include-hidden-files: true
           retention-days: 14

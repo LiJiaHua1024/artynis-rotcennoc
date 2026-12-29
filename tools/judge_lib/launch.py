@@ -31,6 +31,8 @@ from judge_lib.common import CACHE, ROOT
 
 CASE_FILE = "artynis-cases.json"
 TRACE_SUBDIR = "artynis-traces"
+FIXED_SEED = 20261226
+SAVE_RELOAD_SCENARIO = "s09_block_entity_save_reload"
 VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
 AGENT_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-agent.jar"
 
@@ -190,3 +192,125 @@ def run_forge(run_dir: Path, cases_doc: dict, trace_dir: Path, extra_jvm_args: l
     ]
     names = [s["name"] for s in cases_doc["scenarios"]]
     return _run("forge", cmd, run_dir, trace_dir, names, timeout_s=240)
+
+
+def _fresh_fixed_server_dir(run_dir: Path, mods: list[tuple[Path, str]]) -> None:
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    (run_dir / "mods").mkdir(parents=True)
+    for jar, name in mods:
+        shutil.copyfile(jar, run_dir / "mods" / name)
+    (run_dir / "eula.txt").write_text("eula=true\n", encoding="utf-8")
+    properties = {
+        "online-mode": "false",
+        "server-port": "0",
+        "level-name": "world",
+        "level-type": "minecraft\\:flat",
+        "level-seed": str(FIXED_SEED),
+        "difficulty": "peaceful",
+        "spawn-protection": "0",
+        "max-tick-time": "-1",
+        "enable-status": "false",
+        "sync-chunk-writes": "true",
+    }
+    (run_dir / "server.properties").write_text(
+        "".join(f"{key}={value}\n" for key, value in properties.items()), encoding="utf-8")
+
+
+def _fixed_props(out_dir: Path, side: str, phase: str, scenarios: list[str]) -> list[str]:
+    return [
+        f"-Drotcennoc.verifier.out={out_dir}",
+        f"-Drotcennoc.verifier.side={side}",
+        f"-Drotcennoc.verifier.seed={FIXED_SEED}",
+        f"-Drotcennoc.verifier.phase={phase}",
+        f"-Drotcennoc.verifier.scenarios={','.join(scenarios)}",
+    ]
+
+
+def _run_fixed_proc(tag: str, cmd: list[str], run_dir: Path, log_path: Path, timeout_s: int, isolate: str) -> tuple[int, bool, int]:
+    if isolate == "docker":
+        container = f"artynis-judge-{tag}-{os.getpid()}"
+        try:
+            code, timed_out, wall_ms, _ = run_proc(tag, _isolated(cmd, run_dir, container), run_dir, log_path, timeout_s)
+            return code, timed_out, wall_ms
+        finally:
+            subprocess.run(["docker", "rm", "--force", container], capture_output=True, check=False)
+    code, timed_out, wall_ms, _ = run_proc(tag, cmd, run_dir, log_path, timeout_s)
+    return code, timed_out, wall_ms
+
+
+def run_fixed_actual(run_dir: Path, patches_jar: Path, scenarios: list[str], trace_dir: Path, isolate: str) -> dict:
+    """Runs the question's fixed verifier scenarios on Fabric + Artynis (inside docker in CI)."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name), (patches_jar, PATCHES_JAR.name),
+            (TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
+    _fresh_fixed_server_dir(run_dir, mods)
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    produced = run_dir / TRACE_SUBDIR
+    classpath, _ = get_fabric_classpath("server")
+
+    def build_cmd(phase: str, scens: list[str]) -> list[str]:
+        return [
+            java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+            f"-Dartynis.cache.dir={CACHE}",
+            f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
+            f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+            f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+            *_fixed_props(produced, "actual-server", phase, scens),
+            "-cp", os.pathsep.join(classpath),
+            "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+        ]
+
+    code, timed_out, wall_ms = _run_fixed_proc("fixed-actual", build_cmd("main", scenarios),
+                                               run_dir, trace_dir / "server.log", 240, isolate)
+    if (code == 0 and not timed_out and SAVE_RELOAD_SCENARIO in scenarios
+            and _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.phase1.stage")
+            and not _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.jsonl")):
+        rc2, to2, ms2 = _run_fixed_proc("fixed-actual-reload", build_cmd("reload", [SAVE_RELOAD_SCENARIO]),
+                                        run_dir, trace_dir / "server-reload.log", 240, isolate)
+        code = rc2 if rc2 != 0 else code
+        timed_out = timed_out or to2
+        wall_ms += ms2
+
+    for name in scenarios:
+        source = produced / f"{name}.jsonl"
+        if _plain_file(source):
+            shutil.copyfile(source, trace_dir / source.name)
+
+    return {"exitCode": code, "timedOut": timed_out, "scenarios": scenarios,
+            "timings": {"totalMs": wall_ms}, "log": str(trace_dir / "server.log")}
+
+
+def run_fixed_forge(run_dir: Path, scenarios: list[str], trace_dir: Path) -> dict:
+    """Runs the question's fixed verifier scenarios on real Forge 47.4.32."""
+    mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
+    _fresh_fixed_server_dir(run_dir, mods)
+    create_dir_link(run_dir / "libraries", CACHE / "forge-server" / "libraries")
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    produced = run_dir / TRACE_SUBDIR
+    args_file = "win_args.txt" if is_windows() else "unix_args.txt"
+
+    def build_cmd(phase: str, scens: list[str]) -> list[str]:
+        return [
+            java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+            *_fixed_props(produced, "forge-server", phase, scens),
+            f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}", "nogui",
+        ]
+
+    code, timed_out, wall_ms = _run_fixed_proc("fixed-forge", build_cmd("main", scenarios),
+                                               run_dir, trace_dir / "server.log", 240, "none")
+    if (code == 0 and not timed_out and SAVE_RELOAD_SCENARIO in scenarios
+            and _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.phase1.stage")
+            and not _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.jsonl")):
+        rc2, to2, ms2 = _run_fixed_proc("fixed-forge-reload", build_cmd("reload", [SAVE_RELOAD_SCENARIO]),
+                                        run_dir, trace_dir / "server-reload.log", 240, "none")
+        code = rc2 if rc2 != 0 else code
+        timed_out = timed_out or to2
+        wall_ms += ms2
+
+    for name in scenarios:
+        source = produced / f"{name}.jsonl"
+        if _plain_file(source):
+            shutil.copyfile(source, trace_dir / source.name)
+
+    return {"exitCode": code, "timedOut": timed_out, "scenarios": scenarios,
+            "timings": {"totalMs": wall_ms}, "log": str(trace_dir / "server.log")}

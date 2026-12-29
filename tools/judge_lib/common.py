@@ -121,5 +121,8 @@ class JudgeContext:
     compose: dict | None = None
     build: dict | None = None
     run: dict | None = None  # the submission side's run, as reported by the actual phase
+    fixed_run: dict | None = None
     actual_dir: Path | None = None
     forge_dir: Path | None = None
+    fixed_actual_dir: Path | None = None
+    fixed_forge_dir: Path | None = None

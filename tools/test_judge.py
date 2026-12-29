@@ -101,8 +101,10 @@ class CaseGeneratorTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_gate_order_is_source_build_judge(self):
-        self.assertEqual(["submission", "scope", "build", "forbidden", "boot", "random-input", "coverage"],
-                         [g.NAME for g in gates.discover()])
+        self.assertEqual(
+            ["submission", "scope", "build", "forbidden", "boot", "random-input", "coverage", "fixed-scenario"],
+            [g.NAME for g in gates.discover()],
+        )
 
     def test_overall(self):
         ok = common.gate_result("a", common.PASS, "")

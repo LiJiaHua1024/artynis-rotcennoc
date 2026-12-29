@@ -41,7 +41,16 @@ from judge_lib.common import (
     write_json,
 )
 from judge_lib.compose import compose, remove_worktree
-from judge_lib.launch import PATCHES_JAR, build_composed, prepare, run_actual, run_forge
+from judge_lib.gates.fixed_scenario import unique_fixed_scenarios
+from judge_lib.launch import (
+    PATCHES_JAR,
+    build_composed,
+    prepare,
+    run_actual,
+    run_fixed_actual,
+    run_fixed_forge,
+    run_forge,
+)
 
 
 def _all_pass(results: list[dict]) -> bool:
@@ -72,7 +81,8 @@ def _context(plan_dir: Path, out: Path, submission: Submission) -> JudgeContext:
     req_ids = cases.get("requestedQuestions") or [q["id"] for q in questions]
     requested = load_questions(",".join(req_ids))
     return JudgeContext(out=out, questions=questions, cases=cases, submission=submission,
-                        requested_questions=requested, actual_dir=out / "actual", forge_dir=out / "forge")
+                        requested_questions=requested, actual_dir=out / "actual", forge_dir=out / "forge",
+                        fixed_actual_dir=out / "fixed-actual", fixed_forge_dir=out / "fixed-forge")
 
 
 def actual(plan_dir: Path, out: Path, submission: Submission, isolate: str) -> None:
@@ -105,12 +115,17 @@ def actual(plan_dir: Path, out: Path, submission: Submission, isolate: str) -> N
         remove_worktree(Path(ctx.compose["worktree"]))
 
     run = None
+    fixed_run = None
     if _all_pass(results):
         run = run_actual(out / "server-actual", patches_jar, ctx.cases, ctx.actual_dir,
                          _jvm_args(gates, "actual_jvm_args", ctx), isolate)
+        fixed_scenarios = unique_fixed_scenarios(ctx.questions)
+        if run.get("reachedHarness") and fixed_scenarios:
+            fixed_run = run_fixed_actual(out / "server-fixed-actual", patches_jar, fixed_scenarios,
+                                         ctx.fixed_actual_dir, isolate)
     timings["totalS"] = round(time.monotonic() - started, 1)
     write_json(out / "status.json", {"base": ctx.base, "submission": submission.describe(), "gates": results,
-                                     "run": run, "isolation": isolate, "timings": timings})
+                                     "run": run, "fixedRun": fixed_run, "isolation": isolate, "timings": timings})
     print(f"[judge] submission side done in {timings['totalS']}s -> {out}")
 
 
@@ -120,11 +135,14 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
     status = read_json(actual_work / "status.json")
     ctx = _context(plan_dir, out, Submission())
     ctx.base, ctx.run, ctx.actual_dir = status["base"], status["run"], actual_work / "actual"
+    ctx.fixed_run = status.get("fixedRun")
+    ctx.fixed_actual_dir = actual_work / "fixed-actual"
     gates = gate_registry.discover()
     # Only earlier-stage results are taken from the submission's machine, and only for their own names.
     earlier = [g.NAME for g in gates if g.STAGE != "judge"]
     results = [r for r in status["gates"] if r["gate"] in earlier]
     forge = None
+    fixed_forge = None
     if _all_pass(results) and len(results) == len(earlier):
         judging = [g for g in gates if g.STAGE == "judge"]
         results += [g.evaluate(ctx) for g in judging if not getattr(g, "NEEDS_FORGE", True)]
@@ -132,6 +150,9 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
             prepare(with_patches=False)
             forge = run_forge(out / "server-forge", ctx.cases, ctx.forge_dir,
                               _jvm_args(gates, "forge_jvm_args", ctx))
+            fixed_scenarios = unique_fixed_scenarios(ctx.questions)
+            if forge["reachedHarness"] and fixed_scenarios:
+                fixed_forge = run_fixed_forge(out / "server-fixed-forge", fixed_scenarios, ctx.fixed_forge_dir)
             if forge["reachedHarness"]:
                 results += [g.evaluate(ctx) for g in judging if getattr(g, "NEEDS_FORGE", True)]
             else:
@@ -143,7 +164,10 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
     seed_file = plan_dir / "seed.json"
     seed = read_json(seed_file)["seed"] if seed_file.is_file() else None
     timings = {"actual": {**status["timings"], **((status["run"] or {}).get("timings") or {})},
-               "forge": (forge or {}).get("timings"), "judgeS": round(time.monotonic() - started, 1)}
+               "fixedActual": (status.get("fixedRun") or {}).get("timings"),
+               "forge": (forge or {}).get("timings"),
+               "fixedForge": (fixed_forge or {}).get("timings"),
+               "judgeS": round(time.monotonic() - started, 1)}
     verdict = {"result": result, "questions": [q["id"] for q in ctx.questions], "submission": status["submission"],
                "base": ctx.base, "seed": seed, "isolation": status["isolation"], "gates": results, "timings": timings}
     write_json(out / "verdict.json", verdict)
