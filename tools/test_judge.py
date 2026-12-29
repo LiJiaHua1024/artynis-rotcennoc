@@ -101,7 +101,8 @@ class CaseGeneratorTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_gate_order_is_source_build_judge(self):
-        self.assertEqual(["submission", "scope", "build", "boot", "random-input"], [g.NAME for g in gates.discover()])
+        self.assertEqual(["submission", "scope", "build", "forbidden", "boot", "random-input"],
+                         [g.NAME for g in gates.discover()])
 
     def test_overall(self):
         ok = common.gate_result("a", common.PASS, "")
@@ -194,6 +195,15 @@ class ScopeGateTest(unittest.TestCase):
         res_all = scope.check_raw_diff(raw, self.destroy, self.all_questions, self.all_questions)
         self.assertEqual([], res_all["outside"])
         self.assertEqual([], res_all["missingRejudge"])
+
+
+class ForbiddenGateTest(unittest.TestCase):
+    def test_rules_file_has_required_sections(self):
+        rules = common.read_json(common.ROOT / "verifier" / "gates" / "forbidden-calls.json")
+        for key in ("forbiddenOwners", "forbiddenMembers", "forbiddenStringConstants",
+                    "allowedMixinTargetPrefixes", "allowedBootstraps", "bridgeException"):
+            self.assertIn(key, rules)
+            self.assertTrue(rules[key], key)
 
 
 if __name__ == "__main__":

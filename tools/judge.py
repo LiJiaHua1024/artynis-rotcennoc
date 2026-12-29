@@ -94,10 +94,12 @@ def actual(plan_dir: Path, out: Path, submission: Submission, isolate: str) -> N
             ok, seconds, tail = build_composed(Path(worktree), log, out / "patches.jar")
             timings["buildSubmissionS"] = round(seconds, 1)
             ctx.build = {"status": PASS if ok else REJECT, "evidence": [str(log)],
+                         "baseJar": str(PATCHES_JAR), "patchesJar": str(out / "patches.jar"),
                          "summary": "the submission compiles" if ok else "the submission does not build:\n" + tail}
             patches_jar = out / "patches.jar"
         else:
-            ctx.build = {"status": PASS, "summary": "base build", "evidence": []}
+            ctx.build = {"status": PASS, "summary": "base build", "evidence": [],
+                         "baseJar": str(PATCHES_JAR), "patchesJar": str(PATCHES_JAR)}
         results += [g.evaluate(ctx) for g in gates if g.STAGE == "build"]
     if ctx.compose.get("worktree"):
         remove_worktree(Path(ctx.compose["worktree"]))
