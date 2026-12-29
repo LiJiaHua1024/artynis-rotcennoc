@@ -75,6 +75,23 @@ class CaseGeneratorTest(unittest.TestCase):
                                                    "destroyedFalse": False}
                                 and c["breakEvent"]["action"] == "setExp" and c["harvestCheck"] is None
                                 for c in found))
+            self.assertTrue(any(c["block"] in cases._GAME_MASTER_BLOCKS and c["gameType"] == "creative"
+                                and c["op"] is True for c in found))
+
+    def test_task21_expanded_strata_always_appear(self):
+        for seed in range(20):
+            rng = random.Random(seed)
+            arena = cases.rand_arena(rng)
+            ft = cases.furnace_tick(random.Random(seed), 48, arena)
+            self.assertTrue(any(c["input"]["item"] == "minecraft:air" and c["litTime"] > 0 for c in ft))
+            self.assertTrue(any(c["input"]["item"] == "minecraft:wet_sponge" and c["fuel"]["item"] == "minecraft:air"
+                                for c in ft))
+            am = cases.attr_modifiers(random.Random(seed), 40, arena)
+            self.assertTrue(any(c["item"] == "minecraft:stick" and c["noTag"] is True for c in am))
+            ed = cases.entity_dimension(random.Random(seed), 24, arena)
+            self.assertTrue(any(c["source"] == "end" and c["dest"] == "overworld" and not c["cancel"] for c in ed))
+            bs = cases.bucket_sound(random.Random(seed), 24, arena)
+            self.assertTrue(any(c["kind"] == "empty" for c in bs))
 
     def test_positions_stay_in_a_per_judging_arena(self):
         first = common.build_cases(self.questions, 1)["scenarios"]

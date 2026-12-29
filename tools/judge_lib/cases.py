@@ -252,6 +252,8 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"input": "minecraft:dirt", "kind": "furnace", "fuel": "minecraft:coal", "lit": False, "event": "none"},
         {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "cook": "last", "lit": False,
          "output": "empty", "event": "none"},
+        {"kind": "furnace", "input": "minecraft:air", "inputCount": 1, "fuel": "minecraft:coal", "cook": "zero",
+         "lit": True, "output": "empty", "event": "none"},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -288,7 +290,7 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         cases.append({
             "pos": rand_pos(rng, arena),
             "kind": kind,
-            "input": {"item": source, "count": rng.randint(1, 4)},
+            "input": {"item": source, "count": s.get("inputCount") or rng.randint(1, 4)},
             "fuel": fuel_stack,
             "output": output,
             "litTime": rng.randint(1, 200) if lit else 0,
