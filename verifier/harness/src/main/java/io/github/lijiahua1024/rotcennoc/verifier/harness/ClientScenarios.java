@@ -1524,10 +1524,19 @@ public final class ClientScenarios {
     // =========================================================================
     private static void runC25ShaderInnerCtor(Minecraft mc, ClientScenarioContext ctx) throws Exception {
         Class<?> inner = null;
-        for (Class<?> c : ShaderInstance.class.getDeclaredClasses()) {
-            if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(c)) {
-                inner = c;
-                break;
+        try {
+            Class<?> byName = Class.forName(ShaderInstance.class.getName() + "$1");
+            if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(byName)) {
+                inner = byName;
+            }
+        } catch (ClassNotFoundException ignored) {
+        }
+        if (inner == null) {
+            for (Class<?> c : ShaderInstance.class.getDeclaredClasses()) {
+                if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(c)) {
+                    inner = c;
+                    break;
+                }
             }
         }
         if (inner == null) {
