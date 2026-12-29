@@ -8,6 +8,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.TitleScreen;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -19,6 +20,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = TitleScreen.class, priority = 900)
 public abstract class TitleScreenConflictMixin {
+    @Shadow protected int width;
+    @Shadow protected int height;
+
     @WrapOperation(
             method = "render(Lnet/minecraft/client/gui/GuiGraphics;IIF)V",
             at = @At(
@@ -33,9 +37,9 @@ public abstract class TitleScreenConflictMixin {
             int alpha = color & 0xFF000000;
             ClientModConflictBridge.renderTitleMainMenu(
                     (TitleScreen) (Object) this, graphics, font,
-                    graphics.guiWidth(), graphics.guiHeight(), alpha);
+                    this.width, this.height, alpha);
             ClientModConflictBridge.renderTitleBranding(
-                    graphics, font, graphics.guiWidth(), graphics.guiHeight(), color);
+                    graphics, font, this.width, this.height, color);
             return 0;
         }
         return original.call(graphics, font, text, x, y, color);

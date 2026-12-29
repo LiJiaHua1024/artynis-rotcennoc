@@ -56,9 +56,9 @@ public abstract class EffectRenderingInventoryScreenConflictMixin {
     private void artynis$onPotionSize(
             CallbackInfo ci,
             @Local Collection<MobEffectInstance> collection,
-            @Local(ordinal = 0) int i,
-            @Local(ordinal = 1) int j,
-            @Local boolean flag) {
+            @Local(index = 4) int i,
+            @Local(index = 5) int j,
+            @Local(index = 7) boolean flag) {
         Object event = this.artynis$ensurePotionEvent(collection, j, flag, i);
         if (event != null && ClientModConflictBridge.potionSizeCanceled(event)) {
             ci.cancel();
@@ -68,14 +68,14 @@ public abstract class EffectRenderingInventoryScreenConflictMixin {
     @ModifyVariable(
             method = "renderEffects(Lnet/minecraft/client/gui/GuiGraphics;II)V",
             at = @At(value = "INVOKE", target = "Ljava/util/Collection;size()I"),
-            ordinal = 0
+            index = 4
     )
     private int artynis$applyHorizontalOffset(
             int original,
             @Local Collection<MobEffectInstance> collection,
-            @Local(ordinal = 0) int i,
-            @Local(ordinal = 1) int j,
-            @Local boolean flag) {
+            @Local(index = 4) int i,
+            @Local(index = 5) int j,
+            @Local(index = 7) boolean flag) {
         Object event = this.artynis$ensurePotionEvent(collection, j, flag, original);
         return event != null ? ClientModConflictBridge.potionSizeOffset(event) : original;
     }
@@ -83,13 +83,13 @@ public abstract class EffectRenderingInventoryScreenConflictMixin {
     @ModifyVariable(
             method = "renderEffects(Lnet/minecraft/client/gui/GuiGraphics;II)V",
             at = @At(value = "INVOKE", target = "Ljava/util/Collection;size()I"),
-            ordinal = 0
+            index = 7
     )
     private boolean artynis$applyCompact(
             boolean original,
             @Local Collection<MobEffectInstance> collection,
-            @Local(ordinal = 0) int i,
-            @Local(ordinal = 1) int j) {
+            @Local(index = 4) int i,
+            @Local(index = 5) int j) {
         Object event = this.artynis$ensurePotionEvent(collection, j, original, i);
         return event != null ? !ClientModConflictBridge.potionSizeCompact(event) : original;
     }
