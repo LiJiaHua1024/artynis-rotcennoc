@@ -2850,7 +2850,7 @@
           "reason": "broken: Match count changed: 1->4 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1542#method_5694(Lnet/minecraft/class_1657;)V",
