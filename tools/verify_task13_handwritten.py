@@ -130,6 +130,9 @@ def main() -> int:
             )
 
     print(f"conflict entries: {len(conflicts)}, mixin-handwritten expected: {len(expected_true)}")
+    print("debug mixin_targets", len(mixin_targets), mixin_targets[:8])
+    for probe in ("net/minecraft/client/color/block/BlockColors", "net/minecraft/client/sounds/SoundEngine"):
+        print("debug", probe, list(srg_to_moj_names(probe).items())[:5])
     if errors:
         for e in errors:
             print("  " + e)
