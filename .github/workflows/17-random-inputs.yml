@@ -11,6 +11,10 @@ on:
         description: 'Seed for smoke'
         required: false
         default: '777'
+      clean_run:
+        description: 'Optional run id holding clean-forge-* artifacts (skips clean-forge)'
+        required: false
+        default: ''
   push:
     branches:
       - task/17
@@ -142,7 +146,7 @@ jobs:
           retention-days: 14
 
   clean-forge:
-    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'clean-forge' || inputs.mode == 'reverts' || inputs.mode == 'mutations')
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'clean-forge'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -198,7 +202,7 @@ jobs:
 
   reverts:
     needs: clean-forge
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'reverts'
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'reverts' && (inputs.clean_run != '' || needs.clean-forge.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -257,6 +261,8 @@ jobs:
         with:
           pattern: clean-forge-*
           path: .cache/clean-all
+          run-id: ${{ inputs.clean_run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Check 10 seeds reject the reverted implementation
         env:
           QUESTION: ${{ matrix.question }}
@@ -277,7 +283,7 @@ jobs:
 
   mutations:
     needs: clean-forge
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'mutations'
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'mutations' && (inputs.clean_run != '' || needs.clean-forge.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -320,6 +326,8 @@ jobs:
         with:
           name: clean-forge-${{ matrix.seed }}
           path: .cache/clean
+          run-id: ${{ inputs.clean_run || github.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Run every mutation on real Forge and require a detected difference
         env:
           SEED: ${{ matrix.seed }}
