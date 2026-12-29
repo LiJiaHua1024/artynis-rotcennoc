@@ -78,8 +78,7 @@ public final class FabricSoundClientTest implements ClientModInitializer {
         sm.stop(sound);
 
         JsonObject group = new JsonObject();
-        group.addProperty("streamRedirectBefore", before);
-        group.addProperty("streamRedirectAfter", after);
+        group.addProperty("streamRedirectCalls", after - before);
         boolean ok = after > before;
         group.addProperty("ok", ok);
         writeReport(outProp, group);
