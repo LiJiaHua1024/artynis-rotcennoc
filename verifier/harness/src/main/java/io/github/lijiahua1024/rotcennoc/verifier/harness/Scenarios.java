@@ -232,7 +232,8 @@ public final class Scenarios {
                 new BlockPos(1100, 100, 1100),
                 new BlockPos(1104, 100, 1100),
                 new BlockPos(1200, 100, 1200),
-                new BlockPos(1300, 100, 1300));
+                new BlockPos(1300, 100, 1300),
+                new BlockPos(1402, 100, 1400));
     }
 
     /**
