@@ -272,6 +272,37 @@ public final class ArtynisD32Bridge {
      * {@code PathPackResources} passes {@code ""} to {@code FileUtil.decomposePath("")} and logs
      * {@code Invalid path : Invalid path ''}.
      */
+    public static boolean tryHandleEmptyPathPackListResources(
+            PackResources pack,
+            PackType type,
+            String namespace,
+            String path,
+            PackResources.ResourceOutput output
+    ) {
+        return KernelConfig.isEnabled()
+                && path != null
+                && path.isEmpty()
+                && handleEmptyPathForgePackListResources(pack, type, namespace, output);
+    }
+
+    public static boolean handleDirectEmptyPathForgePack(
+            Object packObj,
+            Object typeObj,
+            String namespace,
+            String path,
+            Object outputObj
+    ) {
+        if (!KernelConfig.isEnabled() || path == null || !path.isEmpty()) {
+            return false;
+        }
+        if (packObj instanceof PackResources pack
+                && typeObj instanceof PackType type
+                && outputObj instanceof PackResources.ResourceOutput output) {
+            return handleEmptyPathForgePackListResources(pack, type, namespace, output);
+        }
+        return false;
+    }
+
     public static void listPackResources(
             PackResources pack,
             PackType type,
@@ -279,8 +310,7 @@ public final class ArtynisD32Bridge {
             String path,
             PackResources.ResourceOutput output
     ) {
-        if (KernelConfig.isEnabled() && path != null && path.isEmpty()
-                && handleEmptyPathForgePackListResources(pack, type, namespace, output)) {
+        if (tryHandleEmptyPathPackListResources(pack, type, namespace, path, output)) {
             return;
         }
         pack.listResources(type, namespace, path, output);
@@ -304,6 +334,20 @@ public final class ArtynisD32Bridge {
     ) {
         if (pack == null) {
             return false;
+        }
+        if (pack instanceof GroupResourcePack groupPack) {
+            Map<String, List<PackResources>> nsMap = getGroupNamespacedPacks(groupPack);
+            if (nsMap != null) {
+                List<PackResources> children = nsMap.get(namespace);
+                if (children != null) {
+                    for (PackResources child : children) {
+                        if (child != null) {
+                            listPackResources(child, type, namespace, "", output);
+                        }
+                    }
+                }
+            }
+            return true;
         }
         Class<?> delegatingCls = findSuperclassByName(
                 pack.getClass(), "net.minecraftforge.resource.DelegatingPackResources"

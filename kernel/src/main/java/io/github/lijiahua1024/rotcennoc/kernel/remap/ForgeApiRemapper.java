@@ -8,11 +8,9 @@ import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.Remapper;
-import org.objectweb.asm.tree.AbstractInsnNode;
-import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.LdcInsnNode;
-import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -39,7 +37,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v11-fml-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v12-pathpack-emptypath-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
     // Vanilla client-packaged classes that Forge merges into forge-server.jar and invokes on dedicated servers
     // (DedicatedServer.initServer -> new LanServerPinger when advertiseDedicatedServerToLan=true, default true).
@@ -369,6 +367,9 @@ public final class ForgeApiRemapper {
                     eventSubclasses++;
                     needsFrames = true;
                 }
+                if (applyForgePathPackEmptyPathGuard(cn)) {
+                    needsFrames = true;
+                }
 
                 ClassWriter cw = needsFrames
                         ? new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, metaSource)
@@ -416,6 +417,45 @@ public final class ForgeApiRemapper {
             }
         }
         return count;
+    }
+
+    private static boolean applyForgePathPackEmptyPathGuard(ClassNode cn) {
+        if (!"net/minecraftforge/resource/PathPackResources".equals(cn.name) || cn.methods == null) {
+            return false;
+        }
+        boolean patched = false;
+        for (MethodNode mn : cn.methods) {
+            if ((mn.access & Opcodes.ACC_STATIC) != 0 || mn.instructions == null) continue;
+            Type[] args = Type.getArgumentTypes(mn.desc);
+            if (args.length != 4 || Type.getReturnType(mn.desc).getSort() != Type.VOID) continue;
+            if (!"Ljava/lang/String;".equals(args[1].getDescriptor())
+                    || !"Ljava/lang/String;".equals(args[2].getDescriptor())) {
+                continue;
+            }
+            if (!"method_14408".equals(mn.name) && !"listResources".equals(mn.name) && !"m_8031_".equals(mn.name)) {
+                continue;
+            }
+            LabelNode cont = new LabelNode();
+            InsnList guard = new InsnList();
+            guard.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            guard.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            guard.add(new VarInsnNode(Opcodes.ALOAD, 2));
+            guard.add(new VarInsnNode(Opcodes.ALOAD, 3));
+            guard.add(new VarInsnNode(Opcodes.ALOAD, 4));
+            guard.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC,
+                    "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisD32Bridge",
+                    "handleDirectEmptyPathForgePack",
+                    "(Ljava/lang/Object;Ljava/lang/Object;Ljava/lang/String;Ljava/lang/String;Ljava/lang/Object;)Z",
+                    false
+            ));
+            guard.add(new JumpInsnNode(Opcodes.IFEQ, cont));
+            guard.add(new InsnNode(Opcodes.RETURN));
+            guard.add(cont);
+            mn.instructions.insert(guard);
+            patched = true;
+        }
+        return patched;
     }
 
     private static int remapSelectedClasses(

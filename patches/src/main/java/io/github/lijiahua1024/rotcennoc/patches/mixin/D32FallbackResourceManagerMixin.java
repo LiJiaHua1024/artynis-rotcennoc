@@ -1,5 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisD32Bridge;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.PackResources;
@@ -11,7 +13,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
@@ -23,7 +24,8 @@ import java.util.function.Predicate;
  * D32: Stamps resolved {@link Resource} instances with {@code (PackType, ResourceLocation)} so
  * Fabric {@code GroupResourcePack} wrappers (including {@code FabricWrappedVanillaResourcePack})
  * resolve to their winning child pack, and handles empty-path {@code listResources("", ...)}
- * queries on Forge {@code DelegatingPackResources}/{@code PathPackResources}.
+ * queries across {@code listResources}, {@code listPackResources}, and {@code listResourceStacks}
+ * on Forge {@code DelegatingPackResources}/{@code PathPackResources} (including wrapped child packs).
  */
 @Mixin(FallbackResourceManager.class)
 public abstract class D32FallbackResourceManagerMixin {
@@ -61,8 +63,8 @@ public abstract class D32FallbackResourceManagerMixin {
         });
     }
 
-    @Redirect(
-            method = {"listResources", "listPackResources"},
+    @WrapOperation(
+            method = {"listResources", "listPackResources", "listResourceStacks"},
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/server/packs/PackResources;listResources(Lnet/minecraft/server/packs/PackType;Ljava/lang/String;Ljava/lang/String;Lnet/minecraft/server/packs/PackResources$ResourceOutput;)V"
@@ -73,8 +75,12 @@ public abstract class D32FallbackResourceManagerMixin {
             PackType packType,
             String namespace,
             String path,
-            PackResources.ResourceOutput output
+            PackResources.ResourceOutput output,
+            Operation<Void> original
     ) {
-        ArtynisD32Bridge.listPackResources(pack, packType, namespace, path, output);
+        if (ArtynisD32Bridge.tryHandleEmptyPathPackListResources(pack, packType, namespace, path, output)) {
+            return;
+        }
+        original.call(pack, packType, namespace, path, output);
     }
 }
