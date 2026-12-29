@@ -125,11 +125,15 @@ public final class SoundEngineBridge {
                     playChannel((Channel) channel);
                     postEvent(engine, instance, (Channel) channel, streaming);
                 } catch (Throwable t) {
+                    System.err.println("[SoundEngineBridge] channel task failed streaming=" + streaming);
+                    t.printStackTrace();
                     throw unwrap(t);
                 }
             };
             execute.invokeExact(channelHandle, task);
         } catch (Throwable t) {
+            System.err.println("[SoundEngineBridge] playAndPost failed streaming=" + streaming);
+            t.printStackTrace();
             throw unwrap(t);
         }
     }
