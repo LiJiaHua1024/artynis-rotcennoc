@@ -96,6 +96,8 @@ FABRIC_POTION_DIR = ROOT / "testmods" / "fabric-potion-test"
 FABRIC_POTION_JAR = FABRIC_POTION_DIR / "build" / "libs" / "fabric-potion-test-0.1.0.jar"
 FABRIC_BLOCKS_DIR = ROOT / "testmods" / "fabric-blocks-test"
 FABRIC_BLOCKS_JAR = FABRIC_BLOCKS_DIR / "build" / "libs" / "fabric-blocks-test-0.1.0.jar"
+FABRIC_LEVELCHUNK_DIR = ROOT / "testmods" / "fabric-levelchunk-test"
+FABRIC_LEVELCHUNK_JAR = FABRIC_LEVELCHUNK_DIR / "build" / "libs" / "fabric-levelchunk-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -611,6 +613,23 @@ GROUPS: dict[str, dict] = {
                 "id": "blocks_cache_redirect",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/blocks/mixin/BlocksProbeMixin|artynis$skipCacheInit",
+                ],
+            },
+        ],
+    },
+    "levelchunk": {
+        "name": "Levelchunk group: Level.getChunk lithium @Overwrite anchor",
+        "runner": "server",
+        "mod_dir": FABRIC_LEVELCHUNK_DIR,
+        "mod_jar": FABRIC_LEVELCHUNK_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s44_level_get_chunk"],
+        "mutation_ids": [],
+        "fabric_strips": [
+            {
+                "id": "levelchunk_overwrite",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/levelchunk/mixin/LevelChunkProbeMixin|*REMOVE_MIXIN*",
                 ],
             },
         ],

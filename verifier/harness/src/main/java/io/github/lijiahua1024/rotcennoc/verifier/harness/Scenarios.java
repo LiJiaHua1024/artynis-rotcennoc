@@ -306,7 +306,8 @@ public final class Scenarios {
             "s40_entity_fluid",
             "s41_chest_set_state",
             "s42_potion_brewing",
-            "s43_blocks_rails"
+            "s43_blocks_rails",
+            "s44_level_get_chunk"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -417,6 +418,7 @@ public final class Scenarios {
             case "s41_chest_set_state" -> runS41ChestSetState(level, ctx);
             case "s42_potion_brewing" -> runS42PotionBrewing(ctx);
             case "s43_blocks_rails" -> runS43BlocksRails(ctx);
+            case "s44_level_get_chunk" -> runS44LevelGetChunk(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5289,6 +5291,24 @@ public final class Scenarios {
         states.addProperty("powered_states", powered.getStateDefinition().getPossibleStates().size());
         states.addProperty("activator_states", activator.getStateDefinition().getPossibleStates().size());
         ctx.recordReturn("S43.blocks.states", states);
+    }
+
+    // -------------------------------------------------------------------------
+    // S44: Level#m_6325_ (getChunk) - Forge does not change this method; lithium @Overwrite anchor
+    // -------------------------------------------------------------------------
+    private static void runS44LevelGetChunk(ServerLevel level, ScenarioContext ctx) {
+        ChunkAccess chunk = level.getChunk(87, 87);
+        JsonObject first = new JsonObject();
+        first.addProperty("x", chunk.getPos().x);
+        first.addProperty("z", chunk.getPos().z);
+        first.addProperty("isLevelChunk", chunk instanceof LevelChunk);
+        ctx.recordReturn("S44.level.get_chunk", first);
+        ChunkAccess chunk2 = level.getChunk(88, 88);
+        JsonObject second = new JsonObject();
+        second.addProperty("x", chunk2.getPos().x);
+        second.addProperty("z", chunk2.getPos().z);
+        second.addProperty("isLevelChunk", chunk2 instanceof LevelChunk);
+        ctx.recordReturn("S44.level.get_chunk_second", second);
     }
 
     private static Object getFieldValue(Field field, Object target) {

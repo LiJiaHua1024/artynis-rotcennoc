@@ -33,6 +33,7 @@ on:
           - chest
           - potion
           - blocks
+          - levelchunk
       phase:
         description: 'Verification phase'
         type: choice
@@ -70,6 +71,7 @@ on:
       - 'testmods/fabric-chest-test/**'
       - 'testmods/fabric-potion-test/**'
       - 'testmods/fabric-blocks-test/**'
+      - 'testmods/fabric-levelchunk-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -84,7 +86,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack, chunkmap, playerlist, breathe, rangedbow, entityfluid, chest, potion, blocks]
+        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack, chunkmap, playerlist, breathe, rangedbow, entityfluid, chest, potion, blocks, levelchunk]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
