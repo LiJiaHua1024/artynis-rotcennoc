@@ -32,15 +32,51 @@ permissions:
   contents: read
   actions: read
 
-concurrency:
-  group: task22-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      groups: ${{ steps.plan.outputs.groups }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Resolve trigger mode and matrix groups
+        id: plan
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          mode = os.environ.get("INPUT_MODE") or ""
+          group = os.environ.get("INPUT_GROUP") or ""
+          if not mode and Path("tools/task22_trigger.json").is_file():
+              data = json.loads(Path("tools/task22_trigger.json").read_text(encoding="utf-8"))
+              mode = data.get("mode", "tests")
+              groups = data.get("groups")
+              if not groups:
+                  groups = [data.get("group", "g1")]
+          else:
+              mode = mode or "tests"
+              groups = [group or "g1"]
+          if mode == "dump":
+              groups = []
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+              f.write(f"mode={mode}\n")
+              f.write(f"groups={json.dumps(groups)}\n")
+          print(f"[t22-plan] mode={mode} groups={groups}", flush=True)
+          PY
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_GROUP: ${{ inputs.group }}
+
   dump:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dump'
+    needs: plan
+    if: needs.plan.outputs.mode == 'dump'
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    concurrency:
+      group: task22-dump-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -85,9 +121,18 @@ jobs:
           retention-days: 14
 
   verify:
-    if: github.event_name == 'push' || inputs.mode != 'dump'
+    needs: plan
+    if: needs.plan.outputs.mode != 'dump' && needs.plan.outputs.groups != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    concurrency:
+      group: task22-verify-${{ github.ref }}-${{ matrix.group }}
+      cancel-in-progress: false
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        group: ${{ fromJson(needs.plan.outputs.groups) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -98,29 +143,6 @@ jobs:
         with:
           enable-cache: true
       - uses: gradle/actions/setup-gradle@v4
-
-      - name: Resolve trigger mode
-        id: trigger
-        run: |
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          mode = os.environ.get("INPUT_MODE") or ""
-          group = os.environ.get("INPUT_GROUP") or ""
-          if not mode and Path("tools/task22_trigger.json").is_file():
-              data = json.loads(Path("tools/task22_trigger.json").read_text(encoding="utf-8"))
-              mode = data.get("mode", "tests")
-              group = group or data.get("group", "g1")
-          mode = mode or "tests"
-          group = group or "g1"
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
-              f.write(f"mode={mode}\n")
-              f.write(f"group={group}\n")
-          print(f"[t22-trigger] mode={mode} group={group}", flush=True)
-          PY
-        env:
-          INPUT_MODE: ${{ inputs.mode }}
-          INPUT_GROUP: ${{ inputs.group }}
 
       - name: Restore MC/Forge/Fabric/Mod cache
         uses: actions/cache/restore@v4
@@ -163,14 +185,14 @@ jobs:
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" \
             uv run --project tools python tools/verify_task22_conflicts.py \
-              --mode ${{ steps.trigger.outputs.mode }} --group ${{ steps.trigger.outputs.group }} \
-              --out .cache/analysis/task22/task22_${{ steps.trigger.outputs.group }}_${{ steps.trigger.outputs.mode }}.json
+              --mode ${{ needs.plan.outputs.mode }} --group ${{ matrix.group }} \
+              --out .cache/analysis/task22/task22_${{ matrix.group }}_${{ needs.plan.outputs.mode }}.json
 
       - name: Upload Task 22 artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: task22-${{ steps.trigger.outputs.mode }}-${{ steps.trigger.outputs.group }}
+          name: task22-${{ needs.plan.outputs.mode }}-${{ matrix.group }}
           path: |
             .cache/analysis/task22/**
             .cache/analysis/task15/conflicts77/raw/*.json
