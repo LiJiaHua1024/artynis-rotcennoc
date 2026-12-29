@@ -3297,7 +3297,7 @@ public final class Scenarios {
 
     private static JsonObject describeBow(ServerLevel level, AABB box, ServerPlayer player, int events, int lastCharge, boolean lastAmmo) {
         List<AbstractArrow> arrows = new ArrayList<>(level.getEntitiesOfClass(AbstractArrow.class, box));
-        arrows.sort(Comparator.comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
+        arrows.sort(Comparator.<AbstractArrow>comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
         JsonObject obj = new JsonObject();
         obj.addProperty("arrows", arrows.size());
         if (!arrows.isEmpty()) {
@@ -3380,7 +3380,7 @@ public final class Scenarios {
             itemPickupEvents[0] = 0;
             lastCopyCount[0] = -1;
             ItemEntity item = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 3));
-            item.setPickupDelay(0);
+            item.setPickUpDelay(0);
             item.playerTouch(player);
             ctx.recordReturn("S23.pickup.observe", describePickup(player, item, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
             item.discard();
@@ -3393,7 +3393,7 @@ public final class Scenarios {
             itemPickupEvents[0] = 0;
             lastCopyCount[0] = -1;
             ItemEntity item2 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
-            item2.setPickupDelay(0);
+            item2.setPickUpDelay(0);
             item2.playerTouch(player);
             ctx.recordReturn("S23.pickup.cancel", describePickup(player, item2, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
             item2.discard();
@@ -3406,7 +3406,7 @@ public final class Scenarios {
             itemPickupEvents[0] = 0;
             lastCopyCount[0] = -1;
             ItemEntity item3 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
-            item3.setPickupDelay(0);
+            item3.setPickUpDelay(0);
             item3.playerTouch(player);
             ctx.recordReturn("S23.pickup.allow", describePickup(player, item3, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
             item3.discard();
@@ -3419,7 +3419,7 @@ public final class Scenarios {
             itemPickupEvents[0] = 0;
             lastCopyCount[0] = -1;
             ItemEntity item4 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
-            item4.setPickupDelay(20);
+            item4.setPickUpDelay(20);
             item4.playerTouch(player);
             ctx.recordReturn("S23.pickup.delay", describePickup(player, item4, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
             item4.discard();

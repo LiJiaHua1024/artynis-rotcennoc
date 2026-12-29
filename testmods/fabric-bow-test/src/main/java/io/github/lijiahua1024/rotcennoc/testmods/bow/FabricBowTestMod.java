@@ -180,7 +180,7 @@ public final class FabricBowTestMod implements ModInitializer {
     }
 
     private static JsonObject describeArrows(List<AbstractArrow> arrows, ServerPlayer player, int preCalls, int chargeStores) {
-        arrows.sort(Comparator.comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
+        arrows.sort(Comparator.<AbstractArrow>comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
         JsonObject obj = new JsonObject();
         obj.addProperty("arrows", arrows.size());
         if (!arrows.isEmpty()) {

@@ -84,7 +84,7 @@ public final class FabricPickupTestMod implements ModInitializer {
             player.getInventory().clearContent();
             PickupProbeState.reset();
             ItemEntity a = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 3));
-            a.setPickupDelay(0);
+            a.setPickUpDelay(0);
             a.playerTouch(player);
             root.add("case_pickup", describe(player, a));
             a.discard();
@@ -94,7 +94,7 @@ public final class FabricPickupTestMod implements ModInitializer {
             PickupProbeState.reset();
             PickupProbeState.cancel = true;
             ItemEntity b = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
-            b.setPickupDelay(0);
+            b.setPickUpDelay(0);
             b.playerTouch(player);
             root.add("case_cancel", describe(player, b));
             b.discard();
