@@ -104,7 +104,6 @@ public final class FabricReachClientTest implements ClientModInitializer {
                 }
                 stand.moveTo(STAND_X, -60.0, STAND_Z, 0.0f, 0.0f);
                 stand.setNoGravity(true);
-                stand.setNoAi(true);
                 stand.setInvulnerable(true);
                 level.addFreshEntity(stand);
                 standId = stand.getUUID();

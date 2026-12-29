@@ -175,6 +175,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.CountDownLatch;
@@ -2594,7 +2595,6 @@ public final class ClientScenarios {
             }
             stand.moveTo(x, -60.0, z, 0.0f, 0.0f);
             stand.setNoGravity(true);
-            stand.setNoAi(true);
             stand.setInvulnerable(true);
             level.addFreshEntity(stand);
             return stand.getUUID();
