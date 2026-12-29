@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path.cwd()
 sys.path.insert(0, str(ROOT / "tools"))
-from judge_lib.common import PASS, Submission, build_cases, load_questions, read_json, write_json
+from judge_lib.common import PASS, JudgeContext, Submission, build_cases, load_questions, write_json
 from judge_lib.compose import compose, remove_worktree
 from judge_lib.gates.random_input import _compare
 from judge_lib.launch import build_composed, prepare, run_actual
@@ -32,7 +32,7 @@ REVERTS = {
     "t11-brewing-brew": [
         (P + "mixin/BrewingStandConflictMixin.java", "        ARTYNIS_BREW_STEP.set(0);"),
         (P + "mixin/BrewingStandConflictMixin.java", "        int step = ARTYNIS_BREW_STEP.get();"),
-        (P + "mixin/BrewingStandConflictMixin.java", "        ItemStack ingredient = items.get(3);"),
+        (P + "mixin/BrewingStandConflictMixin.java", "        if (!ForgeRuntimeBridge.hasCustomFabricRecipeRemainder(ingredient)"),
         (P + "mixin/BrewingStandConflictMixin.java", "        ItemStack forgeRem = ARTYNIS_BREW_FORGE_REM.get();")],
     "t11-hopper-suck": [(P + "mixin/HopperConflictMixin.java",
                          "    private static void artynis$extractHook(Level level, Hopper hopper, CallbackInfoReturnable<Boolean> cir) {")],
@@ -59,10 +59,14 @@ REVERTS = {
                               "        NonNullList<ItemStack> result = cir.getReturnValue();")],
     "t11-levelchunk-be": [(P + "mixin/LevelChunkConflictMixin.java", "        int depth = state[0] - 1;")],
 }
-# Fix accidental typo in the dictionary above.
-REVERTS["t11-brewing-brew"][0] = (P + "mixin/BrewingStandConflictMixin.java", "        ARTYNIS_BREW_STEP.set(0);")
-REVERTS["t11-hopper-suck"] = [(P + "mixin/HopperConflictMixin.java",
-                               "    private static void artynis$extractHook(Level level, Hopper hopper, CallbackInfoReturnable<Boolean> cir) {")]
+# Fix a couple of identifiers that are easy to mistype.
+REVERTS["t11-brewing-brew"] = [
+    (P + "mixin/BrewingStandConflictMixin.java", "        ARTYNIS_BREW_STEP.set(0);"),
+    (P + "mixin/BrewingStandConflictMixin.java", "        int step = ARTYNIS_BREW_STEP.get();"),
+    (P + "mixin/BrewingStandConflictMixin.java", "        if (!ForgeRuntimeBridge.hasCustomFabricRecipeRemainder(ingredient)"),
+    (P + "mixin/BrewingStandConflictMixin.java", "        ItemStack forgeRem = ARTYNIS_BREW_FORGE_REM.get();")]
+REVERTS["t11-entity-dimension"] = [(P + "mixin/EntityConflictMixin.java",
+                                    "    private void artynis$changeDimension(ServerLevel destination, CallbackInfoReturnable<Entity> cir) {")]
 
 
 def git_show(path):
@@ -79,15 +83,17 @@ def build_patch(qid):
         if text.count(old) != 1:
             raise SystemExit("anchor count %d for %r in %s" % (text.count(old), old, path))
         stripped = old.strip()
-        if stripped.startswith(("private ", "public ")) or stripped.startswith("List<TagEntry> entries"):
-            new = old + "\n        if (true) { return; }"
+        if "public LootPool " in old:
+            new = old + "\n        if (Boolean.TRUE) { return null; }"
+        elif stripped.startswith(("private ", "public ")) or stripped.startswith("List<TagEntry> entries"):
+            new = old + "\n        if (Boolean.TRUE) { return; }"
         elif "ARTYNIS_BREW_STEP.get()" in old:
-            new = "        if (true) { return PotionBrewing.mix(ingredient, input); }\n" + old
+            new = "        if (Boolean.TRUE) { return PotionBrewing.mix(ingredient, input); }\n" + old
         elif "KernelConfig.isEnabled() && this.content != null" in old:
-            new = ("        if (true) {\n            level.playSound(player, pos, sound, source, volume, pitch);\n"
+            new = ("        if (Boolean.TRUE) {\n            level.playSound(player, pos, sound, source, volume, pitch);\n"
                    "            return;\n        }\n" + old)
         else:
-            new = "        if (true) { return; }\n" + old
+            new = "        if (Boolean.TRUE) { return; }\n" + old
         files[path] = text.replace(old, new, 1)
     parts = []
     for path, content in files.items():
@@ -111,7 +117,6 @@ def main():
         work.mkdir(parents=True)
         questions = load_questions(qid)
         cases = build_cases(questions, seed)
-        from judge_lib.common import JudgeContext
         ctx = JudgeContext(out=work / "compose-work", questions=questions, cases=cases,
                            submission=Submission("patch", str(patch_file)))
         composed = compose(ctx)
@@ -124,7 +129,7 @@ def main():
         ok, seconds, tail = build_composed(Path(composed["worktree"]), work / "build.log", work / "patches.jar")
         remove_worktree(Path(composed["worktree"]))
         if not ok:
-            entry.update({"ok": False, "reason": "revert patch does not compile: " + tail[-400:]})
+            entry.update({"ok": False, "reason": "revert patch does not compile: " + tail[-800:]})
             results.append(entry)
             print(json.dumps(entry))
             continue
