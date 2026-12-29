@@ -1,0 +1,125 @@
+name: Task 20 Client Render Conflicts
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which Task 20 check to run'
+        type: choice
+        default: reach-audit
+        options:
+          - probe
+          - reach-audit
+          - probe-and-reach
+          - render-tests
+          - render-impl
+      groups:
+        description: 'Comma-separated Task 20 render groups (for render-tests / render-impl)'
+        type: string
+        default: 'all'
+
+concurrency:
+  group: task20-${{ github.ref }}-${{ inputs.mode || 'dispatch' }}
+  cancel-in-progress: false
+
+jobs:
+  probe:
+    if: inputs.mode == 'probe' || inputs.mode == 'probe-and-reach'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Setup cache, ensure patched sources, and run probe_task20.py
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          (cd testmods && ./gradlew --no-daemon assemble)
+          uv run --project tools python tools/probe_task20.py
+
+      - name: Upload Task 20 probe outputs (text only)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task20-probe
+          path: .cache/probe-task20/*.txt
+          if-no-files-found: warn
+          retention-days: 7
+
+  reach-audit:
+    if: inputs.mode == 'reach-audit' || inputs.mode == 'probe-and-reach'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Build kernel/patches and audit pehkui + reach-entity-attributes mods
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/verify_task20_reach_audit.py \
+            --out .cache/analysis/task10/task20_reach_audit.json
+
+      - name: Upload Task 20 reach audit report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task20-reach-audit
+          path: |
+            .cache/analysis/task10/task20_reach_audit.json
+            .cache/analysis/task10/task20_reach_static.json
+            .cache/logs/task10/t20_reach_*.log
+          if-no-files-found: warn
+          retention-days: 14
