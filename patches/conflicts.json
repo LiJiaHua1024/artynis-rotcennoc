@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 146,
-    "active_conflicts": 133,
+    "total_entries": 148,
+    "active_conflicts": 135,
     "render_only_conflicts": 13
   },
   "conflicts": [
@@ -4392,6 +4392,78 @@
           "annotation": "@WrapOperation",
           "injection_point": "FIELD Lnet/minecraft/class_3244;field_37280:D",
           "reason": "broken: Target disappeared in Forge"
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_636#method_2904()F",
+      "moj_class": "net/minecraft/client/multiplayer/MultiPlayerGameMode",
+      "inter_class": "net/minecraft/class_636",
+      "srg_method": "m_105286_",
+      "inter_method": "method_2904",
+      "desc_moj": "()F",
+      "desc_inter": "()F",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge replaces the creative/survival pick-range constants with player.getBlockReach(), removing the 5.0/4.5 constant anchors and changing the return shape targeted by Fabric reach mixins.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyConstant",
+          "injection_point": "CONSTANT 5.0 / 4.5",
+          "reason": "broken: Constants disappeared in Forge's single getBlockReach return"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyReturnValue",
+          "injection_point": "RETURN",
+          "reason": "The return value must remain composable so pehkui's block-reach scale still multiplies the value produced by the vanilla constants."
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_757#method_3190(F)V",
+      "moj_class": "net/minecraft/client/renderer/GameRenderer",
+      "inter_class": "net/minecraft/class_757",
+      "srg_method": "m_109087_",
+      "inter_method": "method_3190",
+      "desc_moj": "(F)V",
+      "desc_inter": "(F)V",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "pehkui",
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge rewrites entity picking around BLOCK_REACH/ENTITY_REACH, disabling the creative 6.0 branch, extending the initial entity ray, rejecting out-of-block-reach block hits, and replacing the flag/9.0 entity validation; these changes remove constant and local-variable anchors used by Fabric reach mixins.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyConstant",
+          "injection_point": "CONSTANT 6.0 / 3.0 / 9.0",
+          "reason": "broken: Constants disappeared or became unobservable in Forge"
+        },
+        {
+          "mod": "pehkui",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@ModifyExpressionValue / @ModifyVariable",
+          "injection_point": "CONSTANT 3.0 / 6.0 / 9.0 and pick-distance locals",
+          "reason": "Forge's rewritten control flow removes or changes the meaning of the original ray-length and squared-distance locals targeted by pehkui."
         }
       ]
     }

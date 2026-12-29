@@ -189,6 +189,25 @@ public final class ForgeRuntimeBridge {
         return player.getAttributeValue(entityReachAttribute());
     }
 
+    public static double blockReachValue(Player player, boolean creative) {
+        double reach = blockReachAttributeValue(player);
+        return reach == 0.0D ? 0.0D : reach + (creative ? 0.5D : 0.0D);
+    }
+
+    public static double entityReachValue(Player player) {
+        double reach = entityReachAttributeValue(player);
+        return reach == 0.0D ? 0.0D : reach + (player.isCreative() ? 3.0D : 0.0D);
+    }
+
+    public static float composeClientBlockReach(float modifiedVanillaReach, Player player, boolean creative) {
+        double vanillaReach = creative ? 5.0D : 4.5D;
+        double forgeReach = blockReachValue(player, creative);
+        if ((double) modifiedVanillaReach == vanillaReach) {
+            return (float) forgeReach;
+        }
+        return (float) (forgeReach * ((double) modifiedVanillaReach / vanillaReach));
+    }
+
     public static boolean withinBlockEntityDistance(BlockEntity blockEntity, Player player, double distance) {
         Level level = blockEntity.getLevel();
         BlockPos pos = blockEntity.getBlockPos();

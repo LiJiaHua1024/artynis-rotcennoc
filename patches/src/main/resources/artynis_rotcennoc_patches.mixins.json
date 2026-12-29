@@ -43,6 +43,8 @@
     "TagLoaderConflictMixin"
   ],
   "client": [
+    "MultiPlayerGameModeReachMixin",
+    "GameRendererReachMixin",
     "BuiltInRegistriesAccessor",
     "D32BlockModelMixin",
     "MinecraftMixin",
