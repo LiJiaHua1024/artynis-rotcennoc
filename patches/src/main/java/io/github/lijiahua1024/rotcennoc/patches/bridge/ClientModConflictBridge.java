@@ -334,7 +334,8 @@ public final class ClientModConflictBridge {
 
     private static Object tooltipStack(Object graphics) {
         try {
-            return tooltipStackFieldRef().get(graphics);
+            Object value = tooltipStackFieldRef().get(graphics);
+            return value != null ? value : net.minecraft.world.item.ItemStack.EMPTY;
         } catch (Throwable t) {
             throw unwrap(t);
         }
@@ -344,6 +345,9 @@ public final class ClientModConflictBridge {
         try {
             java.lang.reflect.Field f = tooltipStackFieldRef();
             Object previous = f.get(graphics);
+            if (previous == null) {
+                previous = net.minecraft.world.item.ItemStack.EMPTY;
+            }
             f.set(graphics, newStack);
             return previous;
         } catch (Throwable t) {
