@@ -1,7 +1,5 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
-import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.LivingDropsBridge;
 import net.minecraft.world.damagesource.DamageSource;
@@ -23,8 +21,10 @@ import java.util.Collection;
  * keeps the vanilla body and both looting-level stores so puzzles-lib's
  * {@code @ModifyVariable(method="dropAllDeathLoot", at=@At("STORE"), ordinal=0)} still applies,
  * while adding Forge's getLootingLevel event, drop capture and LivingDropsEvent gate.
+ * Priority 500 makes our looting-level modifier run before puzzles-lib's (priority 1000)
+ * so puzzles-lib still sees and can adjust the Forge value.
  */
-@Mixin(value = LivingEntity.class, priority = 1500)
+@Mixin(value = LivingEntity.class, priority = 500)
 public abstract class LivingEntityDropsConflictMixin {
     @Shadow
     protected int lastHurtByPlayerTime;
@@ -40,36 +40,12 @@ public abstract class LivingEntityDropsConflictMixin {
         LivingDropsBridge.captureDrops((LivingEntity) (Object) this, new ArrayList<>());
     }
 
-    @ModifyExpressionValue(
-            method = "dropAllDeathLoot(Lnet/minecraft/world/damagesource/DamageSource;)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/enchantment/EnchantmentHelper;getMobLooting(Lnet/minecraft/world/entity/LivingEntity;)I")
-    )
-    private int artynis$forgeLootingLevelPlayer(int original, @Local(argsOnly = true) DamageSource source) {
-        if (!KernelConfig.isEnabled()) {
-            return original;
-        }
-        LivingEntity self = (LivingEntity) (Object) this;
-        return LivingDropsBridge.getLootingLevel(self, source.getEntity(), source);
-    }
-
     @ModifyVariable(
             method = "dropAllDeathLoot(Lnet/minecraft/world/damagesource/DamageSource;)V",
             at = @At("STORE"),
             ordinal = 0
     )
-    private int artynis$recordLootingLevelPlayer(int value, DamageSource source) {
-        if (KernelConfig.isEnabled()) {
-            this.artynis$dropLootingLevel = value;
-        }
-        return value;
-    }
-
-    @ModifyVariable(
-            method = "dropAllDeathLoot(Lnet/minecraft/world/damagesource/DamageSource;)V",
-            at = @At("STORE"),
-            ordinal = 1
-    )
-    private int artynis$forgeLootingLevelOther(int original, DamageSource source) {
+    private int artynis$forgeLootingLevel(int original, DamageSource source) {
         if (!KernelConfig.isEnabled()) {
             return original;
         }
