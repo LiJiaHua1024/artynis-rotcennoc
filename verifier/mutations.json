@@ -2292,5 +2292,56 @@
           "replaceWith": "                     if (spawndata.m_186567_().m_128440_() == 1 && spawndata.m_186567_().m_128425_(\"id\", 8)) {\n                        ((Mob)entity).m_6518_(p_151312_, p_151312_.m_6436_(entity.m_20183_()), MobSpawnType.SPAWNER, (SpawnGroupData)null, (CompoundTag)null);\n                     }"
         }
       ]
+    },
+    {
+      "id": "P124_s46_level_set_block_capture",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Disable Forge captureBlockSnapshots branch in Level.m_6933_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "         if (this.captureBlockSnapshots && !this.f_46443_) {",
+          "replaceWith": "         if (false) {"
+        }
+      ]
+    },
+    {
+      "id": "P125_s46_level_set_block_state_change",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Remove Forge onBlockStateChange hook call in Level.markAndNotifyBlock",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "               p_46606_.onBlockStateChange(this, p_46605_, blockstate);\n",
+          "replaceWith": ""
+        }
+      ]
+    },
+    {
+      "id": "P126_s46_level_set_block_immutable_pos",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Remove Forge immutable BlockPos copy in Level.m_6933_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "         p_46605_ = p_46605_.m_7949_(); // Forge - prevent mutable BlockPos leaks\n",
+          "replaceWith": ""
+        }
+      ]
     }
 ]

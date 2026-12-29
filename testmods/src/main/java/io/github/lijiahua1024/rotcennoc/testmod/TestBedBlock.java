@@ -23,6 +23,8 @@ import org.jetbrains.annotations.Nullable;
 public class TestBedBlock extends Block {
     public static final DirectionProperty FACING = HorizontalDirectionalBlock.FACING;
     public static final BooleanProperty OCCUPIED = BedBlock.OCCUPIED;
+    public static int STATE_CHANGE_CALLS = 0;
+    public static boolean STATE_CHANGE_POS_MUTABLE = false;
 
     public TestBedBlock(Properties properties) {
         super(properties);
@@ -44,6 +46,12 @@ public class TestBedBlock extends Block {
     @Override
     public Direction getBedDirection(BlockState state, LevelReader level, BlockPos pos) {
         return state.getValue(FACING);
+    }
+
+    @Override
+    public void onBlockStateChange(LevelReader level, BlockPos pos, BlockState oldState, BlockState newState) {
+        STATE_CHANGE_CALLS++;
+        STATE_CHANGE_POS_MUTABLE = pos instanceof BlockPos.MutableBlockPos;
     }
 
     @Override

@@ -6,8 +6,12 @@ import com.mojang.authlib.GameProfile;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import io.netty.channel.Channel;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -70,7 +74,6 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
         JsonObject root = new JsonObject();
         ServerLevel level = server.overworld();
         ServerPlayer player = null;
-        List<?> backing = null;
         try {
             clearPigs(level);
             level.setBlock(POS.below(), Blocks.AIR.defaultBlockState(), 2);
@@ -79,7 +82,20 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             player = new ServerPlayer(server, level,
                     new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000046"), "VerifierBaseSpawner46"));
             player.setPos(1400.5, 120.0, 1400.5);
-            backing = attachPlayer(server, player);
+            Connection conn = new Connection(PacketFlow.SERVERBOUND);
+            Field channelField = null;
+            for (Field f : Connection.class.getDeclaredFields()) {
+                if (Channel.class.isAssignableFrom(f.getType())) {
+                    channelField = f;
+                    break;
+                }
+            }
+            if (channelField == null) {
+                throw new IllegalStateException("No Channel field on Connection");
+            }
+            channelField.setAccessible(true);
+            channelField.set(conn, new EmbeddedChannel());
+            server.getPlayerList().placeNewPlayer(conn, player);
             BaseSpawner spawner = new BaseSpawner() {
                 @Override
                 public void broadcastEvent(Level pLevel, BlockPos pPos, int pId) {
@@ -117,11 +133,8 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             LOGGER.error("[BASESPAWNER-FABRIC] Failed executing Fabric basespawner test", t);
             writeError(outProp, t);
         } finally {
-            if (backing != null && player != null) {
-                try {
-                    backing.remove(player);
-                } catch (Throwable ignored) {
-                }
+            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
+                server.getPlayerList().remove(player);
             }
             clearPigs(level);
             BaseSpawnerProbeState.reset();
@@ -129,27 +142,6 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
                 server.halt(false);
             }
         }
-    }
-
-    private static List<?> attachPlayer(MinecraftServer server, ServerPlayer player) throws Exception {
-        Object playerList = server.getPlayerList();
-        for (Field field : playerList.getClass().getDeclaredFields()) {
-            if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || !List.class.isAssignableFrom(field.getType())) {
-                continue;
-            }
-            field.setAccessible(true);
-            Object value = field.get(playerList);
-            if (value instanceof List<?> list) {
-                try {
-                    @SuppressWarnings("unchecked")
-                    List<Object> mutable = (List<Object>) list;
-                    mutable.add(player);
-                    return list;
-                } catch (UnsupportedOperationException ignored) {
-                }
-            }
-        }
-        throw new IllegalStateException("No mutable player list found on PlayerList");
     }
 
     private static void clearPigs(ServerLevel level) {

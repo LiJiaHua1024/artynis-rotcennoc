@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.levelsetblock.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "LevelLithiumProbeMixin",
+    "LevelC2meProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -10,7 +10,7 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.WritableLevelData;
+import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkStatus;
 import net.minecraft.world.level.dimension.DimensionType;
@@ -67,7 +67,7 @@ public final class FabricLevelChunkTestMod implements ModInitializer {
         private ProbeLevel(ServerLevel base) {
             super(base.getLevelData(), base.dimension(), base.registryAccess(),
                     base.dimensionTypeRegistration(), base::getProfiler,
-                    false, false, base.getSeed(), base.getMaxBuildHeight());
+                    false, false, 20261226L, 384);
         }
 
         @Override

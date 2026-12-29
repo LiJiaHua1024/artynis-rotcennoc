@@ -309,7 +309,8 @@ public final class Scenarios {
             "s42_potion_brewing",
             "s43_blocks_rails",
             "s44_level_get_chunk",
-        "s45_base_spawner"
+        "s45_base_spawner",
+        "s46_level_set_block"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -422,6 +423,7 @@ public final class Scenarios {
             case "s43_blocks_rails" -> runS43BlocksRails(ctx);
             case "s44_level_get_chunk" -> runS44LevelGetChunk(level, ctx);
         case "s45_base_spawner" -> runS45BaseSpawner(server, level, ctx);
+        case "s46_level_set_block" -> runS46LevelSetBlock(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5345,31 +5347,6 @@ public final class Scenarios {
         return spawner;
     }
 
-    private static List<?> attachProbePlayer(MinecraftServer server, ServerPlayer player) {
-        Object playerList = server.getPlayerList();
-        for (Field field : playerList.getClass().getDeclaredFields()) {
-            if (java.lang.reflect.Modifier.isStatic(field.getModifiers()) || !List.class.isAssignableFrom(field.getType())) {
-                continue;
-            }
-            try {
-                field.setAccessible(true);
-                Object value = field.get(playerList);
-                if (value instanceof List<?> list) {
-                    try {
-                        @SuppressWarnings("unchecked")
-                        List<Object> mutable = (List<Object>) list;
-                        mutable.add(player);
-                        return list;
-                    } catch (UnsupportedOperationException ignored) {
-                    }
-                }
-            } catch (IllegalAccessException e) {
-                throw new IllegalStateException("Failed to inspect PlayerList field", e);
-            }
-        }
-        throw new IllegalStateException("No mutable player list found on PlayerList");
-    }
-
     private static void runS45BaseSpawner(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
         BlockPos pos = new BlockPos(1400, 120, 1400);
         AABB box = new AABB(1390.0, 110.0, 1390.0, 1410.0, 135.0, 1410.0);
@@ -5415,7 +5392,6 @@ public final class Scenarios {
         MinecraftForge.EVENT_BUS.addListener(posListener);
         MinecraftForge.EVENT_BUS.addListener(finListener);
         ServerPlayer player = null;
-        List<?> backing = null;
         try {
             clearEntitiesOfType(level, box, Pig.class);
             level.setBlock(pos.below(), Blocks.AIR.defaultBlockState(), 2);
@@ -5425,7 +5401,9 @@ public final class Scenarios {
                     new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000045"), "VerifierSpawner45"));
             player.setPos(1400.5, 120.0, 1400.5);
             playerRef[0] = player;
-            backing = attachProbePlayer(server, player);
+            RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
+            attachEmbeddedChannel(conn);
+            server.getPlayerList().placeNewPlayer(conn, player);
 
             String[] names = {"default", "allow", "deny", "cancel_finalize"};
             for (int c = 0; c < names.length; c++) {
@@ -5456,15 +5434,94 @@ public final class Scenarios {
             }
         } finally {
             playerRef[0] = null;
-            if (backing != null && player != null) {
-                try {
-                    backing.remove(player);
-                } catch (Throwable ignored) {
-                }
+            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
+                server.getPlayerList().remove(player);
             }
             MinecraftForge.EVENT_BUS.unregister(posListener);
             MinecraftForge.EVENT_BUS.unregister(finListener);
             clearEntitiesOfType(level, box, Pig.class);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S46: Level#m_6933_ (setBlock)
+    //      (Task 23 levelsetblock group: captureBlockSnapshots, immutable pos and onBlockStateChange hook)
+    // -------------------------------------------------------------------------
+    private static void runS46LevelSetBlock(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 120, 1400);
+        BlockPos torchPos = pos.east();
+        boolean savedCapture = level.captureBlockSnapshots;
+        try {
+            level.captureBlockSnapshots = false;
+            level.capturedBlockSnapshots.clear();
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.AIR.defaultBlockState(), 2);
+
+            // Case 1: normal setBlock sends neighbor updates
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.REDSTONE_TORCH.defaultBlockState(), 2);
+            boolean torchLitBefore = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            boolean ret1 = level.setBlock(pos, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            boolean torchLitAfter = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            JsonObject normal = new JsonObject();
+            normal.addProperty("returned", ret1);
+            normal.addProperty("stateIsRedstoneBlock", level.getBlockState(pos).is(Blocks.REDSTONE_BLOCK));
+            normal.addProperty("torchLitBefore", torchLitBefore);
+            normal.addProperty("torchLitAfter", torchLitAfter);
+            ctx.recordReturn("S46.set_block.normal", normal);
+
+            // Case 2: captureBlockSnapshots skips notifications and records snapshot
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.REDSTONE_TORCH.defaultBlockState(), 2);
+            boolean torchLitBefore2 = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            int snapshotsBefore = level.capturedBlockSnapshots.size();
+            boolean ret2;
+            level.captureBlockSnapshots = true;
+            try {
+                ret2 = level.setBlock(pos, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            } finally {
+                level.captureBlockSnapshots = false;
+            }
+            int snapshotDelta = level.capturedBlockSnapshots.size() - snapshotsBefore;
+            boolean torchLitAfter2 = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            JsonObject capture = new JsonObject();
+            capture.addProperty("returned", ret2);
+            capture.addProperty("stateIsRedstoneBlock", level.getBlockState(pos).is(Blocks.REDSTONE_BLOCK));
+            capture.addProperty("torchLitBefore", torchLitBefore2);
+            capture.addProperty("torchLitAfter", torchLitAfter2);
+            capture.addProperty("snapshotDelta", snapshotDelta);
+            ctx.recordReturn("S46.set_block.capture", capture);
+            level.capturedBlockSnapshots.clear();
+
+            // Case 3: Forge onBlockStateChange hook on new state and immutable pos
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            TestBedBlock.STATE_CHANGE_CALLS = 0;
+            TestBedBlock.STATE_CHANGE_POS_MUTABLE = false;
+            BlockPos.MutableBlockPos mutable = pos.mutable();
+            boolean ret3 = level.setBlock(mutable, TestMod.TEST_BED_BLOCK.get().defaultBlockState(), 3);
+            int callsAfterBed = TestBedBlock.STATE_CHANGE_CALLS;
+            boolean posMutableAfterBed = TestBedBlock.STATE_CHANGE_POS_MUTABLE;
+            boolean ret4 = level.setBlock(pos, Blocks.STONE.defaultBlockState(), 3);
+            int callsAfterStone = TestBedBlock.STATE_CHANGE_CALLS;
+            JsonObject hook = new JsonObject();
+            hook.addProperty("returnedBed", ret3);
+            hook.addProperty("callsAfterBed", callsAfterBed);
+            hook.addProperty("posMutableAfterBed", posMutableAfterBed);
+            hook.addProperty("returnedStone", ret4);
+            hook.addProperty("callsAfterStone", callsAfterStone);
+            hook.addProperty("stateIsStone", level.getBlockState(pos).is(Blocks.STONE));
+            ctx.recordReturn("S46.set_block.state_change_hook", hook);
+        } finally {
+            level.captureBlockSnapshots = savedCapture;
+            level.capturedBlockSnapshots.clear();
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.AIR.defaultBlockState(), 2);
+            TestBedBlock.STATE_CHANGE_CALLS = 0;
+            TestBedBlock.STATE_CHANGE_POS_MUTABLE = false;
         }
     }
 

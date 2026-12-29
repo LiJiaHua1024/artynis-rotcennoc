@@ -100,6 +100,8 @@ FABRIC_LEVELCHUNK_DIR = ROOT / "testmods" / "fabric-levelchunk-test"
 FABRIC_LEVELCHUNK_JAR = FABRIC_LEVELCHUNK_DIR / "build" / "libs" / "fabric-levelchunk-test-0.1.0.jar"
 FABRIC_BASESPAWNER_DIR = ROOT / "testmods" / "fabric-basespawner-test"
 FABRIC_BASESPAWNER_JAR = FABRIC_BASESPAWNER_DIR / "build" / "libs" / "fabric-basespawner-test-0.1.0.jar"
+FABRIC_LEVELSETBLOCK_DIR = ROOT / "testmods" / "fabric-levelsetblock-test"
+FABRIC_LEVELSETBLOCK_JAR = FABRIC_LEVELSETBLOCK_DIR / "build" / "libs" / "fabric-levelsetblock-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -641,6 +643,33 @@ GROUPS: dict[str, dict] = {
                 "id": "basespawner_collective",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/basespawner/mixin/BaseSpawnerCollectiveProbeMixin|artynis$collective",
+                ],
+            },
+        ],
+    },
+    "levelsetblock": {
+        "name": "Levelsetblock group: Level.setBlock captureBlockSnapshots, immutable pos and onBlockStateChange",
+        "runner": "server",
+        "mod_dir": FABRIC_LEVELSETBLOCK_DIR,
+        "mod_jar": FABRIC_LEVELSETBLOCK_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s46_level_set_block"],
+        "mutation_ids": [
+            "P124_s46_level_set_block_capture",
+            "P125_s46_level_set_block_state_change",
+            "P126_s46_level_set_block_immutable_pos",
+        ],
+        "fabric_strips": [
+            {
+                "id": "levelsetblock_lithium",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/levelsetblock/mixin/LevelLithiumProbeMixin|artynis$probeBlockChanged",
+                ],
+            },
+            {
+                "id": "levelsetblock_c2me",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/levelsetblock/mixin/LevelC2meProbeMixin|artynis$modifyLeastStatus",
                 ],
             },
         ],
