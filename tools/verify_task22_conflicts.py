@@ -1,0 +1,401 @@
+"""Task 22 verifier: handwritten client conflict methods against conflicting Fabric mods.
+
+Modes:
+  --mode dump   : print Mojang mapping names for synthetic/conflict target methods and dump
+                  javap of the real Forge 47.4.32 client classes to an artifact directory.
+  --mode tests  : clean real Forge baseline for the group's client scenarios passes; every
+                  Forge single-hunk revert in the group's mutation catalog is caught; with the
+                  conflicting Fabric mods installed, Fabric+Artynis keeps every conflicting mod
+                  mixin injection on the target classes identical to pure Fabric.
+  --mode impl   : Fabric+Artynis client scenario traces match the real Forge baseline through
+                  CompareMain; conflicting mod mixin injections still match pure Fabric.
+  --mode audit  : only the conflicting-mod injection parity audit (baseline vs engine).
+  --mode all    : tests + impl.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+from env_utils import (
+    default_low_priority,
+    default_max_threads,
+    exe_name,
+    find_jdk17,
+    gradlew_cmd,
+    jdk17_env,
+    run_subprocess,
+)
+from verify_task07_c1_c2_c4 import HARNESS_JAR, TESTMOD_JAR, launch_fabric_client
+from verify_task09_repros import FABRIC_API_JAR
+from verify_task13_conflicts import (
+    CLIENT_MUTATIONS_JSON,
+    CLIENT_RULES_JSON,
+    CACHE,
+    OUT_ANALYSIS,
+    ROOT,
+    run_client_forge_baseline,
+    run_compare_subset,
+    run_forge_reverts_subset,
+    verify_trace_completed,
+)
+
+SEED = "20261226"
+MANIFEST_PATH = ROOT / "patches" / "manifest.json"
+CONFLICTS_PATH = ROOT / "patches" / "conflicts.json"
+FORGE_CLIENT_JAR = (
+    CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "forge"
+    / "1.20.1-47.4.32" / "forge-1.20.1-47.4.32-client.jar"
+)
+DUMP_DIR = CACHE / "analysis" / "task22" / "dump"
+OUT_LOGS = CACHE / "logs" / "task22-conflicts"
+
+# Section 4 items 01-25 of reports/15-adapter-followup.md (client conflict methods).
+# Only entries with an existing frozen client scenario/mutation set are grouped for execution.
+GROUPS: dict[str, dict] = {
+    "g1": {
+        "name": "Group 1: KeyBindsScreen reset (10), DebugScreenOverlay tags (08), ClientPacketListener data packet (16)",
+        "scenarios": ["c03_keybinds_screen", "c07_hud_debug_overlay", "c14_client_network"],
+        "mutation_ids": [
+            "CP10_c03_resetAll_setToDefault",
+            "CP32_c07_targeted_entity_tags",
+            "CP59_c14_onDataPacket",
+        ],
+        "mods": ["jei", "modernfix", "moonlight"],
+        "methods": [
+            {
+                "item": "10",
+                "moj_class": "net/minecraft/client/gui/screens/controls/KeyBindsScreen",
+                "inter_class": "net/minecraft/class_6599",
+                "inter_method": "method_38532",
+                "srg": "m_268771_",
+                "desc_moj": "(Lnet/minecraft/client/gui/components/Button;)V",
+            },
+            {
+                "item": "08",
+                "moj_class": "net/minecraft/client/gui/components/DebugScreenOverlay",
+                "inter_class": "net/minecraft/class_340",
+                "inter_method": "method_1839",
+                "srg": "m_94078_",
+                "desc_moj": "()Ljava/util/List;",
+            },
+            {
+                "item": "16",
+                "moj_class": "net/minecraft/client/multiplayer/ClientPacketListener",
+                "inter_class": "net/minecraft/class_634",
+                "inter_method": "method_38542",
+                "srg": "m_205555_",
+                "desc_moj": "(Lnet/minecraft/network/protocol/game/ClientboundBlockEntityDataPacket;Lnet/minecraft/world/level/block/entity/BlockEntity;)V",
+            },
+        ],
+    },
+}
+
+ALL_SCOPE_METHODS = GROUPS["g1"]["methods"]
+
+
+def build_artifacts(low_priority: bool) -> None:
+    env = jdk17_env()
+    rw = gradlew_cmd(ROOT)
+    tw = gradlew_cmd(ROOT / "testmods")
+    run_subprocess(
+        [*rw, "--no-daemon", ":kernel:build", ":patches:build", ":verifier:jar"],
+        cwd=ROOT,
+        env=env,
+        check=True,
+        low_priority=low_priority,
+    )
+    run_subprocess(
+        [*tw, "--no-daemon", "assemble"],
+        cwd=ROOT / "testmods",
+        env=env,
+        check=True,
+        low_priority=low_priority,
+    )
+    run_subprocess(
+        [*tw, "-p", str(ROOT / "verifier" / "harness"), "--no-daemon", "assemble"],
+        cwd=ROOT / "verifier" / "harness",
+        env=env,
+        check=True,
+        low_priority=low_priority,
+    )
+
+
+def run_dump() -> None:
+    from mapping_lookup import OfficialMappingTable, remap_desc
+
+    table = OfficialMappingTable()
+    lines: list[str] = []
+    for item in ALL_SCOPE_METHODS:
+        moj = item["moj_class"]
+        srg = item["srg"]
+        desc = item["desc_moj"]
+        obf_cls = table.moj_to_obf.get(moj)
+        found = []
+        for mname, mdesc, obf_mname in table.moj_methods_to_obf.get(moj, []):
+            if mdesc != desc:
+                continue
+            obf_desc = remap_desc(mdesc, table.moj_to_obf)
+            s = table.obf_method_to_srg.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
+            if s == srg:
+                found.append((mname, mdesc, obf_mname))
+        lines.append(f"{moj}#{srg}{desc} -> moj={found}")
+    text = "\n".join(lines)
+    print(text, flush=True)
+    DUMP_DIR.mkdir(parents=True, exist_ok=True)
+    (DUMP_DIR / "mapping.txt").write_text(text + "\n", encoding="utf-8")
+    javap = str(find_jdk17() / "bin" / exe_name("javap"))
+    for moj in sorted({m["moj_class"] for m in ALL_SCOPE_METHODS}):
+        out_file = DUMP_DIR / (moj.split("/")[-1] + ".javap.txt")
+        proc = subprocess.run(
+            [javap, "-p", "-c", "-s", "-cp", str(FORGE_CLIENT_JAR), moj.replace("/", ".")],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        out_file.write_text(proc.stdout, encoding="utf-8")
+        print(f"[t22-dump] wrote {out_file} ({len(proc.stdout)} chars)", flush=True)
+
+
+def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:
+    from run_task10_audit import collect_fabric_api_ids, compile_task10_audit_harness
+    from verify_task15_conflicts77 import (
+        audit_single_mod_exp68,
+        collect_jars_for_top100_slugs,
+        prepare_top100_catalog,
+    )
+
+    compile_task10_audit_harness(low_priority)
+    by_slug, ext_deps, id_to_provider_slug = prepare_top100_catalog()
+    fapi_ids = collect_fabric_api_ids()
+    target_inter_classes = {m["inter_class"] for m in group["methods"]}
+    results = []
+    all_ok = True
+    for slug in group["mods"]:
+        if slug not in by_slug:
+            raise RuntimeError(f"Conflicting mod slug not in top100 lock: {slug}")
+        mod = by_slug[slug]
+        audit = audit_single_mod_exp68(
+            mod,
+            "client",
+            by_slug,
+            ext_deps,
+            id_to_provider_slug,
+            MANIFEST_PATH,
+            CONFLICTS_PATH,
+            max_threads,
+        )
+        mod_ids = {mid for mid in mod.get("fmj_all_ids", []) if mid not in fapi_ids}
+        if mod.get("fmj_mod_id") and mod["fmj_mod_id"] not in fapi_ids:
+            mod_ids.add(mod["fmj_mod_id"])
+
+        def summarize(injs: list[dict]) -> list[dict]:
+            out = []
+            for inj in injs or []:
+                if inj.get("modId") not in mod_ids:
+                    continue
+                tc = (inj.get("targetClass") or "").replace(".", "/")
+                if tc not in target_inter_classes:
+                    continue
+                out.append({
+                    "mixinClass": inj.get("mixinClass"),
+                    "handlerName": inj.get("handlerName"),
+                    "handlerDesc": inj.get("handlerDesc"),
+                    "annotation": inj.get("annotation"),
+                    "requireValue": inj.get("requireValue"),
+                    "targetClass": inj.get("targetClass"),
+                    "declaredMethods": inj.get("declaredMethods"),
+                    "mergedHandlerPresent": inj.get("mergedHandlerPresent"),
+                    "appliedTotalSites": inj.get("appliedTotalSites"),
+                    "appliedTargetMethods": inj.get("appliedTargetMethods"),
+                })
+            out.sort(key=lambda x: (x["mixinClass"] or "", x["handlerName"] or "", x["handlerDesc"] or ""))
+            return out
+
+        base_summary = summarize(audit.get("baseline_injections", []))
+        eng_summary = summarize(audit.get("engine_injections", []))
+        ar = audit.get("adapt_report") or {}
+        fb = [
+            x for x in (ar.get("fallbacks") or [])
+            if (x.get("targetClass") or x.get("className") or "").replace(".", "/") in target_inter_classes
+        ]
+        adapted = [
+            x for x in (ar.get("adapted") or [])
+            if (x.get("targetClass") or x.get("className") or "").replace(".", "/") in target_inter_classes
+        ]
+        ok = (
+            not audit.get("baseline_unhealthy")
+            and audit.get("engine_exit_code") == 0
+            and not audit.get("engine_timed_out")
+            and base_summary == eng_summary
+            and len(base_summary) > 0
+            and len(fb) == 0
+            and len(adapted) == 0
+        )
+        if not ok:
+            all_ok = False
+        results.append({
+            "slug": slug,
+            "mod_ids": sorted(mod_ids),
+            "baseline_unhealthy": audit.get("baseline_unhealthy"),
+            "baseline_unhealthy_reason": audit.get("baseline_unhealthy_reason"),
+            "baseline_exit_code": audit.get("baseline_exit_code"),
+            "engine_exit_code": audit.get("engine_exit_code"),
+            "engine_timed_out": audit.get("engine_timed_out"),
+            "baseline_summary": base_summary,
+            "engine_summary": eng_summary,
+            "fallbacks_on_target_classes": fb,
+            "adapted_on_target_classes": adapted,
+            "ok": ok,
+        })
+        print(
+            f"[t22-audit] {slug}: ok={ok} baseline={len(base_summary)} engine={len(eng_summary)} "
+            f"fallbacks={len(fb)} adapted={len(adapted)}",
+            flush=True,
+        )
+    return {"mods": results, "ok": all_ok}
+
+
+def run_client_engine_scenarios(group_key: str, group: dict, max_threads: int, low_priority: bool) -> dict:
+    scenarios = group["scenarios"]
+    actual_traces = CACHE / f"t22-conflicts-actual-traces-{group_key}"
+    if actual_traces.exists():
+        shutil.rmtree(actual_traces)
+    actual_traces.mkdir(parents=True, exist_ok=True)
+    rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_client(
+        f"t22_conflicts_client_forge_{group_key}",
+        CACHE / f"t22-conflicts-client-forge-run-{group_key}",
+        [TESTMOD_JAR, HARNESS_JAR],
+        extra_jvm_args=[
+            f"-Drotcennoc.verifier.client.out={actual_traces}",
+            "-Drotcennoc.verifier.client.side=actual-client",
+            f"-Drotcennoc.verifier.client.seed={SEED}",
+            "-Drotcennoc.verifier.client.phase=main",
+            f"-Drotcennoc.verifier.client.scenarios={','.join(scenarios)}",
+        ],
+        max_threads=max_threads,
+        timeout_s=360,
+        clean_dir=True,
+        sound_master=0.5,
+    )
+    return {
+        "rc": rc_eng,
+        "timed_out": to_eng,
+        "log": log_eng,
+        "log_tail": lines_eng[-40:],
+        "traces_dir": str(actual_traces),
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--mode", required=True, choices=["dump", "tests", "impl", "audit", "all"])
+    ap.add_argument("--group", default="g1")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--max-threads", type=int, default=default_max_threads())
+    ap.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
+    args = ap.parse_args()
+
+    if args.mode == "dump":
+        run_dump()
+        return
+
+    if args.group not in GROUPS:
+        raise SystemExit(f"Unknown group: {args.group}")
+    group = GROUPS[args.group]
+
+    if args.mode in ("tests", "impl", "all"):
+        build_artifacts(args.low_priority)
+
+    baseline_dir = CACHE / f"t22-conflicts-client-forge-baseline-{args.group}"
+    scenarios = group["scenarios"]
+    result: dict = {"group": args.group, "mode": args.mode, "scenarios": scenarios}
+
+    if args.mode in ("tests", "impl", "all"):
+        run_client_forge_baseline(baseline_dir, args.low_priority)
+        src_assets = ROOT / "verifier" / ".cache" / "mc-assets"
+        dst_assets = CACHE / "mc-assets"
+        if src_assets.is_dir():
+            shutil.copytree(src_assets, dst_assets, dirs_exist_ok=True)
+        baseline_checks = {}
+        baseline_ok = True
+        for s in scenarios:
+            ok_s, msg_s = verify_trace_completed(baseline_dir / f"{s}.jsonl")
+            baseline_checks[s] = {"ok": ok_s, "detail": msg_s}
+            if not ok_s:
+                baseline_ok = False
+        result["baseline_ok"] = baseline_ok
+        result["baseline_checks"] = baseline_checks
+
+    audit_result = audit_group(group, args.max_threads, args.low_priority)
+    result["fabric_mod_audit"] = audit_result
+
+    if args.mode == "audit":
+        result["passed"] = audit_result["ok"]
+    elif args.mode == "tests":
+        reverts_ok, reverts_report = run_forge_reverts_subset(
+            group["mutation_ids"],
+            CLIENT_MUTATIONS_JSON,
+            baseline_dir,
+            OUT_ANALYSIS / f"t22_conflicts_reverts_{args.group}.json",
+            args.low_priority,
+            client_side=True,
+        )
+        result["forge_reverts_ok"] = reverts_ok
+        result["forge_reverts_total"] = len(group["mutation_ids"])
+        result["forge_reverts_caught"] = reverts_report.get("caughtCount", 0)
+        result["forge_reverts_expected_catchable"] = reverts_report.get("expectedCatchableCount", 0)
+        result["passed"] = bool(result.get("baseline_ok") and reverts_ok and audit_result["ok"])
+    else:
+        run_info = run_client_engine_scenarios(args.group, group, args.max_threads, args.low_priority)
+        actual_traces = Path(run_info["traces_dir"])
+        cmp_out = OUT_ANALYSIS / f"t22_conflicts_compare_{args.group}.json"
+        cmp_rc, cmp_verdicts = run_compare_subset(
+            scenarios, baseline_dir, actual_traces, cmp_out, CLIENT_RULES_JSON
+        )
+        forge_parity_ok = (
+            not run_info["timed_out"]
+            and run_info["rc"] == 0
+            and len(cmp_verdicts) == len(scenarios)
+            and all(v.get("outcome") == "PASS" for v in cmp_verdicts)
+        )
+        result["forge_parity_ok"] = forge_parity_ok
+        result["engine_rc"] = run_info["rc"]
+        result["engine_timed_out"] = run_info["timed_out"]
+        result["forge_compare_verdicts"] = cmp_verdicts
+        if not forge_parity_ok:
+            for ln in run_info["log_tail"]:
+                print("  [ENGINE] " + ln, flush=True)
+        impl_ok = bool(result.get("baseline_ok") and forge_parity_ok and audit_result["ok"])
+        if args.mode == "all":
+            reverts_ok, reverts_report = run_forge_reverts_subset(
+                group["mutation_ids"],
+                CLIENT_MUTATIONS_JSON,
+                baseline_dir,
+                OUT_ANALYSIS / f"t22_conflicts_reverts_{args.group}.json",
+                args.low_priority,
+                client_side=True,
+            )
+            result["forge_reverts_ok"] = reverts_ok
+            result["forge_reverts_caught"] = reverts_report.get("caughtCount", 0)
+            result["forge_reverts_expected_catchable"] = reverts_report.get("expectedCatchableCount", 0)
+            impl_ok = impl_ok and reverts_ok
+        result["passed"] = impl_ok
+
+    out_path = Path(args.out) if args.out else (OUT_ANALYSIS / f"task22_{args.group}_{args.mode}.json")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    print(f"[t22] DONE group={args.group} mode={args.mode} passed={result['passed']} -> {out_path}", flush=True)
+    sys.exit(0 if result["passed"] else 1)
+
+
+if __name__ == "__main__":
+    main()
