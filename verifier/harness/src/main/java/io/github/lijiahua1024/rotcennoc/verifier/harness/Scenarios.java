@@ -4731,6 +4731,17 @@ public final class Scenarios {
             out.addProperty("dataNonNull", listener.lastDataNonNull);
             out.addProperty("chunkMatches", listener.lastChunkMatches);
             ctx.recordReturn("S36.chunk.save_event", out);
+            chunk.setUnsaved(true);
+            boolean saved2 = (boolean) save.invoke(chunkMap, chunk);
+            JsonObject out2 = new JsonObject();
+            out2.addProperty("saved", saved2);
+            out2.addProperty("events", listener.events);
+            out2.addProperty("chunkX", listener.lastX);
+            out2.addProperty("chunkZ", listener.lastZ);
+            out2.addProperty("dimension", listener.lastDim == null ? "NONE" : listener.lastDim);
+            out2.addProperty("dataNonNull", listener.lastDataNonNull);
+            out2.addProperty("chunkMatches", listener.lastChunkMatches);
+            ctx.recordReturn("S36.chunk.save_event_second", out2);
             listener.active = false;
         } catch (Exception e) {
             throw new IllegalStateException("Failed to invoke ChunkMap#save", e);
