@@ -1369,7 +1369,7 @@
           "reason": "Runtime audit: @ModifyVariable(at=@At(\"STORE\")) implicit BlockState discriminator found 0 candidates after Forge changed local to Pair<BlockState, BlockPos>"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944#<init>(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
