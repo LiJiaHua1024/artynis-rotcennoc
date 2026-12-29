@@ -1800,5 +1800,53 @@
         "hunkIndex": 54
       }
     ]
+  },
+  {
+    "id": "P94_s30_player_projectile",
+    "scenario": "s30_player_projectile",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/player/Player",
+    "description": "Revert ForgeHooks.getProjectile call in Player.m_6298_ (getProjectile)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 38
+      }
+    ]
+  },
+  {
+    "id": "P95_s31_level_explode_grief",
+    "scenario": "s31_level_explode",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Level",
+    "description": "Revert getMobGriefingEvent replacement in Level.m_255278_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 8
+      }
+    ]
+  },
+  {
+    "id": "P96_s31_level_explode_start",
+    "scenario": "s31_level_explode",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Level",
+    "description": "Revert onExplosionStart check in Level.m_255278_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 9
+      }
+    ]
   }
 ]

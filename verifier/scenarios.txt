@@ -30,3 +30,5 @@ s26_living_drops
 s27_living_fall
 s28_mob_effect_added
 s29_item_use_finish
+s30_player_projectile
+s31_level_explode

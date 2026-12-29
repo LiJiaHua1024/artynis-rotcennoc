@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.misc2.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "GetProjectileProbeMixin",
+    "LevelExplodeProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -70,6 +70,8 @@ FABRIC_DIE_DIR = ROOT / "testmods" / "fabric-die-test"
 FABRIC_DIE_JAR = FABRIC_DIE_DIR / "build" / "libs" / "fabric-die-test-0.1.0.jar"
 FABRIC_LIVING2_DIR = ROOT / "testmods" / "fabric-living2-test"
 FABRIC_LIVING2_JAR = FABRIC_LIVING2_DIR / "build" / "libs" / "fabric-living2-test-0.1.0.jar"
+FABRIC_MISC2_DIR = ROOT / "testmods" / "fabric-misc2-test"
+FABRIC_MISC2_JAR = FABRIC_MISC2_DIR / "build" / "libs" / "fabric-misc2-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -319,6 +321,34 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "misc2": {
+        "name": "Misc2 group: Player.getProjectile and Level.explode",
+        "runner": "server",
+        "mod_dir": FABRIC_MISC2_DIR,
+        "mod_jar": FABRIC_MISC2_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s30_player_projectile", "s31_level_explode"],
+        "mutation_ids": [
+            "P94_s30_player_projectile",
+            "P95_s31_level_explode_grief",
+            "P96_s31_level_explode_start",
+        ],
+        "fabric_strips": [
+            {
+                "id": "misc2_projectile",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/misc2/mixin/GetProjectileProbeMixin|artynis$probeProjectile",
+                ],
+            },
+            {
+                "id": "misc2_explode",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/misc2/mixin/LevelExplodeProbeMixin|artynis$captureExplosion",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/misc2/mixin/LevelExplodeProbeMixin|artynis$startEvent",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -359,6 +389,7 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_CROP_DIR, FABRIC_CROP_JAR, low_priority)
     build_fabric_repro(FABRIC_DIE_DIR, FABRIC_DIE_JAR, low_priority)
     build_fabric_repro(FABRIC_LIVING2_DIR, FABRIC_LIVING2_JAR, low_priority)
+    build_fabric_repro(FABRIC_MISC2_DIR, FABRIC_MISC2_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"

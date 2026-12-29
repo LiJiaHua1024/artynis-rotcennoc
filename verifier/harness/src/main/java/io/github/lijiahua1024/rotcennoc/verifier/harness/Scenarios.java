@@ -154,6 +154,7 @@ import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
 import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityMobGriefingEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
@@ -161,6 +162,7 @@ import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingGetProjectileEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
@@ -245,7 +247,9 @@ public final class Scenarios {
             "s26_living_drops",
             "s27_living_fall",
             "s28_mob_effect_added",
-            "s29_item_use_finish"
+            "s29_item_use_finish",
+            "s30_player_projectile",
+            "s31_level_explode"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -342,6 +346,8 @@ public final class Scenarios {
             case "s27_living_fall" -> runS27LivingFall(server, level, ctx);
             case "s28_mob_effect_added" -> runS28MobEffectAdded(level, ctx);
             case "s29_item_use_finish" -> runS29ItemUseFinish(server, level, ctx);
+            case "s30_player_projectile" -> runS30PlayerProjectile(server, level, ctx);
+            case "s31_level_explode" -> runS31LevelExplode(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -4015,6 +4021,209 @@ public final class Scenarios {
         obj.addProperty("resultCount", lastResultCount[0]);
         obj.addProperty("handItem", hand.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(hand.getItem()).toString());
         obj.addProperty("handCount", hand.getCount());
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S30: Player#m_6298_ (getProjectile)
+    //      (Task 23 misc2 group: Forge LivingGetProjectileEvent)
+    // -------------------------------------------------------------------------
+    private static void runS30PlayerProjectile(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000030"), "VerifierPlayer30"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final String[] lastWeaponItem = new String[1];
+        final String[] lastAmmoItem = new String[1];
+        final int[] lastAmmoCount = new int[1];
+        Consumer<LivingGetProjectileEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            ItemStack weapon = event.getProjectileWeaponItemStack();
+            lastWeaponItem[0] = weapon.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(weapon.getItem()).toString();
+            ItemStack ammo = event.getProjectileItemStack();
+            lastAmmoItem[0] = ammo.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(ammo.getItem()).toString();
+            lastAmmoCount[0] = ammo.getCount();
+            if (mode[0] == 1) {
+                event.setProjectileItemStack(new ItemStack(Items.SPECTRAL_ARROW, 1));
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            ItemStack bow = new ItemStack(Items.BOW);
+
+            // Case 1: arrow in inventory, observe
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res1 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.observe",
+                    projectileRecord(res1, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 2: no arrows
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res2 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.empty",
+                    projectileRecord(res2, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 3: listener replaces projectile
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 1;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res3 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.replace",
+                    projectileRecord(res3, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 4: creative fallback with no arrows
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getAbilities().instabuild = true;
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res4 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.creative",
+                    projectileRecord(res4, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+            player.getAbilities().instabuild = false;
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject projectileRecord(ItemStack result, int[] events, String[] lastWeaponItem,
+                                               String[] lastAmmoItem, int[] lastAmmoCount) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("resultItem", result.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(result.getItem()).toString());
+        obj.addProperty("resultCount", result.getCount());
+        obj.addProperty("events", events[0]);
+        obj.addProperty("weaponItem", lastWeaponItem[0]);
+        obj.addProperty("ammoItem", lastAmmoItem[0]);
+        obj.addProperty("ammoCount", lastAmmoCount[0]);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S31: Level#m_255278_ (explode)
+    //      (Task 23 misc2 group: Forge EntityMobGriefingEvent and ExplosionEvent.Start)
+    // -------------------------------------------------------------------------
+    private static void runS31LevelExplode(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        BlockPos centerBlock = new BlockPos(1400, 100, 1400);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] startEvents = new int[1];
+        final int[] griefEvents = new int[1];
+        final boolean[] lastStartPresent = new boolean[1];
+        Consumer<ExplosionEvent.Start> startListener = event -> {
+            if (!active[0] || event.getLevel() != level) {
+                return;
+            }
+            startEvents[0]++;
+            lastStartPresent[0] = event.getExplosion() != null;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            }
+        };
+        Consumer<EntityMobGriefingEvent> griefListener = event -> {
+            if (!active[0] || event.getEntity() != null && event.getEntity().getType() != EntityType.SHEEP) {
+                return;
+            }
+            griefEvents[0]++;
+            if (mode[0] == 2) {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(startListener);
+        MinecraftForge.EVENT_BUS.addListener(griefListener);
+        Sheep source = null;
+        try {
+            active[0] = true;
+            source = EntityType.SHEEP.create(level);
+            if (source == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            source.setPos(1402.5, 100.0, 1402.5);
+            source.setNoAi(true);
+            level.addFreshEntity(source);
+
+            // Case 1: observe
+            mode[0] = 0;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.observe", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+
+            // Case 2: ExplosionEvent.Start canceled
+            mode[0] = 1;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.start_cancel", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+
+            // Case 3: EntityMobGriefingEvent denied
+            mode[0] = 2;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.grief_deny", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(startListener);
+            MinecraftForge.EVENT_BUS.unregister(griefListener);
+            if (source != null) {
+                source.discard();
+            }
+            level.setBlock(centerBlock, Blocks.AIR.defaultBlockState(), 3);
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject runLevelExplode(ServerLevel level, Sheep source, BlockPos centerBlock, AABB box,
+                                              int[] startEvents, int[] griefEvents, boolean[] lastStartPresent) {
+        level.setBlock(centerBlock, Blocks.DIRT.defaultBlockState(), 3);
+        Explosion explosion = level.explode(source, centerBlock.getX() + 0.5, centerBlock.getY(),
+                centerBlock.getZ() + 0.5, 1.5F, false, Level.ExplosionInteraction.MOB);
+        boolean dirtRemains = !level.getBlockState(centerBlock).isAir();
+        JsonObject obj = new JsonObject();
+        obj.addProperty("explosionPresent", explosion != null);
+        obj.addProperty("startEvents", startEvents[0]);
+        obj.addProperty("startExplosionPresent", lastStartPresent[0]);
+        obj.addProperty("griefEvents", griefEvents[0]);
+        obj.addProperty("dirtRemains", dirtRemains);
+        level.setBlock(centerBlock, Blocks.AIR.defaultBlockState(), 3);
+        clearRegionEntities(level, box);
         return obj;
     }
 
