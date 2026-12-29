@@ -735,7 +735,74 @@ def part_c_forge_embeddium_oculus() -> None:
     print("[probe14] Part C complete.", flush=True)
 
 
+def part_d_quick_extras() -> None:
+    """Fast (~30s) targeted bytecode/patch dump for remaining Task 14 root causes."""
+    print("[probe14] Part D: Quick extras (Embeddium ShaderLoader, KnotClassLoader, Iris/Oculus patches)...", flush=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    _, iris_jar = ensure_top100_mod("iris")
+    _, emb_jar = ensure_forge_mod_from_modrinth("sk9rgfiA", "embeddium-forge")
+    _, ocu_jar = ensure_forge_mod_from_modrinth("GchcoXML", "oculus-forge")
+
+    lines: list[str] = []
+    lines.append("=== 1. EMBEDDIUM-FORGE SHADER ENTRIES & ShaderLoader BYTECODE ===")
+    with zipfile.ZipFile(emb_jar) as zf:
+        shader_entries = sorted(n for n in zf.namelist() if "shader" in n.lower())
+        lines.append(f"Shader-related entries in {emb_jar.name} ({len(shader_entries)}):")
+        lines.extend("  " + s for s in shader_entries)
+    lines.append("\n--- javap me.jellysquid.mods.sodium.client.gl.shader.ShaderLoader ---")
+    lines.append(run_javap([emb_jar], ["me.jellysquid.mods.sodium.client.gl.shader.ShaderLoader"], ["-p", "-c"]))
+
+    fabric_loader_jars = sorted((CACHE / "fabric-client" / "libraries").rglob("fabric-loader-*.jar"))
+    if fabric_loader_jars:
+        lines.append(f"\n=== 2. FABRIC LOADER KnotClassLoader ({fabric_loader_jars[0].name}) ===")
+        lines.append(run_javap(
+            [fabric_loader_jars[0]],
+            [
+                "net.fabricmc.loader.impl.launch.knot.KnotClassLoader",
+                "net.fabricmc.loader.impl.launch.knot.KnotClassDelegate",
+            ],
+            ["-p", "-c"],
+        ))
+
+    lines.append("\n=== 3. FORGE PATCHES: ElytraLayer & EntityRenderer ===")
+    with zipfile.ZipFile(USERDEV_JAR) as zf:
+        for patch_name in (
+            "patches/net/minecraft/client/renderer/entity/layers/ElytraLayer.java.patch",
+            "patches/net/minecraft/client/renderer/entity/EntityRenderer.java.patch",
+        ):
+            lines.append(f"\n--- {patch_name} ---")
+            if patch_name in zf.namelist():
+                lines.append(zf.read(patch_name).decode("utf-8", errors="replace"))
+            else:
+                lines.append("<NOT FOUND>")
+
+    lines.append("\n=== 4. IRIS MIXINS: ElytraLayer, EntityRenderer, HumanoidArmorLayer, ItemBlockRenderTypes ===")
+    lines.append(run_javap(
+        [iris_jar],
+        [
+            "net.irisshaders.iris.mixin.entity_render_context.MixinElytraLayer",
+            "net.irisshaders.iris.mixin.entity_render_context.MixinEntityRenderer",
+            "net.irisshaders.iris.mixin.entity_render_context.MixinHumanoidArmorLayer",
+            "net.irisshaders.iris.mixin.MixinItemBlockRenderTypes",
+            "net.irisshaders.iris.mixin.shadows.MixinLevelRenderer",
+        ],
+        ["-p", "-c", "-v"],
+    ))
+
+    lines.append("\n=== 5. OCULUS ShadowRenderer / MixinLevelRenderer ===")
+    ocu_classes = list_jar_classes(ocu_jar)
+    ocu_shadow = [c for c in ocu_classes if c.endswith(".ShadowRenderer") or c.endswith("shadows.MixinLevelRenderer") or "ForgeHooksClient" in c]
+    lines.append(f"Matched Oculus classes: {ocu_shadow}")
+    lines.append(run_javap([ocu_jar], ocu_shadow, ["-p", "-c"]))
+
+    (OUT / "task14_quick_extras.txt").write_text("\n".join(lines), encoding="utf-8")
+    print(f"[probe14] Part D complete -> {OUT / 'task14_quick_extras.txt'}", flush=True)
+
+
 def main() -> None:
+    if "--quick-extras" in sys.argv[1:]:
+        part_d_quick_extras()
+        return
     OUT.mkdir(parents=True, exist_ok=True)
     mod_entries = {
         slug: ensure_top100_mod(slug)

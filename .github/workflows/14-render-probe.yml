@@ -19,6 +19,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_static_probe: ${{ steps.read.outputs.run_static_probe }}
+      static_args: ${{ steps.read.outputs.static_args }}
       run_world_probe: ${{ steps.read.outputs.run_world_probe }}
       world_scenarios: ${{ steps.read.outputs.world_scenarios }}
       run_shader_probe: ${{ steps.read.outputs.run_shader_probe }}
@@ -37,6 +38,7 @@ jobs:
               if not scenarios:
                   scenarios = ["real_forge"]
               f.write(f"world_scenarios={json.dumps(scenarios)}\n")
+              f.write(f"static_args={cfg.get('static_args', '')}\n")
           PY
 
   static-probe:
@@ -76,8 +78,10 @@ jobs:
       - name: Setup cache, build kernel/patches, and run Task 14 static/mixin/bytecode probe
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
-          ./gradlew --no-daemon :kernel:build :patches:build
-          uv run --project tools python tools/probe_task14.py
+          if [ "${{ needs.plan.outputs.static_args }}" != "--quick-extras" ]; then
+            ./gradlew --no-daemon :kernel:build :patches:build
+          fi
+          uv run --project tools python tools/probe_task14.py ${{ needs.plan.outputs.static_args }}
       - name: Upload Task 14 static probe artifacts
         if: always()
         uses: actions/upload-artifact@v4

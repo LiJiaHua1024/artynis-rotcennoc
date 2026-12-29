@@ -1,13 +1,8 @@
 {
-  "run_static_probe": false,
-  "run_world_probe": true,
-  "world_scenarios": [
-    "fabric_sodium_iris_makeup",
-    "fabric_sodium_iris_complementary",
-    "fabric_sodium_iris_custom_shader",
-    "fabric_forge_embeddium",
-    "fabric_forge_embeddium_oculus"
-  ],
+  "run_static_probe": true,
+  "static_args": "--quick-extras",
+  "run_world_probe": false,
+  "world_scenarios": [],
   "run_shader_probe": false,
   "run_forge_embeddium_probe": false
 }
