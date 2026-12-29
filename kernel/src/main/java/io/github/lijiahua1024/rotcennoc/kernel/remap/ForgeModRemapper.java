@@ -22,6 +22,7 @@ import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -69,7 +70,10 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v7-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v8-exp14-47.4.32";
+
+    private static final String FRAPI_BRIDGE_INTERNAL =
+            "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisFrapiBridge";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -471,6 +475,9 @@ public final class ForgeModRemapper {
                         extEnums++;
                         needsFrames = true;
                     }
+                    if (injectForgeModelFrapiBridge(cn)) {
+                        needsMaxs = true;
+                    }
                 }
 
                 ClassWriter cw;
@@ -706,5 +713,97 @@ public final class ForgeModRemapper {
             }
             dst.put(e.getKey(), e.getValue());
         }
+    }
+
+    /**
+     * Experimental Task 14: for any concrete Forge mod class that implements Forge extended
+     * BakedModel methods (5-arg getQuads, getRenderTypes, getModelData, 2-arg useAmbientOcclusion)
+     * and does not already implement FabricBakedModel.emitBlockQuads, synthesizes concrete
+     * isVanillaAdapter / emitBlockQuads / emitItemQuads bridges delegating to ArtynisFrapiBridge.
+     * Concrete class methods take precedence over interface defaults (including Indium's MixinBakedModel).
+     */
+    private static boolean injectForgeModelFrapiBridge(ClassNode cn) {
+        if (cn == null || cn.methods == null) return false;
+        if ((cn.access & (Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT | Opcodes.ACC_ENUM | Opcodes.ACC_ANNOTATION)) != 0) {
+            return false;
+        }
+        boolean hasForgeModelHook = false;
+        boolean hasIsVanilla = false;
+        boolean hasEmitBlock = false;
+        boolean hasEmitItem = false;
+        for (MethodNode mn : cn.methods) {
+            if ("getQuads".equals(mn.name) && mn.desc.contains("Lnet/minecraftforge/client/model/data/ModelData;")) {
+                hasForgeModelHook = true;
+            } else if ("getRenderTypes".equals(mn.name) && mn.desc.contains("Lnet/minecraftforge/client/ChunkRenderTypeSet;")) {
+                hasForgeModelHook = true;
+            } else if ("getModelData".equals(mn.name) && mn.desc.contains("Lnet/minecraftforge/client/model/data/ModelData;")) {
+                hasForgeModelHook = true;
+            } else if ("useAmbientOcclusion".equals(mn.name) && "(Lnet/minecraft/class_2680;Lnet/minecraft/class_1921;)Z".equals(mn.desc)) {
+                hasForgeModelHook = true;
+            } else if ("isVanillaAdapter".equals(mn.name) && "()Z".equals(mn.desc)) {
+                hasIsVanilla = true;
+            } else if ("emitBlockQuads".equals(mn.name)
+                    && "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V".equals(mn.desc)) {
+                hasEmitBlock = true;
+            } else if ("emitItemQuads".equals(mn.name)
+                    && "(Lnet/minecraft/class_1799;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V".equals(mn.desc)) {
+                hasEmitItem = true;
+            }
+        }
+        if (!hasForgeModelHook) return false;
+
+        boolean changed = false;
+        if (!hasIsVanilla) {
+            MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC, "isVanillaAdapter", "()Z", null, null);
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            m.instructions.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC, FRAPI_BRIDGE_INTERNAL, "isVanillaAdapter",
+                    "(Lnet/minecraft/class_1087;)Z", false
+            ));
+            m.instructions.add(new InsnNode(Opcodes.IRETURN));
+            cn.methods.add(m);
+            changed = true;
+        }
+        if (!hasEmitBlock) {
+            MethodNode m = new MethodNode(
+                    Opcodes.ACC_PUBLIC, "emitBlockQuads",
+                    "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V",
+                    null, null
+            );
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 4));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 5));
+            m.instructions.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC, FRAPI_BRIDGE_INTERNAL, "emitBlockQuads",
+                    "(Lnet/minecraft/class_1087;Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V",
+                    false
+            ));
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+            cn.methods.add(m);
+            changed = true;
+        }
+        if (!hasEmitItem) {
+            MethodNode m = new MethodNode(
+                    Opcodes.ACC_PUBLIC, "emitItemQuads",
+                    "(Lnet/minecraft/class_1799;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V",
+                    null, null
+            );
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 2));
+            m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
+            m.instructions.add(new MethodInsnNode(
+                    Opcodes.INVOKESTATIC, FRAPI_BRIDGE_INTERNAL, "emitItemQuads",
+                    "(Lnet/minecraft/class_1087;Lnet/minecraft/class_1799;Ljava/util/function/Supplier;Lnet/fabricmc/fabric/api/renderer/v1/render/RenderContext;)V",
+                    false
+            ));
+            m.instructions.add(new InsnNode(Opcodes.RETURN));
+            cn.methods.add(m);
+            changed = true;
+        }
+        return changed;
     }
 }

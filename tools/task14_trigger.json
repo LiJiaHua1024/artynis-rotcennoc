@@ -2,9 +2,9 @@
   "run_static_probe": false,
   "run_world_probe": true,
   "world_scenarios": [
-    "real_forge",
-    "fabric_nosodium",
-    "fabric_sodium_raw"
+    "fabric_sodium_ctor_only",
+    "fabric_sodium_frapi_bridge",
+    "fabric_nosodium_frapi_bridge"
   ],
   "run_shader_probe": false,
   "run_forge_embeddium_probe": false

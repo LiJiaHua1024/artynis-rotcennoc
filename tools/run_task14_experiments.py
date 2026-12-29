@@ -345,6 +345,9 @@ def main() -> None:
             "real_forge",
             "fabric_nosodium",
             "fabric_sodium_raw",
+            "fabric_sodium_ctor_only",
+            "fabric_sodium_frapi_bridge",
+            "fabric_nosodium_frapi_bridge",
             "fabric_sodium_iris_shader",
             "fabric_forge_embeddium",
             "fabric_forge_embeddium_oculus",
@@ -382,6 +385,30 @@ def main() -> None:
         rc, to, ms, lines = launch_fabric_probe(
             run_dir, out_dir, [sod, ind, iri], [probe_jar], extra_jvm, log_file, args.timeout
         )
+    elif args.scenario == "fabric_sodium_ctor_only":
+        _, sod = ensure_top100_mod("sodium")
+        _, ind = ensure_top100_mod("indium")
+        _, iri = ensure_top100_mod("iris")
+        rc, to, ms, lines = launch_fabric_probe(
+            run_dir, out_dir, [sod, ind, iri], [probe_jar],
+            [*extra_jvm, "-Dartynis.exp.r3ThinCtor=true"],
+            log_file, args.timeout
+        )
+    elif args.scenario == "fabric_sodium_frapi_bridge":
+        _, sod = ensure_top100_mod("sodium")
+        _, ind = ensure_top100_mod("indium")
+        _, iri = ensure_top100_mod("iris")
+        rc, to, ms, lines = launch_fabric_probe(
+            run_dir, out_dir, [sod, ind, iri], [probe_jar],
+            [*extra_jvm, "-Dartynis.exp.r3ThinCtor=true", "-Dartynis.exp.frapiBridge=true", "-Dartynis.exp.forgeRenderHooks=true"],
+            log_file, args.timeout
+        )
+    elif args.scenario == "fabric_nosodium_frapi_bridge":
+        rc, to, ms, lines = launch_fabric_probe(
+            run_dir, out_dir, [], [probe_jar],
+            [*extra_jvm, "-Dartynis.exp.frapiBridge=true", "-Dartynis.exp.forgeRenderHooks=true"],
+            log_file, args.timeout
+        )
     elif args.scenario == "fabric_sodium_iris_shader":
         _, sod = ensure_top100_mod("sodium")
         _, ind = ensure_top100_mod("indium")
@@ -389,7 +416,9 @@ def main() -> None:
         sp_meta, sp_file = download_shaderpack_from_modrinth(args.shader_project, "shader")
         extra_meta["shaderpack"] = sp_meta
         rc, to, ms, lines = launch_fabric_probe(
-            run_dir, out_dir, [sod, ind, iri], [probe_jar], extra_jvm, log_file, args.timeout,
+            run_dir, out_dir, [sod, ind, iri], [probe_jar],
+            [*extra_jvm, "-Dartynis.exp.r3ThinCtor=true", "-Dartynis.exp.frapiBridge=true", "-Dartynis.exp.forgeRenderHooks=true"],
+            log_file, args.timeout,
             shaderpack_file=sp_file, iris_enable_shaders=True,
         )
     elif args.scenario == "fabric_forge_embeddium":

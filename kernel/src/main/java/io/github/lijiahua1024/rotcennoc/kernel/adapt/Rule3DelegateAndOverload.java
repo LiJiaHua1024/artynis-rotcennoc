@@ -179,6 +179,13 @@ public final class Rule3DelegateAndOverload {
             ats.add(retAt);
         }
         for (AdaptModels.AtSpec at : ats) {
+            if (Boolean.getBoolean("artynis.exp.r3ThinCtor")
+                    && delegateHoldsBody
+                    && "@Inject".equals(annType)
+                    && "<init>".equals(vanillaMn.name)
+                    && ("RETURN".equals(at.value) || "TAIL".equals(at.value))) {
+                return true;
+            }
             if ("HEAD".equals(at.value) || "TAIL".equals(at.value)) continue;
             AdaptModels.SliceSpec sp = slices.get(at.sliceId);
             int[] vr = AdaptModels.resolveSliceRange(vanillaMn, sp);

@@ -2,6 +2,7 @@
   "required": true,
   "minVersion": "0.8",
   "package": "io.github.lijiahua1024.rotcennoc.patches.mixin",
+  "plugin": "io.github.lijiahua1024.rotcennoc.patches.ExpRenderProbePlugin",
   "compatibilityLevel": "JAVA_17",
   "mixins": [
     "AbstractFurnaceConflictMixin",
@@ -40,6 +41,11 @@
   "client": [
     "BuiltInRegistriesAccessor",
     "D32BlockModelMixin",
+    "ExpClientLevelModelDataMixin",
+    "ExpItemBlockRenderTypesMixin",
+    "ExpItemRendererMixin",
+    "ExpLevelRendererStageMixin",
+    "ExpSimpleBakedModelMixin",
     "MinecraftMixin",
     "ScreenEffectRendererMixin",
     "WindowMixin"

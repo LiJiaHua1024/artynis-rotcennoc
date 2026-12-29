@@ -902,6 +902,26 @@ public final class MixinAutoAdapter {
         Frame<BasicValue>[] vFrames = null, fFrames = null;
 
         String deferredShift = null;
+        // Experimental Task 14 probe: detect @Inject(RETURN/TAIL) on a Forge thin-delegate <init>
+        // (such as BakedQuad 5-arg -> 6-arg) where Forge callers invoke the new overload directly.
+        if (Boolean.getBoolean("artynis.exp.r3ThinCtor")
+                && "@Inject".equals(annType)
+                && "<init>".equals(vmn.name)
+                && !capturesLocals && !hasLocalAnns) {
+            Rule3DelegateAndOverload.DelegateInfo thinDel = Rule3DelegateAndOverload.findThinDelegate(fcn, vmn, fmn);
+            if (thinDel != null) {
+                int fReal = AdaptModels.realInsns(fmn.instructions).size();
+                int dReal = AdaptModels.realInsns(thinDel.delegateMethod().instructions).size();
+                if (dReal >= fReal + 4) {
+                    for (AdaptModels.AtSpec at : ats) {
+                        if ("RETURN".equals(at.value) || "TAIL".equals(at.value)) {
+                            deferredShift = "SHIFTED:THIN_DELEGATE_BYPASSED";
+                            break;
+                        }
+                    }
+                }
+            }
+        }
         for (AdaptModels.AtSpec at : ats) {
             int[] vr = AdaptModels.resolveSliceRange(vmn, slices.get(at.sliceId));
             int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
