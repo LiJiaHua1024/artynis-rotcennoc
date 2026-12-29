@@ -33,7 +33,7 @@ public abstract class KeyboardHandlerConflictMixin {
             ),
             remap = false
     )
-    private boolean artynis$onScreenKeyPressed(
+    private static boolean artynis$onScreenKeyPressed(
             Screen screen, int keyCode, int scanCode, int modifiers, Operation<Boolean> original) {
         if (KernelConfig.isEnabled()) {
             if (ClientModConflictBridge.onScreenKeyPressedPre(screen, keyCode, scanCode, modifiers)) {
@@ -56,7 +56,7 @@ public abstract class KeyboardHandlerConflictMixin {
             ),
             remap = false
     )
-    private boolean artynis$onScreenKeyReleased(
+    private static boolean artynis$onScreenKeyReleased(
             Screen screen, int keyCode, int scanCode, int modifiers, Operation<Boolean> original) {
         if (KernelConfig.isEnabled()) {
             if (ClientModConflictBridge.onScreenKeyReleasedPre(screen, keyCode, scanCode, modifiers)) {
