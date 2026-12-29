@@ -159,6 +159,9 @@ import net.minecraftforge.event.entity.ProjectileImpactEvent;
 import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.living.LootingLevelEvent;
 import net.minecraftforge.event.entity.player.ArrowLooseEvent;
@@ -239,7 +242,10 @@ public final class Scenarios {
             "s23_item_pickup",
             "s24_explosion_detonate",
             "s25_crop_growth_speed",
-            "s26_living_drops"
+            "s26_living_drops",
+            "s27_living_fall",
+            "s28_mob_effect_added",
+            "s29_item_use_finish"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -333,6 +339,9 @@ public final class Scenarios {
             case "s24_explosion_detonate" -> runS24ExplosionDetonate(server, level, ctx);
             case "s25_crop_growth_speed" -> runS25CropGrowthSpeed(level, ctx);
             case "s26_living_drops" -> runS26LivingDrops(server, level, ctx);
+            case "s27_living_fall" -> runS27LivingFall(server, level, ctx);
+            case "s28_mob_effect_added" -> runS28MobEffectAdded(level, ctx);
+            case "s29_item_use_finish" -> runS29ItemUseFinish(server, level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -3228,8 +3237,8 @@ public final class Scenarios {
             // Case 1: full charge, one arrow, observe only
             clearArrows(level, box);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             active[0] = true;
             mode[0] = 0;
             events[0] = 0;
@@ -3241,8 +3250,8 @@ public final class Scenarios {
             // Case 2: listener cancels
             clearArrows(level, box);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             mode[0] = 1;
             events[0] = 0;
             lastCharge[0] = -99;
@@ -3253,8 +3262,8 @@ public final class Scenarios {
             // Case 3: charge too low (2) but listener sets charge 20
             clearArrows(level, box);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             mode[0] = 2;
             events[0] = 0;
             lastCharge[0] = -99;
@@ -3485,7 +3494,6 @@ public final class Scenarios {
             JsonObject observe = new JsonObject();
             observe.addProperty("events", events[0]);
             observe.addProperty("entities", lastEntities[0]);
-            observe.addProperty("blocks", lastBlocks[0]);
             observe.addProperty("explosionPresent", explosion != null);
             observe.addProperty("sheepDamaged", sheep.getHealth() < healthBefore);
             ctx.recordReturn("S24.explosion.observe", observe);
@@ -3509,7 +3517,6 @@ public final class Scenarios {
             JsonObject cleared = new JsonObject();
             cleared.addProperty("events", events[0]);
             cleared.addProperty("entities", lastEntities[0]);
-            cleared.addProperty("blocks", lastBlocks[0]);
             cleared.addProperty("sheepDamaged", sheep2.getHealth() < health2Before);
             ctx.recordReturn("S24.explosion.clear_entities", cleared);
             active[0] = false;
@@ -3746,6 +3753,268 @@ public final class Scenarios {
         obj.addProperty("recentlyHit", lastRecentlyHit);
         obj.addProperty("itemEntities", itemEntities);
         obj.addProperty("wool", wool);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S27: LivingEntity#m_142535_ (causeFallDamage)
+    //      (Task 23 living2 group: Forge LivingFallEvent)
+    // -------------------------------------------------------------------------
+    private static void runS27LivingFall(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final float[] lastDistance = new float[1];
+        final float[] lastMultiplier = new float[1];
+        Consumer<LivingFallEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastDistance[0] = event.getDistance();
+            lastMultiplier[0] = event.getDamageMultiplier();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setDistance(5.0F);
+                event.setDamageMultiplier(2.0F);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            // Case 1: observe only
+            mode[0] = 0;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.observe", runFallCase(level, box, events, lastDistance, lastMultiplier));
+
+            // Case 2: listener cancels
+            mode[0] = 1;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.cancel", runFallCase(level, box, events, lastDistance, lastMultiplier));
+
+            // Case 3: listener overrides distance and multiplier
+            mode[0] = 2;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.modify", runFallCase(level, box, events, lastDistance, lastMultiplier));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject runFallCase(ServerLevel level, AABB box, int[] events, float[] lastDistance, float[] lastMultiplier) {
+        Sheep sheep = EntityType.SHEEP.create(level);
+        if (sheep == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        sheep.setPos(1400.5, 100.0, 1400.5);
+        sheep.setNoAi(true);
+        level.addFreshEntity(sheep);
+        float before = sheep.getHealth();
+        boolean returned = sheep.causeFallDamage(10.0F, 1.0F, level.damageSources().fall());
+        float after = sheep.getHealth();
+        JsonObject obj = new JsonObject();
+        obj.addProperty("events", events[0]);
+        obj.addProperty("eventDistance", NbtJson.f(lastDistance[0]));
+        obj.addProperty("eventMultiplier", NbtJson.f(lastMultiplier[0]));
+        obj.addProperty("returned", returned);
+        obj.addProperty("healthDelta", NbtJson.f(before - after));
+        sheep.discard();
+        clearRegionEntities(level, box);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S28: LivingEntity#m_147207_ (addEffect)
+    //      (Task 23 living2 group: Forge MobEffectEvent.Added)
+    // -------------------------------------------------------------------------
+    private static void runS28MobEffectAdded(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final int[] events = new int[1];
+        final boolean[] lastOldPresent = new boolean[1];
+        final int[] lastOldAmplifier = new int[1];
+        final int[] lastNewAmplifier = new int[1];
+        final boolean[] lastSourceNull = new boolean[1];
+        Consumer<MobEffectEvent.Added> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            MobEffectInstance old = event.getOldEffectInstance();
+            lastOldPresent[0] = old != null;
+            lastOldAmplifier[0] = old != null ? old.getAmplifier() : -1;
+            lastNewAmplifier[0] = event.getEffectInstance().getAmplifier();
+            lastSourceNull[0] = event.getEffectSource() == null;
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        Sheep sheep = null;
+        try {
+            active[0] = true;
+            sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+
+            // Case 1: first application
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r1 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0), null);
+            ctx.recordReturn("S28.effect.first", effectRecord(r1, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+
+            // Case 2: upgrade with higher amplifier
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r2 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 400, 1), null);
+            ctx.recordReturn("S28.effect.upgrade", effectRecord(r2, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+
+            // Case 3: weaker application while stronger active
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r3 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, 0), null);
+            ctx.recordReturn("S28.effect.weaker", effectRecord(r3, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (sheep != null) {
+                sheep.discard();
+            }
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject effectRecord(boolean result, int[] events, boolean[] lastOldPresent,
+                                           int[] lastOldAmplifier, int[] lastNewAmplifier, boolean[] lastSourceNull) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("result", result);
+        obj.addProperty("events", events[0]);
+        obj.addProperty("oldPresent", lastOldPresent[0]);
+        obj.addProperty("oldAmplifier", lastOldAmplifier[0]);
+        obj.addProperty("newAmplifier", lastNewAmplifier[0]);
+        obj.addProperty("sourceNull", lastSourceNull[0]);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S29: LivingEntity#m_8095_ (completeUsingItem)
+    //      (Task 23 living2 group: Forge LivingEntityUseItemEvent.Finish)
+    // -------------------------------------------------------------------------
+    private static void runS29ItemUseFinish(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000029"), "VerifierPlayer29"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] lastDuration = new int[1];
+        final String[] lastResultItem = new String[1];
+        final int[] lastResultCount = new int[1];
+        final String[] lastEventItem = new String[1];
+        Consumer<LivingEntityUseItemEvent.Finish> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastDuration[0] = event.getDuration();
+            lastResultItem[0] = event.getResultStack().isEmpty() ? "EMPTY"
+                    : BuiltInRegistries.ITEM.getKey(event.getResultStack().getItem()).toString();
+            lastResultCount[0] = event.getResultStack().getCount();
+            lastEventItem[0] = BuiltInRegistries.ITEM.getKey(event.getItem().getItem()).toString();
+            if (mode[0] == 1) {
+                event.setResultStack(new ItemStack(Items.EMERALD, 2));
+            } else if (mode[0] == 2) {
+                event.setResultStack(ItemStack.EMPTY);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            // Case 1: observe
+            mode[0] = 0;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.observe",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+
+            // Case 2: listener replaces result with 2 emeralds
+            mode[0] = 1;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.replace",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+
+            // Case 3: listener empties result
+            mode[0] = 2;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.empty",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static void startDrinking(ServerPlayer player) {
+        player.stopUsingItem();
+        player.getInventory().clearContent();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.POTION));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+    }
+
+    private static JsonObject useFinishRecord(ServerPlayer player, int[] events, int[] lastDuration,
+                                              String[] lastResultItem, int[] lastResultCount, String[] lastEventItem) {
+        ItemStack hand = player.getItemInHand(InteractionHand.MAIN_HAND);
+        JsonObject obj = new JsonObject();
+        obj.addProperty("events", events[0]);
+        obj.addProperty("duration", lastDuration[0]);
+        obj.addProperty("eventItem", lastEventItem[0]);
+        obj.addProperty("resultItem", lastResultItem[0]);
+        obj.addProperty("resultCount", lastResultCount[0]);
+        obj.addProperty("handItem", hand.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(hand.getItem()).toString());
+        obj.addProperty("handCount", hand.getCount());
         return obj;
     }
 

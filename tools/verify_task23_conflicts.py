@@ -68,6 +68,8 @@ FABRIC_CROP_DIR = ROOT / "testmods" / "fabric-crop-test"
 FABRIC_CROP_JAR = FABRIC_CROP_DIR / "build" / "libs" / "fabric-crop-test-0.1.0.jar"
 FABRIC_DIE_DIR = ROOT / "testmods" / "fabric-die-test"
 FABRIC_DIE_JAR = FABRIC_DIE_DIR / "build" / "libs" / "fabric-die-test-0.1.0.jar"
+FABRIC_LIVING2_DIR = ROOT / "testmods" / "fabric-living2-test"
+FABRIC_LIVING2_JAR = FABRIC_LIVING2_DIR / "build" / "libs" / "fabric-living2-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -281,6 +283,42 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "living2": {
+        "name": "Living2 group: LivingEntity causeFallDamage, addEffect and completeUsingItem",
+        "runner": "server",
+        "mod_dir": FABRIC_LIVING2_DIR,
+        "mod_jar": FABRIC_LIVING2_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s27_living_fall", "s28_mob_effect_added", "s29_item_use_finish"],
+        "mutation_ids": [
+            "P91_s27_living_fall",
+            "P92_s28_mob_effect_added",
+            "P93_s29_item_use_finish",
+        ],
+        "fabric_strips": [
+            {
+                "id": "living2_fall",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/FallProbeMixin|artynis$head",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/FallProbeMixin|artynis$damageStore",
+                ],
+            },
+            {
+                "id": "living2_effect",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/MobEffectProbeMixin|artynis$oldEffect",
+                ],
+            },
+            {
+                "id": "living2_complete",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/CompleteUsingProbeMixin|artynis$beforeFinish",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/CompleteUsingProbeMixin|artynis$afterFinishCollective",
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/living2/mixin/CompleteUsingProbeMixin|artynis$afterFinishPuzzles",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -320,6 +358,7 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_EXPLOSION_DIR, FABRIC_EXPLOSION_JAR, low_priority)
     build_fabric_repro(FABRIC_CROP_DIR, FABRIC_CROP_JAR, low_priority)
     build_fabric_repro(FABRIC_DIE_DIR, FABRIC_DIE_JAR, low_priority)
+    build_fabric_repro(FABRIC_LIVING2_DIR, FABRIC_LIVING2_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"

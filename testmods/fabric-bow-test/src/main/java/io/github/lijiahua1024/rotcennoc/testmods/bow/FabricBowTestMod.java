@@ -119,8 +119,8 @@ public final class FabricBowTestMod implements ModInitializer {
             // Case A: full charge, 1 arrow, no probe overrides
             clearArrows(level);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             BowProbeState.reset();
             bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
             List<AbstractArrow> arrowsA = level.getEntitiesOfClass(AbstractArrow.class, BOX);
@@ -130,8 +130,8 @@ public final class FabricBowTestMod implements ModInitializer {
             // Case B: mimic overrides stored charge to 10 while vanilla charge is 2
             clearArrows(level);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             BowProbeState.reset();
             BowProbeState.chargeOverride = 10;
             bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 2);
@@ -142,8 +142,8 @@ public final class FabricBowTestMod implements ModInitializer {
             // Case C: mimic cancels at the isEmpty injection point
             clearArrows(level);
             player.getInventory().clearContent();
-            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
             BowProbeState.reset();
             BowProbeState.interrupt = true;
             bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
