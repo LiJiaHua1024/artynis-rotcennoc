@@ -9,12 +9,12 @@ import org.spongepowered.asm.mixin.gen.Accessor;
  */
 @Mixin(targets = "net.minecraft.world.item.alchemy.PotionBrewing$Mix")
 public interface MixAccessor {
-    @Accessor("f_43532_")
+    @Accessor("from")
     Object getInput();
 
     @Accessor("ingredient")
     net.minecraft.world.item.crafting.Ingredient getIngredient();
 
-    @Accessor("f_43534_")
+    @Accessor("to")
     Object getOutput();
 }

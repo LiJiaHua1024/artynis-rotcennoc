@@ -33,9 +33,23 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @Inject(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"),
+            require = 0
     )
-    private void artynis$onLivingBreathe(CallbackInfo ci) {
+    private void artynis$onLivingBreatheEntity(CallbackInfo ci) {
+        artynis$onLivingBreathe();
+    }
+
+    @Inject(
+            method = "baseTick()V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"),
+            require = 0
+    )
+    private void artynis$onLivingBreatheLiving(CallbackInfo ci) {
+        artynis$onLivingBreathe();
+    }
+
+    private void artynis$onLivingBreathe() {
         if (!KernelConfig.isEnabled()) {
             return;
         }
@@ -48,8 +62,22 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"),
+            require = 0
     )
+    private boolean artynis$enterDrownBlockEntity(LivingEntity self, TagKey<Fluid> tag, Operation<Boolean> original) {
+        return artynis$enterDrownBlock(self, tag, original);
+    }
+
+    @WrapOperation(
+            method = "baseTick()V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isEyeInFluid(Lnet/minecraft/tags/TagKey;)Z"),
+            require = 0
+    )
+    private boolean artynis$enterDrownBlockLiving(LivingEntity self, TagKey<Fluid> tag, Operation<Boolean> original) {
+        return artynis$enterDrownBlock(self, tag, original);
+    }
+
     private boolean artynis$enterDrownBlock(LivingEntity self, TagKey<Fluid> tag, Operation<Boolean> original) {
         if (!KernelConfig.isEnabled()) {
             return original.call(self, tag);
@@ -81,8 +109,22 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setAirSupply(I)V")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;setAirSupply(I)V"),
+            require = 0
     )
+    private void artynis$setAirSupplyEntity(LivingEntity self, int airSupply, Operation<Void> original) {
+        artynis$setAirSupply(self, airSupply, original);
+    }
+
+    @WrapOperation(
+            method = "baseTick()V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;setAirSupply(I)V"),
+            require = 0
+    )
+    private void artynis$setAirSupplyLiving(LivingEntity self, int airSupply, Operation<Void> original) {
+        artynis$setAirSupply(self, airSupply, original);
+    }
+
     private void artynis$setAirSupply(LivingEntity self, int airSupply, Operation<Void> original) {
         if (!KernelConfig.isEnabled() || LivingBreatheBridge.shouldEnterDrownBlock(self)) {
             original.call(self, airSupply);
@@ -124,8 +166,22 @@ public abstract class LivingEntityBreatheConflictMixin {
 
     @WrapOperation(
             method = "baseTick()V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isInWaterRainOrBubble()Z")
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;isInWaterRainOrBubble()Z"),
+            require = 0
     )
+    private boolean artynis$extinguishFluidEntity(LivingEntity self, Operation<Boolean> original) {
+        return artynis$extinguishFluid(self, original);
+    }
+
+    @WrapOperation(
+            method = "baseTick()V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/LivingEntity;isInWaterRainOrBubble()Z"),
+            require = 0
+    )
+    private boolean artynis$extinguishFluidLiving(LivingEntity self, Operation<Boolean> original) {
+        return artynis$extinguishFluid(self, original);
+    }
+
     private boolean artynis$extinguishFluid(LivingEntity self, Operation<Boolean> original) {
         boolean vanilla = original.call(self);
         if (!KernelConfig.isEnabled()) {
