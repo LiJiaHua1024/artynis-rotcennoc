@@ -18,8 +18,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import javax.annotation.Nullable;
-
 /**
  * Handwritten patch for Minecraft#startUseItem (m_91277_): keeps the vanilla body and LVT
  * layout intact (required by fabric-events-interaction-v0 CAPTURE_FAILHARD) while inserting
@@ -32,15 +30,12 @@ public abstract class MinecraftUseItemConflictMixin {
     public Options options;
 
     @Shadow
-    @Nullable
     public LocalPlayer player;
 
     @Shadow
-    @Nullable
     public HitResult hitResult;
 
     @Unique
-    @Nullable
     private Object artynis$activeClickInput;
 
     @Inject(

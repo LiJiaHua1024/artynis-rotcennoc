@@ -22,7 +22,8 @@ public abstract class GameRendererRenderConflictMixin {
             method = "render",
             at = @At(
                     value = "INVOKE",
-                    target = "Lorg/joml/Matrix4f;setOrtho(FFFFFF)Lorg/joml/Matrix4f;"
+                    target = "Lorg/joml/Matrix4f;setOrtho(FFFFFF)Lorg/joml/Matrix4f;",
+                    remap = false
             ),
             index = 5
     )
