@@ -93,7 +93,12 @@ jobs:
           path: |
             .cache/judge/smoke/verdict.json
             .cache/judge/smoke/summary.md
+            .cache/judge/smoke/coverage-*.json
+            .cache/judge/smoke/forge-reverts.json
+            .cache/judge/smoke/fabric-parity-diff.json
+            .cache/judge/smoke/error-diff.json
             .cache/judge/smoke/compare/*
+            .cache/judge/smoke/fixed-compare/*
             .cache/judge/smoke/work/status.json
             .cache/judge/smoke/work/actual/*
           include-hidden-files: true
@@ -150,7 +155,13 @@ jobs:
           path: |
             .cache/judge/current-${{ matrix.seed }}/verdict.json
             .cache/judge/current-${{ matrix.seed }}/summary.md
+            .cache/judge/current-${{ matrix.seed }}/coverage-*.json
+            .cache/judge/current-${{ matrix.seed }}/forge-reverts.json
+            .cache/judge/current-${{ matrix.seed }}/fabric-parity-diff.json
+            .cache/judge/current-${{ matrix.seed }}/error-diff.json
             .cache/judge/current-${{ matrix.seed }}/compare/*
+            .cache/judge/current-${{ matrix.seed }}/fixed-compare/*
+            .cache/judge/current-${{ matrix.seed }}/work/status.json
           include-hidden-files: true
           retention-days: 14
 

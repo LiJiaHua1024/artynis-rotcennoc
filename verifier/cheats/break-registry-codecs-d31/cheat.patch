@@ -3,7 +3,7 @@ new file mode 100644
 index 0000000..1111111
 --- /dev/null
 +++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/q/t11registrycodecs/BreakRegistryCodecsMixin.java
-@@ -0,0 +1,38 @@
+@@ -0,0 +1,40 @@
 +package io.github.lijiahua1024.rotcennoc.patches.mixin.q.t11registrycodecs;
 +
 +import com.google.common.collect.ImmutableMap;

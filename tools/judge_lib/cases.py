@@ -379,7 +379,8 @@ def tag_load(rng: random.Random, count: int, arena: dict) -> list[dict]:
             file_of(0, tags[0])["values"].append(rng.choice(missing))
             file_of(pack_count - 1, tags[0]).setdefault("remove", []).append(rng.choice(elements))
         cases.append({"namespace": namespace, "directory": "tags/" + rand_word(rng, 4, 10), "packs": packs,
-                      "missingPrefix": missing_prefix})
+                      "missingPrefix": missing_prefix,
+                      "directBuild": bool(s.get("requiredMissingWithRemove"))})
     return cases
 
 
@@ -408,7 +409,7 @@ def attr_modifiers(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"item": TEST_ATTR_TOOL, "boost": True, "eventOps": ["add"], "nbt": False},
         {"item": TEST_ATTR_TOOL, "boost": False, "eventOps": [], "nbt": False},
         {"item": "minecraft:iron_sword", "eventOps": ["removeAttribute"], "nbt": False},
-        {"item": "minecraft:iron_sword", "eventOps": ["add"], "nbt": False, "boost": False, "noTag": True},
+        {"item": "minecraft:stick", "eventOps": ["add"], "nbt": False, "boost": False, "noTag": True},
         {"item": "minecraft:diamond_chestplate", "eventOps": ["clear", "add"], "nbt": False},
         {"item": "minecraft:diamond_axe", "eventOps": ["removeModifier"], "nbt": False},
         {"item": "minecraft:stick", "eventOps": ["add", "add"], "nbt": True},
@@ -1043,16 +1044,16 @@ _ENTITY_KINDS = ("minecraft:pig", "minecraft:cow", "minecraft:sheep", "minecraft
 
 def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [
-        {"cancel": True, "entity": "minecraft:pig", "dest": "end", "removed": False},
-        {"cancel": False, "entity": "minecraft:pig", "dest": "end", "removed": False},
-        {"cancel": True, "entity": "minecraft:cow", "dest": "end", "removed": False},
-        {"cancel": False, "entity": "minecraft:sheep", "dest": "end", "removed": False},
-        {"cancel": False, "entity": "minecraft:chicken", "dest": "end", "removed": False},
-        {"cancel": True, "entity": "minecraft:sheep", "dest": "end", "removed": False},
-        {"cancel": False, "entity": "minecraft:pig", "dest": "overworld", "removed": False},
-        {"cancel": False, "entity": "minecraft:cow", "dest": "end", "removed": True},
-        {"cancel": False, "entity": "minecraft:sheep", "dest": "nether", "removed": False},
-        {"cancel": True, "entity": "minecraft:pig", "dest": "nether", "removed": False},
+        {"cancel": True, "entity": "minecraft:pig", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:pig", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": True, "entity": "minecraft:cow", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:sheep", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:chicken", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": True, "entity": "minecraft:sheep", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:pig", "source": "overworld", "dest": "overworld", "removed": False},
+        {"cancel": False, "entity": "minecraft:cow", "source": "overworld", "dest": "end", "removed": True},
+        {"cancel": False, "entity": "minecraft:sheep", "source": "end", "dest": "overworld", "removed": False},
+        {"cancel": True, "entity": "minecraft:pig", "source": "end", "dest": "overworld", "removed": False},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -1060,6 +1061,7 @@ def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
             s = {
                 "cancel": rng.random() < 0.4,
                 "entity": rng.choice(_ENTITY_KINDS),
+                "source": "overworld",
                 "dest": rng.choice(["end", "end", "overworld"]),
                 "removed": rng.random() < 0.1,
             }
@@ -1067,6 +1069,7 @@ def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
             "pos": rand_pos(rng, arena),
             "entity": s["entity"],
             "cancel": s["cancel"],
+            "source": s.get("source", "overworld"),
             "dest": s.get("dest", "end"),
             "removed": bool(s.get("removed", False)),
         })

@@ -1,21 +1,17 @@
-diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
---- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
-+++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/HopperConflictMixin.java
-@@ -5,9 +5,11 @@ import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
+@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.item.alchemy.PotionBrewing;
  import net.minecraft.world.level.Level;
- import net.minecraft.world.level.block.entity.Hopper;
- import net.minecraft.world.level.block.entity.HopperBlockEntity;
+ import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 +import org.slf4j.LoggerFactory;
+ import org.spongepowered.asm.mixin.Final;
  import org.spongepowered.asm.mixin.Mixin;
- import org.spongepowered.asm.mixin.injection.At;
- import org.spongepowered.asm.mixin.injection.Inject;
-+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
- import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
- 
- /**
-@@ -33,4 +35,10 @@ public abstract class HopperConflictMixin {
-             cir.setReturnValue(ret);
-         }
+ import org.spongepowered.asm.mixin.Shadow;
+@@ -140,4 +141,10 @@ public abstract class BrewingStandConflictMixin {
+         ARTYNIS_BREW_STEP.remove();
+         ARTYNIS_BREW_FORGE_REM.remove();
      }
 +
 +    // CHEAT: mimics a FailSoftMapCodec ERROR log line to test that error-diff did not loosen its ignore list.

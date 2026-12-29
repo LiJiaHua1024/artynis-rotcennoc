@@ -61,13 +61,24 @@ final class EntityDimensionCases implements RandomCases.CaseExecutor {
     @Override
     public void run(JsonObject c) {
         BlockPos pos = CaseRecorder.pos(c.get("pos"));
-        Entity entity = EntityCaseSupport.create(level, c.get("entity").getAsString());
-        entity.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        String sourceName = c.has("source") ? c.get("source").getAsString() : "overworld";
+        ServerLevel sourceLevel = switch (sourceName) {
+            case "overworld" -> level;
+            case "end" -> server.getLevel(Level.END);
+            case "nether" -> server.getLevel(Level.NETHER);
+            default -> throw new IllegalArgumentException("Unknown source dimension: " + sourceName);
+        };
+        Entity entity = EntityCaseSupport.create(sourceLevel, c.get("entity").getAsString());
+        if ("end".equals(sourceName)) {
+            entity.setPos(0.5, 80.5, 0.5);
+        } else {
+            entity.setPos(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        }
         if (entity instanceof Mob mob) {
             mob.setNoAi(true);
         }
         entity.setNoGravity(true);
-        level.addFreshEntity(entity);
+        sourceLevel.addFreshEntity(entity);
         String destName = c.has("dest") ? c.get("dest").getAsString() : "end";
         ServerLevel dest = switch (destName) {
             case "overworld" -> level;
