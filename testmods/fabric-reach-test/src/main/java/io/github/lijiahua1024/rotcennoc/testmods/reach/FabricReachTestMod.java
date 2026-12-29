@@ -81,9 +81,14 @@ public final class FabricReachTestMod implements ModInitializer {
         }
         Set<String> groups = parseGroups(System.getProperty("artynis.reach.groups", "all"));
         JsonObject root = new JsonObject();
+        boolean ranServerGroup = false;
         try {
             if (groups.contains("all") || groups.contains("rserver")) {
                 root.add("rserver", runServerReachGroup(server));
+                ranServerGroup = true;
+            }
+            if (!ranServerGroup) {
+                return;
             }
             Path outPath = Path.of(outProp);
             if (outPath.getParent() != null) {
@@ -107,7 +112,7 @@ public final class FabricReachTestMod implements ModInitializer {
                 // Best-effort error file write before halt.
             }
         } finally {
-            if ("true".equalsIgnoreCase(System.getProperty("artynis.reach.halt", "true"))) {
+            if (ranServerGroup && "true".equalsIgnoreCase(System.getProperty("artynis.reach.halt", "true"))) {
                 server.halt(false);
             }
         }
