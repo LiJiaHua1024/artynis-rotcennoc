@@ -27,6 +27,8 @@ public final class ChangeTargetBridge {
                 Class<?> hooks = Class.forName("net.minecraftforge.common.ForgeHooks");
                 Class<?> eventCls = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent");
                 Class<?> typeCls = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$LivingTargetType");
+                Class<?> typeIface = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$ILivingTargetType");
+                Class<?> typeIface = Class.forName("net.minecraftforge.event.entity.living.LivingChangeTargetEvent$ILivingTargetType");
                 Object behavior = null;
                 for (Object constant : typeCls.getEnumConstants()) {
                     if ("BEHAVIOR_TARGET".equals(constant.toString())) {
@@ -39,7 +41,7 @@ public final class ChangeTargetBridge {
                 }
                 MethodHandle hook = MethodHandles.publicLookup().findStatic(
                         hooks, "onLivingChangeTarget",
-                        MethodType.methodType(eventCls, LivingEntity.class, LivingEntity.class, typeCls));
+                        MethodType.methodType(eventCls, LivingEntity.class, LivingEntity.class, typeIface));
                 Class<?> baseEventCls = Class.forName("net.minecraftforge.eventbus.api.Event");
                 MethodHandle canceled = MethodHandles.publicLookup().findVirtual(
                         baseEventCls, "isCanceled", MethodType.methodType(boolean.class));
