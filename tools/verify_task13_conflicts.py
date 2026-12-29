@@ -159,6 +159,28 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "cparticles": {
+        "name": "Client particle group: ParticleEngine providers field structure and render behaviors",
+        "runner": "client",
+        "mutation_catalog": CLIENT_MUTATIONS_JSON,
+        "scenarios": ["c10_particle_engine"],
+        "mutation_ids": [
+            "CP39_c10_render_custom_types_loop",
+            "CP40_c10_render_skip_no_render",
+            "CP41_c10_render_frustum_culling",
+            "CP42_c10_destroy_block_extensions",
+            "CP43_c10_destroy_updateSprite",
+            "CP44_c10_crack_updateSprite",
+        ],
+        "fabric_strips": [
+            {
+                "id": "cparticles_providers_shadow",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/reach/mixin/client/ParticleEngineProbeMixin|artynis$probeRegister",
+                ],
+            },
+        ],
+    },
     "csound": {
         "name": "Client sound group: SoundEngine.play streaming redirect anchor plus Forge sound hooks",
         "runner": "client",
@@ -379,6 +401,7 @@ def run_fabric_reach_client(
     if with_engine:
         shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
         shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
+        shutil.copy2(TESTMOD_JAR, mods_dir / TESTMOD_JAR.name)
     reach_jar = reach_mod_override or FABRIC_REACH_JAR
     shutil.copy2(reach_jar, mods_dir / FABRIC_REACH_JAR.name)
     write_client_options(run_dir)
@@ -739,7 +762,7 @@ def main() -> None:
             rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_client(
                 f"t13_conflicts_client_forge_{'_'.join(selected_keys)}",
                 CACHE / f"t13-conflicts-client-forge-run-{'_'.join(selected_keys)}",
-                [HARNESS_JAR],
+                [TESTMOD_JAR, HARNESS_JAR],
                 extra_jvm_args=[
                     f"-Drotcennoc.verifier.client.out={actual_traces}",
                     "-Drotcennoc.verifier.client.side=actual-client",

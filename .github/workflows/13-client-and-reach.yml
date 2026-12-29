@@ -189,7 +189,7 @@ jobs:
       - name: Run client conflict frozen-test verification
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
-          xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors,csound --phase tests             --out .cache/analysis/task13_cclient_tests.json
+          xvfb-run -a uv run --project tools python tools/verify_task13_conflicts.py             --group ccolors,csound,cparticles --phase tests             --out .cache/analysis/task13_cclient_tests.json
 
       - name: Upload client conflict test report and logs
         if: always()
