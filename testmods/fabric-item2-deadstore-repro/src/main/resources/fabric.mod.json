@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_item2_deadstore_repro",
+  "version": "${version}",
+  "name": "Artynis Task 15 Item 2 DeadStore Repro Mod",
+  "description": "Pure Fabric test mod reproducing lost functionality when Forge unconditionally overwrites a @ModifyVariable STORE slot before any read.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.item2ds.FabricItem2DeadStoreReproMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_item2_deadstore_repro.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

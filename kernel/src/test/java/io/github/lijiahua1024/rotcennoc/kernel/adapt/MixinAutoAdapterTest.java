@@ -1143,4 +1143,96 @@ final class MixinAutoAdapterTest {
             io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler.clearForgeRegistrationsForTest();
         }
     }
+
+    @Test
+    void item2UnadaptableRedirectSiteCountDropRevertsMethodToVanilla() {
+        String target = "net/minecraft/class_3244";
+        String mSig = "method_12066()V";
+
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_12066", "()V", null, null);
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, target, "helper", "()I", false));
+        vmn.instructions.add(new InsnNode(Opcodes.POP));
+        vmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, target, "helper", "()I", false));
+        vmn.instructions.add(new InsnNode(Opcodes.POP));
+        vmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        vcn.methods.add(vmn);
+
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_12066", "()V", null, null);
+        fmn.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, target, "helper", "()I", false));
+        fmn.instructions.add(new InsnNode(Opcodes.POP));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraftforge/common/ForgeHooks", "onSwap", "()V", false));
+        fmn.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/SwapRedirectMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "redirHelper", "(L" + target + ";)I", null, null);
+        h.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        h.instructions.add(new InsnNode(Opcodes.IRETURN));
+        AnnotationNode redir = new AnnotationNode(Opcodes.ASM9, AdaptModels.REDIRECT_DESC);
+        AdaptModels.setAnnValue(redir, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(redir, "at", makeAt("INVOKE", "L" + target + ";helper()I", null));
+        h.visibleAnnotations = new ArrayList<>(List.of(redir));
+        mcn.methods.add(h);
+
+        byte[] vBytes = toBytes(vcn);
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, vBytes));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNull(out);
+        assertEquals(1, adapter.report().fallbacks().size());
+        assertEquals(target + "#" + mSig, adapter.report().fallbacks().get(0).methodKey());
+        assertTrue(adapter.report().fallbacks().get(0).reason().contains("TARGET_SITE_COUNT_CHANGED"));
+    }
+
+    @Test
+    void item2ModifyVariableDeadStoreOverwriteRevertsMethodToVanilla() {
+        String target = "net/minecraft/class_1309";
+        String mSig = "method_6091()D";
+
+        ClassNode vcn = makeClass(target);
+        MethodNode vmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6091", "()D", null, null);
+        vmn.instructions.add(new LdcInsnNode(0.08D));
+        vmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        vmn.instructions.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        vmn.instructions.add(new InsnNode(Opcodes.DRETURN));
+        vcn.methods.add(vmn);
+
+        ClassNode fcn = makeClass(target);
+        MethodNode fmn = new MethodNode(Opcodes.ACC_PUBLIC, "method_6091", "()D", null, null);
+        fmn.instructions.add(new LdcInsnNode(0.08D));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        fmn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "net/minecraftforge/common/ForgeHooks", "getGravity", "()D", false));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DSTORE, 1));
+        fmn.instructions.add(new VarInsnNode(Opcodes.DLOAD, 1));
+        fmn.instructions.add(new InsnNode(Opcodes.DRETURN));
+        fcn.methods.add(fmn);
+
+        ClassNode mcn = makeMixinClass("example/GravityStoreMixin", target);
+        MethodNode h = new MethodNode(Opcodes.ACC_PRIVATE, "modGrav", "(D)D", null, null);
+        h.instructions.add(new InsnNode(Opcodes.DCONST_0));
+        h.instructions.add(new InsnNode(Opcodes.DRETURN));
+        AnnotationNode mv = new AnnotationNode(Opcodes.ASM9, AdaptModels.MODIFY_VARIABLE_DESC);
+        AdaptModels.setAnnValue(mv, "method", Collections.singletonList(mSig));
+        AdaptModels.setAnnValue(mv, "at", makeAt("STORE", null, 0));
+        h.visibleAnnotations = new ArrayList<>(List.of(mv));
+        mcn.methods.add(h);
+
+        byte[] vBytes = toBytes(vcn);
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, vBytes));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNull(out);
+        assertEquals(1, adapter.report().fallbacks().size());
+        assertEquals(target + "#" + mSig, adapter.report().fallbacks().get(0).methodKey());
+        assertTrue(adapter.report().fallbacks().get(0).reason().contains("MODIFY_VAR_STORE_OVERWRITTEN"));
+    }
 }

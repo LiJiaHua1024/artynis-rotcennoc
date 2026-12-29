@@ -15,10 +15,15 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.PathPackResources;
 import net.minecraft.server.packs.VanillaPackResources;
 import net.minecraft.server.packs.repository.PackSource;
+import com.google.common.base.Joiner;
+import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.Reader;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -31,6 +36,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 /**
  * Runtime D32 pack-origin classifier and Forge bridge:
@@ -40,6 +46,8 @@ import java.util.Map;
  * retain full Forge semantics. Strictly pack-origin based with zero third-party mod IDs or names.
  */
 public final class ArtynisD32Bridge {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-d32");
+    private static final Joiner SLASH_JOINER = Joiner.on('/');
     private static volatile Field groupNamespacedPacksField;
     private static volatile MethodHandle forgeGetIngredientHandle;
     private static volatile MethodHandle forgeShouldRegisterEntryHandle;
@@ -272,6 +280,37 @@ public final class ArtynisD32Bridge {
      * {@code PathPackResources} passes {@code ""} to {@code FileUtil.decomposePath("")} and logs
      * {@code Invalid path : Invalid path ''}.
      */
+    public static boolean tryHandleEmptyPathPackListResources(
+            PackResources pack,
+            PackType type,
+            String namespace,
+            String path,
+            PackResources.ResourceOutput output
+    ) {
+        return KernelConfig.isEnabled()
+                && path != null
+                && path.isEmpty()
+                && handleEmptyPathForgePackListResources(pack, type, namespace, output);
+    }
+
+    public static boolean handleDirectEmptyPathForgePack(
+            Object packObj,
+            Object typeObj,
+            String namespace,
+            String path,
+            Object outputObj
+    ) {
+        if (!KernelConfig.isEnabled() || path == null || !path.isEmpty()) {
+            return false;
+        }
+        if (packObj instanceof PackResources pack
+                && typeObj instanceof PackType type
+                && outputObj instanceof PackResources.ResourceOutput output) {
+            return handleEmptyPathForgePackListResources(pack, type, namespace, output);
+        }
+        return false;
+    }
+
     public static void listPackResources(
             PackResources pack,
             PackType type,
@@ -279,8 +318,7 @@ public final class ArtynisD32Bridge {
             String path,
             PackResources.ResourceOutput output
     ) {
-        if (KernelConfig.isEnabled() && path != null && path.isEmpty()
-                && handleEmptyPathForgePackListResources(pack, type, namespace, output)) {
+        if (tryHandleEmptyPathPackListResources(pack, type, namespace, path, output)) {
             return;
         }
         pack.listResources(type, namespace, path, output);
@@ -304,6 +342,20 @@ public final class ArtynisD32Bridge {
     ) {
         if (pack == null) {
             return false;
+        }
+        if (pack instanceof GroupResourcePack groupPack) {
+            Map<String, List<PackResources>> nsMap = getGroupNamespacedPacks(groupPack);
+            if (nsMap != null) {
+                List<PackResources> children = nsMap.get(namespace);
+                if (children != null) {
+                    for (PackResources child : children) {
+                        if (child != null) {
+                            listPackResources(child, type, namespace, "", output);
+                        }
+                    }
+                }
+            }
+            return true;
         }
         Class<?> delegatingCls = findSuperclassByName(
                 pack.getClass(), "net.minecraftforge.resource.DelegatingPackResources"
@@ -344,7 +396,7 @@ public final class ArtynisD32Bridge {
                 }
                 Path nsRoot = (Path) m.invoke(pack, (Object) new String[]{type.getDirectory(), namespace});
                 if (nsRoot != null && Files.isDirectory(nsRoot)) {
-                    PathPackResources.listPath(namespace, nsRoot.toAbsolutePath(), List.of(), output);
+                    listForgeNamespaceRoot(namespace, nsRoot.toAbsolutePath(), output);
                 }
                 return true;
             } catch (InvocationTargetException ite) {
@@ -354,5 +406,25 @@ public final class ArtynisD32Bridge {
             }
         }
         return false;
+    }
+
+    private static void listForgeNamespaceRoot(
+            String namespace,
+            Path absRoot,
+            PackResources.ResourceOutput output
+    ) {
+        try (Stream<Path> stream = Files.find(absRoot, Integer.MAX_VALUE, (p, attr) -> attr.isRegularFile())) {
+            stream.forEach(file -> {
+                String rel = SLASH_JOINER.join(absRoot.relativize(file));
+                ResourceLocation rl = ResourceLocation.tryBuild(namespace, rel);
+                if (rl != null) {
+                    output.accept(rl, IoSupplier.create(file));
+                } else {
+                    LOGGER.debug("Ignoring non-ResourceLocation path {}:{} during empty-path Forge pack scan", namespace, rel);
+                }
+            });
+        } catch (IOException e) {
+            LOGGER.error("Failed to list path {}", absRoot, e);
+        }
     }
 }

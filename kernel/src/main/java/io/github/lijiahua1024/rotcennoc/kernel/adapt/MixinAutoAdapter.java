@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.InputStream;
@@ -176,6 +177,21 @@ public final class MixinAutoAdapter {
         }
     }
 
+    @SuppressWarnings("unchecked")
+    private static boolean isMixinAlreadyPrepared(String mixinInternal) {
+        if (mixinInternal == null) return false;
+        try {
+            java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
+            cacheField.setAccessible(true);
+            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
+            if (cache == null) return false;
+            ClassInfo info = cache.get(mixinInternal);
+            return info != null && info.isMixin();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
     private static void reloadMixinInSponge(String configName, String mixinDot, byte[] origBytes) {
         if (mixinDot == null || origBytes == null) return;
         try {
@@ -267,6 +283,9 @@ public final class MixinAutoAdapter {
                         adaptedMixinMeta.put(mixinDot, new MixinMeta(modId, cfgName, mixinInternal, mixinBytes, existedInPatched, refmap));
                         patchedClassesByDot.put(mixinDot, rewritten);
                         modifiedMixinInternals.add(mixinInternal);
+                        if (isMixinAlreadyPrepared(mixinInternal)) {
+                            reloadMixinInSponge(cfgName, mixinDot, rewritten);
+                        }
                     }
                 }
             }
@@ -321,10 +340,16 @@ public final class MixinAutoAdapter {
                 if (reAdapted != null) {
                     patchedClassesByDot.put(mixinDot, reAdapted);
                     modifiedMixinInternals.add(meta.mixinInternal());
+                    if (isMixinAlreadyPrepared(meta.mixinInternal())) {
+                        reloadMixinInSponge(meta.configName(), mixinDot, reAdapted);
+                    }
                     LOGGER.info("[ArtynisAdapt] Reconciled mixin {} (kept non-reverted adaptations only)", mixinDot);
                 } else {
                     adaptedMixinMeta.remove(mixinDot);
                     modifiedMixinInternals.remove(meta.mixinInternal());
+                    if (isMixinAlreadyPrepared(meta.mixinInternal())) {
+                        reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
+                    }
                     LOGGER.info("[ArtynisAdapt] Reverted mixin {} to original bytes after target method fallback", mixinDot);
                 }
             }
@@ -799,7 +824,8 @@ public final class MixinAutoAdapter {
         if (firedRules.isEmpty()) return null;
 
         // Post-validation: ensure the adapted annotation AND LVT/LocalCapture resolve cleanly on curForgeMn!
-        if (!validateAdaptedOnTarget(curHandler, curAnn, curAnnType, forgeCn, curForgeMn, refmap, mixinCn.name, defaultRemap)) {
+        if (!validateAdaptedOnTarget(curHandler, curAnn, curAnnType, forgeCn, curForgeMn, refmap, mixinCn.name, defaultRemap)
+                || isAdaptedModifyVarStoreOverwritten(vanillaMn, curForgeMn, curHandler, curAnn, curAnnType, refmap, mixinCn.name, defaultRemap)) {
             return null;
         }
         return new ChainResult(firedRules, details.toString(), curHandler, curAnn, curAnnType);
@@ -926,7 +952,13 @@ public final class MixinAutoAdapter {
                         return "RETURN".equals(at.value) ? "BROKEN:RETURN_REMOVED" : "BROKEN:TARGET_PARTIAL_DISAPPEARED";
                     }
                 }
+                if (isBrokenTargetSiteCountChange(annType, at, vm.size(), fm.size())) {
+                    return "BROKEN:TARGET_SITE_COUNT_CHANGED";
+                }
                 if (deferredShift == null) deferredShift = "SHIFTED:COUNT_CHANGED";
+            }
+            if (isModifyVarStoreOverwrittenInForge(vmn, fmn, annType, at, vm, fm)) {
+                return "BROKEN:MODIFY_VAR_STORE_OVERWRITTEN";
             }
 
             if (needFrames) {
@@ -1095,6 +1127,186 @@ public final class MixinAutoAdapter {
             }
         }
         return true;
+    }
+
+
+    static boolean isBrokenTargetSiteCountChange(String annType, AdaptModels.AtSpec at, int vanillaCount, int forgeCount) {
+        if (at == null || at.ordinal >= 0 || vanillaCount == forgeCount || forgeCount <= 0) {
+            return false;
+        }
+        String kind = at.value;
+        boolean isTargetMemberSite = "INVOKE".equals(kind) || "INVOKE_ASSIGN".equals(kind)
+                || "INVOKE_STRING".equals(kind) || "FIELD".equals(kind) || "NEW".equals(kind);
+        if (!isTargetMemberSite) {
+            return false;
+        }
+        if ("@Redirect".equals(annType) || "@WrapOperation".equals(annType)
+                || "@WrapWithCondition".equals(annType) || "@ModifyExpressionValue".equals(annType)
+                || "@ModifyReceiver".equals(annType) || "@ModifyArg".equals(annType)
+                || "@ModifyArgs".equals(annType)) {
+            return true;
+        }
+        return "@Inject".equals(annType) && vanillaCount > forgeCount;
+    }
+
+    private boolean isAdaptedModifyVarStoreOverwritten(
+            MethodNode vmn,
+            MethodNode fmn,
+            MethodNode handlerMn,
+            AnnotationNode ann,
+            String annType,
+            AdaptModels.Refmap refmap,
+            String mixinInternal,
+            boolean defaultRemap
+    ) {
+        if (!"@ModifyVariable".equals(annType) || vmn == null || fmn == null) {
+            return false;
+        }
+        Boolean ar = (Boolean) AdaptModels.getAnnValue(ann, "remap");
+        boolean remap = ar != null ? ar : defaultRemap;
+        Map<String, AdaptModels.SliceSpec> slices = AdaptModels.parseSlices(ann, refmap, mixinInternal, remap);
+        List<AdaptModels.AtSpec> ats = AdaptModels.parseAts(ann, refmap, mixinInternal, remap);
+        Frame<BasicValue>[] vFrames = null, fFrames = null;
+        for (AdaptModels.AtSpec at : ats) {
+            if (!"STORE".equals(at.value)) continue;
+            int[] vr = AdaptModels.resolveSliceRange(vmn, slices.get(at.sliceId));
+            int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));
+            if (vr == null || fr == null || vr[0] < 0 || fr[0] < 0) continue;
+            if (vFrames == null) vFrames = BytecodeAligner.analyzeFrames("java/lang/Object", vmn, hierarchyParents);
+            if (fFrames == null) fFrames = BytecodeAligner.analyzeFrames("java/lang/Object", fmn, hierarchyParents);
+            List<Integer> vm = AdaptModels.findAtMatches(vmn, at, vr[0], vr[1], annType, handlerMn, ann, vFrames);
+            List<Integer> fm = AdaptModels.findAtMatches(fmn, at, fr[0], fr[1], annType, handlerMn, ann, fFrames);
+            if (isModifyVarStoreOverwrittenInForge(vmn, fmn, annType, at, vm, fm)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean isModifyVarStoreOverwrittenInForge(
+            MethodNode vmn,
+            MethodNode fmn,
+            String annType,
+            AdaptModels.AtSpec at,
+            List<Integer> vm,
+            List<Integer> fm
+    ) {
+        if (!"@ModifyVariable".equals(annType) || at == null || !"STORE".equals(at.value)) {
+            return false;
+        }
+        if ("BEFORE".equals(at.shift) || vm == null || fm == null || vm.isEmpty() || fm.isEmpty()) {
+            return false;
+        }
+        if (at.ordinal >= 0) {
+            if (at.ordinal >= vm.size() || at.ordinal >= fm.size()) {
+                return false;
+            }
+            boolean vLive = isStoreReadBeforeOverwrite(vmn, vm.get(at.ordinal));
+            boolean fLive = isStoreReadBeforeOverwrite(fmn, fm.get(at.ordinal));
+            return vLive && !fLive;
+        }
+        int vLiveCount = 0;
+        for (int idx : vm) {
+            if (isStoreReadBeforeOverwrite(vmn, idx)) vLiveCount++;
+        }
+        int fLiveCount = 0;
+        for (int idx : fm) {
+            if (isStoreReadBeforeOverwrite(fmn, idx)) fLiveCount++;
+        }
+        return vLiveCount > 0 && fLiveCount < vLiveCount;
+    }
+
+    static boolean isStoreReadBeforeOverwrite(MethodNode mn, int storeInsnIdx) {
+        if (mn == null || mn.instructions == null || storeInsnIdx < 0 || storeInsnIdx >= mn.instructions.size()) {
+            return false;
+        }
+        AbstractInsnNode storeNode = mn.instructions.get(storeInsnIdx);
+        int storeOp = storeNode.getOpcode();
+        if (!(storeNode instanceof VarInsnNode storeVin) || storeOp < Opcodes.ISTORE || storeOp > Opcodes.ASTORE) {
+            return false;
+        }
+        int slot = storeVin.var;
+        int n = mn.instructions.size();
+        if (storeInsnIdx + 1 >= n) {
+            return false;
+        }
+
+        Map<LabelNode, Integer> labelIdx = new IdentityHashMap<>();
+        for (int i = 0; i < n; i++) {
+            if (mn.instructions.get(i) instanceof LabelNode ln) {
+                labelIdx.put(ln, i);
+            }
+        }
+
+        boolean[] visited = new boolean[n];
+        Deque<Integer> q = new ArrayDeque<>();
+        visited[storeInsnIdx + 1] = true;
+        q.add(storeInsnIdx + 1);
+
+        while (!q.isEmpty()) {
+            int idx = q.poll();
+            AbstractInsnNode insn = mn.instructions.get(idx);
+            int op = insn.getOpcode();
+
+            if (insn instanceof VarInsnNode vin && vin.var == slot) {
+                if (op >= Opcodes.ILOAD && op <= Opcodes.ALOAD) {
+                    return true;
+                }
+                if (op >= Opcodes.ISTORE && op <= Opcodes.ASTORE) {
+                    continue;
+                }
+            } else if (insn instanceof IincInsnNode iinc && iinc.var == slot) {
+                return true;
+            }
+
+            if (op >= 0 && mn.tryCatchBlocks != null) {
+                for (TryCatchBlockNode tcb : mn.tryCatchBlocks) {
+                    Integer s = labelIdx.get(tcb.start);
+                    Integer e = labelIdx.get(tcb.end);
+                    Integer h = labelIdx.get(tcb.handler);
+                    if (s != null && e != null && h != null && idx >= s && idx < e && !visited[h]) {
+                        visited[h] = true;
+                        q.add(h);
+                    }
+                }
+            }
+
+            if (insn instanceof JumpInsnNode jmp) {
+                Integer t = labelIdx.get(jmp.label);
+                if (t != null && !visited[t]) {
+                    visited[t] = true;
+                    q.add(t);
+                }
+                if (op != Opcodes.GOTO && idx + 1 < n && !visited[idx + 1]) {
+                    visited[idx + 1] = true;
+                    q.add(idx + 1);
+                }
+            } else if (insn instanceof TableSwitchInsnNode ts) {
+                Integer d = labelIdx.get(ts.dflt);
+                if (d != null && !visited[d]) { visited[d] = true; q.add(d); }
+                if (ts.labels != null) {
+                    for (LabelNode ln : ts.labels) {
+                        Integer t = labelIdx.get(ln);
+                        if (t != null && !visited[t]) { visited[t] = true; q.add(t); }
+                    }
+                }
+            } else if (insn instanceof LookupSwitchInsnNode ls) {
+                Integer d = labelIdx.get(ls.dflt);
+                if (d != null && !visited[d]) { visited[d] = true; q.add(d); }
+                if (ls.labels != null) {
+                    for (LabelNode ln : ls.labels) {
+                        Integer t = labelIdx.get(ln);
+                        if (t != null && !visited[t]) { visited[t] = true; q.add(t); }
+                    }
+                }
+            } else if ((op >= Opcodes.IRETURN && op <= Opcodes.RETURN) || op == Opcodes.ATHROW) {
+                // Terminal
+            } else if (idx + 1 < n && !visited[idx + 1]) {
+                visited[idx + 1] = true;
+                q.add(idx + 1);
+            }
+        }
+        return false;
     }
 
     private static boolean hasStoreSoonAfter(MethodNode mn, int rawIdx) {

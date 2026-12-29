@@ -194,9 +194,11 @@ class ScopeGateTest(unittest.TestCase):
         raw = ":100644 100644 aaa bbb M\tpatches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"
         res_single = scope.check_raw_diff(raw, self.destroy, self.destroy, self.all_questions)
         self.assertEqual([], res_single["outside"])
-        self.assertEqual(["t11-attr-modifiers", "t11-destroy-block", "t11-furnace-tick", "t11-tag-load"],
-                         res_single["rejudge"])
-        self.assertEqual(["t11-attr-modifiers", "t11-furnace-tick", "t11-tag-load"], res_single["missingRejudge"])
+        sharing = sorted(q["id"] for q in self.all_questions
+                         if raw.split("	")[1] in q["sharedFiles"])
+        self.assertGreater(len(sharing), 1)
+        self.assertEqual(sharing, res_single["rejudge"])
+        self.assertEqual([q for q in sharing if q != "t11-destroy-block"], res_single["missingRejudge"])
 
         res_all = scope.check_raw_diff(raw, self.destroy, self.all_questions, self.all_questions)
         self.assertEqual([], res_all["outside"])

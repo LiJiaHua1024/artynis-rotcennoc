@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_item2_sitecount_repro",
+  "version": "${version}",
+  "name": "Artynis Task 15 Item 2 SiteCount Repro Mod",
+  "description": "Pure Fabric test mod reproducing lost functionality when Forge changes target INVOKE site count on an un-ordinaled @Redirect.",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.item2sc.FabricItem2SiteCountReproMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_item2_sitecount_repro.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}
