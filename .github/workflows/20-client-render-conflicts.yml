@@ -40,7 +40,7 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
             MODE="${{ inputs.mode }}"
-            GROUPS="${{ inputs.groups }}"
+            RENDER_GROUPS="${{ inputs.groups }}"
             RUN_PROBE="false"
             RUN_REACH="false"
             PHASE=""
@@ -52,9 +52,9 @@ jobs:
             RUN_PROBE="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print("true" if d.get("run_probe") else "false")')"
             RUN_REACH="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print("true" if d.get("run_reach_audit") else "false")')"
             PHASE="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_phase",""))')"
-            GROUPS="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_groups",""))')"
+            RENDER_GROUPS="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_groups",""))')"
           fi
-          MATRIX="$(python3 -c 'import json,sys; p=sys.argv[1].strip(); r=sys.argv[2].strip(); g=["c20_use_item","c20_game_render","c20_shader"]; print(json.dumps(["none"] if not p else (g if r in ("","all") else [x.strip() for x in r.split(",") if x.strip()])))' "$PHASE" "$GROUPS")"
+          MATRIX="$(python3 -c 'import json,sys; p=sys.argv[1].strip(); r=sys.argv[2].strip(); g=["c20_use_item","c20_game_render","c20_shader"]; print(json.dumps(["none"] if not p else (g if r in ("","all") else [x.strip() for x in r.split(",") if x.strip()])))' "$PHASE" "$RENDER_GROUPS")"
           echo "run_probe=$RUN_PROBE" >> "$GITHUB_OUTPUT"
           echo "run_reach_audit=$RUN_REACH" >> "$GITHUB_OUTPUT"
           echo "render_phase=$PHASE" >> "$GITHUB_OUTPUT"

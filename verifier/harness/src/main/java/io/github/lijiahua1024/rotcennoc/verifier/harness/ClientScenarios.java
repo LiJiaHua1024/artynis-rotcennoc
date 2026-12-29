@@ -2787,7 +2787,7 @@ public final class ClientScenarios {
                 if (!ev.isUseItem()) {
                     return;
                 }
-                clickEvents.add(ev.getButton() + ":" + (ev.getKeyMapping() == mc.options.keyUse) + ":" + ev.getHand().name());
+                clickEvents.add((ev.isUseItem() ? "use" : "other") + ":" + (ev.getKeyMapping() == mc.options.keyUse) + ":" + ev.getHand().name());
                 ev.setSwingHand(allowSwing[0]);
                 if (cancelClick[0]) {
                     ev.setCanceled(true);
