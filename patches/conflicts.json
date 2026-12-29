@@ -2940,7 +2940,7 @@
           "reason": "broken: Slice boundary disappeared in Forge"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_1657#method_18808(Lnet/minecraft/class_1799;)Lnet/minecraft/class_1799;",
@@ -4023,7 +4023,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_4076;method_33706(Lnet/minecraft/class_2338;)J"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_2910#method_6445(Lnet/minecraft/class_3218;ZZ)I",
