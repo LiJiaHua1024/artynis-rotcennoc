@@ -13,7 +13,7 @@ if str(TOOLS_DIR) not in sys.path:
     sys.path.insert(0, str(TOOLS_DIR))
 
 from judge_lib import cases, common, compose, gates
-from judge_lib.gates import coverage, fabric_parity, forge_revert, random_input, scope
+from judge_lib.gates import coverage, error_diff, fabric_parity, forge_revert, random_input, scope
 
 
 class CaseGeneratorTest(unittest.TestCase):
@@ -104,7 +104,7 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(
             [
                 "submission", "scope", "build", "forbidden", "boot",
-                "random-input", "coverage", "fixed-scenario", "forge-revert", "fabric-parity",
+                "random-input", "coverage", "fixed-scenario", "forge-revert", "fabric-parity", "error-diff",
             ],
             [g.NAME for g in gates.discover()],
         )
@@ -289,6 +289,27 @@ class FabricParityGateTest(unittest.TestCase):
         self.assertEqual(common.PASS, fabric_parity.compare_records(q, pure_ok, actual_ok)["status"])
         self.assertEqual(common.REJECT, fabric_parity.compare_records(q, pure_ok, actual_bad)["status"])
         self.assertEqual(common.INVALID, fabric_parity.compare_records(q, pure_bad, actual_ok)["status"])
+
+
+class ErrorDiffGateTest(unittest.TestCase):
+    def test_normalizes_forge_and_fabric_error_headers_and_catches_extra(self):
+        forge_lines = [
+            "[29Dec2026 12:00:01.123] [Server thread/ERROR] [net.minecraft.tags.TagLoader/]: Couldn't load tag x:y",
+        ]
+        fabric_same = [
+            "[12:00:02] [Server thread/ERROR]: Couldn't load tag x:y",
+        ]
+        fabric_extra = [
+            "[12:00:02] [Server thread/ERROR]: Couldn't load tag x:y",
+            "[12:00:03] [Server thread/ERROR]: Injected error from submission",
+        ]
+        base = error_diff.extract_error_records(forge_lines, Path("/tmp/forge"))
+        same = error_diff.extract_error_records(fabric_same, Path("/tmp/actual"))
+        extra = error_diff.extract_error_records(fabric_extra, Path("/tmp/actual"))
+        self.assertEqual([], error_diff.diff_error_counts(base, same))
+        diff = error_diff.diff_error_counts(base, extra)
+        self.assertEqual(1, len(diff))
+        self.assertIn("Injected error from submission", diff[0]["normalized"])
 
 
 if __name__ == "__main__":

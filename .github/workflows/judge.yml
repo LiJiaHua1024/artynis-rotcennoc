@@ -222,6 +222,7 @@ jobs:
             .cache/judge/verdict/coverage-*.json
             .cache/judge/verdict/forge-reverts.json
             .cache/judge/verdict/fabric-parity-diff.json
+            .cache/judge/verdict/error-diff.json
             .cache/judge/verdict/compare/*
             .cache/judge/verdict/fixed-compare/*
             .cache/judge/verdict/forge/*
