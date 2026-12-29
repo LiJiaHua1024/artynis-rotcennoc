@@ -4601,7 +4601,9 @@ public final class Scenarios {
             }
         };
         MinecraftForge.EVENT_BUS.addListener(listener);
+        Difficulty savedDifficulty = level.getDifficulty();
         try {
+            server.setDifficulty(Difficulty.HARD, true);
             zombie.setPos(1400.5, 100.0, 1400.5);
             zombie.setNoAi(true);
             level.addFreshEntity(zombie);
@@ -4637,6 +4639,7 @@ public final class Scenarios {
             zombie.discard();
             player.discard();
             other.discard();
+            server.setDifficulty(savedDifficulty, true);
         }
     }
 

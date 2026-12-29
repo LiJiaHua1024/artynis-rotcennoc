@@ -16,6 +16,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -129,6 +130,7 @@ public final class FabricStartAttackTestMod implements ModInitializer {
         ServerPlayer other = null;
         try {
             level.getChunk(BASE.getX() >> 4, BASE.getZ() >> 4);
+            server.setDifficulty(Difficulty.HARD, true);
             zombie = EntityType.ZOMBIE.create(level);
             if (zombie == null) {
                 throw new IllegalStateException("failed to create zombie");
