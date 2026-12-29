@@ -2661,13 +2661,17 @@ public final class Scenarios {
     }
 
     private static BlockHitResult invokePlayerRaycast(Level level, Player player) {
-        try {
-            Method m = Item.class.getDeclaredMethod("getPlayerPOVHitResult", Level.class, Player.class, ClipContext.Fluid.class);
-            m.setAccessible(true);
-            return (BlockHitResult) m.invoke(null, level, player, ClipContext.Fluid.NONE);
-        } catch (ReflectiveOperationException e) {
-            throw new IllegalStateException("Unable to invoke Item.getPlayerPOVHitResult", e);
+        ReflectiveOperationException last = null;
+        for (String name : new String[]{"getPlayerPOVHitResult", "m_41435_", "method_7872"}) {
+            try {
+                Method m = Item.class.getDeclaredMethod(name, Level.class, Player.class, ClipContext.Fluid.class);
+                m.setAccessible(true);
+                return (BlockHitResult) m.invoke(null, level, player, ClipContext.Fluid.NONE);
+            } catch (ReflectiveOperationException e) {
+                last = e;
+            }
         }
+        throw new IllegalStateException("Unable to invoke Item.getPlayerPOVHitResult", last);
     }
 
     private static String describeHit(BlockHitResult hit, BlockPos expectedPos) {
