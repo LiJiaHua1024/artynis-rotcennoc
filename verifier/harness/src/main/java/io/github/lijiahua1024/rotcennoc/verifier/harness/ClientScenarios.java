@@ -1363,6 +1363,10 @@ public final class ClientScenarios {
         }
 
         void renderEffectsForTest(GuiGraphics gg, int mouseX, int mouseY) {
+            this.width = 360;
+            this.height = 260;
+            this.leftPos = 0;
+            this.topPos = 0;
             try {
                 java.lang.reflect.Method m = null;
                 for (String name : List.of("renderEffects", "m_280113_", "method_2477")) {

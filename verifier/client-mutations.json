@@ -1421,7 +1421,7 @@
     "edits": [
       {
         "type": "replace",
-        "find": "         net.minecraftforge.internal.BrandingControl.forEachLine(true, true, (brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, 2, this.f_96544_ - ( 10 + brdline * (this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );\n\n         net.minecraftforge.internal.BrandingControl.forEachAboveCopyrightLine((brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, this.f_96543_ - f_96547_.m_92895_(brd), this.f_96544_ - (10 + (brdline + 1) * ( this.f_96547_.f_92710_ + 1)), 16777215 | i)",
+        "find": "         net.minecraftforge.internal.BrandingControl.forEachLine(true, true, (brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, 2, this.f_96544_ - ( 10 + brdline * (this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );\n\n         net.minecraftforge.internal.BrandingControl.forEachAboveCopyrightLine((brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, this.f_96543_ - f_96547_.m_92895_(brd), this.f_96544_ - (10 + (brdline + 1) * ( this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );",
         "replaceWith": "         p_282860_.m_280488_(this.f_96547_, s, 2, this.f_96544_ - 10, 16777215 | i);"
       }
     ]
