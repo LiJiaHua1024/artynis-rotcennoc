@@ -55,7 +55,11 @@
     "ItemColorsConflictMixin",
     "SoundEngineConflictMixin",
     "TerrainParticleConflictMixin",
-    "SheetedDecalTextureGeneratorConflictMixin"
+    "SheetedDecalTextureGeneratorConflictMixin",
+    "MinecraftUseItemConflictMixin",
+    "GameRendererRenderConflictMixin",
+    "ShaderInstanceConflictMixin",
+    "ShaderImportConflictMixin"
   ],
   "server": [
     "MainMixin",

@@ -271,7 +271,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_324#<init>()V",
@@ -1191,7 +1191,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_761#method_23793(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
@@ -1413,7 +1413,7 @@
           "reason": "Runtime audit: Forge delegated constructor via this(...), causing non-static @ModifyArg modifyProgramId to fall before this() invocation"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944#method_34579(Lnet/minecraft/class_5912;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_281;",
@@ -1440,7 +1440,7 @@
           "reason": "broken: Match count changed: 9->11 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944$1#<init>(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
@@ -1494,7 +1494,7 @@
           "reason": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_775#method_3347(Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;Lnet/minecraft/class_4588;Lnet/minecraft/class_2680;Lnet/minecraft/class_3610;)V",
