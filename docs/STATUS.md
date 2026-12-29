@@ -15,7 +15,7 @@
 |---|---|---|---|
 | `tasks/12-verifier-gates.md`（判分入口、随机输入） | `task/12` | `E:\artynis-12` | 未开始 |
 | `tasks/16-verifier-gates-rest.md`（其余合并门槛） | 未建 | 未建 | 等任务 12 合并 |
-| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:\artynis-13` | 未开始 |
+| `tasks/13-client-and-reach.md`（客户端 23 个和距离判定 7 个方法） | `task/13` | `E:rtynis-13` | 进行中：7 个距离方法测试+手写实现已绿（服务端 flake 已修），23 个客户端方法已分组，颜色/声音/粒子三组探针与撤回在验证中，颜色实现待测试全绿后提交 |
 | `tasks/14-render-probe.md`（Sodium、Iris 摸底） | `task/14` | `E:\artynis-14` | 未开始 |
 | `tasks/15-adapter-followup.md`（没解决的注入、其余 77 个方法） | `task/15` | `E:\artynis-15` | 未开始 |
 
