@@ -28,8 +28,6 @@ import org.spongepowered.asm.mixin.injection.callback.LocalCapture;
 public abstract class BowItemConflictMixin {
     @Unique
     private static final ThreadLocal<Integer> artynis$arrowLooseCharge = new ThreadLocal<>();
-    @Unique
-    private static final ThreadLocal<Object[]> artynis$arrowContext = new ThreadLocal<>();
 
     @Inject(
             method = "releaseUsing",
@@ -40,7 +38,6 @@ public abstract class BowItemConflictMixin {
     private void artynis$forgeArrowLoose(ItemStack stack, Level level, LivingEntity livingEntity, int timeCharged,
                                          CallbackInfo ci, Player player, boolean hasInfiniteAmmo, ItemStack projectileStack) {
         artynis$arrowLooseCharge.remove();
-        artynis$arrowContext.remove();
         if (!KernelConfig.isEnabled()) {
             return;
         }
@@ -53,7 +50,6 @@ public abstract class BowItemConflictMixin {
         if (charge != vanillaCharge) {
             artynis$arrowLooseCharge.set(charge);
         }
-        artynis$arrowContext.set(new Object[]{player, projectileStack});
     }
 
     @ModifyExpressionValue(
@@ -73,16 +69,11 @@ public abstract class BowItemConflictMixin {
             method = "releaseUsing",
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/ItemStack;is(Lnet/minecraft/world/item/Item;)Z")
     )
-    private boolean artynis$forgeFlag1(boolean original, @Local(argsOnly = true) ItemStack stack) {
+    private boolean artynis$forgeFlag1(boolean original, @Local(argsOnly = true) ItemStack stack,
+                                       @Local(ordinal = 0) Player player, @Local(ordinal = 1) ItemStack projectile) {
         if (!KernelConfig.isEnabled()) {
             return original;
         }
-        Object[] context = artynis$arrowContext.get();
-        if (context == null) {
-            return original;
-        }
-        Player player = (Player) context[0];
-        ItemStack projectile = (ItemStack) context[1];
         if (player.getAbilities().instabuild) {
             return true;
         }
@@ -106,6 +97,5 @@ public abstract class BowItemConflictMixin {
     @Inject(method = "releaseUsing", at = @At("RETURN"))
     private void artynis$clearArrowLoose(ItemStack stack, Level level, LivingEntity livingEntity, int timeCharged, CallbackInfo ci) {
         artynis$arrowLooseCharge.remove();
-        artynis$arrowContext.remove();
     }
 }
