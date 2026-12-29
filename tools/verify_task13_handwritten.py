@@ -56,15 +56,14 @@ def parse_method_specs(text: str) -> list[tuple[str, str | None]]:
         else:
             items = re.findall(r'"([^"]+)"', m.group(1))
         for item in items:
-            for piece in item.split(";"):
-                piece = piece.strip()
-                if not piece:
-                    continue
-                if "(" in piece:
-                    idx = piece.index("(")
-                    specs.append((piece[:idx].strip(), piece[idx:].strip()))
-                else:
-                    specs.append((piece, None))
+            piece = item.strip()
+            if not piece:
+                continue
+            if "(" in piece:
+                idx = piece.index("(")
+                specs.append((piece[:idx].strip(), piece[idx:].strip()))
+            else:
+                specs.append((piece, None))
     return specs
 
 
@@ -133,9 +132,6 @@ def main() -> int:
             )
 
     print(f"conflict entries: {len(conflicts)}, mixin-handwritten expected: {len(expected_true)}")
-    print("debug mixin_targets", len(mixin_targets), mixin_targets[:8])
-    for probe in ("net/minecraft/client/color/block/BlockColors", "net/minecraft/client/sounds/SoundEngine"):
-        print("debug", probe, list(srg_to_moj_names(probe).items())[:5])
     if errors:
         for e in errors:
             print("  " + e)
