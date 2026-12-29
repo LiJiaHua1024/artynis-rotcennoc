@@ -1,0 +1,169 @@
+"""Builds and the two game processes of a judging run.
+
+The game processes get no verifier system properties. The harness switches to judge mode when it
+finds the case file in the server directory, which it deletes after reading.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from dump_real_forge_classes import FORGE_FULL, create_dir_link
+from env_utils import (default_max_threads, find_jdk17, gradlew_cmd, is_windows, java17_exe, jdk17_env,
+                       jvm_thread_limit_args)
+from verify_fabric_api import get_fabric_classpath
+from verify_task07_c1_c2_c4 import (
+    FABRIC_API_JAR,
+    HARNESS_JAR,
+    KERNEL_JAR,
+    PATCHES_JAR,
+    TESTMOD_JAR,
+    run_proc,
+    write_server_files,
+)
+
+from judge_lib.common import CACHE, ROOT
+
+CASE_FILE = "artynis-cases.json"
+TRACE_SUBDIR = "artynis-traces"
+VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
+
+
+def _gradle(cwd: Path, *args: str) -> None:
+    subprocess.run([*args], cwd=cwd, env=jdk17_env(), check=True)
+
+
+def prepare(with_patches: bool) -> float:
+    """Downloads caches and builds the trusted artifacts. Returns the seconds spent."""
+    started = time.monotonic()
+    subprocess.run([sys.executable, str(ROOT / "tools" / "setup_cache.py"), "--skip-mods"], cwd=ROOT, check=True)
+    tasks = [":verifier:jar"] + ([":kernel:build", ":patches:build"] if with_patches else [])
+    _gradle(ROOT, *gradlew_cmd(ROOT), "--no-daemon", *tasks)
+    wrapper = gradlew_cmd(ROOT / "testmods")
+    _gradle(ROOT / "testmods", *wrapper, "--no-daemon", "assemble")
+    _gradle(ROOT / "verifier" / "harness", *wrapper, "-p", str(ROOT / "verifier" / "harness"), "--no-daemon",
+            "assemble")
+    return time.monotonic() - started
+
+
+def build_composed(worktree: Path, log_file: Path, jar_out: Path) -> tuple[bool, float, str]:
+    """Compiles the patches module of the composed worktree. Returns (ok, seconds, log tail)."""
+    started = time.monotonic()
+    proc = subprocess.run(
+        [*gradlew_cmd(worktree), "-p", str(worktree), "--no-daemon", ":patches:build"],
+        cwd=worktree, env=jdk17_env(), capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    log_file.parent.mkdir(parents=True, exist_ok=True)
+    output = proc.stdout + proc.stderr
+    log_file.write_text(output, encoding="utf-8")
+    tail = "\n".join(output.splitlines()[-40:])
+    built = worktree / "patches" / "build" / "libs" / PATCHES_JAR.name
+    ok = proc.returncode == 0 and built.is_file()
+    if ok:
+        jar_out.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(built, jar_out)
+    return ok, time.monotonic() - started, tail
+
+
+def _fresh_server_dir(run_dir: Path, mods: list[tuple[Path, str]], cases_doc: dict) -> None:
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    (run_dir / "mods").mkdir(parents=True)
+    for jar, name in mods:
+        shutil.copyfile(jar, run_dir / "mods" / name)
+    write_server_files(run_dir)
+    config = {"format": 1, "outDir": TRACE_SUBDIR, "scenarios": cases_doc["scenarios"]}
+    (run_dir / CASE_FILE).write_text(json.dumps(config), encoding="utf-8")
+
+
+def _plain_file(path: Path) -> bool:
+    """A file the game wrote itself. Links are refused: the submission could point them at host files."""
+    return path.is_file() and not path.is_symlink() and not path.parent.is_symlink()
+
+
+def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
+    """Wraps the submission's game in a container: no network, none of the runner's environment, and only
+    the server directory is writable. Without this, submitted code could reach the runner's token, caches
+    and later job steps, and so the machine that produces the Forge answers."""
+    java_home = str(find_jdk17())
+    return [
+        "docker", "run", "--rm", "--init", "--network", "none", "--name", name,
+        "--user", f"{os.getuid()}:{os.getgid()}", "--env", f"HOME={run_dir}",
+        "--volume", f"{java_home}:{java_home}:ro", "--volume", f"{ROOT}:{ROOT}:ro",
+        "--volume", f"{run_dir}:{run_dir}", "--workdir", str(run_dir), "ubuntu:24.04", *cmd,
+    ]
+
+
+def _run(side: str, cmd: list[str], run_dir: Path, trace_dir: Path, names: list[str], timeout_s: int) -> dict:
+    trace_dir.mkdir(parents=True, exist_ok=True)
+    launched = time.time() * 1000.0
+    code, timed_out, wall_ms, _ = run_proc(f"judge-{side}", cmd, run_dir, trace_dir / "server.log", timeout_s)
+    exited = time.time() * 1000.0
+
+    produced = run_dir / TRACE_SUBDIR
+    for name in names:
+        source = produced / f"{name}.jsonl"
+        if _plain_file(source):
+            shutil.copyfile(source, trace_dir / source.name)
+
+    timings = {"totalMs": wall_ms}
+    harness_timings = produced / "timings.json"
+    if _plain_file(harness_timings):
+        recorded = json.loads(harness_timings.read_text(encoding="utf-8"))
+        timings.update(
+            startupMs=round(recorded["startEpochMs"] - launched),
+            executionMs=round(recorded["endEpochMs"] - recorded["startEpochMs"]),
+            shutdownMs=round(exited - recorded["endEpochMs"]),
+            scenariosMs=recorded["scenariosMs"],
+        )
+    return {"exitCode": code, "timedOut": timed_out, "reachedHarness": _plain_file(harness_timings),
+            "timings": timings, "log": str(trace_dir / "server.log")}
+
+
+def run_actual(run_dir: Path, patches_jar: Path, cases_doc: dict, trace_dir: Path,
+               extra_jvm_args: list[str], isolate: str) -> dict:
+    """Fabric + Artynis with the submission's patches jar. Runs before real Forge exists."""
+    mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name), (patches_jar, PATCHES_JAR.name),
+            (TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
+    _fresh_server_dir(run_dir, mods, cases_doc)
+    classpath, _ = get_fabric_classpath("server")
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+        f"-Dartynis.cache.dir={CACHE}",
+        # Everything the kernel generates goes into the server directory, so the cache can stay read-only.
+        f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
+        f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+        f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        *extra_jvm_args,
+        "-cp", os.pathsep.join(classpath),
+        "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+    ]
+    names = [s["name"] for s in cases_doc["scenarios"]]
+    if isolate == "docker":
+        container = f"artynis-judge-{os.getpid()}"
+        try:
+            return _run("actual", _isolated(cmd, run_dir, container), run_dir, trace_dir, names, timeout_s=300)
+        finally:
+            # A timeout kills only the docker client; the container has to be removed explicitly.
+            subprocess.run(["docker", "rm", "--force", container], capture_output=True, check=False)
+    return _run("actual", cmd, run_dir, trace_dir, names, timeout_s=300)
+
+
+def run_forge(run_dir: Path, cases_doc: dict, trace_dir: Path, extra_jvm_args: list[str]) -> dict:
+    """Real Forge 47.4.32 executing the same cases. No submission code is involved."""
+    mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
+    _fresh_server_dir(run_dir, mods, cases_doc)
+    create_dir_link(run_dir / "libraries", CACHE / "forge-server" / "libraries")
+    args_file = "win_args.txt" if is_windows() else "unix_args.txt"
+    cmd = [
+        java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()), *extra_jvm_args,
+        f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}", "nogui",
+    ]
+    names = [s["name"] for s in cases_doc["scenarios"]]
+    return _run("forge", cmd, run_dir, trace_dir, names, timeout_s=240)

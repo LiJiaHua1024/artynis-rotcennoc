@@ -1,0 +1,31 @@
+name: Task 12 Judge Self-Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - task/12
+    paths:
+      - 'tools/judge.py'
+      - 'tools/judge_lib/**'
+      - 'tools/judge_selftest.py'
+      - 'verifier/harness/**'
+      - 'verifier/questions/**'
+      - 'verifier/cheats/**'
+      - '.github/workflows/judge.yml'
+      - '.github/workflows/12-judge-selftest.yml'
+
+concurrency:
+  group: task12-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The real three-machine pipeline, judging the checked-out implementation itself.
+  pipeline-base:
+    uses: ./.github/workflows/judge.yml
+    with:
+      question: all
+      tag: base

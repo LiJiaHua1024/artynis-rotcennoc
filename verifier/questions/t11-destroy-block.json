@@ -1,0 +1,9 @@
+{
+  "id": "t11-destroy-block",
+  "method": "net/minecraft/server/level/ServerPlayerGameMode#m_9280_",
+  "title": "ServerPlayerGameMode#destroyBlock",
+  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java"],
+  "sharedFiles": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"],
+  "fixedScenarios": ["s02_destroy_block"],
+  "random": {"generator": "destroy_block", "cases": 48}
+}

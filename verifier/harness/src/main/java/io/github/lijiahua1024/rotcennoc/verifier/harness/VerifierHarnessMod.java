@@ -64,6 +64,8 @@ public final class VerifierHarnessMod {
     private boolean executed;
     private int ticks;
     private DaemonServer activeDaemon;
+    private boolean judgeChecked;
+    private JudgeMode judge;
 
     public VerifierHarnessMod() {
         TraceLogAppender.install();
@@ -85,6 +87,14 @@ public final class VerifierHarnessMod {
             return;
         }
         if (executed) {
+            return;
+        }
+        if (!judgeChecked) {
+            judgeChecked = true;
+            judge = JudgeMode.detect(event.getServer());
+        }
+        if (judge != null) {
+            judge.tick(event.getServer());
             return;
         }
         String outProp = System.getProperty("rotcennoc.verifier.out");
@@ -371,7 +381,7 @@ public final class VerifierHarnessMod {
                 StandardCharsets.UTF_8);
     }
 
-    private static void stabilizeWorld(MinecraftServer server, ServerLevel level) {
+    static void stabilizeWorld(MinecraftServer server, ServerLevel level) {
         GameRules rules = server.getGameRules();
         rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
         rules.getRule(GameRules.RULE_DAYLIGHT).set(false, server);

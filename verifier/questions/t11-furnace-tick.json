@@ -1,0 +1,9 @@
+{
+  "id": "t11-furnace-tick",
+  "method": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_",
+  "title": "AbstractFurnaceBlockEntity#serverTick",
+  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/AbstractFurnaceConflictMixin.java"],
+  "sharedFiles": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"],
+  "fixedScenarios": ["s13_furnace_brewing_hopper"],
+  "random": {"generator": "furnace_tick", "cases": 48}
+}
