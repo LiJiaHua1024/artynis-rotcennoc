@@ -82,6 +82,12 @@ FABRIC_STARTATTACK_DIR = ROOT / "testmods" / "fabric-startattack-test"
 FABRIC_STARTATTACK_JAR = FABRIC_STARTATTACK_DIR / "build" / "libs" / "fabric-startattack-test-0.1.0.jar"
 FABRIC_CHUNKMAP_DIR = ROOT / "testmods" / "fabric-chunkmap-test"
 FABRIC_CHUNKMAP_JAR = FABRIC_CHUNKMAP_DIR / "build" / "libs" / "fabric-chunkmap-test-0.1.0.jar"
+FABRIC_PLAYERLIST_DIR = ROOT / "testmods" / "fabric-playerlist-test"
+FABRIC_PLAYERLIST_JAR = FABRIC_PLAYERLIST_DIR / "build" / "libs" / "fabric-playerlist-test-0.1.0.jar"
+FABRIC_BREATHE_DIR = ROOT / "testmods" / "fabric-breathe-test"
+FABRIC_BREATHE_JAR = FABRIC_BREATHE_DIR / "build" / "libs" / "fabric-breathe-test-0.1.0.jar"
+FABRIC_RANGEDBOW_DIR = ROOT / "testmods" / "fabric-rangedbow-test"
+FABRIC_RANGEDBOW_JAR = FABRIC_RANGEDBOW_DIR / "build" / "libs" / "fabric-rangedbow-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -455,6 +461,68 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "playerlist": {
+        "name": "Playerlist group: PlayerList.placeNewPlayer registry sync and events",
+        "runner": "server",
+        "mod_dir": FABRIC_PLAYERLIST_DIR,
+        "mod_jar": FABRIC_PLAYERLIST_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s37_player_login"],
+        "mutation_ids": [
+            "P102_s37_player_login_registry",
+            "P103_s37_player_login_datapack_sync",
+            "P104_s37_player_login_event",
+        ],
+        "fabric_strips": [
+            {
+                "id": "playerlist_fzzy",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/playerlist/mixin/PlayerListProbeMixin|artynis$fzzySync",
+                ],
+            },
+        ],
+    },
+    "breathe": {
+        "name": "Breathe group: LivingEntity.baseTick LivingBreatheEvent and LivingDrownEvent",
+        "runner": "server",
+        "mod_dir": FABRIC_BREATHE_DIR,
+        "mod_jar": FABRIC_BREATHE_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s38_living_breathe"],
+        "mutation_ids": [
+            "P105_s38_living_breathe",
+            "P106_s38_living_extinguish_fluid",
+        ],
+        "fabric_strips": [
+            {
+                "id": "breathe_particle_y",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/breathe/mixin/BreatheProbeMixin|artynis$modifyY",
+                ],
+            },
+        ],
+    },
+    "rangedbow": {
+        "name": "Rangedbow group: RangedBowAttackGoal BowItem predicate and debugify anchor",
+        "runner": "server",
+        "mod_dir": FABRIC_RANGEDBOW_DIR,
+        "mod_jar": FABRIC_RANGEDBOW_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s39_ranged_bow"],
+        "mutation_ids": [
+            "P107_s39_ranged_bow_holding",
+            "P108_s39_ranged_bow_hand",
+            "P109_s39_ranged_bow_constructor",
+        ],
+        "fabric_strips": [
+            {
+                "id": "rangedbow_lookat",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/rangedbow/mixin/RangedBowProbeMixin|artynis$lookAtTarget",
+                ],
+            },
+        ],
+    },
 }
 
 
@@ -501,6 +569,9 @@ def build_all_artifacts(low_priority: bool) -> str:
     build_fabric_repro(FABRIC_PHANTOM_DIR, FABRIC_PHANTOM_JAR, low_priority)
     build_fabric_repro(FABRIC_STARTATTACK_DIR, FABRIC_STARTATTACK_JAR, low_priority)
     build_fabric_repro(FABRIC_CHUNKMAP_DIR, FABRIC_CHUNKMAP_JAR, low_priority)
+    build_fabric_repro(FABRIC_PLAYERLIST_DIR, FABRIC_PLAYERLIST_JAR, low_priority)
+    build_fabric_repro(FABRIC_BREATHE_DIR, FABRIC_BREATHE_JAR, low_priority)
+    build_fabric_repro(FABRIC_RANGEDBOW_DIR, FABRIC_RANGEDBOW_JAR, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"

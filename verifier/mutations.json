@@ -1928,5 +1928,133 @@
         "hunkIndex": 4
       }
     ]
+  },
+  {
+    "id": "P102_s37_player_login_registry",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert DualStackUtils address and NetworkHooks.sendMCRegistryPackets in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P103_s37_player_login_datapack_sync",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert OnDatapackSyncEvent post in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P104_s37_player_login_event",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert ForgeEventFactory.firePlayerLoggedIn in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P105_s38_living_breathe",
+    "scenario": "s38_living_breathe",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert ForgeHooks.onLivingBreathe and disabled vanilla breathing block in LivingEntity.m_6075_ (baseTick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 6
+      }
+    ]
+  },
+  {
+    "id": "P106_s38_living_extinguish_fluid",
+    "scenario": "s38_living_breathe",
+    "category": "unobservable",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert isInFluidType(canFluidExtinguish) term in LivingEntity.m_6075_ (baseTick) extinguish condition",
+    "expectedCatchable": false,
+    "unobservableReason": "Vanilla water already satisfies isInWaterRainOrBubble; observing the added isInFluidType(canFluidExtinguish) branch needs a custom FluidType with canFluidExtinguish=true that the harness does not register.",
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 7
+      }
+    ]
+  },
+  {
+    "id": "P107_s39_ranged_bow_holding",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert BowItem predicate isHoldingBow in RangedBowAttackGoal.m_25803_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P108_s39_ranged_bow_hand",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert getWeaponHoldingHand BowItem predicate in RangedBowAttackGoal.m_8037_ (tick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P109_s39_ranged_bow_constructor",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert added Monster constructor in RangedBowAttackGoal",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
   }
 ]

@@ -37,3 +37,6 @@ s33_cat_spawner
 s34_phantom_spawner
 s35_start_attacking
 s36_chunk_save_event
+s37_player_login
+s38_living_breathe
+s39_ranged_bow

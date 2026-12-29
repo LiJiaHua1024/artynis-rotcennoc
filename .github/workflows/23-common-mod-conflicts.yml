@@ -26,6 +26,9 @@ on:
           - phantom
           - startattack
           - chunkmap
+          - playerlist
+          - breathe
+          - rangedbow
       phase:
         description: 'Verification phase'
         type: choice
@@ -56,6 +59,9 @@ on:
       - 'testmods/fabric-phantom-test/**'
       - 'testmods/fabric-startattack-test/**'
       - 'testmods/fabric-chunkmap-test/**'
+      - 'testmods/fabric-playerlist-test/**'
+      - 'testmods/fabric-breathe-test/**'
+      - 'testmods/fabric-rangedbow-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -70,7 +76,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack, chunkmap]
+        group: [looting, projectile, animal, persistent, breakspeed, bow, pickup, explosion, crop, die, living2, misc2, distticket, catspawn, phantom, startattack, chunkmap, playerlist, breathe, rangedbow]
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:

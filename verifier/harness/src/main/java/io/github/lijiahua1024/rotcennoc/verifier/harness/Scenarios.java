@@ -29,6 +29,8 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestItemHandlerBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -41,6 +43,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -87,6 +90,7 @@ import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.goal.RangedBowAttackGoal;
 import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -98,6 +102,7 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.monster.Phantom;
 import net.minecraft.world.entity.npc.CatSpawner;
 import net.minecraft.world.entity.player.Player;
@@ -168,6 +173,7 @@ import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.ItemAttributeModifierEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
@@ -180,7 +186,9 @@ import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingBreatheEvent;
 import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraftforge.event.entity.living.LivingDrownEvent;
 import net.minecraftforge.event.entity.living.LivingGetProjectileEvent;
 import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
@@ -280,7 +288,10 @@ public final class Scenarios {
             "s33_cat_spawner",
             "s34_phantom_spawner",
             "s35_start_attacking",
-            "s36_chunk_save_event"
+            "s36_chunk_save_event",
+            "s37_player_login",
+            "s38_living_breathe",
+            "s39_ranged_bow"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -384,6 +395,9 @@ public final class Scenarios {
             case "s34_phantom_spawner" -> runS34PhantomSpawner(server, level, ctx);
             case "s35_start_attacking" -> runS35StartAttacking(server, level, ctx);
             case "s36_chunk_save_event" -> runS36ChunkSaveEvent(level, ctx);
+            case "s37_player_login" -> runS37PlayerLogin(server, level, ctx);
+            case "s38_living_breathe" -> runS38LivingBreathe(level, ctx);
+            case "s39_ranged_bow" -> runS39RangedBow(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -4777,6 +4791,303 @@ public final class Scenarios {
             if (event.getData() != null) {
                 event.getData().putBoolean("artynis_marker", true);
             }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S37: PlayerList#m_11261_ (placeNewPlayer)
+    //      (Task 23 playerlist group: Forge address string, registry sync, datapack sync, login event)
+    // -------------------------------------------------------------------------
+    private static void runS37PlayerLogin(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        final ServerPlayer[] created = new ServerPlayer[1];
+        final int[] datapackSync = new int[1];
+        final boolean[] datapackPlayer = new boolean[1];
+        final boolean[] datapackList = new boolean[1];
+        final int[] loggedIn = new int[1];
+        final boolean[] loggedInPlayer = new boolean[1];
+        Consumer<OnDatapackSyncEvent> syncListener = event -> {
+            if (created[0] == null || event.getPlayer() != created[0]) {
+                return;
+            }
+            datapackSync[0]++;
+            datapackPlayer[0] = event.getPlayer() == created[0];
+            datapackList[0] = event.getPlayerList() == server.getPlayerList();
+        };
+        Consumer<PlayerEvent.PlayerLoggedInEvent> loginListener = event -> {
+            if (created[0] == null || event.getEntity() != created[0]) {
+                return;
+            }
+            loggedIn[0]++;
+            loggedInPlayer[0] = event.getEntity() == created[0];
+        };
+        MinecraftForge.EVENT_BUS.addListener(syncListener);
+        MinecraftForge.EVENT_BUS.addListener(loginListener);
+        ServerPlayer player = null;
+        try {
+            player = new ServerPlayer(server, level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000037"), "VerifierPlayer37"));
+            created[0] = player;
+            player.setPos(1400.5, 100.0, 1400.5);
+            RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
+            attachEmbeddedChannel(conn);
+            server.getPlayerList().placeNewPlayer(conn, player);
+            JsonObject out = new JsonObject();
+            out.addProperty("datapackSyncEvents", datapackSync[0]);
+            out.addProperty("datapackPlayerMatches", datapackPlayer[0]);
+            out.addProperty("datapackListMatches", datapackList[0]);
+            out.addProperty("loggedInEvents", loggedIn[0]);
+            out.addProperty("loggedInPlayerMatches", loggedInPlayer[0]);
+            out.addProperty("playerListed", server.getPlayerList().getPlayers().contains(player));
+            ctx.recordReturn("S37.player_login", out);
+        } finally {
+            created[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(syncListener);
+            MinecraftForge.EVENT_BUS.unregister(loginListener);
+            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
+                server.getPlayerList().remove(player);
+            }
+        }
+    }
+
+    private static void attachEmbeddedChannel(Connection connection) {
+        Field channelField = findFieldByType(Connection.class, Channel.class);
+        try {
+            channelField.set(connection, new EmbeddedChannel());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to set Connection channel", e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S38: LivingEntity#m_6075_ (baseTick)
+    //      (Task 23 breathe group: Forge LivingBreatheEvent / LivingDrownEvent)
+    // -------------------------------------------------------------------------
+    private static final class BreatheCapture {
+        int breatheEvents;
+        int drownEvents;
+        boolean canBreathe;
+        boolean canRefill;
+        int consume;
+        int refill;
+        boolean drowning;
+        float damage;
+        int bubbles;
+        boolean canceled;
+
+        void reset() {
+            breatheEvents = 0;
+            drownEvents = 0;
+            canBreathe = false;
+            canRefill = false;
+            consume = 0;
+            refill = 0;
+            drowning = false;
+            damage = 0.0F;
+            bubbles = 0;
+            canceled = false;
+        }
+
+        JsonObject describe(Pig pig) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("air", pig.getAirSupply());
+            obj.addProperty("health", pig.getHealth());
+            obj.addProperty("breatheEvents", breatheEvents);
+            obj.addProperty("drownEvents", drownEvents);
+            obj.addProperty("canBreathe", canBreathe);
+            obj.addProperty("canRefill", canRefill);
+            obj.addProperty("consume", consume);
+            obj.addProperty("refill", refill);
+            obj.addProperty("drowning", drowning);
+            obj.addProperty("damage", damage);
+            obj.addProperty("bubbles", bubbles);
+            obj.addProperty("canceled", canceled);
+            return obj;
+        }
+    }
+
+    private static void runS38LivingBreathe(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        final LivingEntity[] current = new LivingEntity[1];
+        final int[] mode = new int[1];
+        final BreatheCapture cap = new BreatheCapture();
+        Consumer<LivingBreatheEvent> breatheListener = event -> {
+            if (current[0] == null || event.getEntity() != current[0]) {
+                return;
+            }
+            cap.breatheEvents++;
+            if (mode[0] == 1) {
+                event.setRefillAirAmount(7);
+            } else if (mode[0] == 2) {
+                event.setCanRefillAir(false);
+            } else if (mode[0] == 3) {
+                event.setCanBreathe(false);
+                event.setConsumeAirAmount(3);
+            }
+            cap.canBreathe = event.canBreathe();
+            cap.canRefill = event.canRefillAir();
+            cap.consume = event.getConsumeAirAmount();
+            cap.refill = event.getRefillAirAmount();
+        };
+        Consumer<LivingDrownEvent> drownListener = event -> {
+            if (current[0] == null || event.getEntity() != current[0]) {
+                return;
+            }
+            cap.drownEvents++;
+            if (mode[0] == 4) {
+                event.setCanceled(true);
+            } else if (mode[0] == 5) {
+                event.setDamageAmount(1.5F);
+                event.setBubbleCount(3);
+            }
+            cap.drowning = event.isDrowning();
+            cap.damage = event.getDamageAmount();
+            cap.bubbles = event.getBubbleCount();
+            cap.canceled = event.isCanceled();
+        };
+        MinecraftForge.EVENT_BUS.addListener(breatheListener);
+        MinecraftForge.EVENT_BUS.addListener(drownListener);
+        List<Pig> pigs = new ArrayList<>();
+        try {
+            // Case 1: observe underwater drowning
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            Pig pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 0;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.observe", cap.describe(pig));
+
+            // Case 2: modify refill amount out of water
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(100);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 1;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.refill_modify", cap.describe(pig));
+
+            // Case 3: canRefillAir false out of water
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(100);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 2;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.no_refill", cap.describe(pig));
+
+            // Case 4: modify consume amount underwater
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(50);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 3;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.consume_modify", cap.describe(pig));
+
+            // Case 5: cancel drown event
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 4;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.drown_cancel", cap.describe(pig));
+
+            // Case 6: modify drown damage and bubble count
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 5;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.drown_modify", cap.describe(pig));
+        } finally {
+            current[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(breatheListener);
+            MinecraftForge.EVENT_BUS.unregister(drownListener);
+            for (Pig p : pigs) {
+                p.discard();
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    private static Pig createBreathePig(ServerLevel level, BlockPos pos) {
+        Pig pig = EntityType.PIG.create(level);
+        if (pig == null) {
+            throw new IllegalStateException("failed to create pig");
+        }
+        pig.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        pig.setNoAi(true);
+        return pig;
+    }
+
+    // -------------------------------------------------------------------------
+    // S39: RangedBowAttackGoal (Task 23 rangedbow group: BowItem predicate)
+    // -------------------------------------------------------------------------
+    private static final class TestBowItem extends BowItem {
+        private TestBowItem() {
+            super(new Item.Properties());
+        }
+    }
+
+    private static void runS39RangedBow(ServerLevel level, ScenarioContext ctx) {
+        Skeleton skeleton = EntityType.SKELETON.create(level);
+        Pig target = EntityType.PIG.create(level);
+        if (skeleton == null || target == null) {
+            throw new IllegalStateException("failed to create skeleton/pig");
+        }
+        skeleton.setPos(1400.5, 100.0, 1400.5);
+        target.setPos(1403.5, 100.0, 1400.5);
+        skeleton.setNoAi(true);
+        target.setNoAi(true);
+        level.addFreshEntity(skeleton);
+        level.addFreshEntity(target);
+        try {
+            skeleton.setTarget(target);
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(new TestBowItem()));
+            RangedBowAttackGoal<Skeleton> customGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject custom = new JsonObject();
+            custom.addProperty("canUse", customGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.custom_bow_can_use", custom);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+            RangedBowAttackGoal<Skeleton> vanillaGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject vanilla = new JsonObject();
+            vanilla.addProperty("canUse", vanillaGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.vanilla_bow_can_use", vanilla);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            RangedBowAttackGoal<Skeleton> noneGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject none = new JsonObject();
+            none.addProperty("canUse", noneGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.no_bow_can_use", none);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(new TestBowItem()));
+            skeleton.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.BOW));
+            skeleton.stopUsingItem();
+            RangedBowAttackGoal<Skeleton> tickGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            tickGoal.tick();
+            JsonObject hand = new JsonObject();
+            hand.addProperty("usedHand", String.valueOf(skeleton.getUsedItemHand()));
+            ctx.recordReturn("S39.rangedbow.tick_hand", hand);
+        } finally {
+            skeleton.discard();
+            target.discard();
         }
     }
 
