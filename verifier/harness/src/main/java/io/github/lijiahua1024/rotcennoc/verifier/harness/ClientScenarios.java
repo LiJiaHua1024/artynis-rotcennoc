@@ -63,7 +63,7 @@ import net.minecraft.world.level.BlockGetter;
 import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.common.ToolActions;
 import com.mojang.blaze3d.shaders.Program;
-import com.mojang.authlib.AuthenticationException;
+import com.mojang.authlib.exceptions.AuthenticationException;
 import com.mojang.authlib.minecraft.UserApiService;
 import com.mojang.authlib.properties.PropertyMap;
 import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
@@ -1270,7 +1270,7 @@ public final class ClientScenarios {
             mc.player.removeEffect(i.getEffect());
         }
         mc.player.addEffect(new MobEffectInstance(HIDDEN_TEST_EFFECT.get(), 600, 0, false, true));
-        mc.player.addEffect(new MobEffectInstance(MobEffects.SPEED, 600, 0, false, true));
+        mc.player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 0, false, true));
 
         final String[] mode = {"normal"};
         Consumer<ScreenEvent.RenderInventoryMobEffects> onEvent = ev -> {
@@ -1407,7 +1407,7 @@ public final class ClientScenarios {
     // C22: Minecraft#createUserApiService dev token "0" short-circuit
     // =========================================================================
     private static void runC22CreateUserApi(Minecraft mc, ClientScenarioContext ctx) throws Exception {
-        User user = new User("Dev", new java.util.UUID(0L, 0L), "0",
+        User user = new User("Dev", "00000000-0000-0000-0000-000000000000", "0",
                 Optional.empty(), Optional.empty(), User.Type.values()[0]);
         GameConfig.UserData userData = new GameConfig.UserData(
                 user, new PropertyMap(), new PropertyMap(), Proxy.NO_PROXY);
