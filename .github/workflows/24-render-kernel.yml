@@ -160,6 +160,9 @@ jobs:
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:test :kernel:build :patches:build
+          uv run --project tools python tools/verify_task19_release_scan.py \
+            --jars kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar patches/build/libs/artynis-rotcennoc-patches-0.1.0.jar \
+            --out .cache/analysis/task24/task24_release_scan.json
           xvfb-run -a -s "-screen 0 1280x720x24" \
             uv run --project tools python tools/verify_task24_repros.py \
               --items b1,render_mod,b3,nofrapi \

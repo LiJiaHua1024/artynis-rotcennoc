@@ -4,6 +4,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.compat.CompatManager;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
@@ -320,7 +321,7 @@ public final class ArtynisPatchInstaller {
                 pendingExternalMixinConfigs = List.of();
                 pendingExternalMixinConnectors = List.of();
             } else {
-                String contextDigest = computeExternalContextDigest(earlyEnv.dist(), discovery, extraAtsByInterClass);
+                String contextDigest = computeExternalContextDigest(earlyEnv.dist(), discovery, extraAtsByInterClass, launcher.getTargetClassLoader());
                 Map<String, String> sharedSuperMap = new HashMap<>();
                 Map<String, SafeClassWriter.Meta> sharedMetas = new HashMap<>();
                 ForgeModRemapper.collectSuperMapFromJar(prepared.remappedForgeUniversal(), null, sharedSuperMap, sharedMetas);
@@ -540,10 +541,15 @@ public final class ArtynisPatchInstaller {
     private static String computeExternalContextDigest(
             net.minecraftforge.api.distmarker.Dist dist,
             ForgeModDiscoverer.DiscoveryResult discovery,
-            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAts
+            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAts,
+            ClassLoader cl
     ) {
+        boolean frapiAvail = ArtynisFrapiBridge.isFrapiAvailable(
+                cl, dist == net.minecraftforge.api.distmarker.Dist.DEDICATED_SERVER
+        );
         StringBuilder sb = new StringBuilder();
         sb.append("dist=").append(dist != null ? dist.name() : "ANY").append(';');
+        sb.append("frapi=").append(frapiAvail).append(';');
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }

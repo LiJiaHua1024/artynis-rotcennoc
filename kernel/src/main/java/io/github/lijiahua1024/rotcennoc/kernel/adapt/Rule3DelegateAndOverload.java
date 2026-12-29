@@ -12,7 +12,9 @@ import java.util.*;
  * - 3A (Delegate redirect): When Forge turned a vanilla method into a thin delegate wrapper calling
  *   a same-class Forge overload/helper that contains the original body and Mixin injection target,
  *   retargets the Mixin's {@code method} selector to the delegate (emitting a parameter-forwarding
- *   bridge if the handler captures target method parameters).
+ *   bridge if the handler captures target method parameters). Also handles thin-delegating
+ *   constructors ({@code <init> -> this(...)}) where {@code @Inject(RETURN/TAIL)} would otherwise
+ *   remain on a bypassed thin overload (Task 24 B1).
  * - 3B (Overload disambiguation): When an un-descriptored or multi-entry {@code method} selector
  *   matched 1 method in vanilla but now matches >1 methods in Forge because Forge added a same-name
  *   delegate overload, pins {@code method} to the exact vanilla Intermediary descriptor so the
@@ -28,9 +30,41 @@ public final class Rule3DelegateAndOverload {
     /**
      * Checks if {@code forgeMn} is a thin wrapper (<= 24 real instructions, no branches) delegating
      * directly to another method in {@code forgeCn} with matching staticness and return type.
+     * Follows chained thin-delegating constructors (up to 3 hops) when intermediate overloads also
+     * delegate unconditionally to a same-class {@code <init>}.
      */
     public static DelegateInfo findThinDelegate(ClassNode forgeCn, MethodNode vanillaMn, MethodNode forgeMn) {
-        if (forgeCn == null || forgeMn == null || forgeMn.instructions == null) return null;
+        DelegateInfo first = findThinDelegateSingleHop(forgeCn, vanillaMn, forgeMn);
+        if (first == null || !"<init>".equals(forgeMn.name) || !"<init>".equals(first.delegateMethod().name)) {
+            return first;
+        }
+        DelegateInfo cur = first;
+        Set<String> visited = new HashSet<>();
+        visited.add(forgeMn.name + forgeMn.desc);
+        visited.add(cur.delegateMethod().name + cur.delegateMethod().desc);
+        for (int hop = 1; hop < 3; hop++) {
+            MethodNode mid = cur.delegateMethod();
+            DelegateInfo next = findThinDelegateSingleHop(forgeCn, mid, mid);
+            if (next == null || !"<init>".equals(next.delegateMethod().name)) {
+                break;
+            }
+            if (!visited.add(next.delegateMethod().name + next.delegateMethod().desc)) {
+                break;
+            }
+            int[] nextMap = next.delegateArgFromVanillaArg();
+            int[] curMap = cur.delegateArgFromVanillaArg();
+            int[] composed = new int[nextMap.length];
+            for (int i = 0; i < nextMap.length; i++) {
+                int midIdx = nextMap[i];
+                composed[i] = (midIdx >= 0 && midIdx < curMap.length) ? curMap[midIdx] : -1;
+            }
+            cur = new DelegateInfo(next.delegateMethod(), composed);
+        }
+        return cur;
+    }
+
+    private static DelegateInfo findThinDelegateSingleHop(ClassNode forgeCn, MethodNode vanillaMn, MethodNode forgeMn) {
+        if (forgeCn == null || vanillaMn == null || forgeMn == null || forgeMn.instructions == null) return null;
         List<AbstractInsnNode> real = AdaptModels.realInsns(forgeMn.instructions);
         if (real.isEmpty() || real.size() > 24) return null;
 
@@ -70,6 +104,49 @@ public final class Rule3DelegateAndOverload {
         return new DelegateInfo(target, map);
     }
 
+    /**
+     * Task 24 B1: Returns {@code true} when {@code vanillaMn} is a constructor ({@code <init>})
+     * that Forge turned into a pure thin delegating constructor ({@code this(...)}, with zero
+     * field writes of its own) calling a richer same-class {@code <init>} overload, and the Mixin
+     * handler uses {@code @Inject} at {@code RETURN} or {@code TAIL}.
+     */
+    public static boolean isBypassedThinConstructorInject(
+            ClassNode forgeCn,
+            MethodNode vanillaMn,
+            MethodNode forgeMn,
+            String annType,
+            List<AdaptModels.AtSpec> ats
+    ) {
+        if (forgeCn == null || vanillaMn == null || forgeMn == null || ats == null || ats.isEmpty()) {
+            return false;
+        }
+        if (!"@Inject".equals(annType) || !"<init>".equals(vanillaMn.name)) {
+            return false;
+        }
+        boolean hasReturnOrTail = false;
+        for (AdaptModels.AtSpec at : ats) {
+            if (at != null && ("RETURN".equals(at.value) || "TAIL".equals(at.value))) {
+                hasReturnOrTail = true;
+                break;
+            }
+        }
+        if (!hasReturnOrTail) {
+            return false;
+        }
+        for (AbstractInsnNode insn : AdaptModels.realInsns(forgeMn.instructions)) {
+            if (insn.getOpcode() == Opcodes.PUTFIELD || insn.getOpcode() == Opcodes.PUTSTATIC) {
+                return false;
+            }
+        }
+        DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
+        if (del == null || !"<init>".equals(del.delegateMethod().name)) {
+            return false;
+        }
+        int fReal = AdaptModels.realInsns(forgeMn.instructions).size();
+        int dReal = AdaptModels.realInsns(del.delegateMethod().instructions).size();
+        return dReal >= fReal + 4;
+    }
+
     public static AdaptModels.RuleOutcome apply(
             ClassNode mixinCn,
             MethodNode handlerMn,
@@ -88,19 +165,7 @@ public final class Rule3DelegateAndOverload {
         Boolean annRemapObj = (Boolean) AdaptModels.getAnnValue(injectorAnn, "remap");
         boolean remap = annRemapObj != null ? annRemapObj : defaultRemap;
 
-        // 3A: Thin delegate redirect when Forge turned vanillaMn into a thin wrapper calling an overload
-        DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
-        if (del != null) {
-            boolean needsDelegate = needsDelegateRedirect(vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, handlerMn, refmap, mixinCn.name, remap);
-            if (needsDelegate) {
-                return applyDelegateRedirect(mixinCn, handlerMn, injectorAnn, annType, vanillaMn, del, refmap, defaultRemap);
-            }
-        }
-
-        // 3B: Overload disambiguation — selector matched 1 method in vanilla, >1 in Forge
         List<String> rawSelectors = extractRawMethods(injectorAnn);
-        if (rawSelectors.isEmpty()) return null;
-
         Set<String> vanillaMatchedSigs = new LinkedHashSet<>();
         Set<String> forgeMatchedSigs = new LinkedHashSet<>();
         for (String raw : rawSelectors) {
@@ -112,6 +177,23 @@ public final class Rule3DelegateAndOverload {
                 forgeMatchedSigs.add(fm.name + fm.desc);
             }
         }
+
+        // 3A: Thin delegate redirect when Forge turned a single matched vanillaMn into a thin wrapper calling an overload
+        if (vanillaMatchedSigs.size() <= 1) {
+            DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
+            if (del != null) {
+                boolean needsDelegate = needsDelegateRedirect(
+                        forgeCn, vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, handlerMn, refmap, mixinCn.name, remap
+                );
+                if (needsDelegate) {
+                    return applyDelegateRedirect(mixinCn, handlerMn, injectorAnn, annType, vanillaMn, del, refmap, defaultRemap);
+                }
+            }
+        }
+
+        // 3B: Overload disambiguation — selector matched 1 (or N) method(s) in vanilla, >N in Forge
+        if (rawSelectors.isEmpty()) return null;
+
         if (!vanillaMatchedSigs.isEmpty() && forgeMatchedSigs.size() > vanillaMatchedSigs.size()) {
             // Confirm all vanilla-matched signatures still exist in Forge and extra ones are Forge-added overloads
             boolean allExist = true;
@@ -137,6 +219,7 @@ public final class Rule3DelegateAndOverload {
     }
 
     private static boolean needsDelegateRedirect(
+            ClassNode forgeCn,
             MethodNode vanillaMn,
             MethodNode forgeMn,
             MethodNode delegateMn,
@@ -177,6 +260,9 @@ public final class Rule3DelegateAndOverload {
             AdaptModels.AtSpec retAt = new AdaptModels.AtSpec();
             retAt.value = "RETURN";
             ats.add(retAt);
+        }
+        if (isBypassedThinConstructorInject(forgeCn, vanillaMn, forgeMn, annType, ats)) {
+            return true;
         }
         for (AdaptModels.AtSpec at : ats) {
             if ("HEAD".equals(at.value) || "TAIL".equals(at.value)) continue;

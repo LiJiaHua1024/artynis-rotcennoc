@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
@@ -70,7 +71,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v8-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v9-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -225,9 +226,13 @@ public final class ForgeModRemapper {
         String distTag = targetDist != null ? (targetDist.name().toLowerCase(Locale.ROOT) + "-") : "";
         Path outJar = outDir.resolve(hashPrefix + "-" + distTag + safeName);
         Path stampFile = outDir.resolve(hashPrefix + "-" + distTag + safeName + ".stamp");
+        boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(
+                hierarchyLoader, targetDist == Dist.DEDICATED_SERVER
+        );
         String expectedStamp = kernelFingerprint()
                 + "|" + srcSha256
                 + "|" + (targetDist != null ? targetDist.name() : "ANY")
+                + "|frapi=" + frapiAvailable
                 + "|" + (contextDigest != null ? contextDigest : "");
 
         if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
@@ -382,6 +387,7 @@ public final class ForgeModRemapper {
         Map<String, String> localSuperMap = new HashMap<>(sharedSuperMap);
         localSuperMap.putIfAbsent(EventSubclassApplier.GENERIC_EVENT_INTERNAL, EventSubclassApplier.EVENT_INTERNAL);
         Map<String, SafeClassWriter.Meta> localMetas = new HashMap<>(sharedMetas);
+        Map<String, List<String>> localInterfacesMap = new HashMap<>();
         int totalRemappedStrings = 0;
         int totalReflectionRewrites = 0;
         int totalMixinClasses = 0;
@@ -435,6 +441,7 @@ public final class ForgeModRemapper {
                     localSuperMap.put(cn.name, cn.superName);
                 }
                 localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                localInterfacesMap.put(cn.name, cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of());
             } else {
                 if (cn.superName != null) {
                     localSuperMap.putIfAbsent(cn.name, cn.superName);
@@ -476,6 +483,9 @@ public final class ForgeModRemapper {
                     if (fml.applyRuntimeEnumExtender(cn)) {
                         extEnums++;
                         needsFrames = true;
+                    }
+                    if (frapiAvailable && injectForgeModelFrapiBridge(cn, localSuperMap, localInterfacesMap, hierarchyLoader)) {
+                        needsMaxs = true;
                     }
                 }
 
@@ -759,5 +769,14 @@ public final class ForgeModRemapper {
             }
             dst.put(e.getKey(), e.getValue());
         }
+    }
+
+    static boolean injectForgeModelFrapiBridge(
+            ClassNode cn,
+            Map<String, String> superMap,
+            Map<String, List<String>> interfacesMap,
+            ClassLoader hierarchyLoader
+    ) {
+        return ForgeModelFrapiSynthesizer.injectIfForgeBakedModel(cn, superMap, interfacesMap, hierarchyLoader);
     }
 }
