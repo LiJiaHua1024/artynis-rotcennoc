@@ -272,6 +272,68 @@ class KernelModLoadingUnitTests {
     }
 
     @Test
+    void testClassLoaderLeadingSlashResourceNormalizationAndRewriting() {
+        assertEquals("assets/mod/shaders/opaque.vsh",
+                ArtynisReflectionBridge.normalizeClassLoaderResourcePath("/assets/mod/shaders/opaque.vsh"));
+        assertEquals("assets/mod/shaders/opaque.vsh",
+                ArtynisReflectionBridge.normalizeClassLoaderResourcePath("///assets/mod/shaders/opaque.vsh"));
+        assertEquals("assets/mod/shaders/opaque.vsh",
+                ArtynisReflectionBridge.normalizeClassLoaderResourcePath("assets/mod/shaders/opaque.vsh"));
+        assertEquals("", ArtynisReflectionBridge.normalizeClassLoaderResourcePath("/"));
+        assertNull(ArtynisReflectionBridge.normalizeClassLoaderResourcePath(null));
+
+        ClassNode cn = new ClassNode();
+        cn.version = Opcodes.V17;
+        cn.name = "com/example/ShaderLoader";
+        cn.superName = "java/lang/Object";
+        MethodNode mn = new MethodNode(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "load", "(Ljava/lang/ClassLoader;Ljava/lang/String;)V", null, null);
+        // 1. ClassLoader.getResourceAsStream
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/ClassLoader", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        // 2. ClassLoader.getResource
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/ClassLoader", "getResource", "(Ljava/lang/String;)Ljava/net/URL;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        // 3. ClassLoader.getResources
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/ClassLoader", "getResources", "(Ljava/lang/String;)Ljava/util/Enumeration;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        // 4. ClassLoader.resources
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 0));
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/ClassLoader", "resources", "(Ljava/lang/String;)Ljava/util/stream/Stream;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        // 5. ClassLoader.getSystemResourceAsStream
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, "java/lang/ClassLoader", "getSystemResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        // 6. Control: Class.getResourceAsStream must NOT be rewritten
+        mn.instructions.add(new LdcInsnNode(Type.getObjectType("com/example/ShaderLoader")));
+        mn.instructions.add(new org.objectweb.asm.tree.VarInsnNode(Opcodes.ALOAD, 1));
+        mn.instructions.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getResourceAsStream", "(Ljava/lang/String;)Ljava/io/InputStream;", false));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.POP));
+        mn.instructions.add(new org.objectweb.asm.tree.InsnNode(Opcodes.RETURN));
+        cn.methods.add(mn);
+
+        int count = ForgeModRemapper.rewriteClassLoaderResourceCalls(cn);
+        assertEquals(5, count, "Exactly 5 ClassLoader.getResource*/resources calls must be rewritten (excluding Class.getResourceAsStream)");
+
+        int bridgeCallsFound = 0;
+        for (var insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode m
+                    && m.owner.endsWith("ArtynisReflectionBridge")
+                    && "normalizeClassLoaderResourcePath".equals(m.name)) {
+                bridgeCallsFound++;
+            }
+        }
+        assertEquals(5, bridgeCallsFound);
+    }
+
+    @Test
     void testMixinErrorClassificationConflictVsOther() {
         Set<String> activeConflicts = Set.of(
                 "net/minecraft/class_3225#method_14266(Lnet/minecraft/class_2338;)Z"

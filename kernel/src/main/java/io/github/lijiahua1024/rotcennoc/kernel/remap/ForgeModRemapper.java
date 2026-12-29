@@ -69,7 +69,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v7-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v8-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -407,6 +407,12 @@ public final class ForgeModRemapper {
                 needsMaxs = true;
             }
 
+            // Normalize leading '/' on ClassLoader.getResource* calls (Forge ModuleClassLoader compatibility)
+            int resSlashCount = rewriteClassLoaderResourceCalls(cn);
+            if (resSlashCount > 0) {
+                needsMaxs = true;
+            }
+
             // Remap Mixin annotations and un-refmapped @Shadow/@Overwrite members
             if (isMixin) {
                 totalMixinClasses++;
@@ -642,6 +648,53 @@ public final class ForgeModRemapper {
                         mn.instructions.insertBefore(min, patch);
                         rewrites++;
                     }
+                }
+            }
+        }
+        return rewrites;
+    }
+
+    private static final Set<String> CLASSLOADER_RESOURCE_OWNERS = Set.of(
+            "java/lang/ClassLoader",
+            "java/security/SecureClassLoader",
+            "java/net/URLClassLoader",
+            "cpw/mods/cl/ModuleClassLoader",
+            "net/fabricmc/loader/impl/launch/knot/KnotClassLoader"
+    );
+
+    /**
+     * Inserts {@link ArtynisReflectionBridge#normalizeClassLoaderResourcePath(String)} right before
+     * {@code ClassLoader.getResource*}, {@code ClassLoader.resources}, and {@code ClassLoader.getSystemResource*}
+     * call sites inside remapped Forge mods so leading {@code '/'} paths work identically to Forge's
+     * {@code ModuleClassLoader}. Leaves {@code Class.getResource*} untouched.
+     */
+    static int rewriteClassLoaderResourceCalls(ClassNode cn) {
+        if (cn.methods == null) return 0;
+        int rewrites = 0;
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (!(insn instanceof MethodInsnNode min)) continue;
+                boolean match = false;
+                if (min.getOpcode() == Opcodes.INVOKEVIRTUAL && CLASSLOADER_RESOURCE_OWNERS.contains(min.owner)) {
+                    if (("getResource".equals(min.name) && "(Ljava/lang/String;)Ljava/net/URL;".equals(min.desc))
+                            || ("getResourceAsStream".equals(min.name) && "(Ljava/lang/String;)Ljava/io/InputStream;".equals(min.desc))
+                            || ("getResources".equals(min.name) && "(Ljava/lang/String;)Ljava/util/Enumeration;".equals(min.desc))
+                            || ("resources".equals(min.name) && "(Ljava/lang/String;)Ljava/util/stream/Stream;".equals(min.desc))) {
+                        match = true;
+                    }
+                } else if (min.getOpcode() == Opcodes.INVOKESTATIC && "java/lang/ClassLoader".equals(min.owner)) {
+                    if (("getSystemResource".equals(min.name) && "(Ljava/lang/String;)Ljava/net/URL;".equals(min.desc))
+                            || ("getSystemResourceAsStream".equals(min.name) && "(Ljava/lang/String;)Ljava/io/InputStream;".equals(min.desc))
+                            || ("getSystemResources".equals(min.name) && "(Ljava/lang/String;)Ljava/util/Enumeration;".equals(min.desc))) {
+                        match = true;
+                    }
+                }
+                if (match) {
+                    mn.instructions.insertBefore(min, new MethodInsnNode(
+                            Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                            "normalizeClassLoaderResourcePath", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                    rewrites++;
                 }
             }
         }

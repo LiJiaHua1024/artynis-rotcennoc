@@ -330,6 +330,10 @@ public final class ArtynisPatchInstaller {
 
                 // Remap and load JiJ / external GAMELIBRARY jars first so mod classes can link against them
                 for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
+                    ArtynisMixinErrorHandler.registerForgeModId(lib.primaryModId());
+                    for (String mid : lib.modIds()) {
+                        ArtynisMixinErrorHandler.registerForgeModId(mid);
+                    }
                     if (lib.mixinConfigs().isEmpty() && isLibraryAlreadyFullyProvided(lib.originalJarPath(), launcher.getTargetClassLoader())) {
                         LOGGER.info("[{}] Skipping duplicate library jar {} (all classes already on classpath)",
                                 trigger, lib.originalJarPath().getFileName());
@@ -356,6 +360,10 @@ public final class ArtynisPatchInstaller {
                 finalModFiles.add(earlyEnv.forgeModFile());
 
                 for (ForgeModDiscoverer.ExternalModEntry mod : discovery.sortedExternalMods()) {
+                    ArtynisMixinErrorHandler.registerForgeModId(mod.primaryModId());
+                    for (String mid : mod.modIds()) {
+                        ArtynisMixinErrorHandler.registerForgeModId(mid);
+                    }
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             mod.originalJarPath(), mod.jarSha256(), mod.mixinConfigs(), contextDigest,
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
