@@ -169,6 +169,33 @@ PHASE_A_CLUSTERS: list[dict] = [
         "slugs": [],
         "structural_role": "Static->instance modifier coupling against Fabric-API-conflicting AbstractFurnaceBlockEntity#serverTick and AbstractFurnaceConflictMixin",
     },
+    {
+        "cluster_id": "blocks_clinit",
+        "methods": [
+            "net/minecraft/class_2246#<clinit>()V",
+        ],
+        "side": "client",
+        "slugs": ["modernfix"],
+        "structural_role": "Replacing Blocks.<clinit> crashes Bootstrap (SeaPickleBlock pickles property on Block{minecraft:air}) when un-reverted, and triggers PRE_MIXIN fallback under modernfix",
+    },
+    {
+        "cluster_id": "entity_fluid_pushing",
+        "methods": [
+            "net/minecraft/class_1297#method_5692(Lnet/minecraft/class_6862;D)Z",
+        ],
+        "side": "client",
+        "slugs": ["lithium"],
+        "structural_role": "Replacing Entity#updateFluidHeightAndDoFluidPushing throws IllegalAccessError on private Entity$FluidCalcs.<init> (missing NestMembers on Entity) in world ticks, and triggers PRE_MIXIN fallback under lithium",
+    },
+    {
+        "cluster_id": "basespawner_server_tick",
+        "methods": [
+            "net/minecraft/class_1917#method_31588(Lnet/minecraft/class_3218;Lnet/minecraft/class_2338;)V",
+        ],
+        "side": "client",
+        "slugs": ["architectury-api", "collective"],
+        "structural_role": "Replacing BaseSpawner#serverTick breaks architectury-api MixinBaseSpawner#checkSpawnerSpawn @Redirect (0/1 targets), triggering REACTIVE fallback solo and InjectionError crash when co-loaded with collective",
+    },
 ]
 
 PHASE_A_METHOD_TO_CLUSTER: dict[str, dict] = {
@@ -940,7 +967,7 @@ def run_shard(shard_str: str, out_path: Path, ticks: int, timeout_s: int) -> Non
         c["method_inter"] for c in non_fapi
         if c["method_inter"] not in PHASE_A_METHOD_TO_CLUSTER
     }
-    assert len(group_b_methods) == 68, f"Expected 68 Group B methods, got {len(group_b_methods)}"
+    assert len(group_b_methods) == 65, f"Expected 65 Group B methods, got {len(group_b_methods)}"
 
     real_slugs = sorted({
         ms for c in non_fapi for ms in (c.get("mods") or [])
@@ -1234,11 +1261,21 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> None:
     fallbacks_by_mk: dict[str, list[dict]] = defaultdict(list)
     seen_fb_sigs: set[tuple[str, str, str, str]] = set()
 
+    watched_by_cls: dict[str, list[str]] = defaultdict(list)
+    for c_entry in non_fapi:
+        watched_by_cls[c_entry["inter_class"]].append(c_entry["method_inter"])
+
     def _record_fb(fb: dict, source_slug: str) -> None:
         m_slug = modid_to_slug.get(fb.get("mod_id", ""), source_slug)
-        reverted = set(fb.get("reverted_methods") or [])
+        raw_reverted = set(fb.get("reverted_methods") or [])
         if fb.get("method_key"):
-            reverted.add(fb["method_key"])
+            raw_reverted.add(fb["method_key"])
+        reverted: set[str] = set(raw_reverted)
+        for rmk in raw_reverted:
+            if rmk.endswith("#<class>"):
+                cls_only = rmk.split("#", 1)[0]
+                for wmk in watched_by_cls.get(cls_only, []):
+                    reverted.add(wmk)
         for rmk in reverted:
             sig = (rmk, m_slug, fb.get("layer", ""), fb.get("mixin_class", ""))
             if sig not in seen_fb_sigs:
