@@ -1,6 +1,6 @@
 {
-  "run_static_probe": true,
-  "static_args": "--quick-extras",
+  "run_static_probe": false,
+  "static_args": "",
   "run_world_probe": false,
   "world_scenarios": [],
   "run_shader_probe": false,
