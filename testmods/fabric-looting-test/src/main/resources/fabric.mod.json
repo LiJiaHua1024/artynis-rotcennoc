@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_looting",
+  "version": "${version}",
+  "name": "Artynis Fabric Looting Conflict Test",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.looting.FabricLootingTestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_looting.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "1.20.1"
+  }
+}

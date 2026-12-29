@@ -66,6 +66,7 @@ import net.minecraft.util.Unit;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.Container;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
@@ -75,6 +76,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -121,8 +123,13 @@ import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.ValidationContext;
 import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
+import net.minecraft.world.level.storage.loot.functions.LootingEnchantFunction;
 import net.minecraft.world.level.storage.loot.entries.LootTableReference;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
+import net.minecraft.world.level.storage.loot.predicates.LootItemRandomChanceWithLootingCondition;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
@@ -139,6 +146,7 @@ import net.minecraftforge.event.brewing.PotionBrewEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LootingLevelEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
@@ -204,7 +212,8 @@ public final class Scenarios {
             "s14_entities_sleep_dimension",
             "s15_items_recipes_chunk",
             "s15b_structures_fix",
-            "s16_reach_server"
+            "s16_reach_server",
+            "s17_looting_modifier"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -288,6 +297,7 @@ public final class Scenarios {
             case "s15_items_recipes_chunk" -> runS15ItemsRecipesChunk(level, ctx);
             case "s15b_structures_fix" -> runS15bStructuresFix(ctx);
             case "s16_reach_server" -> runS16ReachServer(server, level, ctx);
+            case "s17_looting_modifier" -> runS17LootingModifier(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -2677,6 +2687,117 @@ public final class Scenarios {
 
     private static String describeHit(BlockHitResult hit, BlockPos expectedPos) {
         return hit.getType().name() + "|" + hit.getBlockPos().toShortString() + "|" + (hit.getBlockPos().equals(expectedPos));
+    }
+
+    // -------------------------------------------------------------------------
+    // S17: LootingEnchantFunction#m_7372_ (run) & LootItemRandomChanceWithLootingCondition#test
+    //      (Task 23 looting group: Forge LootContext#getLootingModifier replacement)
+    // -------------------------------------------------------------------------
+    private static void runS17LootingModifier(ServerLevel level, ScenarioContext ctx) {
+        Sheep target = EntityType.SHEEP.create(level);
+        Sheep killer = EntityType.SHEEP.create(level);
+        if (target == null || killer == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        target.setPos(1400.5, 100.0, 1400.5);
+        killer.setPos(1401.5, 100.0, 1400.5);
+        target.setNoAi(true);
+        killer.setNoAi(true);
+        level.addFreshEntity(target);
+        level.addFreshEntity(killer);
+        UUID targetId = target.getUUID();
+
+        final boolean[] boost = new boolean[1];
+        final int[] events = new int[1];
+        final int[] lastOriginal = new int[1];
+        Consumer<LootingLevelEvent> listener = event -> {
+            if (!targetId.equals(event.getEntity().getUUID())) {
+                return;
+            }
+            events[0]++;
+            lastOriginal[0] = event.getLootingLevel();
+            if (boost[0]) {
+                event.setLootingLevel(3);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            DamageSource source = level.damageSources().mobAttack(killer);
+            LootParams withKillerParams = new LootParams.Builder(level)
+                    .withParameter(LootContextParams.THIS_ENTITY, target)
+                    .withParameter(LootContextParams.ORIGIN, target.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                    .withOptionalParameter(LootContextParams.KILLER_ENTITY, killer)
+                    .create(LootContextParamSets.ENTITY);
+            LootContext withKiller = new LootContext.Builder(withKillerParams)
+                    .withOptionalRandomSeed(20261226L).create(null);
+            LootParams noKillerParams = new LootParams.Builder(level)
+                    .withParameter(LootContextParams.THIS_ENTITY, target)
+                    .withParameter(LootContextParams.ORIGIN, target.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                    .create(LootContextParamSets.ENTITY);
+            LootContext noKiller = new LootContext.Builder(noKillerParams)
+                    .withOptionalRandomSeed(20261226L).create(null);
+
+            LootItemFunction lootingFn = LootingEnchantFunction
+                    .lootingMultiplier(ConstantValue.exactly(1.0F)).setLimit(10).build();
+            LootItemCondition chanceCondition = LootItemRandomChanceWithLootingCondition
+                    .randomChanceAndLootingBoost(0.0F, 1.0F).build();
+
+            // Case 1: no listener boost, living killer (looting 0) -> unchanged in Forge and vanilla
+            boost[0] = false;
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack plainStack = lootingFn.apply(new ItemStack(Items.DIAMOND), withKiller);
+            int plainEventsAfterFn = events[0];
+            int plainOriginalAfterFn = lastOriginal[0];
+            boolean plainChance = chanceCondition.test(withKiller);
+            JsonObject plainRes = new JsonObject();
+            plainRes.addProperty("count", plainStack.getCount());
+            plainRes.addProperty("eventsAfterFunction", plainEventsAfterFn);
+            plainRes.addProperty("eventOriginalAfterFunction", plainOriginalAfterFn);
+            plainRes.addProperty("chance", plainChance);
+            plainRes.addProperty("eventsAfterCondition", events[0]);
+            plainRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.no_boost", plainRes);
+
+            // Case 2: listener boosts looting to 3, living killer
+            boost[0] = true;
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack boostedStack = lootingFn.apply(new ItemStack(Items.DIAMOND), withKiller);
+            int boostedEventsAfterFn = events[0];
+            int boostedOriginalAfterFn = lastOriginal[0];
+            boolean boostedChance = chanceCondition.test(withKiller);
+            JsonObject boostedRes = new JsonObject();
+            boostedRes.addProperty("count", boostedStack.getCount());
+            boostedRes.addProperty("eventsAfterFunction", boostedEventsAfterFn);
+            boostedRes.addProperty("eventOriginalAfterFunction", boostedOriginalAfterFn);
+            boostedRes.addProperty("chance", boostedChance);
+            boostedRes.addProperty("eventsAfterCondition", events[0]);
+            boostedRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.boosted_with_killer", boostedRes);
+
+            // Case 3: listener boosts looting to 3, no KILLER_ENTITY parameter
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack noKillerStack = lootingFn.apply(new ItemStack(Items.DIAMOND), noKiller);
+            int noKillerEventsAfterFn = events[0];
+            int noKillerOriginalAfterFn = lastOriginal[0];
+            boolean noKillerChance = chanceCondition.test(noKiller);
+            JsonObject noKillerRes = new JsonObject();
+            noKillerRes.addProperty("count", noKillerStack.getCount());
+            noKillerRes.addProperty("eventsAfterFunction", noKillerEventsAfterFn);
+            noKillerRes.addProperty("eventOriginalAfterFunction", noKillerOriginalAfterFn);
+            noKillerRes.addProperty("chance", noKillerChance);
+            noKillerRes.addProperty("eventsAfterCondition", events[0]);
+            noKillerRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.boosted_no_killer", noKillerRes);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            target.discard();
+            killer.discard();
+        }
     }
 
     // -------------------------------------------------------------------------

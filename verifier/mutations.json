@@ -1543,5 +1543,37 @@
       "replaceWith": ""
     }
   ]
+},
+{
+  "id": "P78_s17_looting_enchant_modifier",
+  "scenario": "s17_looting_modifier",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/storage/loot/functions/LootingEnchantFunction",
+  "description": "Revert LootContext.getLootingModifier back to EnchantmentHelper.getMobLooting in LootingEnchantFunction.m_7372_ (run)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P79_s17_random_chance_looting_modifier",
+  "scenario": "s17_looting_modifier",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/storage/loot/predicates/LootItemRandomChanceWithLootingCondition",
+  "description": "Revert LootContext.getLootingModifier replacement in LootItemRandomChanceWithLootingCondition.test",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
 }
 ]
