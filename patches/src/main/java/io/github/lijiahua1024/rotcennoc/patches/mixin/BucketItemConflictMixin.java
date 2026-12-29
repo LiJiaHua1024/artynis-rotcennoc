@@ -1,5 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
 import net.fabricmc.fabric.api.transfer.v1.fluid.FluidVariant;
@@ -19,7 +21,6 @@ import org.spongepowered.asm.mixin.Mutable;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -54,7 +55,7 @@ public abstract class BucketItemConflictMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "playEmptySound(Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/core/BlockPos;)V",
             at = @At(
                     value = "INVOKE",
@@ -68,7 +69,8 @@ public abstract class BucketItemConflictMixin {
             SoundEvent sound,
             SoundSource source,
             float volume,
-            float pitch) {
+            float pitch,
+            Operation<Void> original) {
         if (KernelConfig.isEnabled() && this.content != null) {
             FluidVariantAttributeHandler handler = FluidVariantAttributes.getHandler(this.content);
             if (handler == null || handler.getEmptySound(FluidVariant.of(this.content)).isEmpty()) {
@@ -78,6 +80,6 @@ public abstract class BucketItemConflictMixin {
                 }
             }
         }
-        level.playSound(player, pos, sound, source, volume, pitch);
+        original.call(level, player, pos, sound, source, volume, pitch);
     }
 }

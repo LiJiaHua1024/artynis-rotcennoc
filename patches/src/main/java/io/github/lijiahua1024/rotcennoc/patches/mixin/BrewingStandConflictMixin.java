@@ -1,12 +1,14 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.NonNullList;
 import net.minecraft.world.Containers;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.alchemy.PotionBrewing;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import org.spongepowered.asm.mixin.Final;
@@ -15,7 +17,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -55,21 +56,20 @@ public abstract class BrewingStandConflictMixin {
         }
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "doBrew(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/NonNullList;)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/item/alchemy/PotionBrewing;mix(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemStack;)Lnet/minecraft/world/item/ItemStack;"
             )
     )
-    private static ItemStack artynis$redirectMix(
+    private static ItemStack artynis$wrapMix(
             ItemStack ingredient,
             ItemStack input,
-            Level level,
-            BlockPos pos,
-            NonNullList<ItemStack> items) {
+            Operation<ItemStack> original,
+            @Local(argsOnly = true) NonNullList<ItemStack> items) {
         if (!KernelConfig.isEnabled()) {
-            return PotionBrewing.mix(ingredient, input);
+            return original.call(ingredient, input);
         }
         int step = ARTYNIS_BREW_STEP.get();
         ARTYNIS_BREW_STEP.set(step + 1);

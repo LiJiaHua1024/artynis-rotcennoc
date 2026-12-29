@@ -1,5 +1,8 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ForgeRuntimeBridge;
 import net.minecraft.core.BlockPos;
@@ -23,7 +26,6 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -70,41 +72,43 @@ public abstract class AbstractFurnaceConflictMixin {
         cir.setReturnValue(ForgeRuntimeBridge.getBurnTime(stack, null) > 0);
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "serverTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;canBurn(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z"
             )
     )
-    private static boolean artynis$redirectCanBurn(
+    private static boolean artynis$wrapCanBurn(
             RegistryAccess registryAccess,
             @Nullable Recipe<?> recipe,
             NonNullList<ItemStack> slots,
             int maxStackSize,
-            Level level,
-            BlockPos pos,
-            BlockState state,
-            AbstractFurnaceBlockEntity blockEntity) {
+            Operation<Boolean> original,
+            @Local(argsOnly = true) AbstractFurnaceBlockEntity blockEntity) {
+        if (!KernelConfig.isEnabled()) {
+            return original.call(registryAccess, recipe, slots, maxStackSize);
+        }
         return artynis$forgeCanBurn(blockEntity, registryAccess, recipe, slots, maxStackSize);
     }
 
-    @Redirect(
+    @WrapOperation(
             method = "serverTick(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;burn(Lnet/minecraft/core/RegistryAccess;Lnet/minecraft/world/item/crafting/Recipe;Lnet/minecraft/core/NonNullList;I)Z"
             )
     )
-    private static boolean artynis$redirectBurn(
+    private static boolean artynis$wrapBurn(
             RegistryAccess registryAccess,
             @Nullable Recipe<?> recipe,
             NonNullList<ItemStack> slots,
             int maxStackSize,
-            Level level,
-            BlockPos pos,
-            BlockState state,
-            AbstractFurnaceBlockEntity blockEntity) {
+            Operation<Boolean> original,
+            @Local(argsOnly = true) AbstractFurnaceBlockEntity blockEntity) {
+        if (!KernelConfig.isEnabled()) {
+            return original.call(registryAccess, recipe, slots, maxStackSize);
+        }
         return artynis$forgeBurn(blockEntity, registryAccess, recipe, slots, maxStackSize);
     }
 

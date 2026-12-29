@@ -94,6 +94,12 @@ def main() -> int:
     mixin_targets: list[tuple[str, str, str | None]] = []
     for path in sorted(MIXIN_DIR.glob("*.java")):
         text = path.read_text(encoding="utf-8")
+        if path.name.endswith("ConflictMixin.java"):
+            no_comments = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            no_comments = re.sub(r"//[^\n]*", "", no_comments)
+            for bad in ("@Redirect", "@Overwrite"):
+                if re.search(rf"{re.escape(bad)}\b", no_comments):
+                    errors.append(f"{path.name} uses forbidden {bad} (D8 requires stackable injectors)")
         classes = resolve_mixin_targets(text)
         specs = parse_method_specs(text)
         for cls in classes:
