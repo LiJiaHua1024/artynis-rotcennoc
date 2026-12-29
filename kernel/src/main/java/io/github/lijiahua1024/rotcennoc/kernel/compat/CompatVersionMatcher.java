@@ -30,9 +30,12 @@ public final class CompatVersionMatcher {
             return new MatchResult(true, true, "wildcard match");
         }
 
-        // 1. Maven range syntax: [a,b), (a,b], [1.2.3], etc.
-        if ((spec.startsWith("[") || spec.startsWith("("))
-                && (spec.endsWith("]") || spec.endsWith(")"))) {
+        // 1. Maven range syntax: [a,b), (a,b], [1.2.3], etc. (reject malformed/unclosed brackets explicitly)
+        if (spec.startsWith("[") || spec.startsWith("(") || spec.endsWith("]") || spec.endsWith(")")) {
+            if (!((spec.startsWith("[") || spec.startsWith("("))
+                    && (spec.endsWith("]") || spec.endsWith(")")))) {
+                return new MatchResult(false, false, "unclosed Maven version_range '" + spec + "'");
+            }
             try {
                 VersionRange vr = VersionRange.createFromVersionSpec(spec);
                 DefaultArtifactVersion dav = new DefaultArtifactVersion(installed);

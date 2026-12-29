@@ -60,6 +60,7 @@ final class CompatFrameworkTest {
         assertFalse(CompatVersionMatcher.matches("2.0.0", "[1.0,2.0)").matched());
         assertTrue(CompatVersionMatcher.matches("47.4.32", "*").matched());
         assertFalse(CompatVersionMatcher.matches("1.0.0", "[bad-range").validSpec());
+        assertFalse(CompatVersionMatcher.matches("1.0.0", "[2.0,1.0]").validSpec());
     }
 
     @Test
