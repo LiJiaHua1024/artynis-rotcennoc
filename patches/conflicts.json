@@ -4466,6 +4466,60 @@
           "reason": "Forge's rewritten control flow removes or changes the meaning of the original ray-length and squared-distance locals targeted by pehkui."
         }
       ]
+    },
+    {
+      "method_inter": "net/minecraft/class_324#method_1689()Lnet/minecraft/class_324;",
+      "moj_class": "net/minecraft/client/color/block/BlockColors",
+      "inter_class": "net/minecraft/class_324",
+      "srg_method": "m_92574_",
+      "inter_method": "method_1689",
+      "desc_moj": "()Lnet/minecraft/client/color/block/BlockColors;",
+      "desc_inter": "()Lnet/minecraft/class_324;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Forge inserts ForgeHooksClient.onBlockColorsInit before createDefault returns; fabric-api injects at createDefault RETURN and shadows the vanilla IdMapper field, so the vanilla body is kept and the Forge hook reinserted by BlockColorsConflictMixin.",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "d8_handwritten",
+          "annotation": "PatchEngine",
+          "injection_point": "handwritten_conflict",
+          "reason": "Keep vanilla createDefault so fabric-api RETURN injectors still bind; reinsert ForgeHooksClient.onBlockColorsInit via BlockColorsConflictMixin."
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_325#method_1706(Lnet/minecraft/class_324;)Lnet/minecraft/class_325;",
+      "moj_class": "net/minecraft/client/color/item/ItemColors",
+      "inter_class": "net/minecraft/class_325",
+      "srg_method": "m_92683_",
+      "inter_method": "method_1706",
+      "desc_moj": "(Lnet/minecraft/client/color/block/BlockColors;)Lnet/minecraft/client/color/item/ItemColors;",
+      "desc_inter": "(Lnet/minecraft/class_324;)Lnet/minecraft/class_325;",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": true,
+      "mods": [
+        "fabric-api"
+      ],
+      "reason_summary": "Forge inserts ForgeHooksClient.onItemColorsInit before createDefault returns; fabric-api injects at createDefault RETURN and shadows the vanilla IdMapper field, so the vanilla body is kept and the Forge hook reinserted by ItemColorsConflictMixin.",
+      "details": [
+        {
+          "mod": "fabric-api",
+          "render_mod": false,
+          "source": "d8_handwritten",
+          "annotation": "PatchEngine",
+          "injection_point": "handwritten_conflict",
+          "reason": "Keep vanilla createDefault so fabric-api RETURN injectors still bind; reinsert ForgeHooksClient.onItemColorsInit via ItemColorsConflictMixin."
+        }
+      ]
     }
   ]
 }
