@@ -59,7 +59,11 @@
     "MinecraftUseItemConflictMixin",
     "GameRendererRenderConflictMixin",
     "ShaderInstanceConflictMixin",
-    "ShaderImportConflictMixin"
+    "ShaderImportConflictMixin",
+    "LevelRendererConflictMixin",
+    "LiquidBlockRendererConflictMixin",
+    "RenderChunkInvoker",
+    "ChunkRebuildTaskConflictMixin"
   ],
   "server": [
     "MainMixin",
