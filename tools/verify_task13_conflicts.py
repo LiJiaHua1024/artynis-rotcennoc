@@ -518,7 +518,7 @@ def run_forge_reverts_subset(
     proc = run_subprocess(
         [
             *rw, "--no-daemon", ":verifier:verifierRun",
-            f"-PverifierArgs={'client-fast-catalog client-patch-reverts' if client_side else 'fast-catalog patch-reverts'} --catalog {subset_file} --mode auto --baseline-dir {baseline_dir} --out {report_out}",
+            f"-PverifierArgs={'client-fast-catalog client-patch-reverts' if client_side else 'fast-catalog patch-reverts'} --catalog {subset_file} --mode {'restart' if client_side else 'auto'} --baseline-dir {baseline_dir} --out {report_out}",
         ],
         cwd=ROOT,
         env=env,
