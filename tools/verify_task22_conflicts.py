@@ -55,6 +55,7 @@ FORGE_CLIENT_JAR = (
 )
 DUMP_DIR = CACHE / "analysis" / "task22" / "dump"
 OUT_LOGS = CACHE / "logs" / "task22-conflicts"
+EXTRA_DUMP_CLASSES = ["net/minecraft/client/gui/screens/Screen"]
 
 # Section 4 items 01-25 of reports/15-adapter-followup.md (client conflict methods).
 # Only entries with an existing frozen client scenario/mutation set are grouped for execution.
@@ -463,7 +464,7 @@ def extract_patched_sources() -> None:
     if not patched.is_file():
         print(f"[t22-dump] patched source jar still not found: {patched}", flush=True)
         return
-    classes = sorted({m["moj_class"].split("$")[0] for m in ALL_SCOPE_METHODS + DUMP_SCOPE_METHODS})
+    classes = sorted({m["moj_class"].split("$")[0] for m in ALL_SCOPE_METHODS + DUMP_SCOPE_METHODS} | set(EXTRA_DUMP_CLASSES))
     out_dir = DUMP_DIR / "sources"
     out_dir.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(patched) as zf:
@@ -498,7 +499,7 @@ def run_dump() -> None:
             if s == srg:
                 found.append((mname, mdesc, obf_mname))
         lines.append(f"{moj}#{srg}{desc} -> moj={found}")
-    for moj in sorted({m["moj_class"] for m in dump_methods}):
+    for moj in sorted({m["moj_class"] for m in dump_methods} | set(EXTRA_DUMP_CLASSES)):
         obf_cls = table.moj_to_obf.get(moj)
         lines.append(f"--- all methods of {moj} ---")
         for mname, mdesc, obf_mname in table.moj_methods_to_obf.get(moj, []):
@@ -511,7 +512,7 @@ def run_dump() -> None:
     DUMP_DIR.mkdir(parents=True, exist_ok=True)
     (DUMP_DIR / "mapping.txt").write_text(text + "\n", encoding="utf-8")
     javap = str(find_jdk17() / "bin" / exe_name("javap"))
-    for moj in sorted({m["moj_class"] for m in dump_methods}):
+    for moj in sorted({m["moj_class"] for m in dump_methods} | set(EXTRA_DUMP_CLASSES)):
         out_file = DUMP_DIR / (moj.split("/")[-1] + ".javap.txt")
         proc = subprocess.run(
             [javap, "-p", "-c", "-s", "-cp", str(FORGE_CLIENT_JAR), moj.replace("/", ".")],
