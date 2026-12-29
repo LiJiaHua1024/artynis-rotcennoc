@@ -4139,7 +4139,7 @@
           "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_52#freeze()V",
@@ -4166,7 +4166,7 @@
           "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_52#getPool(Ljava/lang/String;)Lnet/minecraft/class_55;",
@@ -4193,7 +4193,7 @@
           "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_52#method_328(Lnet/minecraft/class_47;Ljava/util/function/Consumer;)V",
@@ -4274,7 +4274,7 @@
           "reason": "Runtime audit: Forge changed LootTable.f_79109_ (field_943) descriptor LootPool[] -> List, breaking Fabric API @Shadow"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_52$class_54#method_339(Lnet/minecraft/class_52;Ljava/lang/reflect/Type;Lcom/google/gson/JsonSerializationContext;)Lcom/google/gson/JsonElement;",
