@@ -167,6 +167,7 @@ jobs:
           name: task22-${{ steps.trigger.outputs.mode }}-${{ steps.trigger.outputs.group }}
           path: |
             .cache/analysis/task22/**
+            .cache/analysis/task15/conflicts77/raw/*.json
             .cache/analysis/t22_conflicts_*.json
             .cache/logs/task22-conflicts/*.log
             .cache/logs/task15-conflicts77/*.log

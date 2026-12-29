@@ -200,36 +200,40 @@ def audit_group(group: dict, max_threads: int, low_priority: bool) -> dict:
         def summarize(injs: list[dict]) -> list[dict]:
             out = []
             for inj in injs or []:
-                if inj.get("modId") not in mod_ids:
+                if inj.get("mod_id") not in mod_ids:
                     continue
-                tc = (inj.get("targetClass") or "").replace(".", "/")
+                tc = (inj.get("target_class") or "").replace(".", "/")
                 if tc not in target_inter_classes:
                     continue
                 out.append({
-                    "mixinClass": inj.get("mixinClass"),
-                    "handlerName": inj.get("handlerName"),
-                    "handlerDesc": inj.get("handlerDesc"),
+                    "mixin_class": inj.get("mixin_class"),
+                    "handler_name": inj.get("handler_name"),
+                    "handler_desc": inj.get("handler_desc"),
                     "annotation": inj.get("annotation"),
-                    "requireValue": inj.get("requireValue"),
-                    "targetClass": inj.get("targetClass"),
-                    "declaredMethods": inj.get("declaredMethods"),
-                    "mergedHandlerPresent": inj.get("mergedHandlerPresent"),
-                    "appliedTotalSites": inj.get("appliedTotalSites"),
-                    "appliedTargetMethods": inj.get("appliedTargetMethods"),
+                    "require": inj.get("require"),
+                    "target_class": inj.get("target_class"),
+                    "declared_methods": inj.get("declared_methods"),
+                    "merged_handler_present": inj.get("merged_handler_present"),
+                    "applied_total_sites": inj.get("applied_total_sites"),
+                    "applied_target_methods": inj.get("applied_target_methods"),
                 })
-            out.sort(key=lambda x: (x["mixinClass"] or "", x["handlerName"] or "", x["handlerDesc"] or ""))
+            out.sort(key=lambda x: (x["mixin_class"] or "", x["handler_name"] or "", x["handler_desc"] or ""))
             return out
 
         base_summary = summarize(audit.get("baseline_injections", []))
         eng_summary = summarize(audit.get("engine_injections", []))
         ar = audit.get("adapt_report") or {}
-        fb = [
-            x for x in (ar.get("fallbacks") or [])
-            if (x.get("targetClass") or x.get("className") or "").replace(".", "/") in target_inter_classes
-        ]
+        def touches_target(method_key: str) -> bool:
+            return any(method_key.startswith(cls + "#") or method_key == cls + "#<class>" for cls in target_inter_classes)
+
+        fb = []
+        for x in (ar.get("fallbacks") or []):
+            keys = [x.get("method_key") or ""] + list(x.get("reverted_methods") or [])
+            if any(touches_target(k) for k in keys if k):
+                fb.append(x)
         adapted = [
             x for x in (ar.get("adapted") or [])
-            if (x.get("targetClass") or x.get("className") or "").replace(".", "/") in target_inter_classes
+            if (x.get("target_class") or "").replace(".", "/") in target_inter_classes
         ]
         ok = (
             not audit.get("baseline_unhealthy")
