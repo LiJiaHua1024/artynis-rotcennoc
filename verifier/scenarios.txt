@@ -40,3 +40,5 @@ s36_chunk_save_event
 s37_player_login
 s38_living_breathe
 s39_ranged_bow
+s40_entity_fluid
+s41_chest_set_state

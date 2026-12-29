@@ -2056,5 +2056,55 @@
         "hunkIndex": 2
       }
     ]
+  },
+  {
+    "id": "P110_s40_entity_fluid_return",
+    "scenario": "s40_entity_fluid",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/Entity",
+    "description": "Revert Forge m_204031_ tag result logic in Entity",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.updateFluidHeightAndDoFluidPushing();\n      if(p_204032_ == FluidTags.f_13131_) return this.isInFluidType(net.minecraftforge.common.ForgeMod.WATER_TYPE.get());\n      else if (p_204032_ == FluidTags.f_13132_) return this.isInFluidType(net.minecraftforge.common.ForgeMod.LAVA_TYPE.get());\n      else return false;",
+        "replaceWith": "      return false;"
+      }
+    ]
+  },
+  {
+    "id": "P111_s40_entity_fluid_update",
+    "scenario": "s40_entity_fluid",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/Entity",
+    "description": "Revert updateFluidHeightAndDoFluidPushing call in Entity.m_204031_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public boolean m_204031_(TagKey<Fluid> p_204032_, double p_204033_) {\n      this.updateFluidHeightAndDoFluidPushing();",
+        "replaceWith": "   public boolean m_204031_(TagKey<Fluid> p_204032_, double p_204033_) {"
+      }
+    ]
+  },
+  {
+    "id": "P112_s41_chest_set_state",
+    "scenario": "s41_chest_set_state",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/ChestBlockEntity",
+    "description": "Revert Forge chestHandler setBlockState override in ChestBlockEntity.m_155250_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
   }
 ]

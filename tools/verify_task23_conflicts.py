@@ -88,6 +88,10 @@ FABRIC_BREATHE_DIR = ROOT / "testmods" / "fabric-breathe-test"
 FABRIC_BREATHE_JAR = FABRIC_BREATHE_DIR / "build" / "libs" / "fabric-breathe-test-0.1.0.jar"
 FABRIC_RANGEDBOW_DIR = ROOT / "testmods" / "fabric-rangedbow-test"
 FABRIC_RANGEDBOW_JAR = FABRIC_RANGEDBOW_DIR / "build" / "libs" / "fabric-rangedbow-test-0.1.0.jar"
+FABRIC_ENTITYFLUID_DIR = ROOT / "testmods" / "fabric-entityfluid-test"
+FABRIC_ENTITYFLUID_JAR = FABRIC_ENTITYFLUID_DIR / "build" / "libs" / "fabric-entityfluid-test-0.1.0.jar"
+FABRIC_CHEST_DIR = ROOT / "testmods" / "fabric-chest-test"
+FABRIC_CHEST_JAR = FABRIC_CHEST_DIR / "build" / "libs" / "fabric-chest-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -523,10 +527,49 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
+    "entityfluid": {
+        "name": "Entityfluid group: Entity.updateFluidHeightAndDoFluidPushing lithium anchor",
+        "runner": "server",
+        "mod_dir": FABRIC_ENTITYFLUID_DIR,
+        "mod_jar": FABRIC_ENTITYFLUID_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s40_entity_fluid"],
+        "mutation_ids": [
+            "P110_s40_entity_fluid_return",
+            "P111_s40_entity_fluid_update",
+        ],
+        "fabric_strips": [
+            {
+                "id": "entityfluid_shortcut",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/entityfluid/mixin/EntityFluidProbeMixin|artynis$probeFluid",
+                ],
+            },
+        ],
+    },
+    "chest": {
+        "name": "Chest group: ChestBlockEntity.setBlockState capability invalidation lithium anchor",
+        "runner": "server",
+        "mod_dir": FABRIC_CHEST_DIR,
+        "mod_jar": FABRIC_CHEST_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s41_chest_set_state"],
+        "mutation_ids": [
+            "P112_s41_chest_set_state",
+        ],
+        "fabric_strips": [
+            {
+                "id": "chest_intrinsic",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/chest/mixin/ChestProbeMixin|artynis$afterSet",
+                ],
+            },
+        ],
+    },
 }
 
 
-def build_all_artifacts(low_priority: bool) -> str:
+def build_all_artifacts(low_priority: bool, selected_keys: list[str]) -> str:
     env = jdk17_env()
     rw = gradlew_cmd(ROOT)
     tw = gradlew_cmd(ROOT / "testmods")
@@ -552,26 +595,14 @@ def build_all_artifacts(low_priority: bool) -> str:
         check=True,
         low_priority=low_priority,
     )
-    build_fabric_repro(FABRIC_LOOTING_DIR, FABRIC_LOOTING_JAR, low_priority)
-    build_fabric_repro(FABRIC_PROJECTILE_DIR, FABRIC_PROJECTILE_JAR, low_priority)
-    build_fabric_repro(FABRIC_ANIMAL_DIR, FABRIC_ANIMAL_JAR, low_priority)
-    build_fabric_repro(FABRIC_PERSISTENT_DIR, FABRIC_PERSISTENT_JAR, low_priority)
-    build_fabric_repro(FABRIC_BREAKSPEED_DIR, FABRIC_BREAKSPEED_JAR, low_priority)
-    build_fabric_repro(FABRIC_BOW_DIR, FABRIC_BOW_JAR, low_priority)
-    build_fabric_repro(FABRIC_PICKUP_DIR, FABRIC_PICKUP_JAR, low_priority)
-    build_fabric_repro(FABRIC_EXPLOSION_DIR, FABRIC_EXPLOSION_JAR, low_priority)
-    build_fabric_repro(FABRIC_CROP_DIR, FABRIC_CROP_JAR, low_priority)
-    build_fabric_repro(FABRIC_DIE_DIR, FABRIC_DIE_JAR, low_priority)
-    build_fabric_repro(FABRIC_LIVING2_DIR, FABRIC_LIVING2_JAR, low_priority)
-    build_fabric_repro(FABRIC_MISC2_DIR, FABRIC_MISC2_JAR, low_priority)
-    build_fabric_repro(FABRIC_DISTTICKET_DIR, FABRIC_DISTTICKET_JAR, low_priority)
-    build_fabric_repro(FABRIC_CATSPAWN_DIR, FABRIC_CATSPAWN_JAR, low_priority)
-    build_fabric_repro(FABRIC_PHANTOM_DIR, FABRIC_PHANTOM_JAR, low_priority)
-    build_fabric_repro(FABRIC_STARTATTACK_DIR, FABRIC_STARTATTACK_JAR, low_priority)
-    build_fabric_repro(FABRIC_CHUNKMAP_DIR, FABRIC_CHUNKMAP_JAR, low_priority)
-    build_fabric_repro(FABRIC_PLAYERLIST_DIR, FABRIC_PLAYERLIST_JAR, low_priority)
-    build_fabric_repro(FABRIC_BREATHE_DIR, FABRIC_BREATHE_JAR, low_priority)
-    build_fabric_repro(FABRIC_RANGEDBOW_DIR, FABRIC_RANGEDBOW_JAR, low_priority)
+    seen_dirs = set()
+    for k in selected_keys:
+        d = GROUPS[k]["mod_dir"]
+        j = GROUPS[k]["mod_jar"]
+        if d in seen_dirs:
+            continue
+        seen_dirs.add(d)
+        build_fabric_repro(d, j, low_priority)
 
     STRIPPER_BUILD.mkdir(parents=True, exist_ok=True)
     forge_libs = CACHE / "forge-client" / "libraries"
@@ -830,7 +861,7 @@ def main() -> None:
         if k not in GROUPS:
             raise SystemExit(f"Unknown group: {k}")
 
-    stripper_cp = build_all_artifacts(args.low_priority)
+    stripper_cp = build_all_artifacts(args.low_priority, selected_keys)
 
     scenarios: list[str] = []
     mutation_ids: list[str] = []

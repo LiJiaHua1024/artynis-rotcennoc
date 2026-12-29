@@ -66,6 +66,7 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.CloseableResourceManager;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagLoader;
@@ -131,11 +132,13 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
@@ -168,6 +171,8 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
@@ -291,7 +296,9 @@ public final class Scenarios {
             "s36_chunk_save_event",
             "s37_player_login",
             "s38_living_breathe",
-            "s39_ranged_bow"
+            "s39_ranged_bow",
+            "s40_entity_fluid",
+            "s41_chest_set_state"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -398,6 +405,8 @@ public final class Scenarios {
             case "s37_player_login" -> runS37PlayerLogin(server, level, ctx);
             case "s38_living_breathe" -> runS38LivingBreathe(level, ctx);
             case "s39_ranged_bow" -> runS39RangedBow(level, ctx);
+            case "s40_entity_fluid" -> runS40EntityFluid(level, ctx);
+            case "s41_chest_set_state" -> runS41ChestSetState(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5093,6 +5102,93 @@ public final class Scenarios {
         } finally {
             skeleton.discard();
             target.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S40: Entity#m_204031_ (updateFluidHeightAndDoFluidPushing)
+    //      (Task 23 entityfluid group: Forge per-fluid-type height tracking)
+    // -------------------------------------------------------------------------
+    private static void runS40EntityFluid(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        Pig waterPig = null;
+        Pig lavaPig = null;
+        Pig airPig = null;
+        try {
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            waterPig = createBreathePig(level, pos);
+            boolean waterRet = waterPig.updateFluidHeightAndDoFluidPushing(FluidTags.WATER, 0.014D);
+            JsonObject water = new JsonObject();
+            water.addProperty("returned", waterRet);
+            water.addProperty("waterTypeHeight", waterPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            water.addProperty("lavaTypeHeight", waterPig.getFluidTypeHeight(ForgeMod.LAVA_TYPE.get()));
+            water.addProperty("inWaterType", waterPig.isInFluidType(ForgeMod.WATER_TYPE.get()));
+            water.addProperty("waterTagHeight", waterPig.getFluidHeight(FluidTags.WATER));
+            ctx.recordReturn("S40.entity_fluid.water", water);
+
+            level.setBlock(pos, Blocks.LAVA.defaultBlockState(), 2);
+            lavaPig = createBreathePig(level, pos);
+            boolean lavaRet = lavaPig.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.0023333333333333335D);
+            JsonObject lava = new JsonObject();
+            lava.addProperty("returned", lavaRet);
+            lava.addProperty("waterTypeHeight", lavaPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            lava.addProperty("lavaTypeHeight", lavaPig.getFluidTypeHeight(ForgeMod.LAVA_TYPE.get()));
+            lava.addProperty("inLavaType", lavaPig.isInFluidType(ForgeMod.LAVA_TYPE.get()));
+            lava.addProperty("lavaTagHeight", lavaPig.getFluidHeight(FluidTags.LAVA));
+            ctx.recordReturn("S40.entity_fluid.lava", lava);
+
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            airPig = createBreathePig(level, pos);
+            boolean airRet = airPig.updateFluidHeightAndDoFluidPushing(FluidTags.WATER, 0.014D);
+            JsonObject air = new JsonObject();
+            air.addProperty("returned", airRet);
+            air.addProperty("waterTypeHeight", airPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            air.addProperty("inWaterType", airPig.isInFluidType(ForgeMod.WATER_TYPE.get()));
+            air.addProperty("waterTagHeight", airPig.getFluidHeight(FluidTags.WATER));
+            ctx.recordReturn("S40.entity_fluid.air", air);
+        } finally {
+            if (waterPig != null) {
+                waterPig.discard();
+            }
+            if (lavaPig != null) {
+                lavaPig.discard();
+            }
+            if (airPig != null) {
+                airPig.discard();
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S41: ChestBlockEntity#m_155250_ (setBlockState)
+    //      (Task 23 chest group: Forge chest capability invalidation on setBlockState)
+    // -------------------------------------------------------------------------
+    private static void runS41ChestSetState(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 2);
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof ChestBlockEntity chest)) {
+            throw new IllegalStateException("ChestBlockEntity not found at " + pos);
+        }
+        try {
+            LazyOptional<?> opt1 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            boolean present1 = opt1.isPresent();
+            Object handler1 = opt1.orElse(null);
+            BlockState newState = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST);
+            chest.setBlockState(newState);
+            boolean presentAfter = opt1.isPresent();
+            LazyOptional<?> opt2 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            boolean present2 = opt2.isPresent();
+            boolean handlerChanged = opt2.orElse(null) != handler1;
+            JsonObject out = new JsonObject();
+            out.addProperty("presentBefore", present1);
+            out.addProperty("presentAfterInvalidate", presentAfter);
+            out.addProperty("presentNew", present2);
+            out.addProperty("handlerChanged", handlerChanged);
+            ctx.recordReturn("S41.chest.set_state", out);
+        } finally {
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
         }
     }
 
