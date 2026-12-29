@@ -159,8 +159,10 @@ public final class ForgeB3ReproMod {
         try {
             if (clientModel != null) {
                 Method[] dm = clientModel.getClass().getDeclaredMethods();
+                Class<?> sc = clientModel.getClass().getSuperclass();
+                Method[] sdm = sc != null ? sc.getDeclaredMethods() : new Method[0];
                 Method[] pm = clientModel.getClass().getMethods();
-                modelReflectOk = dm.length > 0 && pm.length > 0;
+                modelReflectOk = dm != null && (dm.length > 0 || sdm.length > 0) && pm.length > 0;
             }
             Class<?> bridgeCls = Class.forName(
                     "io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge", true, cl
