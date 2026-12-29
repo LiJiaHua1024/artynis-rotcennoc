@@ -34,8 +34,9 @@ final class LootGetPoolCases implements RandomCases.CaseExecutor {
             JsonObject results = new JsonObject();
             for (JsonElement q : c.getAsJsonArray("queries")) {
                 String name = q.getAsString();
-                results.addProperty(name, CaseRecorder.outcome(
-                        () -> results.addProperty(name, LootCaseSupport.name(table.getPool(name)))));
+                String[] found = new String[1];
+                String outcome = CaseRecorder.outcome(() -> found[0] = LootCaseSupport.name(table.getPool(name)));
+                results.addProperty(name, outcome + "|" + (found[0] == null ? "none" : found[0]));
             }
             out.add("queries", results);
         }));
