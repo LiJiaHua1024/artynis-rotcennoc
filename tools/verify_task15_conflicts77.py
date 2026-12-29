@@ -176,6 +176,7 @@ PHASE_A_CLUSTERS: list[dict] = [
         ],
         "side": "client",
         "slugs": ["modernfix"],
+        "reason_prefix": "单独探测确认启动或运行时崩溃",
         "structural_role": "Replacing Blocks.<clinit> crashes Bootstrap (SeaPickleBlock pickles property on Block{minecraft:air}) when un-reverted, and triggers PRE_MIXIN fallback under modernfix",
     },
     {
@@ -185,6 +186,7 @@ PHASE_A_CLUSTERS: list[dict] = [
         ],
         "side": "client",
         "slugs": ["lithium"],
+        "reason_prefix": "单独探测确认启动或运行时崩溃",
         "structural_role": "Replacing Entity#updateFluidHeightAndDoFluidPushing throws IllegalAccessError on private Entity$FluidCalcs.<init> (missing NestMembers on Entity) in world ticks, and triggers PRE_MIXIN fallback under lithium",
     },
     {
@@ -194,6 +196,7 @@ PHASE_A_CLUSTERS: list[dict] = [
         ],
         "side": "client",
         "slugs": ["architectury-api", "collective"],
+        "reason_prefix": "单独探测确认启动或运行时崩溃",
         "structural_role": "Replacing BaseSpawner#serverTick breaks architectury-api MixinBaseSpawner#checkSpawnerSpawn @Redirect (0/1 targets), triggering REACTIVE fallback solo and InjectionError crash when co-loaded with collective",
     },
 ]
@@ -1272,7 +1275,7 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> None:
             raw_reverted.add(fb["method_key"])
         reverted: set[str] = set(raw_reverted)
         for rmk in raw_reverted:
-            if rmk.endswith("#<class>"):
+            if rmk.endswith("#<class>") or ":" in rmk:
                 cls_only = rmk.split("#", 1)[0]
                 for wmk in watched_by_cls.get(cls_only, []):
                     reverted.add(wmk)
@@ -1544,7 +1547,9 @@ def merge_shards(merge_dir: Path, expected_shards: int, out_path: Path) -> None:
             all_adapted_ok = False
             exec_ok = False
             behav = "没测"
-            reason = f"入口或与 Fabric API 强耦合：{rec['direct_handwritten_reason']}"
+            cl_meta = PHASE_A_METHOD_TO_CLUSTER.get(rec["method_inter"], {})
+            r_prefix = cl_meta.get("reason_prefix", "入口或与 Fabric API 强耦合")
+            reason = f"{r_prefix}：{rec['direct_handwritten_reason']}"
             counts_by_cat[cat] += 1
             final_methods.append({
                 **rec,
