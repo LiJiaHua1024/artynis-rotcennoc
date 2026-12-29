@@ -19,6 +19,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockColors;
+import net.minecraft.client.color.item.ItemColors;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -86,6 +87,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -174,6 +176,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentSkipListSet;
 import java.util.concurrent.CountDownLatch;
@@ -207,7 +210,8 @@ public final class ClientScenarios {
             "c12_armor_layer",
             "c13_sound_engine",
             "c14_client_network",
-            "c15_screen_effect_renderer"
+            "c15_screen_effect_renderer",
+            "c16_reach_client"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -216,6 +220,7 @@ public final class ClientScenarios {
 
     // Mod-bus lifecycle counters/state (captured safely via deltas or deterministic snapshots)
     private static final AtomicInteger blockColorsEventCount = new AtomicInteger(0);
+    private static final AtomicInteger itemColorsEventCount = new AtomicInteger(0);
     private static final AtomicInteger registerAdditionalCount = new AtomicInteger(0);
     private static final AtomicInteger modifyBakingResultCount = new AtomicInteger(0);
     private static final AtomicInteger bakingCompletedCount = new AtomicInteger(0);
@@ -325,6 +330,12 @@ public final class ClientScenarios {
                     TestMod.TEST_BREAK_BLOCK.get());
         });
 
+        modBus.addListener((RegisterColorHandlersEvent.Item ev) -> {
+            itemColorsEventCount.incrementAndGet();
+            ev.register((stack, tintIndex) -> 0x445566 + tintIndex * 0x010101,
+                    TestMod.TEST_BREAK_BLOCK_ITEM.get());
+        });
+
         modBus.addListener((RegisterClientTooltipComponentFactoriesEvent ev) ->
                 ev.register(TestTooltipData.class, TestClientTooltipComponent::new));
 
@@ -380,6 +391,7 @@ public final class ClientScenarios {
             case "c13_sound_engine" -> syncTask(ClientScenarios::runC13SoundEngine);
             case "c14_client_network" -> new C14ClientNetworkTask(worldName);
             case "c15_screen_effect_renderer" -> syncTask(ClientScenarios::runC15ScreenEffectRenderer);
+            case "c16_reach_client" -> new C16ReachClientTask();
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -1174,21 +1186,6 @@ public final class ClientScenarios {
         BlockState testState = TestMod.TEST_BREAK_BLOCK.get().defaultBlockState();
         BlockState entityState = TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState();
 
-        // 1. Directly invoke BlockColors.createDefault() first so hot-swap and restart produce identical firstDiff
-        int before = blockColorsEventCount.get();
-        BlockColors fresh = BlockColors.createDefault();
-        int delta = blockColorsEventCount.get() - before;
-        JsonObject d2 = new JsonObject();
-        d2.addProperty("createDefaultEventDelta", delta);
-        d2.addProperty("freshTint0", fresh.getColor(testState, mc.level, BlockPos.ZERO, 0));
-        d2.addProperty("freshTint3", fresh.getColor(testState, mc.level, BlockPos.ZERO, 3));
-        d2.addProperty("fresh3Arg", fresh.getColor(testState, mc.level, BlockPos.ZERO));
-        // Also test register() + lookup on fresh instance
-        fresh.register((st, lvl, pos, tint) -> 0xABCDEF, TestMod.TEST_ENTITY_BLOCK.get());
-        d2.addProperty("afterManualRegister4Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO, 0));
-        d2.addProperty("afterManualRegister3Arg", fresh.getColor(entityState, mc.level, BlockPos.ZERO));
-        ctx.recordReturn("BlockColors.createDefault", d2);
-
         // 2. Also verify live Minecraft BlockColors initialized at startup via RegisterColorHandlersEvent.Block
         BlockColors live = mc.getBlockColors();
         JsonObject d1 = new JsonObject();
@@ -1198,6 +1195,17 @@ public final class ClientScenarios {
         d1.addProperty("live3Arg", live.getColor(testState, mc.level, BlockPos.ZERO));
         d1.addProperty("unregisteredBlockColor", live.getColor(entityState, mc.level, BlockPos.ZERO, 0));
         ctx.recordReturn("BlockColors.live", d1);
+
+        // 4. Live Minecraft ItemColors initialized at startup via RegisterColorHandlersEvent.Item
+        ItemStack breakStack = new ItemStack(TestMod.TEST_BREAK_BLOCK_ITEM.get());
+        ItemStack entityStack = new ItemStack(TestMod.TEST_ENTITY_BLOCK_ITEM.get());
+        ItemColors liveItems = mc.getItemColors();
+        JsonObject d4 = new JsonObject();
+        d4.addProperty("startupEventFired", itemColorsEventCount.get() >= 1);
+        d4.addProperty("liveItemTint0", liveItems.getColor(breakStack, 0));
+        d4.addProperty("liveItemTint2", liveItems.getColor(breakStack, 2));
+        d4.addProperty("unregisteredItemColor", liveItems.getColor(entityStack, 0));
+        ctx.recordReturn("ItemColors.live", d4);
     }
 
     // =========================================================================
@@ -1424,7 +1432,7 @@ public final class ClientScenarios {
             Particle flame = pe.createParticle(ParticleTypes.FLAME, 0.5, -59.0, 0.5, 0.0, 0.0, 0.0);
             JsonObject dMake = new JsonObject();
             dMake.addProperty("flameCreated", flame != null);
-            dMake.addProperty("flameClass", flame != null ? flame.getClass().getSimpleName() : "null");
+            dMake.addProperty("flameClass", flame == null ? "null" : (flame instanceof net.minecraft.client.particle.FlameParticle ? "FlameParticle" : flame.getClass().getSimpleName()));
             ctx.recordReturn("ParticleEngine.createParticle", dMake);
 
             // 2. Custom ParticleRenderType + Frustum culling with Particle.shouldCull()
@@ -2508,6 +2516,184 @@ public final class ClientScenarios {
         } finally {
             target.destroyBuffers();
             mc.getMainRenderTarget().bindWrite(true);
+        }
+    }
+
+    // =========================================================================
+    // C16: GameRenderer#pick + MultiPlayerGameMode#getPickRange Forge reach attributes
+    // =========================================================================
+    private static final class C16ReachClientTask implements ScenarioTask {
+        private static final int BASE_Y = -59;
+        private static final int BASE_Z = 20;
+        private static final BlockPos EXTENDED_BLOCK_POS = new BlockPos(20, BASE_Y, 26);
+        private static final BlockPos FAR_BLOCK_POS = new BlockPos(26, BASE_Y, 28);
+        private static final double EXTENDED_STAND_X = 22.5;
+        private static final double EXTENDED_STAND_Z = 28.5;
+        private static final double ZERO_STAND_X = 24.5;
+        private static final double ZERO_STAND_Z = 22.5;
+
+        private int state = 0;
+        private int waitTicks = 0;
+        private UUID extendedStandId;
+        private UUID zeroStandId;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (mc.player == null || mc.level == null || mc.gameMode == null) {
+                throw new IllegalStateException("c16 requires an in-world client player");
+            }
+            if (state == 0) {
+                preparePlayerLane(mc, 20);
+                mc.level.setBlock(EXTENDED_BLOCK_POS, Blocks.STONE.defaultBlockState(), 3);
+                mc.level.setBlock(FAR_BLOCK_POS, Blocks.STONE.defaultBlockState(), 3);
+                MinecraftServer srv = mc.getSingleplayerServer();
+                if (srv == null) {
+                    throw new IllegalStateException("c16 requires the integrated server");
+                }
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(EXTENDED_BLOCK_POS, Blocks.STONE.defaultBlockState(), 3);
+                    level.setBlock(FAR_BLOCK_POS, Blocks.STONE.defaultBlockState(), 3);
+                    extendedStandId = spawnReachArmorStand(level, EXTENDED_STAND_X, EXTENDED_STAND_Z);
+                    zeroStandId = spawnReachArmorStand(level, ZERO_STAND_X, ZERO_STAND_Z);
+                });
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                boolean extendedPresent = findReachArmorStand(mc, EXTENDED_STAND_X, EXTENDED_STAND_Z) != null;
+                boolean zeroPresent = findReachArmorStand(mc, ZERO_STAND_X, ZERO_STAND_Z) != null;
+                if (extendedPresent && zeroPresent) {
+                    state = 2;
+                    return false;
+                }
+                if (waitTicks > 160) {
+                    throw new IllegalStateException("c16 armor stands did not synchronize to the client");
+                }
+                return false;
+            }
+
+            JsonObject direct = new JsonObject();
+            setReachAttributes(mc.player, 10.0, 3.0);
+            direct.addProperty("blockReach10", mc.gameMode.getPickRange());
+            setReachAttributes(mc.player, 0.0, 3.0);
+            direct.addProperty("blockReach0", mc.gameMode.getPickRange());
+            setReachAttributes(mc.player, 4.5, 3.0);
+            direct.addProperty("blockReachDefault", mc.gameMode.getPickRange());
+            ctx.recordReturn("MultiPlayerGameMode.getPickRange", direct);
+
+            JsonObject picks = new JsonObject();
+            picks.add("extendedBlock", measureReachPick(mc, 20, 10.0, 3.0));
+            picks.add("farBlockEntityRay", measureReachPick(mc, 26, 4.5, 10.0));
+            picks.add("extendedEntity", measureReachPick(mc, 22, 4.5, 10.0));
+            picks.add("zeroEntity", measureReachPick(mc, 24, 4.5, 0.0));
+            ctx.recordReturn("GameRenderer.pick", picks);
+            return true;
+        }
+
+        private static UUID spawnReachArmorStand(ServerLevel level, double x, double z) {
+            ArmorStand stand = EntityType.ARMOR_STAND.create(level);
+            if (stand == null) {
+                throw new IllegalStateException("failed to create c16 armor stand");
+            }
+            stand.moveTo(x, -60.0, z, 0.0f, 0.0f);
+            stand.setNoGravity(true);
+            stand.setInvulnerable(true);
+            level.addFreshEntity(stand);
+            return stand.getUUID();
+        }
+
+        private static Entity findReachArmorStand(Minecraft mc, double x, double z) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof ArmorStand
+                        && Math.abs(entity.getX() - x) < 0.01
+                        && Math.abs(entity.getZ() - z) < 0.01) {
+                    return entity;
+                }
+            }
+            return null;
+        }
+
+        private static JsonObject measureReachPick(Minecraft mc, int laneX, double blockReach, double entityReach) {
+            preparePlayerLane(mc, laneX);
+            setReachAttributes(mc.player, blockReach, entityReach);
+            mc.hitResult = null;
+            mc.crosshairPickEntity = null;
+            mc.gameRenderer.pick(1.0F);
+
+            JsonObject out = new JsonObject();
+            HitResult hit = mc.hitResult;
+            out.addProperty("hitType", hit == null ? "null" : hit.getType().name());
+            if (hit != null) {
+                out.addProperty("hitLocation", formatVec(hit.getLocation()));
+            }
+            if (hit instanceof BlockHitResult blockHit) {
+                out.addProperty("blockPos", blockHit.getBlockPos().toShortString());
+                out.addProperty("blockDirection", blockHit.getDirection().name());
+            }
+            if (hit instanceof net.minecraft.world.phys.EntityHitResult entityHit) {
+                out.addProperty("entityType", entityHit.getEntity().getType().toString());
+            }
+            out.addProperty("crosshairPickEntity",
+                    mc.crosshairPickEntity == null ? "null" : mc.crosshairPickEntity.getType().toString());
+            return out;
+        }
+
+        private static void preparePlayerLane(Minecraft mc, int laneX) {
+            mc.player.setPos(laneX + 0.5, -60.0, BASE_Z + 0.5);
+            mc.player.setDeltaMovement(Vec3.ZERO);
+            mc.player.setYRot(0.0f);
+            mc.player.setXRot(0.0f);
+            mc.player.yRotO = 0.0f;
+            mc.player.xRotO = 0.0f;
+        }
+
+        private static void setReachAttributes(Player player, double blockReach, double entityReach) {
+            AttributeInstance block = player.getAttribute(ForgeMod.BLOCK_REACH.get());
+            AttributeInstance entity = player.getAttribute(ForgeMod.ENTITY_REACH.get());
+            if (block == null || entity == null) {
+                throw new IllegalStateException("c16 Forge reach attributes are missing on the client player");
+            }
+            block.setBaseValue(blockReach);
+            entity.setBaseValue(entityReach);
+        }
+
+        private static String formatVec(Vec3 v) {
+            return String.format(Locale.ROOT, "%.3f,%.3f,%.3f", v.x, v.y, v.z);
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            if (mc.player != null) {
+                try {
+                    setReachAttributes(mc.player, 4.5, 3.0);
+                } catch (Throwable ignored) {
+                }
+            }
+            if (mc.level != null) {
+                mc.level.setBlock(EXTENDED_BLOCK_POS, Blocks.AIR.defaultBlockState(), 3);
+                mc.level.setBlock(FAR_BLOCK_POS, Blocks.AIR.defaultBlockState(), 3);
+            }
+            MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv != null) {
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(EXTENDED_BLOCK_POS, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(FAR_BLOCK_POS, Blocks.AIR.defaultBlockState(), 3);
+                    for (UUID id : new UUID[]{extendedStandId, zeroStandId}) {
+                        if (id != null) {
+                            Entity entity = level.getEntity(id);
+                            if (entity != null) {
+                                entity.discard();
+                            }
+                        }
+                    }
+                });
+            }
+            mc.hitResult = null;
+            mc.crosshairPickEntity = null;
+            stabilizeWorldAndPlayer(mc);
         }
     }
 

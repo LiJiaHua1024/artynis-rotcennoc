@@ -98,6 +98,15 @@ public final class FabricMixinStripper {
                 if ("META-INF/MANIFEST.MF".equalsIgnoreCase(name)) {
                     data = stripManifestDigests(data);
                 } else {
+                    List<Spec> rootMatching = new ArrayList<>();
+                    for (Spec spec : specs) {
+                        if ("*ROOT*".equals(spec.subJarPrefix())) {
+                            rootMatching.add(spec);
+                        }
+                    }
+                    if (!rootMatching.isEmpty()) {
+                        data = patchRootEntry(name, data, rootMatching, matchedSpecs);
+                    }
                     List<Spec> matching = findSpecsForEntry(name, specsBySubJarPrefix);
                     if (!matching.isEmpty()) {
                         data = patchSubJar(name, data, matching, matchedSpecs);
@@ -134,11 +143,30 @@ public final class FabricMixinStripper {
         String fileName = entryName.substring("META-INF/jars/".length());
         List<Spec> out = new ArrayList<>();
         for (Map.Entry<String, List<Spec>> e : specsByPrefix.entrySet()) {
-            if (fileName.startsWith(e.getKey())) {
+            if (!"*ROOT*".equals(e.getKey()) && fileName.startsWith(e.getKey())) {
                 out.addAll(e.getValue());
             }
         }
         return out;
+    }
+
+    private static byte[] patchRootEntry(String entryName, byte[] bytes, List<Spec> specs, Set<String> matchedSpecs) {
+        List<Spec> methodSpecs = new ArrayList<>();
+        List<Spec> removeSpecs = new ArrayList<>();
+        for (Spec spec : specs) {
+            if ("*REMOVE_MIXIN*".equals(spec.methodSpec())) {
+                removeSpecs.add(spec);
+            } else if ((spec.mixinClassInternal() + ".class").equals(entryName)) {
+                methodSpecs.add(spec);
+            }
+        }
+        if (!methodSpecs.isEmpty()) {
+            return stripMethodsFromClass(bytes, methodSpecs, matchedSpecs);
+        }
+        if (!removeSpecs.isEmpty() && entryName.endsWith(".mixins.json")) {
+            return removeMixinsFromJson(bytes, removeSpecs, matchedSpecs);
+        }
+        return bytes;
     }
 
     private static byte[] patchSubJar(String subJarName, byte[] rawSubJar, List<Spec> specs, Set<String> matchedSpecs) throws IOException {

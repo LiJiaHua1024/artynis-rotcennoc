@@ -652,6 +652,23 @@
     ]
   },
   {
+    "id": "CP73_c08_onItemColorsInit",
+    "scenario": "c08_block_colors",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/color/item/ItemColors",
+    "description": "Revert ForgeHooksClient.onItemColorsInit in ItemColors.m_92683_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.onItemColorsInit(itemcolors, p_92684_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
     "id": "CP35_c09_registerAdditionalModels",
     "scenario": "c09_model_bakery_bake",
     "category": "patch_revert",
@@ -1197,6 +1214,113 @@
         "type": "replace",
         "find": "            if (!net.minecraftforge.client.ForgeHooksClient.renderFireOverlay(player, p_110720_))\n            m_110728_(p_110719_, p_110720_);",
         "replaceWith": "            m_110728_(p_110719_, p_110720_);"
+      }
+    ]
+  },
+  {
+    "id": "CP67_c16_pick_range_attribute",
+    "scenario": "c16_reach_client",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/multiplayer/MultiPlayerGameMode",
+    "description": "Revert MultiPlayerGameMode.getPickRange to the vanilla creative/survival constants",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      return (float) this.f_105189_.f_91074_.getBlockReach();\n",
+        "replaceWith": "      return this.f_105197_.m_46408_() ? 5.0F : 4.5F;\n"
+      }
+    ]
+  },
+  {
+    "id": "CP68_c16_pick_ray_max_reach",
+    "scenario": "c16_reach_client",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert GameRenderer.pick block ray distance from max(block, entity) to block reach",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "entity.m_19907_(Math.max(d0, entityReach), p_109088_, false)",
+        "replaceWith": "entity.m_19907_(d0, p_109088_, false)"
+      }
+    ]
+  },
+  {
+    "id": "CP69_c16_pick_creative_branch",
+    "scenario": "c16_reach_client",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Re-enable the vanilla creative six-block branch in GameRenderer.pick",
+    "expectedCatchable": false,
+    "unobservableReason": "Forge later assigns d0 = d1 = Math.max(d0, entityReach) unconditionally and no longer reads the local flag, so re-enabling the creative branch cannot change any subsequent value in the patched method.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (false && this.f_109059_.f_91072_.m_105291_())",
+        "replaceWith": "if (this.f_109059_.f_91072_.m_105291_())"
+      }
+    ]
+  },
+  {
+    "id": "CP70_c16_pick_entity_search_max",
+    "scenario": "c16_reach_client",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert the entity search distance max(block, entity) assignment in GameRenderer.pick",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "d0 = d1 = Math.max(d0, entityReach);",
+        "replaceWith": "d0 = d1;"
+      }
+    ]
+  },
+  {
+    "id": "CP71_c16_pick_block_reach_miss",
+    "scenario": "c16_reach_client",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert conversion of block hits outside player block reach into misses in GameRenderer.pick",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "this.f_109059_.f_91077_ != null && this.f_109059_.f_91077_.m_6662_() != HitResult.Type.MISS",
+        "replaceWith": "this.f_109059_.f_91077_ != null"
+      },
+      {
+        "type": "replace",
+        "find": "               double blockReach = this.f_109059_.f_91074_.getBlockReach();\n               // Discard the result as a miss if it is outside the block reach.\n               if (d1 > blockReach * blockReach) {\n                  Vec3 pos = this.f_109059_.f_91077_.m_82450_();\n                  this.f_109059_.f_91077_ = BlockHitResult.m_82426_(pos, Direction.m_122366_(vec3.f_82479_, vec3.f_82480_, vec3.f_82481_), BlockPos.m_274446_(pos));\n               }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP72_c16_pick_entity_reach_validation",
+    "scenario": "c16_reach_client",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert Forge entity-reach validation in GameRenderer.pick to the vanilla flag and 9.0 check",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (d2 > d1 || d2 > entityReach * entityReach)",
+        "replaceWith": "if (flag && d2 > 9.0D)"
       }
     ]
   }

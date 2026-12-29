@@ -68,6 +68,7 @@ jobs:
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
           uv run --project tools python tools/verify_manifest.py
+          uv run --project tools python tools/verify_task13_handwritten.py
 
       - name: Setup verifier mods and run single Forge self-comparison
         run: |
