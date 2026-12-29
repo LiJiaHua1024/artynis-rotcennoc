@@ -4,6 +4,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
@@ -229,8 +230,7 @@ public final class ForgeModRemapper {
                 + "|" + (targetDist != null ? targetDist.name() : "ANY")
                 + "|" + (contextDigest != null ? contextDigest : "");
 
-        if (Files.isRegularFile(outJar) && Files.isRegularFile(stampFile)
-                && expectedStamp.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim())) {
+        if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
             LOGGER.debug("Mod remap cache HIT for {} -> {}", srcJar.getFileName(), outJar.getFileName());
             return new RemapSummary(outJar, true, 0, 0, 0, 0, 0);
         }
@@ -496,7 +496,7 @@ public final class ForgeModRemapper {
         }
 
         Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, expectedStamp, StandardCharsets.UTF_8);
+        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
         LOGGER.info("Remapped mod jar {} ({} classes, {} strings, {} reflCalls, {} refmaps, {} mixins, D17: dist={} cap={} oh={} eat={} esub={} enum={}) in {}ms -> {}",
                 srcJar.getFileName(), remappedEntries.size(), totalRemappedStrings, totalReflectionRewrites,
                 remappedRefmaps, totalMixinClasses, distCleaned, capTokens, objHolders, eventAts, eventSubs, extEnums,

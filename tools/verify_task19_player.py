@@ -23,6 +23,7 @@ import subprocess
 import sys
 import threading
 import time
+import zipfile
 from pathlib import Path
 
 from env_utils import java17_exe, jvm_thread_limit_args
@@ -530,6 +531,47 @@ def resilience_mode(base_dir: Path, out_path: Path) -> None:
             "restored_sha256_matches": restored4,
             "exit_code": r4["exit_code"],
             "log": r4["log_file"],
+        },
+    )
+
+    # 4b. Kernel-generated remapped cache jars (stamp hash check) must be detected and regenerated
+    remapped_jar = cache_dir / "remapped" / "forge-1.20.1-47.4.32-universal-intermediary.jar"
+    remapped_mod_jars = sorted((cache_dir / "remapped" / "mods").glob("*.jar")) if (cache_dir / "remapped" / "mods").is_dir() else []
+    remapped_targets = [p for p in [remapped_jar, *(remapped_mod_jars[:1])] if p.is_file()]
+    remapped_sizes = {str(p): p.stat().st_size for p in remapped_targets}
+    for p in remapped_targets:
+        with p.open("r+b") as f:
+            f.truncate(64)
+    r4b = launch_player("res_remapped_truncated", run_dir, "server", ticks=40, timeout_s=600)
+    restored_remapped = []
+    for p in remapped_targets:
+        ok_zip = False
+        try:
+            with zipfile.ZipFile(p) as zf:
+                ok_zip = len(zf.namelist()) > 0
+        except Exception:
+            ok_zip = False
+        restored_remapped.append(
+            {
+                "path": str(p),
+                "zip_readable": ok_zip,
+                "size_restored": p.is_file() and p.stat().st_size == remapped_sizes[str(p)],
+            }
+        )
+    ok4b = (
+        not r4b["timed_out"]
+        and r4b["exit_code"] == 0
+        and world_entered(r4b)
+        and len(remapped_targets) >= 1
+        and all(x["zip_readable"] and x["size_restored"] for x in restored_remapped)
+    )
+    record(
+        "remapped_cache_truncation_detected_and_redone",
+        ok4b,
+        {
+            "targets": restored_remapped,
+            "exit_code": r4b["exit_code"],
+            "log": r4b["log_file"],
         },
     )
 

@@ -1,0 +1,61 @@
+package io.github.lijiahua1024.rotcennoc.kernel.cache;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+
+/**
+ * Stamp format for kernel-generated cache jars: source fingerprint prefix plus the size and
+ * SHA-256 of every output jar, so truncated or modified cached jars are detected and regenerated.
+ */
+public final class CacheStamp {
+    private CacheStamp() {}
+
+    public static String stampFor(String prefix, Path... outputs) throws IOException {
+        StringBuilder sb = new StringBuilder(prefix);
+        for (Path p : outputs) {
+            sb.append("|out=").append(Files.size(p)).append(':').append(sha256(p));
+        }
+        return sb.toString();
+    }
+
+    public static boolean matches(Path stampFile, String expectedPrefix, Path... outputs) throws IOException {
+        if (!Files.isRegularFile(stampFile)) {
+            return false;
+        }
+        for (Path p : outputs) {
+            if (!Files.isRegularFile(p)) {
+                return false;
+            }
+        }
+        String expected = stampFor(expectedPrefix, outputs);
+        return expected.equals(Files.readString(stampFile, StandardCharsets.UTF_8).trim());
+    }
+
+    private static String sha256(Path file) throws IOException {
+        MessageDigest md;
+        try {
+            md = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+        try (InputStream in = Files.newInputStream(file)) {
+            byte[] buf = new byte[1 << 16];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                md.update(buf, 0, n);
+            }
+        }
+        byte[] digest = md.digest();
+        StringBuilder sb = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+            sb.append(Character.forDigit(b & 0xF, 16));
+        }
+        return sb.toString();
+    }
+}
