@@ -662,7 +662,7 @@ def run_client_engine_scenarios(group_key: str, group: dict, max_threads: int, l
         "rc": rc_eng,
         "timed_out": to_eng,
         "log": log_eng,
-        "log_tail": lines_eng[-40:],
+        "log_tail": lines_eng[-200:],
         "traces_dir": str(actual_traces),
     }
 

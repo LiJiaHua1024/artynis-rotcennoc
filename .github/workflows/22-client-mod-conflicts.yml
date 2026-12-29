@@ -198,6 +198,7 @@ jobs:
             .cache/analysis/task15/conflicts77/raw/*.json
             .cache/analysis/t22_conflicts_*.json
             .cache/logs/task22-conflicts/*.log
+            .cache/logs/task07/t22_conflicts_*.log
             .cache/logs/task15-conflicts77/*.log
           if-no-files-found: warn
           retention-days: 14
