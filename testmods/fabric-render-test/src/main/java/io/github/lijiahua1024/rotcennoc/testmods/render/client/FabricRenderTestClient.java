@@ -38,6 +38,8 @@ import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.ModelResourceLocation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
@@ -122,6 +124,8 @@ public final class FabricRenderTestClient implements ClientModInitializer {
 
     private Set<String> activeGroups = Set.of();
     private final Map<String, JsonObject> results = new LinkedHashMap<>();
+    private Fluid probeFluid;
+    private Block probeTransparentBlock;
 
     private int titleTicks = 0;
     private boolean titleProbesDone = false;
@@ -165,6 +169,24 @@ public final class FabricRenderTestClient implements ClientModInitializer {
         WorldRenderEvents.AFTER_TRANSLUCENT.register(ctx -> recordLevelEvent("AFTER_TRANSLUCENT"));
         WorldRenderEvents.LAST.register(ctx -> recordLevelEvent("LAST"));
         WorldRenderEvents.END.register(ctx -> recordLevelEvent("END"));
+
+        if (activeGroups.contains("c20_liquid")) {
+            probeFluid = Registry.register(
+                    BuiltInRegistries.FLUID,
+                    new ResourceLocation("artynis_fabric_render", "probe_fluid"),
+                    new WaterFluid.Source() {
+                        @Override
+                        public boolean isSame(Fluid other) {
+                            return other == this;
+                        }
+                    }
+            );
+            probeTransparentBlock = Registry.register(
+                    BuiltInRegistries.BLOCK,
+                    new ResourceLocation("artynis_fabric_render", "probe_transparent_block"),
+                    new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion())
+            );
+        }
 
         if (activeGroups.contains("c20_rebuild")) {
             ModelLoadingPlugin.register(pluginContext ->
@@ -516,13 +538,8 @@ public final class FabricRenderTestClient implements ClientModInitializer {
         TextureAtlasSprite flowingSprite = atlas.apply(new ResourceLocation("minecraft", "block/dirt"));
         TextureAtlasSprite overlaySprite = atlas.apply(new ResourceLocation("minecraft", "block/diamond_block"));
 
-        Fluid customFluid = new WaterFluid.Source() {
-            @Override
-            public boolean is(TagKey<Fluid> tag) {
-                return false;
-            }
-        };
-        Block customTransparentBlock = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion());
+        Fluid customFluid = this.probeFluid;
+        Block customTransparentBlock = this.probeTransparentBlock;
         FluidRenderHandler handler = new FluidRenderHandler() {
             private final TextureAtlasSprite[] sprites = new TextureAtlasSprite[]{stillSprite, flowingSprite, overlaySprite};
 

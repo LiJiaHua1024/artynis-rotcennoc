@@ -289,12 +289,17 @@ public final class ClientScenarios {
             DeferredRegister.create(ForgeRegistries.BLOCKS, VerifierHarnessMod.MOD_ID);
     private static final DeferredRegister<Item> CLIENT_ITEMS =
             DeferredRegister.create(ForgeRegistries.ITEMS, VerifierHarnessMod.MOD_ID);
+    private static final DeferredRegister<FluidType> CLIENT_FLUID_TYPES =
+            DeferredRegister.create(ForgeRegistries.Keys.FLUID_TYPES, VerifierHarnessMod.MOD_ID);
+    private static final DeferredRegister<Fluid> CLIENT_FLUIDS =
+            DeferredRegister.create(ForgeRegistries.FLUIDS, VerifierHarnessMod.MOD_ID);
 
     private static volatile AtomicBoolean activeDestroyEffectsFlag;
     private static volatile AtomicBoolean activeHitEffectsFlag;
     private static volatile BiConsumer<ItemDisplayContext, Integer> activeCustomRendererHook;
     private static volatile Model activeCustomDyeArmorModel;
     private static volatile Model activeCustomPlainArmorModel;
+    private static volatile AtomicInteger activeLiquidOverlayChecks;
 
     private static final RegistryObject<Block> CANCEL_EFFECTS_BLOCK = CLIENT_BLOCKS.register("cancel_effects_block",
             () -> new Block(BlockBehaviour.Properties.copy(Blocks.STONE)) {
@@ -359,6 +364,101 @@ public final class ClientScenarios {
     private static final RegistryObject<ArmorItem> CUSTOM_PLAIN_ARMOR = CLIENT_ITEMS.register("custom_plain_armor",
             CustomPlainArmorItem::new);
 
+    private static final RegistryObject<Block> LIQUID_OVERLAY_BLOCK = CLIENT_BLOCKS.register("liquid_overlay_block",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion()) {
+                @Override
+                public boolean shouldDisplayFluidOverlay(BlockState state, BlockAndTintGetter level, BlockPos pos, FluidState fluidState) {
+                    AtomicInteger counter = activeLiquidOverlayChecks;
+                    if (counter != null) {
+                        counter.incrementAndGet();
+                        return true;
+                    }
+                    return false;
+                }
+            });
+
+    private static final RegistryObject<FluidType> LIQUID_CUSTOM_FLUID_TYPE = CLIENT_FLUID_TYPES.register("liquid_custom_fluid",
+            () -> new FluidType(FluidType.Properties.create()) {
+                @Override
+                public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
+                    consumer.accept(new IClientFluidTypeExtensions() {
+                        @Override
+                        public ResourceLocation getStillTexture() {
+                            return new ResourceLocation("minecraft", "block/stone");
+                        }
+
+                        @Override
+                        public ResourceLocation getFlowingTexture() {
+                            return new ResourceLocation("minecraft", "block/dirt");
+                        }
+
+                        @Override
+                        public ResourceLocation getOverlayTexture() {
+                            return new ResourceLocation("minecraft", "block/diamond_block");
+                        }
+
+                        @Override
+                        public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
+                            return 0x80336699;
+                        }
+                    });
+                }
+            });
+
+    private static final RegistryObject<Fluid> LIQUID_CUSTOM_FLUID = CLIENT_FLUIDS.register("liquid_custom_fluid",
+            () -> new WaterFluid.Source() {
+                @Override
+                public boolean isSame(Fluid other) {
+                    return other == this;
+                }
+
+                @Override
+                public FluidType getFluidType() {
+                    return LIQUID_CUSTOM_FLUID_TYPE.get();
+                }
+            });
+
+    private static final RegistryObject<FluidType> LIQUID_NO_OVERLAY_FLUID_TYPE = CLIENT_FLUID_TYPES.register("liquid_no_overlay_fluid",
+            () -> new FluidType(FluidType.Properties.create()) {
+                @Override
+                public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
+                    consumer.accept(new IClientFluidTypeExtensions() {
+                        @Override
+                        public ResourceLocation getStillTexture() {
+                            return new ResourceLocation("minecraft", "block/stone");
+                        }
+
+                        @Override
+                        public ResourceLocation getFlowingTexture() {
+                            return new ResourceLocation("minecraft", "block/dirt");
+                        }
+
+                        @Override
+                        public @Nullable ResourceLocation getOverlayTexture() {
+                            return null;
+                        }
+
+                        @Override
+                        public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
+                            return 0xFF4488CC;
+                        }
+                    });
+                }
+            });
+
+    private static final RegistryObject<Fluid> LIQUID_NO_OVERLAY_FLUID = CLIENT_FLUIDS.register("liquid_no_overlay_fluid",
+            () -> new WaterFluid.Source() {
+                @Override
+                public boolean isSame(Fluid other) {
+                    return other == this;
+                }
+
+                @Override
+                public FluidType getFluidType() {
+                    return LIQUID_NO_OVERLAY_FLUID_TYPE.get();
+                }
+            });
+
     @FunctionalInterface
     private interface BiConsumer<A, B> {
         void accept(A a, B b);
@@ -374,6 +474,8 @@ public final class ClientScenarios {
     public static void registerModBusListeners(IEventBus modBus) {
         CLIENT_BLOCKS.register(modBus);
         CLIENT_ITEMS.register(modBus);
+        CLIENT_FLUID_TYPES.register(modBus);
+        CLIENT_FLUIDS.register(modBus);
         modBus.addListener((RegisterColorHandlersEvent.Block ev) -> {
             blockColorsEventCount.incrementAndGet();
             ev.register((state, level, pos, tintIndex) -> 0x112233 + tintIndex * 0x010101,
@@ -3674,60 +3776,20 @@ public final class ClientScenarios {
         TextureAtlasSprite dirtSprite = atlas.apply(new ResourceLocation("minecraft", "block/dirt"));
         TextureAtlasSprite diamondSprite = atlas.apply(new ResourceLocation("minecraft", "block/diamond_block"));
 
-        // Case 1: Custom Forge FluidType with custom still/flowing/overlay sprites + translucent ARGB tint + custom overlay block
-        FluidType customFluidType = new FluidType(FluidType.Properties.create()) {
-            @Override
-            public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
-                consumer.accept(new IClientFluidTypeExtensions() {
-                    @Override
-                    public ResourceLocation getStillTexture() {
-                        return new ResourceLocation("minecraft", "block/stone");
-                    }
-
-                    @Override
-                    public ResourceLocation getFlowingTexture() {
-                        return new ResourceLocation("minecraft", "block/dirt");
-                    }
-
-                    @Override
-                    public ResourceLocation getOverlayTexture() {
-                        return new ResourceLocation("minecraft", "block/diamond_block");
-                    }
-
-                    @Override
-                    public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
-                        return 0x80336699;
-                    }
-                });
-            }
-        };
-        Fluid customFluid = new WaterFluid.Source() {
-            @Override
-            public boolean is(TagKey<Fluid> tag) {
-                return false;
-            }
-
-            @Override
-            public FluidType getFluidType() {
-                return customFluidType;
-            }
-        };
-
-        AtomicInteger overlayChecks = new AtomicInteger(0);
-        Block customOverlayNeighbor = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion()) {
-            @Override
-            public boolean shouldDisplayFluidOverlay(BlockState state, BlockAndTintGetter level, BlockPos pos, FluidState fluidState) {
-                overlayChecks.incrementAndGet();
-                return true;
-            }
-        };
-
         BlockPos origin = new BlockPos(0, 64, 0);
-        FluidState customState = customFluid.defaultFluidState();
         BlockState waterBlock = Blocks.WATER.defaultBlockState();
-        BlockAndTintGetter view1 = makeLiquidTestView(origin, waterBlock, customState, customOverlayNeighbor.defaultBlockState());
+
+        // Case 1: Custom Forge FluidType with custom still/flowing/overlay sprites + translucent ARGB tint + custom overlay block
+        AtomicInteger overlayChecks = new AtomicInteger(0);
+        FluidState customState = LIQUID_CUSTOM_FLUID.get().defaultFluidState();
+        BlockAndTintGetter view1 = makeLiquidTestView(origin, waterBlock, customState, LIQUID_OVERLAY_BLOCK.get().defaultBlockState());
         RecordingFluidConsumer vc1 = new RecordingFluidConsumer(stoneSprite, dirtSprite, diamondSprite);
-        mc.getBlockRenderer().renderLiquid(origin, view1, vc1, waterBlock, customState);
+        activeLiquidOverlayChecks = overlayChecks;
+        try {
+            mc.getBlockRenderer().renderLiquid(origin, view1, vc1, waterBlock, customState);
+        } finally {
+            activeLiquidOverlayChecks = null;
+        }
 
         JsonObject d1 = new JsonObject();
         d1.addProperty("vertexCount", vc1.vertexCount);
@@ -3739,44 +3801,7 @@ public final class ClientScenarios {
         ctx.recordRenderHook("LiquidBlockRenderer.tesselate.customFluid", d1);
 
         // Case 2: Custom Forge FluidType with null overlay texture next to Blocks.GLASS (must NOT substitute waterOverlay)
-        FluidType noOverlayFluidType = new FluidType(FluidType.Properties.create()) {
-            @Override
-            public void initializeClient(Consumer<IClientFluidTypeExtensions> consumer) {
-                consumer.accept(new IClientFluidTypeExtensions() {
-                    @Override
-                    public ResourceLocation getStillTexture() {
-                        return new ResourceLocation("minecraft", "block/stone");
-                    }
-
-                    @Override
-                    public ResourceLocation getFlowingTexture() {
-                        return new ResourceLocation("minecraft", "block/dirt");
-                    }
-
-                    @Override
-                    public @Nullable ResourceLocation getOverlayTexture() {
-                        return null;
-                    }
-
-                    @Override
-                    public int getTintColor(FluidState state, BlockAndTintGetter getter, BlockPos pos) {
-                        return 0xFF4488CC;
-                    }
-                });
-            }
-        };
-        Fluid noOverlayFluid = new WaterFluid.Source() {
-            @Override
-            public boolean is(TagKey<Fluid> tag) {
-                return false;
-            }
-
-            @Override
-            public FluidType getFluidType() {
-                return noOverlayFluidType;
-            }
-        };
-        FluidState noOverlayState = noOverlayFluid.defaultFluidState();
+        FluidState noOverlayState = LIQUID_NO_OVERLAY_FLUID.get().defaultFluidState();
         BlockAndTintGetter view2 = makeLiquidTestView(origin, waterBlock, noOverlayState, Blocks.GLASS.defaultBlockState());
         RecordingFluidConsumer vc2 = new RecordingFluidConsumer(stoneSprite, dirtSprite, diamondSprite);
         mc.getBlockRenderer().renderLiquid(origin, view2, vc2, waterBlock, noOverlayState);
