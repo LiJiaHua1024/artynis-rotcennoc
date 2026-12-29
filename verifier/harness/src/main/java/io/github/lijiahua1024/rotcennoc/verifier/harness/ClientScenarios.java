@@ -92,6 +92,9 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -150,6 +153,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ModelEvent;
+import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.client.event.RenderBlockScreenEffectEvent;
@@ -171,6 +175,7 @@ import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.ModMismatchEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fluids.FluidType;
@@ -243,7 +248,9 @@ public final class ClientScenarios {
             "c22_create_user_api",
             "c23_fishing_hook_render",
             "c24_light_color",
-            "c25_shader_inner_ctor"
+            "c25_shader_inner_ctor",
+            "c26_world_open_flows",
+            "c27_local_player_aistep"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -260,6 +267,11 @@ public final class ClientScenarios {
     private static final AtomicBoolean lastCompleteSawAdditional = new AtomicBoolean(false);
     private static final Set<String> activeReloadStitchedAtlases = new ConcurrentSkipListSet<>();
     private static volatile Consumer<String> activeParticleIconObserver;
+    private static final AtomicReference<ModMismatchEvent> lastModMismatch = new AtomicReference<>();
+    private static final AtomicBoolean captureModMismatch = new AtomicBoolean(false);
+    private static final AtomicBoolean captureMovementInput = new AtomicBoolean(false);
+    private static final AtomicBoolean movementInputSeen = new AtomicBoolean(false);
+    private static final AtomicReference<JsonObject> lastMovementInputEvent = new AtomicReference<>();
 
     // Active tooltip observer for c05
     private static volatile Consumer<JsonObject> activeTooltipComponentObserver;
@@ -372,6 +384,21 @@ public final class ClientScenarios {
      * {@code -Drotcennoc.verifier.client.out} are set (never loaded on dedicated servers).
      */
     public static void registerModBusListeners(IEventBus modBus) {
+        modBus.addListener((ModMismatchEvent ev) -> {
+            if (captureModMismatch.get()) {
+                lastModMismatch.set(ev);
+            }
+        });
+        MinecraftForge.EVENT_BUS.addListener((MovementInputUpdateEvent ev) -> {
+            if (captureMovementInput.get() && movementInputSeen.compareAndSet(false, true)) {
+                JsonObject d = new JsonObject();
+                d.addProperty("forward", ev.getInput().forwardImpulse);
+                d.addProperty("left", ev.getInput().leftImpulse);
+                d.addProperty("jumping", ev.getInput().jumping);
+                d.addProperty("shift", ev.getInput().shiftKeyDown);
+                lastMovementInputEvent.set(d);
+            }
+        });
         CLIENT_BLOCKS.register(modBus);
         CLIENT_ITEMS.register(modBus);
         CLIENT_EFFECTS.register(modBus);
@@ -452,6 +479,8 @@ public final class ClientScenarios {
             case "c23_fishing_hook_render" -> syncTask(ClientScenarios::runC23FishingHookRender);
             case "c24_light_color" -> syncTask(ClientScenarios::runC24LightColor);
             case "c25_shader_inner_ctor" -> syncTask(ClientScenarios::runC25ShaderInnerCtor);
+            case "c26_world_open_flows" -> new C26WorldOpenFlowsTask(worldName);
+            case "c27_local_player_aistep" -> new C27LocalPlayerAiStepTask();
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -1159,6 +1188,12 @@ public final class ClientScenarios {
         TitleScreen title = new TitleScreen();
         mc.setScreen(title);
         try {
+            for (Field f : TitleScreen.class.getDeclaredFields()) {
+                if (f.getType() == net.minecraft.client.gui.components.SplashRenderer.class) {
+                    f.setAccessible(true);
+                    f.set(title, null);
+                }
+            }
             int w = Math.max(320, mc.getWindow().getGuiScaledWidth());
             int h = Math.max(180, mc.getWindow().getGuiScaledHeight());
             renderInOffscreenOrtho(mc, w, h, 0.05f, 0.08f, 0.12f, gg ->
@@ -1560,6 +1595,160 @@ public final class ClientScenarios {
         d.addProperty("capturedString", String.valueOf(capturedString));
         d.addProperty("capturedProvider", capturedProvider);
         ctx.recordEvent("ShaderInstance$1.<init>", d);
+    }
+
+    // =========================================================================
+    // C26: WorldOpenFlows#doLoadLevel (m_233145_) extra save data / ModMismatchEvent
+    // =========================================================================
+    private static final class C26WorldOpenFlowsTask implements ScenarioTask {
+        private static final String GHOST_MOD_ID = "artynis_verifier_ghost";
+        private final String worldName;
+        private int state = 0;
+        private int waitTicks = 0;
+        private Path levelDatPath;
+        private byte[] originalLevelDat;
+        private boolean restoreNeeded = false;
+
+        C26WorldOpenFlowsTask(String worldName) {
+            this.worldName = worldName;
+        }
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (state == 0) {
+                lastModMismatch.set(null);
+                captureModMismatch.set(true);
+                mc.level.disconnect();
+                mc.clearLevel(new GenericDirtMessageScreen(Component.literal("Verifier c26 world exit")));
+                mc.setScreen(new TitleScreen());
+                waitTicks = 0;
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                if (mc.level != null || mc.getSingleplayerServer() != null) {
+                    return waitTicks > 100;
+                }
+                levelDatPath = mc.gameDirectory.toPath().resolve("saves").resolve(worldName).resolve("level.dat");
+                if (!Files.isRegularFile(levelDatPath)) {
+                    throw new IllegalStateException("level.dat missing: " + levelDatPath);
+                }
+                originalLevelDat = Files.readAllBytes(levelDatPath);
+                restoreNeeded = true;
+                CompoundTag root = NbtIo.readCompressed(levelDatPath.toFile());
+                CompoundTag fml = root.getCompound("fml");
+                ListTag mods = new ListTag();
+                CompoundTag ghost = new CompoundTag();
+                ghost.putString("ModId", GHOST_MOD_ID);
+                ghost.putString("ModVersion", "0.0.1");
+                mods.add(ghost);
+                fml.put("LoadingModList", mods);
+                root.put("fml", fml);
+                NbtIo.writeCompressed(root, levelDatPath.toFile());
+                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), worldName);
+                waitTicks = 0;
+                state = 2;
+                return false;
+            }
+            if (state == 2) {
+                waitTicks++;
+                if (mc.level == null || mc.player == null || mc.getConnection() == null || mc.screen != null) {
+                    return waitTicks > 200;
+                }
+                stabilizeWorldAndPlayer(mc);
+                waitTicks = 0;
+                state = 3;
+                return false;
+            }
+            if (state == 3) {
+                waitTicks++;
+                if (waitTicks < 2) {
+                    return false;
+                }
+                ModMismatchEvent ev = lastModMismatch.get();
+                JsonObject d = new JsonObject();
+                d.addProperty("eventFired", ev != null);
+                if (ev != null) {
+                    d.addProperty("ghostPresent", ev.getVersionDifference(GHOST_MOD_ID).isPresent());
+                    d.addProperty("ghostMissing", ev.getCurrentVersion(GHOST_MOD_ID) == null);
+                    d.addProperty("resolved", ev.wasResolved(GHOST_MOD_ID));
+                }
+                d.addProperty("inWorldAfterReload", mc.level != null && mc.player != null);
+                ctx.recordEvent("WorldOpenFlows.doLoadLevel", d);
+                restoreLevelDat();
+                captureModMismatch.set(false);
+                state = 4;
+                return true;
+            }
+            return true;
+        }
+
+        private void restoreLevelDat() {
+            if (restoreNeeded && levelDatPath != null && originalLevelDat != null) {
+                try {
+                    Files.write(levelDatPath, originalLevelDat);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+                restoreNeeded = false;
+            }
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            captureModMismatch.set(false);
+            restoreLevelDat();
+        }
+    }
+
+    // =========================================================================
+    // C27: LocalPlayer#aiStep (m_8107_) MovementInputUpdateEvent parity
+    // =========================================================================
+    private static final class C27LocalPlayerAiStepTask implements ScenarioTask {
+        private int state = 0;
+        private int waitTicks = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) {
+            if (state == 0) {
+                if (mc.player == null) {
+                    return true;
+                }
+                mc.player.input.forwardImpulse = 0.0f;
+                mc.player.input.leftImpulse = 0.0f;
+                mc.player.input.jumping = false;
+                mc.player.input.shiftKeyDown = false;
+                movementInputSeen.set(false);
+                lastMovementInputEvent.set(null);
+                captureMovementInput.set(true);
+                waitTicks = 0;
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                if (!movementInputSeen.get() && waitTicks < 10) {
+                    return false;
+                }
+                JsonObject d = new JsonObject();
+                d.addProperty("eventFired", movementInputSeen.get());
+                JsonObject snap = lastMovementInputEvent.get();
+                if (snap != null) {
+                    d.add("input", snap);
+                }
+                ctx.recordEvent("LocalPlayer.aiStep", d);
+                captureMovementInput.set(false);
+                state = 2;
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            captureMovementInput.set(false);
+        }
     }
 
     // =========================================================================

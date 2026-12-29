@@ -1629,5 +1629,158 @@
         "replaceWith": "            ResourceLocation resourcelocation = new ResourceLocation(\"shaders/program/\" + p_172569_ + p_172568_.m_85569_());"
       }
     ]
+  },
+  {
+    "id": "CP92_c26_readAdditionalSaveData",
+    "scenario": "c26_world_open_flows",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove Forge readAdditionalLevelSaveData() call in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            levelstoragesource$levelstorageaccess.readAdditionalLevelSaveData(); // Read extra (e.g. modded) data from the world before creating it\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP93_c26_withConfirmedWarning",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove confirmExperimentalWarning -> PrimaryLevelData.withConfirmedWarning(true) in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": false,
+    "unobservableReason": "loadLevel always passes confirmExperimentalWarning=false; only the recursive confirmation-screen path passes true, and the flat test world never takes that path.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (confirmExperimentalWarning && worldstem.f_206895_() instanceof PrimaryLevelData pld) {\n               pld.withConfirmedWarning(true);\n            }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP94_c26_skipConfirmedWarning",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove skipConfirmation via PrimaryLevelData.hasConfirmedExperimentalWarning() in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": false,
+    "unobservableReason": "The flat test world has a stable lifecycle and non-legacy world options, so the confirmation branch is not entered and skipConfirmation does not affect the observed trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         // Forge: Skip confirmation if it has been done already for this world\n         boolean skipConfirmation = worlddata instanceof PrimaryLevelData pld && pld.hasConfirmedExperimentalWarning();\n         if (skipConfirmation || !p_233149_ || !flag && !flag1) {",
+        "replaceWith": "         if (!p_233149_ || !flag && !flag1) {"
+      }
+    ]
+  },
+  {
+    "id": "CP95_c26_forgeConfirmationScreen",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Revert Forge confirmation screen branch in WorldOpenFlows.doLoadLevel back to vanilla askForBackup",
+    "expectedCatchable": false,
+    "unobservableReason": "The flat test world never enters the experimental/legacy confirmation branch, so replacing createWorldConfirmationScreen with vanilla askForBackup produces the same trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (flag) // Forge: For legacy world options, let vanilla handle it.\n            this.m_233140_(p_233146_, p_233147_, flag, () -> {\n               this.m_233145_(p_233146_, p_233147_, p_233148_, false);\n            });\n            else net.minecraftforge.client.ForgeHooksClient.createWorldConfirmationScreen(() -> this.doLoadLevel(p_233146_, p_233147_, p_233148_, false, true));",
+        "replaceWith": "            this.m_233140_(p_233146_, p_233147_, flag, () -> {\n               this.m_233145_(p_233146_, p_233147_, p_233148_, false);\n            });"
+      }
+    ]
+  },
+  {
+    "id": "CP96_c27_onMovementInputUpdate",
+    "scenario": "c27_local_player_aistep",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Remove ForgeHooksClient.onMovementInputUpdate call in LocalPlayer.aiStep (m_8107_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.onMovementInputUpdate(this, this.f_108618_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP97_c27_fluidSprintStart",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge isInFluidType/canStartSwimming condition in LocalPlayer.aiStep sprint start",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player stays stationary on dry land, so custom Forge FluidType and canStartSwimming branches are not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.m_20142_() && (!(this.m_20069_() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType))) || (this.m_5842_() || this.canStartSwimming())) && this.m_108733_() && flag4 && !this.m_6117_() && !this.m_21023_(MobEffects.f_19610_) && this.f_108619_.f_91066_.f_92091_.m_90857_()) {",
+        "replaceWith": "      if (!this.m_20142_() && (!this.m_20069_() || this.m_5842_()) && this.m_108733_() && flag4 && !this.m_6117_() && !this.m_21023_(MobEffects.f_19610_) && this.f_108619_.f_91066_.f_92091_.m_90857_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP98_c27_canStartSwimmingTrigger",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge canStartSwimming() addition in LocalPlayer.aiStep sprint trigger condition",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player is stationary on dry land and never triggers sprinting, so canStartSwimming does not change the trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if ((flag5 || this.m_5842_() || this.canStartSwimming()) && flag6 && flag4) {",
+        "replaceWith": "      if ((flag5 || this.m_5842_()) && flag6 && flag4) {"
+      }
+    ]
+  },
+  {
+    "id": "CP99_c27_fluidSprintStop",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge isInFluidType/canStartSwimming condition in LocalPlayer.aiStep sprint stop",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player never sprints or enters a custom Forge FluidType, so this condition is not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         boolean flag8 = flag7 || this.f_19862_ && !this.f_185931_ || this.m_20069_() && !this.m_5842_() || (this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)) && !this.canStartSwimming());",
+        "replaceWith": "         boolean flag8 = flag7 || this.f_19862_ && !this.f_185931_ || this.m_20069_() && !this.m_5842_();"
+      }
+    ]
+  },
+  {
+    "id": "CP100_c27_fluidSink",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge max-height FluidType sinkInFluid handling in LocalPlayer.aiStep",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player is on dry land and never enters a fluid, so the sinkInFluid fluid-type branch is not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_108614_ = this.m_21255_();\n      net.minecraftforge.fluids.FluidType fluidType = this.getMaxHeightFluidType();\n      if ((this.m_20069_() || (!fluidType.isAir() && this.canSwimInFluidType(fluidType))) && this.f_108618_.f_108573_ && this.m_6129_()) {\n         this.sinkInFluid(this.m_20069_() ? net.minecraftforge.common.ForgeMod.WATER_TYPE.get() : fluidType);\n      }",
+        "replaceWith": "      this.f_108614_ = this.m_21255_();\n      if (this.m_20069_() && this.f_108618_.f_108573_ && this.m_6129_()) {\n         this.sinkInFluid(net.minecraftforge.common.ForgeMod.WATER_TYPE.get());\n      }"
+      }
+    ]
   }
 ]

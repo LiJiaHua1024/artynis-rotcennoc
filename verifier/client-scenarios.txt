@@ -25,3 +25,5 @@ c22_create_user_api
 c23_fishing_hook_render
 c24_light_color
 c25_shader_inner_ctor
+c26_world_open_flows
+c27_local_player_aistep

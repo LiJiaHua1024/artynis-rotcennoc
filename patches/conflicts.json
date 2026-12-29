@@ -1033,7 +1033,7 @@
       "inter_method": "method_6007",
       "desc_moj": "()V",
       "desc_inter": "()V",
-      "active": true,
+      "active": false,
       "render_only": false,
       "has_render_conflict": false,
       "mods": [
