@@ -2245,12 +2245,12 @@
   {
     "id": "P121_s43_blocks_static_cache",
     "scenario": "s43_blocks_rails",
-    "category": "patch_revert",
+    "category": "unobservable",
     "targetJar": "server",
     "className": "net/minecraft/world/level/block/Blocks",
     "description": "Revert removal of the Blocks static block state registry/cache loop",
-    "expectedCatchable": true,
-    "unobservableReason": null,
+    "expectedCatchable": false,
+    "unobservableReason": "Restoring the static block on real Forge still starts and records identical S43 rail flags and state counts because GameData's BlockState id map tolerates the repeated vanilla state additions; modernfix's @Redirect(require=0) behavior is covered by the Fabric probe instead.",
     "edits": [
       {
         "type": "revertPatchHunk",
