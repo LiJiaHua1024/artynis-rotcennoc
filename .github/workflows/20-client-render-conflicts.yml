@@ -33,7 +33,7 @@ jobs:
       run_probe: ${{ steps.cfg.outputs.run_probe }}
       run_reach_audit: ${{ steps.cfg.outputs.run_reach_audit }}
       render_phase: ${{ steps.cfg.outputs.render_phase }}
-      render_groups: ${{ steps.cfg.outputs.render_groups }}
+      render_matrix: ${{ steps.cfg.outputs.render_matrix }}
     steps:
       - uses: actions/checkout@v4
       - id: cfg
@@ -54,11 +54,24 @@ jobs:
             PHASE="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_phase",""))')"
             GROUPS="$(python3 -c 'import json; d=json.load(open("tools/task20_trigger.json")); print(d.get("render_groups",""))')"
           fi
+          MATRIX="$(python3 -c '
+import json, sys
+phase = sys.argv[1].strip()
+raw = sys.argv[2].strip()
+all_groups = ["c20_use_item", "c20_game_render", "c20_shader"]
+if not phase:
+    print("[]")
+elif raw in ("", "all"):
+    print(json.dumps(all_groups))
+else:
+    chosen = [g.strip() for g in raw.split(",") if g.strip()]
+    print(json.dumps(chosen))
+' "$PHASE" "$GROUPS")"
           echo "run_probe=$RUN_PROBE" >> "$GITHUB_OUTPUT"
           echo "run_reach_audit=$RUN_REACH" >> "$GITHUB_OUTPUT"
           echo "render_phase=$PHASE" >> "$GITHUB_OUTPUT"
-          echo "render_groups=$GROUPS" >> "$GITHUB_OUTPUT"
-          echo "Plan: probe=$RUN_PROBE reach=$RUN_REACH phase=$PHASE groups=$GROUPS"
+          echo "render_matrix=$MATRIX" >> "$GITHUB_OUTPUT"
+          echo "Plan: probe=$RUN_PROBE reach=$RUN_REACH phase=$PHASE matrix=$MATRIX"
 
   probe:
     needs: plan
@@ -160,5 +173,79 @@ jobs:
             .cache/analysis/task10/task20_reach_audit.json
             .cache/analysis/task10/task20_reach_static.json
             .cache/logs/task10/t20_reach_*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  render-group:
+    needs: plan
+    if: needs.plan.outputs.render_phase != '' && needs.plan.outputs.render_matrix != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        group: ${{ fromJson(needs.plan.outputs.render_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Install headless OpenGL (Xvfb + Mesa llvmpipe)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+            verifier/.cache/forge-client
+            verifier/.cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Run Task 20 render group verification
+        env:
+          ALSOFT_DRIVERS: 'null'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          xvfb-run -a uv run --project tools python tools/verify_task20_render.py \
+            --group "${{ matrix.group }}" \
+            --phase "${{ needs.plan.outputs.render_phase }}" \
+            --out ".cache/analysis/task20_render_${{ matrix.group }}_${{ needs.plan.outputs.render_phase }}.json"
+
+      - name: Upload Task 20 render group report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task20-render-${{ matrix.group }}-${{ needs.plan.outputs.render_phase }}
+          path: |
+            .cache/analysis/task20_render_${{ matrix.group }}_${{ needs.plan.outputs.render_phase }}.json
+            .cache/analysis/t20_render_*.json
+            .cache/logs/task20-render/*.log
+            .cache/logs/task07/t20_*.log
+            verifier/.cache/runs-client/**/*.log
           if-no-files-found: warn
           retention-days: 14

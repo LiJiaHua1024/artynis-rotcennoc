@@ -5,8 +5,10 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.shaders.Program;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.Tesselator;
 import com.mojang.blaze3d.vertex.VertexConsumer;
@@ -15,6 +17,7 @@ import com.mojang.datafixers.util.Either;
 import com.mojang.math.Transformation;
 import io.github.lijiahua1024.rotcennoc.testmod.TestBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import net.minecraft.Util;
 import net.minecraft.client.Camera;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -44,6 +47,7 @@ import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ScreenEffectRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
 import net.minecraft.client.renderer.block.BlockModelShaper;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
@@ -82,9 +86,13 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.repository.PackRepository;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceProvider;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantFloat;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
@@ -123,8 +131,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.EntityHitResult;
 import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ModelEvent;
@@ -148,6 +158,7 @@ import net.minecraftforge.client.settings.KeyConflictContext;
 import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fluids.FluidType;
@@ -164,6 +175,7 @@ import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -211,7 +223,10 @@ public final class ClientScenarios {
             "c13_sound_engine",
             "c14_client_network",
             "c15_screen_effect_renderer",
-            "c16_reach_client"
+            "c16_reach_client",
+            "c17_start_use_item",
+            "c18_game_renderer_render",
+            "c19_shader_instance"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -392,6 +407,9 @@ public final class ClientScenarios {
             case "c14_client_network" -> new C14ClientNetworkTask(worldName);
             case "c15_screen_effect_renderer" -> syncTask(ClientScenarios::runC15ScreenEffectRenderer);
             case "c16_reach_client" -> new C16ReachClientTask();
+            case "c17_start_use_item" -> new C17StartUseItemTask();
+            case "c18_game_renderer_render" -> syncTask(ClientScenarios::runC18GameRendererRender);
+            case "c19_shader_instance" -> syncTask(ClientScenarios::runC19ShaderInstance);
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -2695,6 +2713,454 @@ public final class ClientScenarios {
             mc.crosshairPickEntity = null;
             stabilizeWorldAndPlayer(mc);
         }
+    }
+
+    // =========================================================================
+    // C17: net.minecraft.client.Minecraft#m_91277_ (startUseItem)
+    // =========================================================================
+    private static final class C17StartUseItemTask implements ScenarioTask {
+        private static final double STAND_X = 10.5;
+        private static final double STAND_Z = 10.5;
+        private static final BlockPos TRAPDOOR_POS = new BlockPos(12, -59, 10);
+
+        private int state = 0;
+        private int waitTicks = 0;
+        private UUID standId;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (mc.player == null || mc.level == null || mc.gameMode == null) {
+                throw new IllegalStateException("c17 requires an in-world client player");
+            }
+            if (state == 0) {
+                mc.player.setPos(11.5, -60.0, 12.5);
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                mc.level.setBlock(TRAPDOOR_POS, Blocks.OAK_TRAPDOOR.defaultBlockState(), 3);
+                MinecraftServer srv = mc.getSingleplayerServer();
+                if (srv == null) {
+                    throw new IllegalStateException("c17 requires the integrated server");
+                }
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(TRAPDOOR_POS, Blocks.OAK_TRAPDOOR.defaultBlockState(), 3);
+                    ArmorStand stand = EntityType.ARMOR_STAND.create(level);
+                    if (stand == null) {
+                        throw new IllegalStateException("failed to create c17 armor stand");
+                    }
+                    stand.moveTo(STAND_X, -60.0, STAND_Z, 0.0f, 0.0f);
+                    stand.setNoGravity(true);
+                    stand.setInvulnerable(true);
+                    level.addFreshEntity(stand);
+                    standId = stand.getUUID();
+                });
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                Entity stand = findStand(mc);
+                if (stand != null) {
+                    runCases(mc, ctx, stand);
+                    state = 2;
+                    return true;
+                }
+                if (waitTicks > 160) {
+                    throw new IllegalStateException("c17 armor stand did not synchronize to the client");
+                }
+                return false;
+            }
+            return true;
+        }
+
+        private void runCases(Minecraft mc, ClientScenarioContext ctx, Entity stand) throws Exception {
+            HitResult origHit = mc.hitResult;
+            ItemStack origMain = mc.player.getItemInHand(InteractionHand.MAIN_HAND).copy();
+            ItemStack origOff = mc.player.getItemInHand(InteractionHand.OFF_HAND).copy();
+            boolean origShift = mc.player.isShiftKeyDown();
+
+            final boolean[] cancelClick = {false};
+            final boolean[] allowSwing = {true};
+            final List<String> clickEvents = new ArrayList<>();
+            final List<String> emptyEvents = new ArrayList<>();
+
+            Consumer<InputEvent.InteractionKeyMappingTriggered> onClickInput = ev -> {
+                if (!ev.isUseItem()) {
+                    return;
+                }
+                clickEvents.add(ev.getButton() + ":" + (ev.getKeyMapping() == mc.options.keyUse) + ":" + ev.getHand().name());
+                ev.setSwingHand(allowSwing[0]);
+                if (cancelClick[0]) {
+                    ev.setCanceled(true);
+                }
+            };
+            Consumer<PlayerInteractEvent.EntityInteractSpecific> onEntitySpecific = ev -> {
+                if (ev.getLevel().isClientSide() && ev.getTarget() == stand) {
+                    ev.setCancellationResult(InteractionResult.SUCCESS);
+                    ev.setCanceled(true);
+                }
+            };
+            Consumer<PlayerInteractEvent.RightClickEmpty> onEmptyClick = ev ->
+                    emptyEvents.add(ev.getHand().name());
+
+            MinecraftForge.EVENT_BUS.addListener(onClickInput);
+            MinecraftForge.EVENT_BUS.addListener(onEntitySpecific);
+            MinecraftForge.EVENT_BUS.addListener(onEmptyClick);
+            try {
+                mc.gameMode.stopDestroyBlock();
+                mc.player.setShiftKeyDown(false);
+                mc.player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                mc.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+
+                // 1a. Cancel onClickInput without swing (CP74)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = true;
+                allowSwing[0] = false;
+                mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.cancelNoSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 1b. Cancel onClickInput with swing (CP74)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = true;
+                allowSwing[0] = true;
+                mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.cancelWithSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 2a. ENTITY interaction allowing swing (CP75)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = false;
+                allowSwing[0] = true;
+                mc.hitResult = new EntityHitResult(stand, stand.position());
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.entityAllowSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 2b. ENTITY interaction suppressing swing via inputEvent.setSwingHand(false) (CP75)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = false;
+                allowSwing[0] = false;
+                mc.hitResult = new EntityHitResult(stand, stand.position());
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.entitySuppressSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 3a. BLOCK interaction allowing swing (CP76)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = false;
+                allowSwing[0] = true;
+                mc.hitResult = new BlockHitResult(Vec3.atCenterOf(TRAPDOOR_POS), Direction.UP, TRAPDOOR_POS, false);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.blockAllowSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 3b. BLOCK interaction suppressing swing via inputEvent.setSwingHand(false) (CP76)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = false;
+                allowSwing[0] = false;
+                mc.hitResult = new BlockHitResult(Vec3.atCenterOf(TRAPDOOR_POS), Direction.UP, TRAPDOOR_POS, false);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.blockSuppressSwing",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 4a. Empty click on MISS with both hands empty (CP77)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                cancelClick[0] = false;
+                allowSwing[0] = true;
+                mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.emptyClickMiss",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+
+                // 4b. Main hand non-empty stick, offhand empty on MISS (CP77 guard check)
+                clickEvents.clear();
+                emptyEvents.clear();
+                resetSwing(mc);
+                mc.player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+                mc.player.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
+                mc.hitResult = BlockHitResult.miss(Vec3.ZERO, Direction.UP, BlockPos.ZERO);
+                invokeStartUseItem(mc);
+                ctx.recordEvent("Minecraft.startUseItem.mainNonEmptyMiss",
+                        useItemObs(clickEvents, emptyEvents, mc.player.swinging, mc.player.swingingArm));
+            } finally {
+                MinecraftForge.EVENT_BUS.unregister(onClickInput);
+                MinecraftForge.EVENT_BUS.unregister(onEntitySpecific);
+                MinecraftForge.EVENT_BUS.unregister(onEmptyClick);
+                mc.hitResult = origHit;
+                mc.player.setItemInHand(InteractionHand.MAIN_HAND, origMain);
+                mc.player.setItemInHand(InteractionHand.OFF_HAND, origOff);
+                mc.player.setShiftKeyDown(origShift);
+                resetSwing(mc);
+            }
+        }
+
+        private static JsonObject useItemObs(List<String> clicks, List<String> empties, boolean swinging, InteractionHand arm) {
+            JsonObject o = new JsonObject();
+            o.add("clickEvents", toJsonArray(clicks));
+            o.add("emptyEvents", toJsonArray(empties));
+            o.addProperty("swinging", swinging);
+            o.addProperty("swingArm", swinging && arm != null ? arm.name() : "NONE");
+            return o;
+        }
+
+        private static void resetSwing(Minecraft mc) {
+            mc.player.swinging = false;
+            mc.player.swingTime = 0;
+        }
+
+        private static void invokeStartUseItem(Minecraft mc) throws Exception {
+            Method target = null;
+            for (String candidate : new String[]{"m_91277_", "method_1583", "startUseItem"}) {
+                try {
+                    target = Minecraft.class.getDeclaredMethod(candidate);
+                    break;
+                } catch (NoSuchMethodException ignored) {
+                }
+            }
+            if (target == null) {
+                throw new NoSuchMethodException("Cannot find Minecraft#startUseItem (m_91277_ / method_1583)");
+            }
+            target.setAccessible(true);
+            target.invoke(mc);
+        }
+
+        private static Entity findStand(Minecraft mc) {
+            for (Entity entity : mc.level.entitiesForRendering()) {
+                if (entity instanceof ArmorStand
+                        && Math.abs(entity.getX() - STAND_X) < 0.01
+                        && Math.abs(entity.getZ() - STAND_Z) < 0.01) {
+                    return entity;
+                }
+            }
+            return null;
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            if (mc.level != null) {
+                mc.level.setBlock(TRAPDOOR_POS, Blocks.AIR.defaultBlockState(), 3);
+            }
+            MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv != null) {
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(TRAPDOOR_POS, Blocks.AIR.defaultBlockState(), 3);
+                    if (standId != null) {
+                        Entity e = level.getEntity(standId);
+                        if (e != null) {
+                            e.discard();
+                        }
+                    }
+                });
+            }
+            stabilizeWorldAndPlayer(mc);
+        }
+    }
+
+    // =========================================================================
+    // C18: net.minecraft.client.renderer.GameRenderer#m_109093_ (render)
+    // =========================================================================
+    private static void runC18GameRendererRender(Minecraft mc, ClientScenarioContext ctx) {
+        Screen prevScreen = mc.screen;
+        boolean prevNoRender = mc.noRender;
+        final boolean[] cancelPre = {false};
+        final List<String> trace = new ArrayList<>();
+
+        Consumer<ScreenEvent.Render.Pre> onPre = ev -> {
+            if (ev.getScreen() instanceof C18ProbeScreen ps) {
+                boolean maxMouse = ev.getMouseX() == Integer.MAX_VALUE && ev.getMouseY() == Integer.MAX_VALUE;
+                trace.add("Pre:" + ps.tag + ":maxMouse=" + maxMouse);
+                if (cancelPre[0]) {
+                    ev.setCanceled(true);
+                }
+            }
+        };
+        Consumer<ScreenEvent.Render.Post> onPost = ev -> {
+            if (ev.getScreen() instanceof C18ProbeScreen ps) {
+                boolean maxMouse = ev.getMouseX() == Integer.MAX_VALUE && ev.getMouseY() == Integer.MAX_VALUE;
+                trace.add("Post:" + ps.tag + ":maxMouse=" + maxMouse);
+            }
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(onPre);
+        MinecraftForge.EVENT_BUS.addListener(onPost);
+        try {
+            mc.noRender = false;
+            ForgeHooksClient.clearGuiLayers(mc);
+
+            // 1. Single screen normal render (CP78 ortho far plane, CP79 mv translate, CP80 drawScreen Pre/Post)
+            trace.clear();
+            cancelPre[0] = false;
+            C18ProbeScreen single = new C18ProbeScreen("single", trace);
+            mc.setScreen(single);
+            mc.gameRenderer.render(0.5f, Util.getNanos(), false);
+            JsonObject d1 = new JsonObject();
+            d1.add("trace", toJsonArray(trace));
+            d1.addProperty("projM22", single.projM22);
+            d1.addProperty("projM32", single.projM32);
+            d1.addProperty("mvM32", single.mvM32);
+            d1.addProperty("ggPoseZ", single.ggPoseZ);
+            ctx.recordRenderHook("GameRenderer.render.single", d1);
+
+            // 2. Single screen with ScreenEvent.Render.Pre canceled (CP80)
+            trace.clear();
+            cancelPre[0] = true;
+            C18ProbeScreen canceled = new C18ProbeScreen("canceled", trace);
+            mc.setScreen(canceled);
+            mc.gameRenderer.render(0.5f, Util.getNanos(), false);
+            JsonObject d2 = new JsonObject();
+            d2.add("trace", toJsonArray(trace));
+            d2.addProperty("renderCalled", canceled.renderCalled);
+            ctx.recordRenderHook("GameRenderer.render.canceled", d2);
+
+            // 3. Layered screen via ForgeHooksClient.pushGuiLayer (CP78/CP79 1-layer far plane + CP80 layer stack)
+            trace.clear();
+            cancelPre[0] = false;
+            C18ProbeScreen base = new C18ProbeScreen("base", trace);
+            C18ProbeScreen top = new C18ProbeScreen("top", trace);
+            mc.setScreen(base);
+            ForgeHooksClient.pushGuiLayer(mc, top);
+            mc.gameRenderer.render(0.5f, Util.getNanos(), false);
+            JsonObject d3 = new JsonObject();
+            d3.add("trace", toJsonArray(trace));
+            d3.addProperty("baseProjM22", base.projM22);
+            d3.addProperty("baseProjM32", base.projM32);
+            d3.addProperty("baseMvM32", base.mvM32);
+            d3.addProperty("baseGgPoseZ", base.ggPoseZ);
+            d3.addProperty("topProjM22", top.projM22);
+            d3.addProperty("topMvM32", top.mvM32);
+            d3.addProperty("topGgPoseZ", top.ggPoseZ);
+            ctx.recordRenderHook("GameRenderer.render.layered", d3);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onPre);
+            MinecraftForge.EVENT_BUS.unregister(onPost);
+            ForgeHooksClient.clearGuiLayers(mc);
+            mc.setScreen(prevScreen);
+            mc.noRender = prevNoRender;
+        }
+    }
+
+    private static final class C18ProbeScreen extends Screen {
+        final String tag;
+        final List<String> trace;
+        boolean renderCalled = false;
+        String projM22 = "";
+        String projM32 = "";
+        String mvM32 = "";
+        String ggPoseZ = "";
+
+        C18ProbeScreen(String tag, List<String> trace) {
+            super(Component.literal("C18:" + tag));
+            this.tag = tag;
+            this.trace = trace;
+        }
+
+        @Override
+        public void render(GuiGraphics gg, int mouseX, int mouseY, float partialTick) {
+            renderCalled = true;
+            Matrix4f proj = RenderSystem.getProjectionMatrix();
+            Matrix4f mv = RenderSystem.getModelViewMatrix();
+            projM22 = String.format(Locale.ROOT, "%.6f", proj.m22());
+            projM32 = String.format(Locale.ROOT, "%.6f", proj.m32());
+            mvM32 = String.format(Locale.ROOT, "%.2f", mv.m32());
+            ggPoseZ = String.format(Locale.ROOT, "%.2f", gg.pose().last().pose().m32());
+            boolean maxMouse = mouseX == Integer.MAX_VALUE && mouseY == Integer.MAX_VALUE;
+            trace.add("Render:" + tag + ":maxMouse=" + maxMouse);
+            super.render(gg, mouseX, mouseY, partialTick);
+        }
+    }
+
+    // =========================================================================
+    // C19: ShaderInstance.<init>(String), getOrCreate(m_173340_), ShaderInstance$1#applyImport(m_142138_)
+    // =========================================================================
+    private static void runC19ShaderInstance(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        final String shaderKey = "rotcennoc_verifier:v20_shader";
+        final ResourceLocation shaderRl = new ResourceLocation("rotcennoc_verifier", "v20_shader");
+        final ResourceLocation jsonRl = new ResourceLocation("rotcennoc_verifier", "shaders/core/v20_shader.json");
+        final ResourceLocation mcAliasJsonRl = new ResourceLocation("minecraft", "shaders/core/v20_mc_alias.json");
+
+        ResourceProvider base = mc.getResourceManager();
+        List<String> requested = new ArrayList<>();
+        ResourceProvider recording = id -> {
+            requested.add(id.toString());
+            if (id.equals(mcAliasJsonRl)) {
+                return base.getResource(jsonRl);
+            }
+            return base.getResource(id);
+        };
+
+        // 1. ResourceLocation ctor -> exercises getOrCreate (CP82) + applyImport (CP83)
+        clearShaderCache(shaderKey);
+        requested.clear();
+        ShaderInstance rlShader = null;
+        try {
+            rlShader = new ShaderInstance(recording, shaderRl, DefaultVertexFormat.POSITION);
+            JsonObject d1 = new JsonObject();
+            d1.addProperty("name", rlShader.getName());
+            d1.addProperty("linked", rlShader.getId() > 0 && rlShader.getVertexProgram() != null && rlShader.getFragmentProgram() != null);
+            d1.add("requestedResources", toJsonArray(requested));
+            ctx.recordRenderHook("ShaderInstance.rlCtor", d1);
+        } finally {
+            if (rlShader != null) {
+                rlShader.close();
+            }
+            clearShaderCache(shaderKey);
+        }
+
+        // 2. Deprecated String ctor with mod namespace -> exercises String ctor (CP81) + getOrCreate (CP82) + applyImport (CP83)
+        requested.clear();
+        ShaderInstance strShader = null;
+        try {
+            strShader = new ShaderInstance(recording, shaderKey, DefaultVertexFormat.POSITION);
+            JsonObject d2 = new JsonObject();
+            d2.addProperty("name", strShader.getName());
+            d2.addProperty("linked", strShader.getId() > 0 && strShader.getVertexProgram() != null && strShader.getFragmentProgram() != null);
+            d2.add("requestedResources", toJsonArray(requested));
+            ctx.recordRenderHook("ShaderInstance.stringCtorModNs", d2);
+        } finally {
+            if (strShader != null) {
+                strShader.close();
+            }
+            clearShaderCache(shaderKey);
+        }
+
+        // 3. Deprecated String ctor with explicit "minecraft:" namespace -> verifies name normalization strips "minecraft:"
+        requested.clear();
+        ShaderInstance mcNsShader = null;
+        try {
+            mcNsShader = new ShaderInstance(recording, "minecraft:v20_mc_alias", DefaultVertexFormat.POSITION);
+            JsonObject d3 = new JsonObject();
+            d3.addProperty("name", mcNsShader.getName());
+            d3.addProperty("linked", mcNsShader.getId() > 0 && mcNsShader.getVertexProgram() != null && mcNsShader.getFragmentProgram() != null);
+            d3.add("requestedResources", toJsonArray(requested));
+            ctx.recordRenderHook("ShaderInstance.stringCtorMinecraftNs", d3);
+        } finally {
+            if (mcNsShader != null) {
+                mcNsShader.close();
+            }
+            clearShaderCache(shaderKey);
+        }
+    }
+
+    private static void clearShaderCache(String shaderKey) {
+        Program.Type.VERTEX.getPrograms().remove(shaderKey);
+        Program.Type.FRAGMENT.getPrograms().remove(shaderKey);
     }
 
     private static JsonArray toJsonArray(List<String> list) {
