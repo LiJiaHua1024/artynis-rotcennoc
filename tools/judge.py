@@ -52,11 +52,16 @@ def _jvm_args(gates: list, attribute: str, ctx: JudgeContext) -> list[str]:
     return [arg for gate in gates if hasattr(gate, attribute) for arg in getattr(gate, attribute)(ctx)]
 
 
-def plan(questions_spec: str, seed: int | None, out: Path) -> Path:
+def plan(questions_spec: str, seed: int | None, out: Path, requested_spec: str | None = None) -> Path:
     questions = load_questions(questions_spec)
+    requested = load_questions(requested_spec) if requested_spec else questions
     seed = new_seed() if seed is None else seed
-    write_json(out / "cases.json", build_cases(questions, seed))
-    write_json(out / "seed.json", {"seed": seed, "questions": [q["id"] for q in questions]})
+    write_json(out / "cases.json", build_cases(questions, seed, requested_questions=requested))
+    write_json(out / "seed.json", {
+        "seed": seed,
+        "questions": [q["id"] for q in questions],
+        "requestedQuestions": [q["id"] for q in requested],
+    })
     print(f"[judge] planned {len(questions)} question(s) -> {out}")
     return out
 
@@ -64,8 +69,10 @@ def plan(questions_spec: str, seed: int | None, out: Path) -> Path:
 def _context(plan_dir: Path, out: Path, submission: Submission) -> JudgeContext:
     cases = read_json(plan_dir / "cases.json")
     questions = load_questions(",".join(s["name"] for s in cases["scenarios"]))
+    req_ids = cases.get("requestedQuestions") or [q["id"] for q in questions]
+    requested = load_questions(",".join(req_ids))
     return JudgeContext(out=out, questions=questions, cases=cases, submission=submission,
-                        actual_dir=out / "actual", forge_dir=out / "forge")
+                        requested_questions=requested, actual_dir=out / "actual", forge_dir=out / "forge")
 
 
 def actual(plan_dir: Path, out: Path, submission: Submission, isolate: str) -> None:
@@ -204,6 +211,18 @@ def main(argv: list[str] | None = None) -> int:
             return EXIT_CODES[judge(Path(args.plan).resolve(), Path(args.actual).resolve(), out)]
         plan_dir = plan(args.question, args.seed, out / "plan")
         actual(plan_dir, out / "work", submission, args.isolate)
+        # If a sharedFile was modified and no files are outside scope, expand the judged question set
+        # while keeping requestedQuestions fixed so scope checks still enforce the original question.
+        work_status = read_json(out / "work" / "status.json")
+        scope_gate = next((g for g in work_status.get("gates", []) if g.get("gate") == "scope"), None)
+        missing_rejudge = (scope_gate or {}).get("missingRejudge") or []
+        if missing_rejudge and not ((scope_gate or {}).get("scope") or {}).get("outside"):
+            seed_doc = read_json(plan_dir / "seed.json")
+            expanded = sorted(set(seed_doc["questions"]) | set(missing_rejudge))
+            print(f"[judge] sharedFiles changed; expanding judged questions to {', '.join(expanded)}")
+            plan_dir = plan(",".join(expanded), seed_doc["seed"], out / "plan",
+                            requested_spec=",".join(seed_doc["requestedQuestions"]))
+            actual(plan_dir, out / "work", submission, args.isolate)
         return EXIT_CODES[judge(plan_dir, out / "work", out)]
     except Exception:  # the judge itself failed: report it, never turn it into a verdict on the submission
         traceback.print_exc()

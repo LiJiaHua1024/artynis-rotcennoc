@@ -80,7 +80,7 @@ def _digest(text: str) -> int:
     return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest(), "big")
 
 
-def build_cases(questions: list[dict], seed: int) -> dict:
+def build_cases(questions: list[dict], seed: int, requested_questions: list[dict] | None = None) -> dict:
     """The document handed to the game processes. It must never contain the seed."""
     scenarios = []
     for question in questions:
@@ -97,7 +97,8 @@ def build_cases(questions: list[dict], seed: int) -> dict:
             scenario["arena"] = arena  # the harness force-loads it
         scenarios.append(scenario)
     server = case_generators.server_settings(random.Random(_digest(f"{seed}/server")))
-    return {"format": 1, "server": server, "scenarios": scenarios}
+    req = requested_questions if requested_questions is not None else questions
+    return {"format": 1, "requestedQuestions": [q["id"] for q in req], "server": server, "scenarios": scenarios}
 
 
 @dataclass
@@ -115,6 +116,7 @@ class JudgeContext:
     questions: list[dict]
     cases: dict
     submission: Submission = field(default_factory=Submission)
+    requested_questions: list[dict] | None = None
     base: str = ""
     compose: dict | None = None
     build: dict | None = None

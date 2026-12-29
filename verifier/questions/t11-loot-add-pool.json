@@ -5,5 +5,11 @@
   "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/LootTableMixin.java"],
   "sharedFiles": [],
   "fixedScenarios": ["s11_loot_table"],
+  "mutations": [
+    "P45a_s11_loottable_addPool_checkFrozen",
+    "P45b_s11_loottable_addPool_dupCheck",
+    "P45c_s11_loottable_addPool_add"
+  ],
+  "fabricGroup": "g1",
   "random": {"generator": "loot_pools", "cases": 40}
 }

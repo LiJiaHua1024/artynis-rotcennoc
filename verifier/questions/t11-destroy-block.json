@@ -2,8 +2,22 @@
   "id": "t11-destroy-block",
   "method": "net/minecraft/server/level/ServerPlayerGameMode#m_9280_",
   "title": "ServerPlayerGameMode#destroyBlock",
-  "files": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java"],
+  "files": [
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/ServerPlayerGameModeConflictMixin.java",
+    "patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BlockPopExperienceInvoker.java"
+  ],
   "sharedFiles": ["patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/bridge/ForgeRuntimeBridge.java"],
   "fixedScenarios": ["s02_destroy_block"],
+  "mutations": [
+    "P03_s02_onBlockBreakEvent",
+    "P04_s02_onBlockStartBreak",
+    "P05_s02_creative_removeBlock",
+    "P06_s02_canHarvestBlock",
+    "P07_s02_onPlayerDestroyItem",
+    "P08_s02_mineBlock_removeBlock_order",
+    "P09_s02_onDestroyedByPlayer",
+    "P10_s02_popExperience"
+  ],
+  "fabricGroup": "g4",
   "random": {"generator": "destroy_block", "cases": 48}
 }

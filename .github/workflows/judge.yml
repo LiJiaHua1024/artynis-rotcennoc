@@ -147,6 +147,7 @@ jobs:
           name: ${{ inputs.tag || 'judge' }}-actual
           path: |
             .cache/judge/work/status.json
+            .cache/judge/work/scope.json
             .cache/judge/work/build.log
             .cache/judge/work/actual/*
           include-hidden-files: true
