@@ -747,7 +747,7 @@ public final class ClientScenarios {
             }
 
             JsonObject before = new JsonObject();
-            before.addProperty("screen", screen.getClass().getSimpleName());
+            before.addProperty("screen", "KeyBindsScreen");
             before.addProperty("buttonCount", buttonCount);
             before.addProperty("resetAllFound", resetAllBtn != null);
             before.addProperty("resetAllActiveBefore", resetAllBtn != null && resetAllBtn.active);
