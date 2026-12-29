@@ -4711,6 +4711,8 @@ public final class Scenarios {
             MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk, level, new CompoundTag()));
             JsonObject out = new JsonObject();
             out.addProperty("saved", saved);
+            out.addProperty("methodName", save.getName());
+            out.addProperty("declaringClass", save.getDeclaringClass().getName());
             out.addProperty("eventsAfterSave", eventsAfterSave);
             out.addProperty("events", listener.events);
             out.addProperty("chunkX", listener.lastX);
