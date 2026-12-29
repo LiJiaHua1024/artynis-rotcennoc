@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.Overwrite;
 @Mixin(ChunkMap.class)
 abstract class ChunkMapProbeMixin {
     @Overwrite
-    private boolean save(ChunkAccess chunk) {
+    private boolean method_17228(ChunkAccess chunk) {
         ChunkMapProbeState.overwriteCalls++;
         ChunkMapProbeState.lastChunkPresent = chunk != null;
         return false;

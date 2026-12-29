@@ -4707,8 +4707,11 @@ public final class Scenarios {
             ChunkMap chunkMap = (ChunkMap) getFieldValue(chunkMapField, source);
             Method save = findMethodByParams(ChunkMap.class, boolean.class, ChunkAccess.class);
             boolean saved = (boolean) save.invoke(chunkMap, chunk);
+            int eventsAfterSave = listener.events;
+            MinecraftForge.EVENT_BUS.post(new ChunkDataEvent.Save(chunk, level, new CompoundTag()));
             JsonObject out = new JsonObject();
             out.addProperty("saved", saved);
+            out.addProperty("eventsAfterSave", eventsAfterSave);
             out.addProperty("events", listener.events);
             out.addProperty("chunkX", listener.lastX);
             out.addProperty("chunkZ", listener.lastZ);
