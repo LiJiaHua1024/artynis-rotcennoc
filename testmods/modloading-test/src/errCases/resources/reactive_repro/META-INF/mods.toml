@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_reactive_repro"
+version="0.1.0"
+displayName="Artynis Forge Reactive Fallback Repro"
+description='''Pure Forge repro mod for Task 18 Item 3 (REACTIVE fallback must not revert classes for Forge mod Mixins).'''

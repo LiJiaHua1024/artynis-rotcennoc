@@ -182,6 +182,8 @@ def errJarSpecs = [
         [name: 'd32ForgeControl',   base: 'test-d32-forge-control', resDir: 'd32_forge_control', classes: ['**/D32ForgeControlMod*.class'], mixinCfg: null],
         [name: 'forgeWorldDriver',  base: 'forge-world-enter-driver', resDir: 'world_driver', classes: ['**/ForgeWorldEnterDriver*.class'], mixinCfg: null],
         [name: 'forgeAdaptProbe',   base: 'forge-adapt-probe',    resDir: 'adapt_probe',      classes: ['**/ForgeAdaptProbeMod*.class'],    mixinCfg: null],
+        [name: 'forgeReactiveRepro', base: 'forge-reactive-repro', resDir: 'reactive_repro',  classes: ['**/ForgeReactiveReproMod*.class', '**/ForgeReactiveReproMixin*.class'], mixinCfg: 'forge_reactive_repro.mixins.json'],
+        [name: 'forgeResourceSlashRepro', base: 'forge-resource-slash-repro', resDir: 'resource_slash_repro', classes: ['**/ForgeResourceSlashReproMod*.class'], mixinCfg: null],
 ]
 
 def extraAssembleDeps = []

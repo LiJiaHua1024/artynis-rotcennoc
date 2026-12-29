@@ -1,0 +1,137 @@
+name: Task 18 Adapter Interface & Kernel Gaps
+
+on:
+  push:
+    branches:
+      - main
+      - task/18
+    paths:
+      - 'kernel/**'
+      - 'compat/**'
+      - 'testmods/modloading-test/**'
+      - 'testmods/fabric-compat-test/**'
+      - 'tools/verify_task18_repros.py'
+      - 'tools/java/KernelMethodReverter.java'
+      - '.github/workflows/18-adapter-interface.yml'
+  pull_request:
+    paths:
+      - 'kernel/**'
+      - 'compat/**'
+      - 'testmods/modloading-test/**'
+      - 'testmods/fabric-compat-test/**'
+      - 'tools/verify_task18_repros.py'
+      - '.github/workflows/18-adapter-interface.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Task 18 mode (prefix-repro, repros)'
+        type: choice
+        default: repros
+        options:
+          - prefix-repro
+          - repros
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: task18-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  prefix-repro:
+    if: inputs.mode == 'prefix-repro'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Build kernel/patches and confirm Items 3 & 4 reproduce pre-fix
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/verify_task18_repros.py --items reactive,resource --expect-fail --out .cache/analysis/task18/task18_prefix_repros.json
+      - name: Upload Task 18 pre-fix repro report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task18-prefix-repros
+          path: |
+            .cache/analysis/task18/*.json
+            .cache/logs/task18-repros/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  repros:
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || inputs.mode == 'repros'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Build kernel/patches and run Task 18 repros + reverts
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          uv run --project tools python tools/verify_task18_repros.py --items reactive,resource --verify-reverts --out .cache/analysis/task18/task18_repros.json
+      - name: Upload Task 18 repro report and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task18-repros
+          path: |
+            .cache/analysis/task18/*.json
+            .cache/logs/task18-repros/*.log
+          if-no-files-found: warn
+          retention-days: 14
