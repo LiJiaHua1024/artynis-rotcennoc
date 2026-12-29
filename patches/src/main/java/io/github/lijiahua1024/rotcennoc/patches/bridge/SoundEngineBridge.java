@@ -151,13 +151,14 @@ public final class SoundEngineBridge {
 
     private static void applyStream(Channel channel, Object stream) throws Throwable {
         MethodHandle setter = CHANNEL_SETTERS.computeIfAbsent(stream.getClass(), cls -> {
-            for (Method m : Channel.class.getMethods()) {
+            for (Method m : Channel.class.getDeclaredMethods()) {
                 if (m.getParameterCount() == 1
                         && m.getReturnType() == void.class
                         && !m.getParameterTypes()[0].isPrimitive()
                         && m.getParameterTypes()[0].isAssignableFrom(cls)) {
                     try {
-                        return MethodHandles.publicLookup().unreflect(m)
+                        m.setAccessible(true);
+                        return MethodHandles.lookup().unreflect(m)
                                 .asType(MethodType.methodType(void.class, Channel.class, Object.class));
                     } catch (IllegalAccessException e) {
                         throw new IllegalStateException(e);
@@ -174,11 +175,12 @@ public final class SoundEngineBridge {
         if (play == null) {
             Method m;
             try {
-                m = Channel.class.getMethod("play");
+                m = Channel.class.getDeclaredMethod("play");
+                m.setAccessible(true);
             } catch (NoSuchMethodException e) {
                 throw new IllegalStateException("No Channel.play()", e);
             }
-            play = MethodHandles.publicLookup().unreflect(m)
+            play = MethodHandles.lookup().unreflect(m)
                     .asType(MethodType.methodType(void.class, Channel.class));
             channelPlay = play;
         }
