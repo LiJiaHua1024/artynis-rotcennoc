@@ -504,7 +504,8 @@ def run_dump() -> None:
         for mname, mdesc, obf_mname in table.moj_methods_to_obf.get(moj, []):
             obf_desc = remap_desc(mdesc, table.moj_to_obf)
             s = table.obf_method_to_srg.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
-            lines.append(f"  {s} {mdesc} -> moj={mname}")
+            inter = table.obf_method_to_inter.get(obf_cls, {}).get((obf_mname, obf_desc), obf_mname)
+            lines.append(f"  {s} {mdesc} -> moj={mname} inter={inter}")
     text = "\n".join(lines)
     print(text, flush=True)
     DUMP_DIR.mkdir(parents=True, exist_ok=True)

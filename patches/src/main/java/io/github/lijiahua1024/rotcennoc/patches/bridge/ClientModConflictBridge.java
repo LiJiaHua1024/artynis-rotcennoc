@@ -222,7 +222,7 @@ public final class ClientModConflictBridge {
 
     private static MethodHandle forgeScreenHooks(String name) throws Exception {
         Class<?> hooks = Class.forName("net.minecraftforge.client.ForgeHooksClient");
-        Class<?> screen = Class.forName("net.minecraft.client.gui.screens.Screen");
+        Class<?> screen = net.minecraft.client.gui.screens.Screen.class;
         Method m = hooks.getMethod(name, screen, int.class, int.class, int.class);
         return MethodHandles.publicLookup().unreflect(m)
                 .asType(MethodType.methodType(boolean.class, Object.class, int.class, int.class, int.class));
@@ -325,7 +325,7 @@ public final class ClientModConflictBridge {
     private static java.lang.reflect.Field tooltipStackFieldRef() throws Exception {
         java.lang.reflect.Field f = tooltipStackField;
         if (f == null) {
-            f = Class.forName("net.minecraft.client.gui.GuiGraphics").getDeclaredField("tooltipStack");
+            f = net.minecraft.client.gui.GuiGraphics.class.getDeclaredField("tooltipStack");
             f.setAccessible(true);
             tooltipStackField = f;
         }
@@ -357,9 +357,9 @@ public final class ClientModConflictBridge {
             MethodHandle mh = onRenderTooltipPre;
             if (mh == null) {
                 Class<?> hooks = Class.forName("net.minecraftforge.client.ForgeHooksClient");
-                Class<?> gg = Class.forName("net.minecraft.client.gui.GuiGraphics");
-                Class<?> font = Class.forName("net.minecraft.client.gui.Font");
-                Class<?> pos = Class.forName("net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner");
+                Class<?> gg = net.minecraft.client.gui.GuiGraphics.class;
+                Class<?> font = net.minecraft.client.gui.Font.class;
+                Class<?> pos = net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner.class;
                 Method m = hooks.getMethod("onRenderTooltipPre",
                         net.minecraft.world.item.ItemStack.class, gg, int.class, int.class, int.class, int.class,
                         java.util.List.class, font, pos);
@@ -450,8 +450,8 @@ public final class ClientModConflictBridge {
             MethodHandle color = onRenderTooltipColor;
             if (color == null) {
                 Class<?> hooks = Class.forName("net.minecraftforge.client.ForgeHooksClient");
-                Class<?> gg = Class.forName("net.minecraft.client.gui.GuiGraphics");
-                Class<?> font = Class.forName("net.minecraft.client.gui.Font");
+                Class<?> gg = net.minecraft.client.gui.GuiGraphics.class;
+                Class<?> font = net.minecraft.client.gui.Font.class;
                 Method m = hooks.getMethod("onRenderTooltipColor",
                         net.minecraft.world.item.ItemStack.class, gg, int.class, int.class, font, java.util.List.class);
                 color = MethodHandles.publicLookup().unreflect(m).asType(MethodType.methodType(
@@ -479,8 +479,8 @@ public final class ClientModConflictBridge {
             int borderEnd = (int) colorGetBorderEnd.invokeExact(colorEvent);
             MethodHandle render = renderTooltipBackground;
             if (render == null) {
-                Class<?> util = Class.forName("net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil");
-                Class<?> gg = Class.forName("net.minecraft.client.gui.GuiGraphics");
+                Class<?> util = net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil.class;
+                Class<?> gg = net.minecraft.client.gui.GuiGraphics.class;
                 Method m = util.getMethod("renderTooltipBackground",
                         gg, int.class, int.class, int.class, int.class, int.class,
                         int.class, int.class, int.class, int.class);
@@ -684,7 +684,7 @@ public final class ClientModConflictBridge {
             MethodHandle mh = handleCameraTransforms;
             if (mh == null) {
                 Class<?> hooks = Class.forName("net.minecraftforge.client.ForgeHooksClient");
-                Class<?> baked = Class.forName("net.minecraft.client.resources.model.BakedModel");
+                Class<?> baked = net.minecraft.client.resources.model.BakedModel.class;
                 Method m = hooks.getMethod("handleCameraTransforms",
                         com.mojang.blaze3d.vertex.PoseStack.class, baked,
                         net.minecraft.world.item.ItemDisplayContext.class, boolean.class);
