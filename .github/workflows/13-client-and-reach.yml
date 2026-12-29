@@ -59,6 +59,12 @@ jobs:
             --group rserver --phase tests \
             --out .cache/analysis/task13_rserver_tests.json
 
+      - name: Run reach server implementation verification
+        run: |
+          uv run --project tools python tools/verify_task13_conflicts.py \
+            --group rserver --phase impl \
+            --out .cache/analysis/task13_rserver_impl.json
+
       - name: Upload reach server test report and logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -66,6 +72,7 @@ jobs:
           name: task13-rserver-tests
           path: |
             .cache/analysis/task13_rserver_tests.json
+            .cache/analysis/task13_rserver_impl.json
             .cache/analysis/t13_conflicts_*.json
             .cache/analysis/t13_reach_fabric_*.json
             .cache/logs/task13-conflicts/*.log
