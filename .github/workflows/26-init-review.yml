@@ -1,0 +1,258 @@
+name: Task 26 Init Freeze Review
+
+on:
+  push:
+    branches:
+      - task/26-init
+    paths:
+      - 'kernel/**'
+      - 'testmods/**'
+      - 'tools/*26_init*'
+      - '.github/workflows/26-init-review.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'probe | repros | task07-c1-c4 | task07-c5'
+        type: choice
+        default: repros
+        options:
+          - probe
+          - repros
+          - task07-c1-c4
+          - task07-c5
+
+concurrency:
+  group: task26-init-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  verify-init:
+    if: github.event_name == 'push' || inputs.mode == 'probe' || inputs.mode == 'repros'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        if: inputs.mode != 'probe'
+        run: |
+          if [ -f tools/verify_task26_init.py ]; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends \
+              xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+              libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+          fi
+
+      - name: Run Task 26 init probe or reproduction verifier
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          if [ "${{ inputs.mode }}" = "probe" ] || [ ! -f tools/verify_task26_init.py ]; then
+            uv run --project tools python tools/probe_task26_init.py
+          else
+            ./gradlew --no-daemon :kernel:test :kernel:build :patches:build
+            xvfb-run -a -s "-screen 0 1280x720x24" \
+              uv run --project tools python tools/verify_task26_init.py --out .cache/analysis/t26_init_verify.json
+          fi
+
+      - name: Upload Task 26 init outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t26-init-outputs
+          path: |
+            .cache/probe-t26-init/**
+            .cache/analysis/t26_init_*.json
+            .cache/logs/t26-init/*.log
+            kernel/build/reports/tests/test/**
+          if-no-files-found: warn
+          retention-days: 7
+
+  task07-c1-c4:
+    if: inputs.mode == 'task07-c1-c4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run Task 07 Criteria 1-4
+        run: |
+          uv run --project tools python tools/verify_task07.py --criteria 1,2,3,4
+      - name: Upload Task 07 C1-C4 artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t26-init-task07-c1-c4
+          path: |
+            .cache/analysis/task07_*.json
+            .cache/probe/task07_summary.txt
+            .cache/logs/task07/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  task07-c5-top100:
+    if: inputs.mode == 'task07-c5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run Task 07 Criterion 5 shard ${{ matrix.shard }}/5
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+              --shard "${{ matrix.shard }}/5" \
+              --ticks 1200 \
+              --out ".cache/analysis/task07_c5_shard_${{ matrix.shard }}.json"
+      - name: Upload C5 shard ${{ matrix.shard }} report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t26-init-c5-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task07_c5_shard_${{ matrix.shard }}.json
+            .cache/logs/task07-c5/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  task07-c5-merge:
+    if: always() && inputs.mode == 'task07-c5'
+    needs: task07-c5-top100
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: t26-init-c5-shard-*
+          path: collected-c5
+          merge-multiple: false
+      - name: Merge 5 Criterion 5 shards
+        run: |
+          mkdir -p collected-c5/shards
+          find collected-c5 -name 'task07_c5_shard_*.json' -exec cp {} collected-c5/shards/ \;
+          uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+            --merge-dir collected-c5/shards \
+            --expected-shards 5 \
+            --out .cache/analysis/task07_c5_top100_worldrun.json
+      - name: Upload merged Criterion 5 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t26-init-c5-merged
+          path: .cache/analysis/task07_c5_top100_worldrun.json
+          if-no-files-found: warn
+          retention-days: 7
