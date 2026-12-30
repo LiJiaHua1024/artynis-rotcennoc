@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "compat_fixture_bowguard",
+  "version": "0.1.0",
+  "name": "Compat Fixture Bow Guard",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "mixins": [
+    "compat_fixture_bowguard.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0"
+  }
+}

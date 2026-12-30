@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "io.github.lijiahua1024.rotcennoc.compatfixture.bowguard.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "BowGuardMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

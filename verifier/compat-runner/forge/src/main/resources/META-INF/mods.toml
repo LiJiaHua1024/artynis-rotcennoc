@@ -1,0 +1,22 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_compat_runner"
+version="0.1.0"
+displayName="Artynis Compat Runner"
+
+[[dependencies.artynis_compat_runner]]
+modId="forge"
+mandatory=true
+versionRange="[47,)"
+ordering="NONE"
+side="BOTH"
+
+[[dependencies.artynis_compat_runner]]
+modId="minecraft"
+mandatory=true
+versionRange="[1.20.1,1.20.2)"
+ordering="NONE"
+side="BOTH"

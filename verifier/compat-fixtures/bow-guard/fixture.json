@@ -1,0 +1,6 @@
+{
+  "loader": "fabric",
+  "mod_id": "compat_fixture_bowguard",
+  "version": "0.1.0",
+  "jar": "compat-fixture-bow-guard-0.1.0.jar"
+}

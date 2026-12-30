@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "compat_fixture_ladder",
+  "version": "0.1.0",
+  "name": "Compat Fixture Ladder Tweaks",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "mixins": [
+    "compat_fixture_ladder.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.14.0"
+  }
+}

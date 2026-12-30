@@ -1,0 +1,32 @@
+plugins {
+    id 'java'
+    id 'fabric-loom'
+}
+
+version = '0.1.0'
+group = 'io.github.lijiahua1024.rotcennoc.compatrunner'
+base.archivesName = 'artynis-compat-runner-fabric'
+
+repositories {
+    mavenCentral()
+}
+
+sourceSets {
+    main {
+        java {
+            srcDir '../common/src/main/java'
+        }
+    }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:1.20.1"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:0.20.1"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:0.92.13+1.20.1"
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release = 17
+    options.encoding = 'UTF-8'
+}
