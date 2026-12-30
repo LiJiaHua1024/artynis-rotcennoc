@@ -17,15 +17,18 @@ import java.util.Objects;
  * Instantiated by {@code FabricLoaderImpl.setupLanguageAdapters()} right before
  * {@code FabricMixinBootstrap.init()} registers mod Mixin configurations.
  *
- * <p>Installs a fronting {@link LinkedHashSet} under Mixin's {@code "mixin.configs"} global
- * property so {@code artynis_rotcennoc.mixins.json} stays at index 0 of {@code Mixins.getConfigs()}
- * during {@code MixinProcessor.selectConfigs()}, ensuring {@link ArtynisEarlyPlugin#onLoad(String)}
- * installs D28 merged {@code net.minecraftforge.*} classes and Forge patches into
- * {@code GameTransformer.patchedClasses} before any other Fabric {@code IMixinConfigPlugin} can
+ * <p>Installs a fronting {@link LinkedHashSet} under Mixin's {@code "mixin.configs"} and
+ * {@code "mixin.configs.queue"} global properties so {@code artynis_rotcennoc.mixins.json} stays
+ * at index 0 of {@code Mixins.getConfigs()} during {@code MixinProcessor.selectConfigs()},
+ * ensuring {@link ArtynisEarlyPlugin#onLoad(String)} installs D28 merged
+ * {@code net.minecraftforge.*} classes before any other Fabric {@code IMixinConfigPlugin} can
  * trigger class loading on {@code KnotClassLoader}.
  */
 public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
-    private static final String MIXIN_CONFIGS_KEY = "mixin.configs";
+    private static final String[] MIXIN_CONFIG_KEYS = {
+            "mixin.configs",
+            "mixin.configs.queue"
+    };
     private static final String ARTYNIS_MIXIN_CONFIG = "artynis_rotcennoc.mixins.json";
 
     static {
@@ -41,17 +44,19 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
         if (props == null) {
             return;
         }
-        Object existing = props.get(MIXIN_CONFIGS_KEY);
-        if (existing instanceof FrontingMixinConfigSet) {
-            return;
-        }
-        FrontingMixinConfigSet fronting = new FrontingMixinConfigSet(ARTYNIS_MIXIN_CONFIG);
-        if (existing instanceof Collection<?> col) {
-            for (Object item : col) {
-                fronting.add(item);
+        for (String key : MIXIN_CONFIG_KEYS) {
+            Object existing = props.get(key);
+            if (existing instanceof FrontingMixinConfigSet) {
+                continue;
             }
+            FrontingMixinConfigSet fronting = new FrontingMixinConfigSet(ARTYNIS_MIXIN_CONFIG);
+            if (existing instanceof Collection<?> col) {
+                for (Object item : col) {
+                    fronting.add(item);
+                }
+            }
+            props.put(key, fronting);
         }
-        props.put(MIXIN_CONFIGS_KEY, fronting);
     }
 
     @Override
