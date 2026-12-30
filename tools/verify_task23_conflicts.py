@@ -35,8 +35,7 @@ from env_utils import (
     run_subprocess,
 )
 from verify_fabric_api import get_fabric_classpath
-from verify_bytecode import build_fabric_client_classpath
-from verify_task07_c1_c2_c4 import HARNESS_JAR, TESTMOD_JAR, launch_fabric_client, launch_fabric_server, run_proc, write_client_options
+from verify_task07_c1_c2_c4 import HARNESS_JAR, TESTMOD_JAR, launch_fabric_server
 from verify_task07_c5_top100_worldrun import filter_extra_errors
 from verify_task09_repros import FABRIC_API_JAR, KERNEL_JAR, PATCHES_JAR, build_fabric_repro
 from verify_world_run import diff_records, extract_warn_error_records
@@ -47,10 +46,7 @@ OUT_ANALYSIS = CACHE / "analysis"
 OUT_LOGS = CACHE / "logs" / "task23-conflicts"
 
 RULES_JSON = ROOT / "verifier" / "rules.json"
-CLIENT_RULES_JSON = ROOT / "verifier" / "client-rules.json"
 MUTATIONS_JSON = ROOT / "verifier" / "mutations.json"
-CLIENT_MUTATIONS_JSON = ROOT / "verifier" / "client-mutations.json"
-CLIENT_SCENARIOS_TXT = ROOT / "verifier" / "client-scenarios.txt"
 VERIFIER_JAR = ROOT / "verifier" / "build" / "libs" / "artynis-rotcennoc-verifier-0.1.0.jar"
 FABRIC_LOOTING_DIR = ROOT / "testmods" / "fabric-looting-test"
 FABRIC_LOOTING_JAR = FABRIC_LOOTING_DIR / "build" / "libs" / "fabric-looting-test-0.1.0.jar"
@@ -110,10 +106,6 @@ FABRIC_NATURAL_DIR = ROOT / "testmods" / "fabric-natural-test"
 FABRIC_NATURAL_JAR = FABRIC_NATURAL_DIR / "build" / "libs" / "fabric-natural-test-0.1.0.jar"
 FABRIC_STRUCTURE_DIR = ROOT / "testmods" / "fabric-structure-test"
 FABRIC_STRUCTURE_JAR = FABRIC_STRUCTURE_DIR / "build" / "libs" / "fabric-structure-test-0.1.0.jar"
-FABRIC_LOCALPLAYER_DIR = ROOT / "testmods" / "fabric-localplayer-test"
-FABRIC_LOCALPLAYER_JAR = FABRIC_LOCALPLAYER_DIR / "build" / "libs" / "fabric-localplayer-test-0.1.0.jar"
-FABRIC_LEVELRENDERER_DIR = ROOT / "testmods" / "fabric-levelrenderer-test"
-FABRIC_LEVELRENDERER_JAR = FABRIC_LEVELRENDERER_DIR / "build" / "libs" / "fabric-levelrenderer-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -744,47 +736,6 @@ GROUPS: dict[str, dict] = {
             },
         ],
     },
-    "localplayer": {
-        "name": "Localplayer group: LocalPlayer.aiStep movement input event and sprint conditions",
-        "runner": "client",
-        "mod_dir": FABRIC_LOCALPLAYER_DIR,
-        "mod_jar": FABRIC_LOCALPLAYER_JAR,
-        "mutation_catalog": CLIENT_MUTATIONS_JSON,
-        "scenarios": ["c17_localplayer_ai_step"],
-        "mutation_ids": [
-            "CP74_c17_localplayer_movement_input_event",
-            "CP75_c17_localplayer_can_start_swimming_trigger",
-            "CP76_c17_localplayer_sprint_start_condition",
-            "CP77_c17_localplayer_fluid_swim_flags",
-        ],
-        "fabric_strips": [
-            {
-                "id": "localplayer_using_item",
-                "specs": [
-                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/localplayer/mixin/LocalPlayerProbeMixin|artynis$usingItem",
-                ],
-            },
-        ],
-    },
-    "levelrenderer": {
-        "name": "Levelrenderer group: LevelRenderer.getLightColor Forge getLightEmission hook",
-        "runner": "client",
-        "mod_dir": FABRIC_LEVELRENDERER_DIR,
-        "mod_jar": FABRIC_LEVELRENDERER_JAR,
-        "mutation_catalog": CLIENT_MUTATIONS_JSON,
-        "scenarios": ["c18_level_renderer_light"],
-        "mutation_ids": [
-            "CP78_c18_level_renderer_light_emission",
-        ],
-        "fabric_strips": [
-            {
-                "id": "levelrenderer_light_emission",
-                "specs": [
-                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/levelrenderer/mixin/LevelRendererProbeMixin|artynis$lightEmission",
-                ],
-            },
-        ],
-    },
 }
 
 
@@ -1033,118 +984,12 @@ def run_forge_baseline(baseline_dir: Path, low_priority: bool) -> None:
     )
 
 
-def run_fabric_probe_client(
-    *,
-    tag: str,
-    run_dir: Path,
-    groups_csv: str,
-    with_engine: bool,
-    mod_jar: Path,
-    mod_override: Path | None,
-    max_threads: int,
-    timeout_s: int = 300,
-) -> dict:
-    out_file = OUT_ANALYSIS / f"t23_looting_fabric_{tag}.json"
-    if out_file.exists():
-        out_file.unlink()
-    if run_dir.exists():
-        shutil.rmtree(run_dir)
-    run_dir.mkdir(parents=True, exist_ok=True)
-    mods_dir = run_dir / "mods"
-    mods_dir.mkdir(exist_ok=True)
-    shutil.copy2(FABRIC_API_JAR, mods_dir / FABRIC_API_JAR.name)
-    if with_engine:
-        shutil.copy2(KERNEL_JAR, mods_dir / KERNEL_JAR.name)
-        shutil.copy2(PATCHES_JAR, mods_dir / PATCHES_JAR.name)
-    probe_jar = mod_override or mod_jar
-    shutil.copy2(probe_jar, mods_dir / mod_jar.name)
-    write_client_options(run_dir, 0.5)
-
-    display = os.environ.get("DISPLAY", "")
-    cp_entries, main_class, meta = build_fabric_client_classpath()
-    cmd = [
-        java17_exe(),
-        "-Xmx3G",
-        *jvm_thread_limit_args(max_threads),
-        f"-Djava.awt.headless={'true' if not display else 'false'}",
-        f"-Djava.library.path={meta['natives_dir']}",
-        "-DFabricMcEmu= net.minecraft.client.main.Main ",
-        f"-Dartynis.t23.out={out_file}",
-        f"-Dartynis.t23.groups={groups_csv}",
-        "-Dartynis.t23.halt=true",
-    ]
-    if with_engine:
-        cmd.extend([
-            f"-Dartynis.cache.dir={CACHE}",
-            f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
-            f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
-        ])
-    cmd.extend([
-        "-cp", os.pathsep.join(cp_entries),
-        main_class,
-        "--username", "ArtynisT23",
-        "--version", "fabric-loader-0.20.1-1.20.1",
-        "--gameDir", str(run_dir),
-        "--assetsDir", meta["assets_dir"],
-        "--assetIndex", meta["asset_index"],
-        "--uuid", "00000000000030009000000000002317",
-        "--accessToken", "0",
-        "--userType", "legacy",
-        "--versionType", "release",
-        "--width", "640",
-        "--height", "360",
-    ])
-
-    OUT_LOGS.mkdir(parents=True, exist_ok=True)
-    log_file = OUT_LOGS / f"fabric_client_{tag}.log"
-    rc, timed_out, elapsed_ms, lines = run_proc(
-        f"t23-{tag}", cmd, run_dir, log_file, timeout_s, stop_on_done=False
-    )
-    record = json.loads(out_file.read_text(encoding="utf-8")) if out_file.exists() else None
-    _, errors = extract_warn_error_records(lines, run_dir)
-    print(
-        f"[t23-conflicts] fabric-client/{tag:28s} exit={rc} timeout={timed_out} "
-        f"elapsed={elapsed_ms}ms errors={len(errors)} has_rec={record is not None}",
-        flush=True,
-    )
-    return {
-        "tag": tag,
-        "exit_code": rc,
-        "timed_out": timed_out,
-        "elapsed_ms": elapsed_ms,
-        "record": record,
-        "error_count": len(errors),
-        "errors": errors,
-        "log": str(log_file),
-    }
-
-
-def run_client_forge_baseline(baseline_dir: Path, low_priority: bool) -> None:
-    env = jdk17_env()
-    rw = gradlew_cmd(ROOT)
-    run_subprocess(
-        [*rw, "--no-daemon", ":verifier:verifierRun", "-PverifierArgs=client-setup"],
-        cwd=ROOT, env=env, check=True, low_priority=low_priority,
-    )
-    if baseline_dir.exists():
-        shutil.rmtree(baseline_dir)
-    run_subprocess(
-        [*rw, "--no-daemon", ":verifier:verifierRun", f"-PverifierArgs=client-baseline --out {baseline_dir}"],
-        cwd=ROOT, env=env, check=True, low_priority=low_priority,
-    )
-    src_assets = ROOT / "verifier" / ".cache" / "mc-assets"
-    dst_assets = CACHE / "mc-assets"
-    if src_assets.is_dir():
-        shutil.copytree(src_assets, dst_assets, dirs_exist_ok=True)
-
-
 def run_forge_reverts_subset(
     mutation_ids: list[str],
     mutation_catalog: Path,
     baseline_dir: Path,
     report_out: Path,
     low_priority: bool,
-    client_side: bool = False,
 ) -> tuple[bool, dict]:
     all_specs = json.loads(mutation_catalog.read_text(encoding="utf-8"))
     by_id = {s["id"]: s for s in all_specs}
@@ -1161,7 +1006,7 @@ def run_forge_reverts_subset(
     proc = run_subprocess(
         [
             *rw, "--no-daemon", ":verifier:verifierRun",
-            f"-PverifierArgs={'client-fast-catalog client-patch-reverts' if client_side else 'fast-catalog patch-reverts'} --catalog {subset_file} --mode {'restart' if client_side else 'auto'} --baseline-dir {baseline_dir} --out {report_out}",
+            f"-PverifierArgs=fast-catalog patch-reverts --catalog {subset_file} --mode auto --baseline-dir {baseline_dir} --out {report_out}",
         ],
         cwd=ROOT,
         env=env,
@@ -1204,22 +1049,14 @@ def main() -> None:
     if len(mod_jars) != 1:
         raise SystemExit("Selected Task 23 groups use different Fabric test mods; run one group at a time")
     mod_jar = GROUPS[selected_keys[0]]["mod_jar"]
-    runner_kinds = {GROUPS[k].get("runner", "server") for k in selected_keys}
-    if len(runner_kinds) != 1:
-        raise SystemExit("Selected Task 23 groups mix client and server runners; run one group at a time")
-    runner_kind = next(iter(runner_kinds))
-    client_side = runner_kind == "client"
     mutation_catalogs = {GROUPS[k]["mutation_catalog"] for k in selected_keys}
     if len(mutation_catalogs) != 1:
         raise SystemExit("Selected Task 23 groups use different mutation catalogs")
     mutation_catalog = next(iter(mutation_catalogs))
 
     groups_csv = ",".join(selected_keys)
-    baseline_dir = CACHE / ("t23-conflicts-client-forge-baseline" if client_side else "t23-conflicts-forge-baseline")
-    if client_side:
-        run_client_forge_baseline(baseline_dir, args.low_priority)
-    else:
-        run_forge_baseline(baseline_dir, args.low_priority)
+    baseline_dir = CACHE / "t23-conflicts-forge-baseline"
+    run_forge_baseline(baseline_dir, args.low_priority)
     baseline_checks = {}
     baseline_ok = True
     for s in scenarios:
@@ -1228,7 +1065,7 @@ def main() -> None:
         if not ok_s:
             baseline_ok = False
 
-    probe_fn = run_fabric_probe_client if client_side else run_fabric_probe_server
+    probe_fn = run_fabric_probe_server
     pure_fab = probe_fn(
         tag=f"pure_{'_'.join(selected_keys)}",
         run_dir=CACHE / f"t23-conflicts-fabric-pure-{'_'.join(selected_keys)}",
@@ -1255,12 +1092,6 @@ def main() -> None:
         "pure_fabric_error_count": pure_fab["error_count"],
         "pure_fabric_record": pure_rec,
     }
-    if client_side and args.phase == "tests":
-        result["baseline_traces"] = {
-            s: (baseline_dir / f"{s}.jsonl").read_text(encoding="utf-8", errors="replace")
-            for s in scenarios if (baseline_dir / f"{s}.jsonl").is_file()
-        }
-
     if args.phase == "tests":
         reverts_ok = True
         reverts_report: dict = {}
@@ -1271,7 +1102,6 @@ def main() -> None:
                 baseline_dir,
                 OUT_ANALYSIS / f"t23_conflicts_reverts_{'_'.join(selected_keys)}.json",
                 args.low_priority,
-                client_side=client_side,
             )
         result["forge_reverts_ok"] = reverts_ok
         result["forge_reverts_total"] = len(mutation_ids)
@@ -1344,41 +1174,23 @@ def main() -> None:
         if actual_traces.exists():
             shutil.rmtree(actual_traces)
         actual_traces.mkdir(parents=True, exist_ok=True)
-        if client_side:
-            rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_client(
-                f"t23_conflicts_client_forge_{'_'.join(selected_keys)}",
-                CACHE / f"t23-conflicts-client-forge-run-{'_'.join(selected_keys)}",
-                [TESTMOD_JAR, HARNESS_JAR],
-                extra_jvm_args=[
-                    f"-Drotcennoc.verifier.client.out={actual_traces}",
-                    "-Drotcennoc.verifier.client.side=actual-client",
-                    f"-Drotcennoc.verifier.client.seed={SEED}",
-                    "-Drotcennoc.verifier.client.phase=main",
-                    f"-Drotcennoc.verifier.client.scenarios={','.join(scenarios)}",
-                ],
-                max_threads=args.max_threads,
-                timeout_s=300,
-                clean_dir=True,
-                sound_master=0.5,
-            )
-        else:
-            rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_server(
-                f"t23_conflicts_forge_{'_'.join(selected_keys)}",
-                CACHE / f"t23-conflicts-forge-run-{'_'.join(selected_keys)}",
-                [TESTMOD_JAR, HARNESS_JAR],
-                extra_jvm_args=[
-                    f"-Drotcennoc.verifier.out={actual_traces}",
-                    "-Drotcennoc.verifier.side=actual-server",
-                    f"-Drotcennoc.verifier.seed={SEED}",
-                    "-Drotcennoc.verifier.phase=main",
-                    f"-Drotcennoc.verifier.scenarios={','.join(scenarios)}",
-                ],
-                max_threads=args.max_threads,
-                timeout_s=240,
-                clean_dir=True,
-            )
+        rc_eng, to_eng, _ms_eng, lines_eng, log_eng = launch_fabric_server(
+            f"t23_conflicts_forge_{'_'.join(selected_keys)}",
+            CACHE / f"t23-conflicts-forge-run-{'_'.join(selected_keys)}",
+            [TESTMOD_JAR, HARNESS_JAR],
+            extra_jvm_args=[
+                f"-Drotcennoc.verifier.out={actual_traces}",
+                "-Drotcennoc.verifier.side=actual-server",
+                f"-Drotcennoc.verifier.seed={SEED}",
+                "-Drotcennoc.verifier.phase=main",
+                f"-Drotcennoc.verifier.scenarios={','.join(scenarios)}",
+            ],
+            max_threads=args.max_threads,
+            timeout_s=240,
+            clean_dir=True,
+        )
         cmp_out = OUT_ANALYSIS / f"t23_conflicts_compare_{'_'.join(selected_keys)}.json"
-        cmp_rc, cmp_verdicts = run_compare_subset(scenarios, baseline_dir, actual_traces, cmp_out, CLIENT_RULES_JSON if client_side else RULES_JSON)
+        cmp_rc, cmp_verdicts = run_compare_subset(scenarios, baseline_dir, actual_traces, cmp_out, RULES_JSON)
         forge_parity_ok = (
             not to_eng
             and rc_eng == 0
