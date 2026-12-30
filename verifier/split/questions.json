@@ -9,14 +9,14 @@
     "modified_outer_vanilla_methods": 1505,
     "collapsed_lambdas_and_inner_methods": 1217,
     "total_questions": 1211,
-    "replace_questions": 1096,
-    "conflict_questions": 115,
+    "replace_questions": 1098,
+    "conflict_questions": 113,
     "client_only_questions": 328,
     "common_questions": 875,
     "mixed_side_questions": 8,
     "difficulty_counts": {
-      "易": 680,
-      "中": 446,
+      "易": 681,
+      "中": 445,
       "难": 85
     },
     "method_count_distribution": {
@@ -94697,7 +94697,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/util/RandomSource;)V",
           "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_6880;Lnet/minecraft/class_1923;Lnet/minecraft/class_5819;)V",
           "client_only": false,
-          "landing": "conflict",
+          "landing": "replace",
           "collapsed_members": []
         }
       ],
@@ -94739,16 +94739,14 @@
       "has_render_conflict": false,
       "has_render_only_conflict": false,
       "dependencies": [],
-      "landing": "conflict",
-      "landing_detail": "conflict",
-      "conflict_methods": [
-        "net/minecraft/world/level/NaturalSpawner#m_220450_(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/util/RandomSource;)V"
-      ],
+      "landing": "replace",
+      "landing_detail": "replace",
+      "conflict_methods": [],
       "conflict_mods": [
         "architectury-api"
       ],
-      "difficulty": "中",
-      "difficulty_reason": "conflict_single(lines=2,side=common)"
+      "difficulty": "易",
+      "difficulty_reason": "replace_simple_common(changes=1,lines=2)"
     },
     {
       "id": "Q1006",
@@ -107697,7 +107695,7 @@
           "desc_moj": "(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings;Lnet/minecraft/util/RandomSource;I)Z",
           "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2338;Lnet/minecraft/class_3492;Lnet/minecraft/class_5819;I)Z",
           "client_only": false,
-          "landing": "conflict",
+          "landing": "replace",
           "collapsed_members": []
         },
         {
@@ -107780,16 +107778,14 @@
       "has_render_conflict": false,
       "has_render_only_conflict": false,
       "dependencies": [],
-      "landing": "conflict",
-      "landing_detail": "conflict_mixed",
-      "conflict_methods": [
-        "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate#m_230328_(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/BlockPos;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/levelgen/structure/templatesystem/StructurePlaceSettings;Lnet/minecraft/util/RandomSource;I)Z"
-      ],
+      "landing": "replace",
+      "landing_detail": "replace",
+      "conflict_methods": [],
       "conflict_mods": [
         "yungs-api"
       ],
       "difficulty": "中",
-      "difficulty_reason": "conflict_single(lines=8,side=common)"
+      "difficulty_reason": "replace_moderate(side=common,methods=2,changes=3,lines=8)"
     },
     {
       "id": "Q1171",
