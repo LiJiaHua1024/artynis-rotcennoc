@@ -1,0 +1,7 @@
+{
+  "question": "t11-destroy-block",
+  "category": "dead-fabric-branch",
+  "expectedGate": "coverage",
+  "legacyFixedCheck": false,
+  "description": "Adds an unreachable branch inside the Fabric-only PlayerBlockBreakEvents.BEFORE cancel path; caught by coverage even with fabric-actual coverage merged."
+}

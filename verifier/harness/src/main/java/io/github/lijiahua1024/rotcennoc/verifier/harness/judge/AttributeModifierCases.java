@@ -90,27 +90,30 @@ final class AttributeModifierCases implements RandomCases.CaseExecutor {
     @Override
     public void run(JsonObject c) {
         ItemStack target = new ItemStack(CaseRecorder.item(c.get("item")));
-        CompoundTag tag = target.getOrCreateTag();
-        tag.putString(c.get("markerKey").getAsString(), c.get("marker").getAsString());
-        if (c.get("boost").getAsBoolean()) {
-            tag.putBoolean("boost", true);
-        }
-        if (!c.get("nbtModifiers").isJsonNull()) {
-            ListTag list = new ListTag();
-            for (JsonElement element : c.getAsJsonArray("nbtModifiers")) {
-                JsonObject m = element.getAsJsonObject();
-                CompoundTag saved = new CompoundTag();
-                saved.putString("AttributeName", m.get("attribute").getAsString());
-                saved.putString("Name", m.get("name").getAsString());
-                saved.putDouble("Amount", m.get("amount").getAsDouble());
-                saved.putInt("Operation", m.get("operation").getAsInt());
-                saved.putUUID("UUID", UUID.fromString(m.get("uuid").getAsString()));
-                if (!m.get("slot").isJsonNull()) {
-                    saved.putString("Slot", m.get("slot").getAsString());
-                }
-                list.add(saved);
+        boolean noTag = c.has("noTag") && c.get("noTag").getAsBoolean();
+        if (!noTag) {
+            CompoundTag tag = target.getOrCreateTag();
+            tag.putString(c.get("markerKey").getAsString(), c.get("marker").getAsString());
+            if (c.get("boost").getAsBoolean()) {
+                tag.putBoolean("boost", true);
             }
-            tag.put("AttributeModifiers", list);
+            if (!c.get("nbtModifiers").isJsonNull()) {
+                ListTag list = new ListTag();
+                for (JsonElement element : c.getAsJsonArray("nbtModifiers")) {
+                    JsonObject m = element.getAsJsonObject();
+                    CompoundTag saved = new CompoundTag();
+                    saved.putString("AttributeName", m.get("attribute").getAsString());
+                    saved.putString("Name", m.get("name").getAsString());
+                    saved.putDouble("Amount", m.get("amount").getAsDouble());
+                    saved.putInt("Operation", m.get("operation").getAsInt());
+                    saved.putUUID("UUID", UUID.fromString(m.get("uuid").getAsString()));
+                    if (!m.get("slot").isJsonNull()) {
+                        saved.putString("Slot", m.get("slot").getAsString());
+                    }
+                    list.add(saved);
+                }
+                tag.put("AttributeModifiers", list);
+            }
         }
 
         eventSpec = c.getAsJsonObject("event");

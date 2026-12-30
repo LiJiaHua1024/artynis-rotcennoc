@@ -1,5 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
+import com.llamalad7.mixinextras.sugar.Share;
+import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -7,7 +9,6 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
-import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -29,30 +30,20 @@ public abstract class LevelChunkConflictMixin {
     @Shadow
     public abstract Map<BlockPos, BlockEntity> getBlockEntities();
 
-    @Unique
-    private static final ThreadLocal<int[]> ARTYNIS_BE_STATE = ThreadLocal.withInitial(() -> new int[2]);
-
     @Inject(
             method = "getBlockEntity(Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/chunk/LevelChunk$EntityCreationType;)Lnet/minecraft/world/level/block/entity/BlockEntity;",
             at = @At("HEAD")
     )
     private void artynis$recordRemovedState(
-            BlockPos pos, LevelChunk.EntityCreationType creationType, CallbackInfoReturnable<BlockEntity> cir) {
+            BlockPos pos,
+            LevelChunk.EntityCreationType creationType,
+            CallbackInfoReturnable<BlockEntity> cir,
+            @Share("hadRemoved") LocalBooleanRef hadRemoved) {
         if (!KernelConfig.isEnabled()) {
             return;
         }
-        int[] state = ARTYNIS_BE_STATE.get();
-        int depth = state[0];
-        state[0] = depth + 1;
         BlockEntity existing = this.getBlockEntities().get(pos);
-        boolean hadRemoved = existing != null && existing.isRemoved();
-        if (depth < 30) {
-            if (hadRemoved) {
-                state[1] |= (1 << depth);
-            } else {
-                state[1] &= ~(1 << depth);
-            }
-        }
+        hadRemoved.set(existing != null && existing.isRemoved());
     }
 
     @Inject(
@@ -61,15 +52,14 @@ public abstract class LevelChunkConflictMixin {
             cancellable = true
     )
     private void artynis$retryAfterRemovedEviction(
-            BlockPos pos, LevelChunk.EntityCreationType creationType, CallbackInfoReturnable<BlockEntity> cir) {
+            BlockPos pos,
+            LevelChunk.EntityCreationType creationType,
+            CallbackInfoReturnable<BlockEntity> cir,
+            @Share("hadRemoved") LocalBooleanRef hadRemoved) {
         if (!KernelConfig.isEnabled()) {
             return;
         }
-        int[] state = ARTYNIS_BE_STATE.get();
-        int depth = state[0] - 1;
-        state[0] = Math.max(0, depth);
-        boolean hadRemoved = depth >= 0 && depth < 30 && (state[1] & (1 << depth)) != 0;
-        if (hadRemoved && cir.getReturnValue() == null) {
+        if (hadRemoved.get()) {
             cir.setReturnValue(this.getBlockEntity(pos, creationType));
         }
     }

@@ -34,7 +34,7 @@ public abstract class BrewingStandConflictMixin {
     private static int[] SLOTS_FOR_SIDES;
 
     @Unique
-    private static final ThreadLocal<Integer> ARTYNIS_BREW_STEP = ThreadLocal.withInitial(() -> 0);
+    private static final ThreadLocal<Integer> ARTYNIS_BREW_STEP = new ThreadLocal<>();
 
     @Unique
     private static final ThreadLocal<ItemStack> ARTYNIS_BREW_FORGE_REM = new ThreadLocal<>();

@@ -13,8 +13,8 @@
 
 | 任务 | 分支 | 文件夹 | 状态 |
 |---|---|---|---|
-| `tasks/20-client-render-conflicts.md`（剩下的 8 个客户端渲染方法） | `task/20` | `E:\artynis-20` | 待验收（8/8 方法、去 `@Redirect`、reach 审计、全套回归通过，见 `reports/20-client-render-conflicts.md`） |
-| `tasks/21-gates-for-all-questions.md`（门槛套到 28 题上结论正确） | `task/21` | `E:\artynis-21` | 未开始 |
+| `tasks/20-client-render-conflicts.md`（剩下的 8 个客户端渲染方法） | `task/20` | `E:\artynis-20` | 未开始 |
+| `tasks/21-gates-for-all-questions.md`（门槛套到 28 题上结论正确） | `task/21` | `E:\artynis-21` | 已完成，待验收（`reports/21-gates.md`） |
 | `tasks/22-client-mod-conflicts.md`（其他模组冲突，客户端） | `task/22` | `E:\artynis-22` | 未开始 |
 | `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | `E:\artynis-23` | 未开始 |
 | `tasks/24-render-kernel.md`（渲染 B1、B3，Windows 验证） | `task/24` | `E:\artynis-24` | 未开始 |

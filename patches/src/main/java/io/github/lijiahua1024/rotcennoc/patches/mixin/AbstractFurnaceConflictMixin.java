@@ -57,11 +57,7 @@ public abstract class AbstractFurnaceConflictMixin {
         if (!KernelConfig.isEnabled()) {
             return;
         }
-        if (fuel.isEmpty()) {
-            cir.setReturnValue(0);
-        } else {
-            cir.setReturnValue(ForgeRuntimeBridge.getBurnTime(fuel, this.recipeType));
-        }
+        cir.setReturnValue(ForgeRuntimeBridge.getBurnTime(fuel, this.recipeType));
     }
 
     @Inject(method = "isFuel(Lnet/minecraft/world/item/ItemStack;)Z", at = @At("HEAD"), cancellable = true)
@@ -152,9 +148,7 @@ public abstract class AbstractFurnaceConflictMixin {
             ItemStack rem = ARTYNIS_FUEL_REMAINDER.get();
             ARTYNIS_FUEL_REMAINDER.remove();
             ARTYNIS_FUEL_WAS_MULTI.remove();
-            if (rem != null) {
-                ((AbstractFurnaceConflictMixin) (Object) blockEntity).items.set(1, rem);
-            }
+            ((AbstractFurnaceConflictMixin) (Object) blockEntity).items.set(1, rem);
         }
     }
 
@@ -225,23 +219,20 @@ public abstract class AbstractFurnaceConflictMixin {
             @Nullable Recipe<?> recipe,
             NonNullList<ItemStack> slots,
             int maxStackSize) {
-        if (recipe != null && artynis$forgeCanBurn(blockEntity, registryAccess, recipe, slots, maxStackSize)) {
-            ItemStack input = slots.get(0);
-            ItemStack result = KernelConfig.isEnabled()
-                    ? ((Recipe<WorldlyContainer>) recipe).assemble(blockEntity, registryAccess)
-                    : recipe.getResultItem(registryAccess);
-            ItemStack output = slots.get(2);
-            if (output.isEmpty()) {
-                slots.set(2, result.copy());
-            } else if (output.is(result.getItem())) {
-                output.grow(result.getCount());
-            }
-            if (input.is(Blocks.WET_SPONGE.asItem()) && !slots.get(1).isEmpty() && slots.get(1).is(Items.BUCKET)) {
-                slots.set(1, new ItemStack(Items.WATER_BUCKET));
-            }
-            input.shrink(1);
-            return true;
+        ItemStack input = slots.get(0);
+        ItemStack result = KernelConfig.isEnabled()
+                ? ((Recipe<WorldlyContainer>) recipe).assemble(blockEntity, registryAccess)
+                : recipe.getResultItem(registryAccess);
+        ItemStack output = slots.get(2);
+        if (output.isEmpty()) {
+            slots.set(2, result.copy());
+        } else {
+            output.grow(result.getCount());
         }
-        return false;
+        if (input.is(Blocks.WET_SPONGE.asItem()) && !slots.get(1).isEmpty() && slots.get(1).is(Items.BUCKET)) {
+            slots.set(1, new ItemStack(Items.WATER_BUCKET));
+        }
+        input.shrink(1);
+        return true;
     }
 }

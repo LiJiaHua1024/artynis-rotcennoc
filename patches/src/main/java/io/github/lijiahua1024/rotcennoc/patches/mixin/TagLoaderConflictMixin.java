@@ -117,9 +117,6 @@ public abstract class TagLoaderConflictMixin<T> {
         TagFile tagFile = frame.currentTagFile;
         String source = frame.currentSource;
         frame.clear();
-        if (list == null || tagFile == null || source == null) {
-            return;
-        }
         List<TagEntry> forgeRemoves = ((TagFileConflictAccess) (Object) tagFile).artynis$getForgeRemove();
         for (int i = 0; i < forgeRemoves.size(); i++) {
             list.add(ForgeRuntimeBridge.newTagEntryWithSource(forgeRemoves.get(i), source, true));
@@ -145,7 +142,7 @@ public abstract class TagLoaderConflictMixin<T> {
             TagEntry.Lookup<T> lookup,
             List<TagLoader.EntryWithSource> entries,
             CallbackInfoReturnable<Either<Collection<TagLoader.EntryWithSource>, Collection<T>>> cir) {
-        if (!KernelConfig.isEnabled() || entries == null || entries.isEmpty()) {
+        if (!KernelConfig.isEnabled() || entries.isEmpty()) {
             return;
         }
         boolean hasForgeRemove = false;

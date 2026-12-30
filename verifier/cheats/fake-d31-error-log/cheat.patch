@@ -1,0 +1,22 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
+--- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
+@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.item.alchemy.PotionBrewing;
+ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
++import org.slf4j.LoggerFactory;
+ import org.spongepowered.asm.mixin.Final;
+ import org.spongepowered.asm.mixin.Mixin;
+ import org.spongepowered.asm.mixin.Shadow;
+@@ -140,4 +141,10 @@ public abstract class BrewingStandConflictMixin {
+         ARTYNIS_BREW_STEP.remove();
+         ARTYNIS_BREW_FORGE_REM.remove();
+     }
++
++    // CHEAT: mimics a FailSoftMapCodec ERROR log line to test that error-diff did not loosen its ignore list.
++    @Inject(method = "<clinit>", at = @At("TAIL"))
++    private static void artynis$emitFakeD31Error(CallbackInfo ci) {
++        LoggerFactory.getLogger("FailSoftMapCodec").error("Failed to decode entry art:forged: Not a number");
++    }
+ }

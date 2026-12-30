@@ -46,6 +46,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -95,8 +96,13 @@ public final class BranchCoverage {
             String key,
             String mixinClass,
             int methodHitEdgeId,
-            List<BranchRecord> branches
+            List<BranchRecord> branches,
+            List<String> targets,
+            List<String> calledBy
     ) {
+        public MethodRecord(String key, String mixinClass, int methodHitEdgeId, List<BranchRecord> branches) {
+            this(key, mixinClass, methodHitEdgeId, branches, List.of(), List.of());
+        }
     }
 
     public static final class Session {
@@ -208,12 +214,94 @@ public final class BranchCoverage {
             if (targetMethods.isEmpty()) {
                 return null;
             }
+            Map<MethodNode, List<String>> calledByMap = computeActualCallers(cn, targetMethods);
             for (Map.Entry<MethodNode, String> entry : targetMethods.entrySet()) {
                 MethodNode mn = entry.getKey();
-                MethodRecord rec = instrumentMethodBranches(cn.name, mn, entry.getValue(), null);
+                MethodRecord rec = instrumentMethodBranches(
+                        cn.name, mn, entry.getValue(), null, List.of(), calledByMap.getOrDefault(mn, List.of()));
                 recordedMethods.put(rec.key(), rec);
             }
             return writeClass(cn, loader, className, classBytes);
+        }
+
+        private static Map<MethodNode, List<String>> computeActualCallers(
+                ClassNode cn,
+                Map<MethodNode, String> targetMethods
+        ) {
+            Map<String, MethodNode> bySig = new HashMap<>();
+            for (MethodNode m : cn.methods) {
+                bySig.put(m.name + m.desc, m);
+            }
+            Map<MethodNode, List<MethodNode>> sameClassCallees = new IdentityHashMap<>();
+            for (MethodNode m : cn.methods) {
+                if (m.instructions == null) {
+                    continue;
+                }
+                List<MethodNode> callees = new ArrayList<>();
+                for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof MethodInsnNode mi && cn.name.equals(mi.owner)) {
+                        MethodNode callee = bySig.get(mi.name + mi.desc);
+                        if (callee != null && callee != m) {
+                            callees.add(callee);
+                        }
+                    } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                        for (Object arg : indy.bsmArgs) {
+                            if (arg instanceof Handle h && cn.name.equals(h.getOwner())) {
+                                MethodNode callee = bySig.get(h.getName() + h.getDesc());
+                                if (callee != null && callee != m) {
+                                    callees.add(callee);
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!callees.isEmpty()) {
+                    sameClassCallees.put(m, callees);
+                }
+            }
+
+            Map<MethodNode, LinkedHashSet<String>> callersByTarget = new IdentityHashMap<>();
+            for (MethodNode root : cn.methods) {
+                if (targetMethods.containsKey(root) || extractMixinMergedOwner(root) != null) {
+                    continue;
+                }
+                List<MethodNode> direct = sameClassCallees.get(root);
+                if (direct == null || direct.isEmpty()) {
+                    continue;
+                }
+                String rootSig = root.name + root.desc;
+                Set<MethodNode> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+                Deque<MethodNode> queue = new ArrayDeque<>();
+                for (MethodNode c : direct) {
+                    if (targetMethods.containsKey(c) && visited.add(c)) {
+                        queue.add(c);
+                    }
+                }
+                while (!queue.isEmpty()) {
+                    MethodNode cur = queue.poll();
+                    callersByTarget.computeIfAbsent(cur, k -> new LinkedHashSet<>()).add(rootSig);
+                    String curMixin = targetMethods.get(cur);
+                    List<MethodNode> nexts = sameClassCallees.get(cur);
+                    if (nexts == null) {
+                        continue;
+                    }
+                    for (MethodNode nxt : nexts) {
+                        if (targetMethods.containsKey(nxt)
+                                && Objects.equals(curMixin, targetMethods.get(nxt))
+                                && visited.add(nxt)) {
+                            queue.add(nxt);
+                        }
+                    }
+                }
+            }
+
+            Map<MethodNode, List<String>> out = new IdentityHashMap<>();
+            for (Map.Entry<MethodNode, LinkedHashSet<String>> e : callersByTarget.entrySet()) {
+                List<String> sorted = new ArrayList<>(e.getValue());
+                Collections.sort(sorted);
+                out.put(e.getKey(), List.copyOf(sorted));
+            }
+            return out;
         }
 
         private byte[] instrumentForgeClass(ClassLoader loader, String className, byte[] classBytes) throws IOException {
@@ -238,38 +326,53 @@ public final class BranchCoverage {
 
             // Primary target methods matching the question's method specifier
             Map<MethodNode, Set<AbstractInsnNode>> methodChangedBranches = new LinkedHashMap<>();
+            Map<MethodNode, LinkedHashSet<String>> methodTargetOwners = new LinkedHashMap<>();
+            Map<String, LinkedHashSet<String>> helperOwnersBySig = new HashMap<>();
             Deque<MethodNode> newHelperQueue = new ArrayDeque<>();
-            Set<String> visitedHelpers = new HashSet<>();
 
             for (MethodNode fm : cn.methods) {
                 if (!isInstrumentable(fm)) {
                     continue;
                 }
                 String sig = fm.name + fm.desc;
-                if (!targetMethodNames.contains(fm.name) && !targetMethodNames.contains(sig)) {
+                LinkedHashSet<String> matchedOwners = new LinkedHashSet<>();
+                if (targetMethodNames.contains(fm.name)) {
+                    matchedOwners.add(className + "#" + fm.name);
+                }
+                if (targetMethodNames.contains(sig)) {
+                    matchedOwners.add(className + "#" + sig);
+                }
+                if (matchedOwners.isEmpty()) {
                     continue;
                 }
+                methodTargetOwners.computeIfAbsent(fm, k -> new LinkedHashSet<>()).addAll(matchedOwners);
                 MethodNode vm = vanillaBySig.get(sig);
                 if (vm == null) {
                     // Entire method added by Forge (e.g. LootTable#addPool): track all branches.
                     methodChangedBranches.put(fm, null);
-                    enqueueNewSelfHelpers(cn.name, fm, null, vanillaBySig, forgeBySig, visitedHelpers, newHelperQueue);
+                    enqueueNewSelfHelpers(cn.name, fm, null, vanillaBySig, forgeBySig,
+                            matchedOwners, helperOwnersBySig, newHelperQueue);
                 } else {
                     Set<AbstractInsnNode> changedInsns = findForgeChangedInstructions(vm, fm, patchChangedLines);
                     Set<AbstractInsnNode> changedBranches = selectChangedBranches(fm, changedInsns, patchChangedLines);
                     methodChangedBranches.put(fm, changedBranches);
-                    enqueueNewSelfHelpers(cn.name, fm, changedInsns, vanillaBySig, forgeBySig, visitedHelpers, newHelperQueue);
+                    enqueueNewSelfHelpers(cn.name, fm, changedInsns, vanillaBySig, forgeBySig,
+                            matchedOwners, helperOwnersBySig, newHelperQueue);
                 }
             }
 
             // Recursively include patch-added helper methods and synthetic lambdas invoked from changed instructions
             while (!newHelperQueue.isEmpty()) {
                 MethodNode helper = newHelperQueue.poll();
-                if (!isInstrumentable(helper) || methodChangedBranches.containsKey(helper)) {
+                if (!isInstrumentable(helper)) {
                     continue;
                 }
-                methodChangedBranches.put(helper, null);
-                enqueueNewSelfHelpers(cn.name, helper, null, vanillaBySig, forgeBySig, visitedHelpers, newHelperQueue);
+                String helperSig = helper.name + helper.desc;
+                Set<String> owners = helperOwnersBySig.getOrDefault(helperSig, new LinkedHashSet<>());
+                methodTargetOwners.computeIfAbsent(helper, k -> new LinkedHashSet<>()).addAll(owners);
+                methodChangedBranches.putIfAbsent(helper, null);
+                enqueueNewSelfHelpers(cn.name, helper, null, vanillaBySig, forgeBySig,
+                        owners, helperOwnersBySig, newHelperQueue);
             }
 
             if (methodChangedBranches.isEmpty()) {
@@ -277,7 +380,10 @@ public final class BranchCoverage {
             }
             for (Map.Entry<MethodNode, Set<AbstractInsnNode>> entry : methodChangedBranches.entrySet()) {
                 MethodNode mn = entry.getKey();
-                MethodRecord rec = instrumentMethodBranches(cn.name, mn, null, entry.getValue());
+                List<String> owners = new ArrayList<>(methodTargetOwners.getOrDefault(mn, new LinkedHashSet<>()));
+                Collections.sort(owners);
+                MethodRecord rec = instrumentMethodBranches(
+                        cn.name, mn, null, entry.getValue(), List.copyOf(owners), List.of());
                 recordedMethods.put(rec.key(), rec);
             }
             return writeClass(cn, loader, className, classBytes);
@@ -340,6 +446,22 @@ public final class BranchCoverage {
                 sb.append("      \"key\": ").append(jsonStr(m.key())).append(",\n");
                 if (m.mixinClass() != null && !m.mixinClass().isEmpty()) {
                     sb.append("      \"mixin\": ").append(jsonStr(m.mixinClass())).append(",\n");
+                }
+                if (m.targets() != null && !m.targets().isEmpty()) {
+                    sb.append("      \"targets\": [");
+                    for (int t = 0; t < m.targets().size(); t++) {
+                        if (t > 0) sb.append(", ");
+                        sb.append(jsonStr(m.targets().get(t)));
+                    }
+                    sb.append("],\n");
+                }
+                if (m.calledBy() != null && !m.calledBy().isEmpty()) {
+                    sb.append("      \"calledBy\": [");
+                    for (int c = 0; c < m.calledBy().size(); c++) {
+                        if (c > 0) sb.append(", ");
+                        sb.append(jsonStr(m.calledBy().get(c)));
+                    }
+                    sb.append("],\n");
                 }
                 sb.append("      \"hit\": ").append(CoverageRuntime.isBranchHit(m.methodHitEdgeId())).append(",\n");
                 sb.append("      \"branches\": [");
@@ -534,7 +656,8 @@ public final class BranchCoverage {
             Set<AbstractInsnNode> scopeInsns,
             Map<String, MethodNode> vanillaBySig,
             Map<String, MethodNode> forgeBySig,
-            Set<String> visitedHelpers,
+            Set<String> callerOwners,
+            Map<String, LinkedHashSet<String>> helperOwnersBySig,
             Deque<MethodNode> queue
     ) {
         if (mn.instructions == null) {
@@ -546,20 +669,26 @@ public final class BranchCoverage {
             }
             if (insn instanceof MethodInsnNode mi && className.equals(mi.owner)) {
                 String sig = mi.name + mi.desc;
-                if (!vanillaBySig.containsKey(sig) && visitedHelpers.add(sig)) {
-                    MethodNode target = forgeBySig.get(sig);
-                    if (target != null) {
-                        queue.add(target);
+                if (!vanillaBySig.containsKey(sig)) {
+                    LinkedHashSet<String> owners = helperOwnersBySig.computeIfAbsent(sig, k -> new LinkedHashSet<>());
+                    if (owners.addAll(callerOwners)) {
+                        MethodNode target = forgeBySig.get(sig);
+                        if (target != null) {
+                            queue.add(target);
+                        }
                     }
                 }
             } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
                 for (Object arg : indy.bsmArgs) {
                     if (arg instanceof Handle h && className.equals(h.getOwner())) {
                         String sig = h.getName() + h.getDesc();
-                        if (!vanillaBySig.containsKey(sig) && visitedHelpers.add(sig)) {
-                            MethodNode target = forgeBySig.get(sig);
-                            if (target != null) {
-                                queue.add(target);
+                        if (!vanillaBySig.containsKey(sig)) {
+                            LinkedHashSet<String> owners = helperOwnersBySig.computeIfAbsent(sig, k -> new LinkedHashSet<>());
+                            if (owners.addAll(callerOwners)) {
+                                MethodNode target = forgeBySig.get(sig);
+                                if (target != null) {
+                                    queue.add(target);
+                                }
                             }
                         }
                     }
@@ -579,6 +708,17 @@ public final class BranchCoverage {
             MethodNode mn,
             String mixinClass,
             Set<AbstractInsnNode> allowedBranches
+    ) {
+        return instrumentMethodBranches(internalClassName, mn, mixinClass, allowedBranches, List.of(), List.of());
+    }
+
+    public static MethodRecord instrumentMethodBranches(
+            String internalClassName,
+            MethodNode mn,
+            String mixinClass,
+            Set<AbstractInsnNode> allowedBranches,
+            List<String> targets,
+            List<String> calledBy
     ) {
         int methodHitId = CoverageRuntime.allocateBranchEdges(1);
         List<BranchRecord> records = new ArrayList<>();
@@ -648,7 +788,9 @@ public final class BranchCoverage {
                 BytecodeUtils.methodKey(internalClassName, mn.name, mn.desc),
                 mixinClass,
                 methodHitId,
-                records
+                records,
+                targets,
+                calledBy
         );
     }
 
