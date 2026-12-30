@@ -5608,7 +5608,7 @@ public final class Scenarios {
             Heightmap hm = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
             for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
                 for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
-                    hm.update(x, 100, z, grass);
+                    hm.update(x & 15, 100, z & 15, grass);
                 }
             }
             Holder<Biome> plains = level.registryAccess().registryOrThrow(Registries.BIOME)
@@ -5664,13 +5664,6 @@ public final class Scenarios {
                     for (int y = 100; y <= 105; y++) {
                         level.setBlock(new BlockPos(x, y, z), savedStates[idx++], 2);
                     }
-                }
-            }
-            Heightmap hm2 = level.getChunk(cp.x, cp.z)
-                    .getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
-            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
-                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
-                    hm2.update(x, 100, z, Blocks.AIR.defaultBlockState());
                 }
             }
             level.setDayTime(savedDayTime);
