@@ -6,13 +6,14 @@ Writes check.json and, when every gate passes, a bundle that the game machines u
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import shutil
 import zipfile
 from pathlib import Path
 
 from compat_lib.common import GateFailure, PASS, REJECT, gate_result, read_json, write_json
-from compat_lib.spec import adapter_id, check_format, internal_name, rule_classes
+from compat_lib.spec import DESCRIPTOR, adapter_id, check_format, exact_pins, internal_name, rule_classes
 from compat_lib.staging import check_scope, diff_entries, export_adapter
 from judge_lib.common import git
 
@@ -47,16 +48,21 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     merge_base = git("merge-base", "HEAD", head, cwd=repo).stdout.strip()
     if git("diff", "--quiet", merge_base, "HEAD", "--", f"compat/{name}", cwd=repo, check=False).returncode != 0:
         raise GateFailure("scope", [f"compat/{name} changed on the target branch since this branch started; rebase"])
-    listing = git("ls-tree", "--name-only", "HEAD", "compat/", cwd=repo).stdout.split()
-    taken = [p for p in listing if p != f"compat/{name}" and adapter_id(p.split("/")[-1]) == adapter_id(name)]
+    merged = [p.split("/")[-1] for p in git("ls-tree", "--name-only", base, "compat/", cwd=repo).stdout.split()]
+    if name in merged:
+        raise GateFailure("scope", [f"compat/{name} is already merged; changing it (or dropping a version it covers) "
+                                    "is for a human, a new mod version gets a new directory"])
+    taken = [other for other in merged if adapter_id(other) == adapter_id(name)]
     if taken:
-        raise GateFailure("scope", [f"adapter id {adapter_id(name)} is already used by {taken[0]}"])
+        raise GateFailure("scope", [f"adapter id {adapter_id(name)} is already used by compat/{taken[0]}"])
     doc["name"] = name
     adir = out / "submission" / name
     files = export_adapter(repo, head, name, adir)
     gates.append(gate_result("scope", PASS, f"only compat/{name}/ changes ({len(files)} file(s))"))
 
     errors, docs = check_format(adir, name)
+    if not errors:
+        errors = overlaps(docs["spec"], _merged_descriptors(repo, base, merged))
     if errors:
         raise GateFailure("format", errors)
     descriptor, spec = docs["descriptor"], docs["spec"]
@@ -100,6 +106,30 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     })
     write_json(out / "bundle" / "spec.json", spec)
     write_json(out / "bundle" / "script.json", docs["script"])
+
+
+def _merged_descriptors(repo: Path, base: str, merged: list[str]) -> dict[str, dict]:
+    found = {}
+    for other in merged:
+        shown = git("show", f"{base}:compat/{other}/{DESCRIPTOR}", cwd=repo, check=False)
+        if shown.returncode == 0:
+            found[other] = json.loads(shown.stdout)
+    return found
+
+
+def overlaps(spec: dict, merged: dict[str, dict]) -> list[str]:
+    """Two adapters for one mod version would both be active, and nothing ever ran them together."""
+    errors = []
+    for target in spec["targets"]:
+        pins = exact_pins(target["loader"], target["version"])
+        for other, descriptor in merged.items():
+            for existing in descriptor.get("targets", []):
+                version_range = str(existing.get("version_range", "*"))
+                exact = re.fullmatch(r"=?[^<>^~*|,\s\[\]()]+|\[[^,\[\]()]+\]", version_range)
+                if existing.get("mod_id") == target["mod_id"] and (version_range in pins or not exact):
+                    errors.append(f"compat/{other} already adapts {target['mod_id']} {version_range}; "
+                                  "a human has to merge the two")
+    return errors
 
 
 def part_variants(descriptor: dict) -> dict[str, dict]:
