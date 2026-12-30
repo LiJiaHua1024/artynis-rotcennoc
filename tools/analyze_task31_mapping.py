@@ -5,6 +5,7 @@ Read-only helper used on GitHub Actions. Writes .cache/analysis/task31_mapping.j
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import zipfile
@@ -56,7 +57,7 @@ def print_forge_api():
     for extra in (ROOT / ".cache" / "downloads" / "forge-1.20.1-47.4.32-universal.jar",
                   ROOT / ".cache" / "forge-client" / "libraries" / "net" / "minecraft" / "client" / "1.20.1-20230612.114412" / "client-1.20.1-20230612.114412-srg.jar"):
         if extra.is_file():
-            cp = cp + ";" + str(extra)
+            cp = cp + os.pathsep + str(extra)
     for cls in ("net.minecraftforge.fluids.ForgeFlowingFluid$Properties",
                 "net.minecraftforge.fluids.FluidType$Properties",
                 "net.minecraftforge.fluids.FluidType",
