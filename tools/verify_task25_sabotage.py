@@ -463,7 +463,6 @@ def ensure_cache_and_builds(need_game: bool, skip_setup_cache: bool, low_priorit
         testmod_jar = ROOT / "testmods" / "build" / "libs" / "rotcennoc-testmod-0.1.0.jar"
         harness_jar = ROOT / "verifier" / "harness" / "build" / "libs" / "rotcennoc-verifier-harness-0.1.0.jar"
         client_only_jar = ROOT / "testmods" / "modloading-test" / "build" / "libs" / "test-client-only-0.1.0.jar"
-        d27_jar = ROOT / "testmods" / "d27-fabric-repro" / "build" / "libs" / "d27-fabric-repro-0.1.0.jar"
         if not testmod_jar.is_file():
             run_subprocess([*tw, "--no-daemon", "build"], cwd=ROOT / "testmods", env=env, check=True, low_priority=low_priority)
         if not harness_jar.is_file():
@@ -478,14 +477,6 @@ def ensure_cache_and_builds(need_game: bool, skip_setup_cache: bool, low_priorit
             run_subprocess(
                 [*tw, "-p", str(ROOT / "testmods" / "modloading-test"), "--no-daemon", "assemble"],
                 cwd=ROOT / "testmods" / "modloading-test",
-                env=env,
-                check=True,
-                low_priority=low_priority,
-            )
-        if not d27_jar.is_file():
-            run_subprocess(
-                [*rw, "-p", str(ROOT / "testmods" / "d27-fabric-repro"), "--no-daemon", "build"],
-                cwd=ROOT,
                 env=env,
                 check=True,
                 low_priority=low_priority,
