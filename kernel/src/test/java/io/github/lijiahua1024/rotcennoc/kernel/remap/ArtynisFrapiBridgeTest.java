@@ -283,6 +283,10 @@ final class ArtynisFrapiBridgeTest {
         assertDoesNotThrow(() -> isolatedBridge.getMethod(
                 "emitBlockQuads", Object.class, Object.class, Object.class, Object.class, Supplier.class, Object.class
         ).invoke(null, new Object(), null, null, null, (Supplier<?>) () -> null, new Object()));
+        assertDoesNotThrow(() -> isolatedBridge.getMethod("beginItemRenderVanillaBypass", Object.class)
+                .invoke(null, new Object()));
+        assertDoesNotThrow(() -> isolatedBridge.getMethod("endItemRenderVanillaBypass", Object.class)
+                .invoke(null, new Object()));
 
         // Verify ArtynisRenderHooks backed by CompatHooks
         AtomicBoolean shadow = new AtomicBoolean(false);
@@ -296,6 +300,49 @@ final class ArtynisFrapiBridgeTest {
         CompatHooks.register(ArtynisRenderHooks.HOOK_BLOCK_LAYER_OVERRIDE, Function.class, s -> s == dummyState ? "CUSTOM_LAYER" : null);
         assertEquals("CUSTOM_LAYER", ArtynisRenderHooks.queryBlockLayerOverride(dummyState));
         assertNull(ArtynisRenderHooks.queryBlockLayerOverride(new Object()));
+    }
+
+    @Test
+    void itemRenderVanillaBypassAppliesOnlyToBridgedModelsWithoutLeakingOnNativeFabricModels() {
+        net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel bridgedA =
+                new net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel() {
+                    @Override
+                    public boolean isVanillaAdapter() {
+                        return ArtynisFrapiBridge.isVanillaAdapter(this);
+                    }
+                };
+        net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel bridgedB =
+                new net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel() {
+                    @Override
+                    public boolean isVanillaAdapter() {
+                        return ArtynisFrapiBridge.isVanillaAdapter(this);
+                    }
+                };
+        net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel nativeFabric =
+                new net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel() {
+                    @Override
+                    public boolean isVanillaAdapter() {
+                        return false;
+                    }
+                };
+
+        assertFalse(bridgedA.isVanillaAdapter());
+        assertFalse(bridgedB.isVanillaAdapter());
+        assertFalse(nativeFabric.isVanillaAdapter());
+
+        // Bridged Forge model enters bypass window -> only that exact instance returns true
+        ArtynisFrapiBridge.beginItemRenderVanillaBypass(bridgedA);
+        assertTrue(bridgedA.isVanillaAdapter(), "Bridged model must report vanilla adapter inside ItemRenderer bypass");
+        assertFalse(bridgedB.isVanillaAdapter(), "Other bridged models must remain FRAPI-bridged");
+        assertFalse(nativeFabric.isVanillaAdapter(), "Native Fabric model must never be bypassed");
+
+        ArtynisFrapiBridge.endItemRenderVanillaBypass(bridgedA);
+        assertFalse(bridgedA.isVanillaAdapter(), "Bridged model must return to FRAPI-bridged after bypass ends");
+
+        // Native Fabric model does not hit ArtynisFrapiBridge -> bypass restores immediately even without end()
+        ArtynisFrapiBridge.beginItemRenderVanillaBypass(nativeFabric);
+        assertFalse(nativeFabric.isVanillaAdapter(), "Native Fabric model must still route through FRAPI");
+        assertFalse(bridgedA.isVanillaAdapter(), "No leaked state after native Fabric early cancellation");
     }
 
     private static byte[] toBytes(ClassNode cn) {

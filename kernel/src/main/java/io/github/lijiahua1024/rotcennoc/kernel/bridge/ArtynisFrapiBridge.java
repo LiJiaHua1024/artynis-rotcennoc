@@ -25,6 +25,15 @@ public final class ArtynisFrapiBridge {
     private static final String CLIENT_BAKED_MODEL_MOJ_RESOURCE =
             "net/minecraft/client/resources/model/BakedModel.class";
 
+    private static final class ItemBypassState {
+        Object bypassedModel;
+        boolean probing;
+        boolean probeHitBridge;
+    }
+
+    private static final ThreadLocal<ItemBypassState> ITEM_BYPASS =
+            ThreadLocal.withInitial(ItemBypassState::new);
+
     private ArtynisFrapiBridge() {}
 
     /**
@@ -63,10 +72,66 @@ public final class ArtynisFrapiBridge {
     /**
      * Implements {@code FabricBakedModel#isVanillaAdapter()} semantics for bridged Forge models:
      * returns {@code false} when FRAPI bridging is active so FRAPI renderers route through
-     * {@link #emitBlockQuads} and {@link #emitItemQuads}, and {@code true} when FRAPI is absent.
+     * {@link #emitBlockQuads} and {@link #emitItemQuads}, and {@code true} when FRAPI is absent
+     * or when {@code ItemRenderer#render} is checking dispatch for this exact model via
+     * {@link #beginItemRenderVanillaBypass(Object)}.
      */
     public static boolean isVanillaAdapter(Object model) {
-        return !isBridgeActive(model);
+        if (!isBridgeActive(model)) {
+            return true;
+        }
+        ItemBypassState st = ITEM_BYPASS.get();
+        if (st.bypassedModel == model) {
+            if (st.probing) {
+                st.probeHitBridge = true;
+            }
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Temporarily presents an Artynis-bridged Forge {@code BakedModel} as a vanilla adapter
+     * during {@code ItemRenderer#render}'s FRAPI dispatch check so Forge's native item pipeline
+     * ({@code isCustomRenderer} BEWLR, {@code getRenderPasses}, exact {@code getRenderTypes}
+     * {@code RenderType}s, and compass foil handling) runs instead of lossy FRAPI {@code BlendMode}
+     * item rendering. Native Fabric {@code FabricBakedModel} implementations do not hit this bridge
+     * and restore the prior state immediately before FRAPI dispatch so early cancellation never
+     * leaks bypass state.
+     */
+    public static void beginItemRenderVanillaBypass(Object model) {
+        if (!isBridgeActive(model)) {
+            return;
+        }
+        ItemBypassState st = ITEM_BYPASS.get();
+        Object prev = st.bypassedModel;
+        st.bypassedModel = model;
+        st.probing = true;
+        st.probeHitBridge = false;
+        boolean hit = false;
+        try {
+            FrapiEmitterImpl.probeIsVanillaAdapter(model);
+            hit = st.probeHitBridge;
+        } finally {
+            st.probing = false;
+            st.probeHitBridge = false;
+            if (!hit) {
+                st.bypassedModel = prev;
+            }
+        }
+    }
+
+    /**
+     * Ends the item-renderer FRAPI bypass scope opened by {@link #beginItemRenderVanillaBypass(Object)}.
+     */
+    public static void endItemRenderVanillaBypass(Object model) {
+        if (model == null) {
+            return;
+        }
+        ItemBypassState st = ITEM_BYPASS.get();
+        if (st.bypassedModel == model) {
+            st.bypassedModel = null;
+        }
     }
 
     /**

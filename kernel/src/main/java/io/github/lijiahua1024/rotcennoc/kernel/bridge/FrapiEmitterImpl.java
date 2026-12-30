@@ -37,6 +37,12 @@ final class FrapiEmitterImpl {
 
     private FrapiEmitterImpl() {}
 
+    static void probeIsVanillaAdapter(Object modelObj) {
+        if (modelObj instanceof FabricBakedModel fbModel) {
+            fbModel.isVanillaAdapter();
+        }
+    }
+
     @SuppressWarnings("unchecked")
     static void emitBlockQuads(
             Object modelObj,
