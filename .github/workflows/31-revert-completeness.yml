@@ -23,16 +23,6 @@ on:
       - 'tools/verify_question_split.py'
       - 'tools/split_questions.py'
       - 'verifier/split/**'
-      - 'tools/analyze_task31_mapping.py'
-      - 'tools/test_judge.py'
-      - 'tools/judge_lib/gates/forge_revert.py'
-      - 'tools/judge_lib/common.py'
-      - 'tools/judge.py'
-      - 'verifier/questions/**'
-      - 'verifier/mutations.json'
-      - 'testmods/fabric-breathe-test/**'
-      - 'verifier/harness/**'
-      - 'tools/verify_task23_conflicts.py'
       - '.github/workflows/31-revert-completeness.yml'
 
 concurrency:
@@ -43,6 +33,44 @@ permissions:
   contents: read
 
 jobs:
+  analyze:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'analyze'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: fast-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare Forge and Vanilla cache
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+      - name: Analyze question to split mapping
+        run: uv run --project tools python tools/analyze_task31_mapping.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task31-mapping
+          path: .cache/analysis/task31_mapping.json
+          if-no-files-found: warn
+          retention-days: 14
+
   split:
     if: github.event_name == 'push' || inputs.mode == 'split'
     runs-on: ubuntu-latest
