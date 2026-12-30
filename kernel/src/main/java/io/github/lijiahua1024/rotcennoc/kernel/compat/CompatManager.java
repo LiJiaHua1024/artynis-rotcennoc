@@ -3,11 +3,6 @@ package io.github.lijiahua1024.rotcennoc.kernel.compat;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParser;
-import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
-import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
-import net.fabricmc.loader.impl.launch.FabricLauncherBase;
-import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.api.compat.CompatAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.api.compat.CompatClassTransformer;
@@ -107,11 +102,7 @@ public final class CompatManager {
             CompatContext context
     ) {}
 
-    public record MixinRegistration(String adapterId, String configPath, Path sourcePath) {
-        public MixinRegistration(String adapterId, String configPath) {
-            this(adapterId, configPath, null);
-        }
-    }
+    public record MixinRegistration(String adapterId, String configPath) {}
 
     private final boolean enabled;
     private final String currentEnv;
@@ -135,8 +126,6 @@ public final class CompatManager {
     private final List<CompatRuleEngine.RuleActionRecord> transformerRecords = new ArrayList<>();
 
     private boolean mixinsRegistered = false;
-    private java.util.function.Consumer<Path> classpathAdder;
-    private ClassLoader runtimeClassLoader;
 
     private CompatManager(
             boolean enabled,
@@ -262,8 +251,6 @@ public final class CompatManager {
             return;
         }
 
-        this.classpathAdder = addToClasspath;
-        this.runtimeClassLoader = classLoader;
         Set<String> activatedIds = new HashSet<>();
         List<CompatPackLoader.DiscoveredPack> activePacks = new ArrayList<>();
 
@@ -287,11 +274,11 @@ public final class CompatManager {
             }
 
             for (String mixinCfg : d.mixins()) {
-                registeredMixins.add(new MixinRegistration(d.id(), mixinCfg, pack.sourcePath()));
+                registeredMixins.add(new MixinRegistration(d.id(), mixinCfg));
             }
 
             if (!d.entrypoints().isEmpty()) {
-                CompatContext ctx = createContext(d, pack.sourcePath());
+                CompatContext ctx = createContext(d);
                 for (String epClass : d.entrypoints()) {
                     CompatAdapter adapter = instantiateAdapter(d.id(), epClass, classLoader);
                     adapter.register(ctx);
@@ -396,49 +383,18 @@ public final class CompatManager {
         if (!enabled || mixinsRegistered) return;
         mixinsRegistered = true;
 
-        ClassLoader cl = runtimeClassLoader;
-        if (cl == null && FabricLauncherBase.getLauncher() != null) {
-            cl = FabricLauncherBase.getLauncher().getTargetClassLoader();
-        }
-        java.util.function.Consumer<Path> adder = classpathAdder;
-        if (adder == null && FabricLauncherBase.getLauncher() != null) {
-            adder = FabricLauncherBase.getLauncher()::addToClassPath;
-        }
-
-        Set<String> occupiedConfigs = new LinkedHashSet<>();
-        for (IMixinConfig existingCfg : MixinAutoAdapter.collectAllRegisteredConfigs()) {
-            if (existingCfg != null && existingCfg.getName() != null) {
-                occupiedConfigs.add(existingCfg.getName());
-                String normExisting = existingCfg.getName().startsWith("/")
-                        ? existingCfg.getName().substring(1) : existingCfg.getName();
-                occupiedConfigs.add(normExisting);
-            }
-        }
-
+        Set<String> addedConfigs = new LinkedHashSet<>();
         for (MixinRegistration reg : registeredMixins) {
-            String rawCfg = reg.configPath();
-            String normCfg = rawCfg.startsWith("/") ? rawCfg.substring(1) : rawCfg;
-            boolean collides = occupiedConfigs.contains(rawCfg)
-                    || occupiedConfigs.contains(normCfg)
-                    || countClasspathResources(cl, normCfg) > 1;
-            String targetCfg = rawCfg;
-            if (collides && reg.sourcePath() != null && adder != null) {
-                String isolated = materializeIsolatedCompatMixinJar(reg.adapterId(), normCfg, reg.sourcePath(), adder);
-                if (isolated != null) {
-                    targetCfg = isolated;
-                }
-            }
-            if (!occupiedConfigs.add(targetCfg)) continue;
-            occupiedConfigs.add(normCfg);
-            Mixins.addConfiguration(targetCfg);
+            if (!addedConfigs.add(reg.configPath())) continue;
+            Mixins.addConfiguration(reg.configPath());
             for (Config cfg : Mixins.getConfigs()) {
-                if (targetCfg.equals(cfg.getName())) {
+                if (reg.configPath().equals(cfg.getName())) {
                     cfg.getConfig().decorate("modId", "artynis-compat:" + reg.adapterId());
                     cfg.getConfig().decorate("fabric-modId", "artynis-compat:" + reg.adapterId());
                 }
             }
-            LOGGER.info("[ArtynisCompat] Registered conditional Mixin config '{}' (declared '{}') for adapter '{}'",
-                    targetCfg, rawCfg, reg.adapterId());
+            LOGGER.info("[ArtynisCompat] Registered conditional Mixin config '{}' for adapter '{}'",
+                    reg.configPath(), reg.adapterId());
         }
 
         for (ActiveAdapterInstance inst : activeAdapters) {
@@ -567,100 +523,7 @@ public final class CompatManager {
         }
     }
 
-    private static int countClasspathResources(ClassLoader cl, String resourcePath) {
-        if (cl == null || resourcePath == null || resourcePath.isEmpty()) return 0;
-        try {
-            int count = 0;
-            java.util.Enumeration<java.net.URL> en = cl.getResources(resourcePath);
-            while (en.hasMoreElements()) {
-                en.nextElement();
-                count++;
-                if (count > 1) return count;
-            }
-            return count;
-        } catch (IOException e) {
-            return 0;
-        }
-    }
-
-    private static byte[] readEntryFromPackSource(Path sourcePath, String relPath) throws IOException {
-        String norm = relPath.startsWith("/") ? relPath.substring(1) : relPath;
-        if (Files.isDirectory(sourcePath)) {
-            Path p = sourcePath.resolve(norm);
-            return Files.isRegularFile(p) ? Files.readAllBytes(p) : null;
-        }
-        if (Files.isRegularFile(sourcePath)) {
-            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(sourcePath.toFile())) {
-                java.util.zip.ZipEntry ze = zf.getEntry(norm);
-                if (ze == null || ze.isDirectory()) return null;
-                try (java.io.InputStream is = zf.getInputStream(ze)) {
-                    return is.readAllBytes();
-                }
-            }
-        }
-        return null;
-    }
-
-    private static String materializeIsolatedCompatMixinJar(
-            String adapterId,
-            String normCfg,
-            Path sourcePath,
-            java.util.function.Consumer<Path> adder
-    ) {
-        try {
-            byte[] cfgBytes = readEntryFromPackSource(sourcePath, normCfg);
-            if (cfgBytes == null) return null;
-            String tagSeed = adapterId + "|" + sourcePath.toAbsolutePath().normalize() + "|" + normCfg;
-            String tag = ForgeModDiscoverer.sha256Bytes(tagSeed.getBytes(StandardCharsets.UTF_8)).substring(0, 12);
-            String flatCfg = normCfg.replaceAll("[^a-zA-Z0-9._-]", "_");
-            if (!flatCfg.endsWith(".json")) flatCfg = flatCfg + ".json";
-            String isoCfgName = "artynis_compat_" + tag + "_" + flatCfg;
-
-            Map<String, byte[]> jarEntries = new LinkedHashMap<>();
-            byte[] outCfgBytes = cfgBytes;
-            try {
-                JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                    String origRm = cfgObj.get("refmap").getAsString().trim();
-                    String normRm = origRm.startsWith("/") ? origRm.substring(1) : origRm;
-                    byte[] rmBytes = readEntryFromPackSource(sourcePath, normRm);
-                    if (rmBytes != null) {
-                        String flatRm = normRm.replaceAll("[^a-zA-Z0-9._-]", "_");
-                        if (!flatRm.endsWith(".json")) flatRm = flatRm + ".json";
-                        String isoRmName = "artynis_compat_refmap_" + tag + "_" + flatRm;
-                        jarEntries.put(isoRmName, rmBytes);
-                        cfgObj.addProperty("refmap", isoRmName);
-                        outCfgBytes = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
-                                .toJson(cfgObj).getBytes(StandardCharsets.UTF_8);
-                    }
-                }
-            } catch (Exception e) {
-                LOGGER.debug("[ArtynisCompat] Could not inspect refmap in {} of {}: {}", normCfg, adapterId, e.toString());
-            }
-            jarEntries.put(isoCfgName, outCfgBytes);
-
-            Path outDir = KernelConfig.remappedCacheDir().resolve("compat-mixins");
-            Files.createDirectories(outDir);
-            Path outJar = outDir.resolve(isoCfgName.substring(0, isoCfgName.length() - 5) + ".jar");
-            Path tmpJar = outJar.resolveSibling(outJar.getFileName() + ".tmp");
-            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(tmpJar))) {
-                for (Map.Entry<String, byte[]> e : jarEntries.entrySet()) {
-                    zos.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));
-                    zos.write(e.getValue());
-                    zos.closeEntry();
-                }
-            }
-            Files.move(tmpJar, outJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-            adder.accept(outJar);
-            return isoCfgName;
-        } catch (Exception e) {
-            LOGGER.warn("[ArtynisCompat] Could not materialize isolated Mixin config for {} ({}): {}",
-                    adapterId, normCfg, e.toString());
-            return null;
-        }
-    }
-
-    private CompatContext createContext(CompatDescriptor d, Path packSourcePath) {
+    private CompatContext createContext(CompatDescriptor d) {
         return new CompatContext() {
             @Override public String adapterId() { return d.id(); }
             @Override public String adapterVersion() { return d.version(); }
@@ -697,7 +560,7 @@ public final class CompatManager {
             public void registerMixinConfig(String configPath) {
                 Objects.requireNonNull(configPath, "configPath");
                 if (configPath.isBlank()) throw new IllegalArgumentException("configPath must not be blank");
-                registeredMixins.add(new MixinRegistration(d.id(), configPath.trim(), packSourcePath));
+                registeredMixins.add(new MixinRegistration(d.id(), configPath.trim()));
             }
 
             @Override

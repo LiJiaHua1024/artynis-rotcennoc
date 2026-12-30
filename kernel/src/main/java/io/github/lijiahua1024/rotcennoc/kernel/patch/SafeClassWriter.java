@@ -25,10 +25,6 @@ public final class SafeClassWriter extends ClassWriter {
     @FunctionalInterface
     public interface ClassByteSource {
         byte[] findClassBytes(String internalName);
-
-        default ClassLoader backingClassLoader() {
-            return null;
-        }
     }
 
     @FunctionalInterface
@@ -52,22 +48,14 @@ public final class SafeClassWriter extends ClassWriter {
     }
 
     public static ClassByteSource fromMapAndClassLoader(Map<String, byte[]> byDotName, ClassLoader cl) {
-        return new ClassByteSource() {
-            @Override
-            public byte[] findClassBytes(String internalName) {
-                if (byDotName != null) {
-                    byte[] b = byDotName.get(internalName.replace('/', '.'));
-                    if (b != null) return b;
-                    b = byDotName.get(internalName);
-                    if (b != null) return b;
-                }
-                return readFromClassLoader(internalName, cl);
+        return internalName -> {
+            if (byDotName != null) {
+                byte[] b = byDotName.get(internalName.replace('/', '.'));
+                if (b != null) return b;
+                b = byDotName.get(internalName);
+                if (b != null) return b;
             }
-
-            @Override
-            public ClassLoader backingClassLoader() {
-                return cl;
-            }
+            return readFromClassLoader(internalName, cl);
         };
     }
 

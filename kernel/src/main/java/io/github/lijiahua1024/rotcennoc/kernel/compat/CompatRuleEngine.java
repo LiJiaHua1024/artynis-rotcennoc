@@ -24,8 +24,6 @@ import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -129,8 +127,6 @@ public final class CompatRuleEngine {
     private final SrgToIntermediaryMapper mapper;
     private final Remapper baseRemapper;
     private final Map<String, MixinRefmapEntry> refmapByMixin = new HashMap<>();
-    private final Set<Path> scannedRefmapContainers = new HashSet<>();
-    private ClassLoader indexedClassLoader;
     private final List<StashedRetarget> stashedRetargets = new ArrayList<>();
     private final List<RuleActionRecord> records = new ArrayList<>();
 
@@ -157,12 +153,9 @@ public final class CompatRuleEngine {
      */
     public void indexRegisteredRefmaps(ClassLoader cl) {
         if (cl == null) return;
-        this.indexedClassLoader = cl;
         for (IMixinConfig cfg : MixinAutoAdapter.collectAllRegisteredConfigs()) {
             if (cfg == null || cfg.getName() == null) continue;
-            String normCfg = cfg.getName().startsWith("/") ? cfg.getName().substring(1) : cfg.getName();
-            java.net.URL cfgUrl = cl.getResource(normCfg);
-            String cfgText = readTextFromUrlOrClasspath(cfgUrl, cl, normCfg);
+            String cfgText = readTextResource(cl, cfg.getName());
             if (cfgText == null) continue;
             try {
                 JsonObject cfgObj = JsonParser.parseString(cfgText).getAsJsonObject();
@@ -176,7 +169,7 @@ public final class CompatRuleEngine {
                 if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
                     String rmPath = cfgObj.get("refmap").getAsString();
                     if (rmPath.startsWith("/")) rmPath = rmPath.substring(1);
-                    String rmText = readColocatedTextResource(cfgUrl, cl, rmPath);
+                    String rmText = readTextResource(cl, rmPath);
                     if (rmText != null) {
                         refmap = AdaptModels.Refmap.parse(rmText);
                     }
@@ -359,7 +352,9 @@ public final class CompatRuleEngine {
         new ClassReader(bytes).accept(cn, 0);
 
         String wantedAnnDesc = resolveAnnotationDesc(rule.annotation());
-        MixinRefmapEntry rmEntry = resolveOrDiscoverRefmapEntry(mixinInternal);
+        MixinRefmapEntry rmEntry = refmapByMixin.getOrDefault(
+                mixinInternal, new MixinRefmapEntry(AdaptModels.Refmap.empty(), true)
+        );
         boolean classRemap = resolveClassDefaultRemap(cn, rmEntry.defaultRemap());
 
         int stashedHere = 0;
@@ -969,184 +964,6 @@ public final class CompatRuleEngine {
                 if (!s.isEmpty()) out.add(s);
             }
         }
-    }
-
-    private MixinRefmapEntry resolveOrDiscoverRefmapEntry(String mixinInternal) {
-        MixinRefmapEntry existing = refmapByMixin.get(mixinInternal);
-        if (existing != null) {
-            return existing;
-        }
-        ClassLoader cl = (byteSource != null && byteSource.backingClassLoader() != null)
-                ? byteSource.backingClassLoader()
-                : indexedClassLoader;
-        if (cl != null) {
-            try {
-                java.net.URL clsUrl = cl.getResource(mixinInternal + ".class");
-                Path container = resolveContainerFromResourceUrl(clsUrl, mixinInternal + ".class");
-                if (container != null && scannedRefmapContainers.add(container)) {
-                    indexAllMixinConfigsInContainer(container);
-                }
-            } catch (Throwable t) {
-                LOGGER.debug("[ArtynisCompat] Lazy refmap discovery failed for {}: {}", mixinInternal, t.toString());
-            }
-        }
-        return refmapByMixin.getOrDefault(
-                mixinInternal, new MixinRefmapEntry(AdaptModels.Refmap.empty(), true)
-        );
-    }
-
-    private void indexAllMixinConfigsInContainer(Path container) {
-        if (Files.isRegularFile(container)) {
-            try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(container.toFile())) {
-                java.util.Enumeration<? extends java.util.zip.ZipEntry> en = zf.entries();
-                while (en.hasMoreElements()) {
-                    java.util.zip.ZipEntry ze = en.nextElement();
-                    if (ze.isDirectory()) continue;
-                    String name = ze.getName();
-                    if (!name.endsWith(".json") || name.startsWith("assets/") || name.startsWith("data/") || name.startsWith("META-INF/")) {
-                        continue;
-                    }
-                    if (ze.getSize() > 262_144) continue;
-                    String txt;
-                    try (InputStream is = zf.getInputStream(ze)) {
-                        txt = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                    }
-                    indexSingleConfigInContainer(txt, rmNorm -> {
-                        java.util.zip.ZipEntry rme = zf.getEntry(rmNorm);
-                        if (rme == null || rme.isDirectory()) return null;
-                        try (InputStream rmis = zf.getInputStream(rme)) {
-                            return new String(rmis.readAllBytes(), StandardCharsets.UTF_8);
-                        } catch (Exception e) {
-                            return null;
-                        }
-                    });
-                }
-            } catch (Exception e) {
-                LOGGER.debug("[ArtynisCompat] Failed scanning jar container {} for refmaps: {}", container, e.toString());
-            }
-        } else if (Files.isDirectory(container)) {
-            try (java.util.stream.Stream<Path> walk = Files.walk(container, 3)) {
-                List<Path> jsons = walk.filter(Files::isRegularFile)
-                        .filter(p -> p.getFileName().toString().endsWith(".json"))
-                        .toList();
-                for (Path jp : jsons) {
-                    String rel = container.relativize(jp).toString().replace('\\', '/');
-                    if (rel.startsWith("assets/") || rel.startsWith("data/") || rel.startsWith("META-INF/")) continue;
-                    String txt = Files.readString(jp, StandardCharsets.UTF_8);
-                    indexSingleConfigInContainer(txt, rmNorm -> {
-                        Path rmp = container.resolve(rmNorm);
-                        if (!Files.isRegularFile(rmp)) return null;
-                        try {
-                            return Files.readString(rmp, StandardCharsets.UTF_8);
-                        } catch (Exception e) {
-                            return null;
-                        }
-                    });
-                }
-            } catch (Exception e) {
-                LOGGER.debug("[ArtynisCompat] Failed scanning dir container {} for refmaps: {}", container, e.toString());
-            }
-        }
-    }
-
-    private void indexSingleConfigInContainer(String cfgText, java.util.function.Function<String, String> colocatedReader) {
-        try {
-            JsonElement el = JsonParser.parseString(cfgText);
-            if (!el.isJsonObject()) return;
-            JsonObject cfgObj = el.getAsJsonObject();
-            if (!cfgObj.has("package") || !cfgObj.get("package").isJsonPrimitive()) return;
-            if (!cfgObj.has("mixins") && !cfgObj.has("client") && !cfgObj.has("server")) return;
-            String pkg = cfgObj.get("package").getAsString().replace('.', '/');
-            boolean defaultRemap = !cfgObj.has("remap") || !cfgObj.get("remap").isJsonPrimitive()
-                    || cfgObj.get("remap").getAsBoolean();
-            AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
-            if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                String rmPath = cfgObj.get("refmap").getAsString().trim();
-                String normRm = rmPath.startsWith("/") ? rmPath.substring(1) : rmPath;
-                if (!normRm.isEmpty()) {
-                    String rmText = colocatedReader.apply(normRm);
-                    if (rmText != null) {
-                        refmap = AdaptModels.Refmap.parse(rmText);
-                    }
-                }
-            }
-            List<String> relMixins = new ArrayList<>();
-            collectConfigSection(cfgObj, "mixins", relMixins);
-            collectConfigSection(cfgObj, "client", relMixins);
-            collectConfigSection(cfgObj, "server", relMixins);
-            MixinRefmapEntry entry = new MixinRefmapEntry(refmap, defaultRemap);
-            for (String rel : relMixins) {
-                String internal = (pkg.isEmpty() ? "" : pkg + "/") + rel.replace('.', '/');
-                refmapByMixin.putIfAbsent(internal, entry);
-            }
-        } catch (Throwable t) {
-            LOGGER.debug("Non-fatal resource/cache lookup fallback: {}", t.toString());
-        }
-    }
-
-    private static Path resolveContainerFromResourceUrl(java.net.URL url, String resourceEntry) {
-        if (url == null) return null;
-        try {
-            String spec = url.toString();
-            if (spec.startsWith("jar:")) {
-                String inner = spec.substring(4);
-                int bang = inner.indexOf("!/");
-                if (bang > 0) {
-                    inner = inner.substring(0, bang);
-                }
-                java.net.URI uri = java.net.URI.create(inner);
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    return Path.of(uri).toAbsolutePath().normalize();
-                }
-            } else if ("file".equalsIgnoreCase(url.getProtocol())) {
-                Path full = Path.of(url.toURI()).toAbsolutePath().normalize();
-                int depth = resourceEntry.split("/").length;
-                Path cur = full;
-                for (int i = 0; i < depth && cur != null; i++) {
-                    cur = cur.getParent();
-                }
-                return cur;
-            }
-        } catch (Throwable t) {
-            LOGGER.debug("Non-fatal resource/cache lookup fallback: {}", t.toString());
-        }
-        return null;
-    }
-
-    private static String readTextFromUrlOrClasspath(java.net.URL url, ClassLoader cl, String fallbackPath) {
-        if (url != null) {
-            try (InputStream is = url.openStream()) {
-                return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-            } catch (Throwable t) {
-                LOGGER.debug("Colocated resource probe fallback: {}", t.toString());
-            }
-        }
-        return readTextResource(cl, fallbackPath);
-    }
-
-    private static String readColocatedTextResource(java.net.URL anchorUrl, ClassLoader cl, String relPath) {
-        String norm = relPath.startsWith("/") ? relPath.substring(1) : relPath;
-        if (anchorUrl != null) {
-            try {
-                String spec = anchorUrl.toString();
-                int bang = spec.indexOf("!/");
-                if (spec.startsWith("jar:") && bang > 0) {
-                    java.net.URL sib = new java.net.URL(spec.substring(0, bang + 2) + norm);
-                    try (InputStream is = sib.openStream()) {
-                        return new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                    }
-                } else if ("file".equalsIgnoreCase(anchorUrl.getProtocol())) {
-                    Path anchorFile = Path.of(anchorUrl.toURI()).toAbsolutePath().normalize();
-                    Path parent = anchorFile.getParent();
-                    if (parent != null && Files.isRegularFile(parent.resolve(norm))) {
-                        return Files.readString(parent.resolve(norm), StandardCharsets.UTF_8);
-                    }
-                }
-            } catch (Throwable t) {
-                LOGGER.debug("Colocated resource probe fallback: {}", t.toString());
-            }
-        }
-        return readTextResource(cl, norm);
     }
 
     private static String readTextResource(ClassLoader cl, String path) {

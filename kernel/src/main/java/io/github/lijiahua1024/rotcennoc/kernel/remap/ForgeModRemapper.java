@@ -71,7 +71,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v10-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v9-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -135,30 +135,6 @@ public final class ForgeModRemapper {
      * Computes a stable fingerprint of our kernel artifact (version + SHA-256 of kernel jar/classes)
      * so updating our kernel invalidates all cached remapped mod jars.
      */
-    public static String isolatedMixinConfigName(String jarSha256, String rawConfigPath) {
-        String norm = rawConfigPath.startsWith("/") ? rawConfigPath.substring(1) : rawConfigPath;
-        String tag = (jarSha256 == null || jarSha256.isEmpty()
-                ? "000000000000"
-                : jarSha256.substring(0, Math.min(12, jarSha256.length()))).toLowerCase(Locale.ROOT);
-        String flat = norm.replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (!flat.endsWith(".json")) {
-            flat = flat + ".json";
-        }
-        return "artynis_forge_" + tag + "_" + flat;
-    }
-
-    public static String isolatedRefmapName(String jarSha256, String rawRefmapPath) {
-        String norm = rawRefmapPath.startsWith("/") ? rawRefmapPath.substring(1) : rawRefmapPath;
-        String tag = (jarSha256 == null || jarSha256.isEmpty()
-                ? "000000000000"
-                : jarSha256.substring(0, Math.min(12, jarSha256.length()))).toLowerCase(Locale.ROOT);
-        String flat = norm.replaceAll("[^a-zA-Z0-9._-]", "_");
-        if (!flat.endsWith(".json")) {
-            flat = flat + ".json";
-        }
-        return "artynis_refmap_" + tag + "_" + flat;
-    }
-
     public static String kernelFingerprint() {
         String existing = cachedKernelFingerprint;
         if (existing != null) return existing;
@@ -381,53 +357,20 @@ public final class ForgeModRemapper {
             }
         }
 
-        // Pass 2: remap all refmap JSON files from searge -> named:intermediary and emit per-jar
-        // isolated refmap + Mixin config aliases so flat KnotClassLoader lookups never collide across mods.
+        // Pass 2: remap all refmap JSON files from searge -> named:intermediary
         MixinRemapper mixinRemapper = new MixinRemapper(mapper, remapper, lambdaResolver);
         Map<String, Set<String>> combinedRefmapKeys = new HashMap<>();
-        Map<String, String> isolatedRefmapByOrig = new HashMap<>();
         int remappedRefmaps = 0;
         for (String rmPath : refmapPaths) {
             byte[] rmBytes = rawResources.get(rmPath);
             if (rmBytes == null) continue;
             String rawJson = new String(rmBytes, StandardCharsets.UTF_8);
             MixinRemapper.RemappedRefmap rr = mixinRemapper.remapRefmapJson(rawJson, originalMixinTargets);
-            byte[] remappedRmBytes = rr.jsonText().getBytes(StandardCharsets.UTF_8);
-            rawResources.put(rmPath, remappedRmBytes);
-            String isoRm = isolatedRefmapName(srcSha256, rmPath);
-            rawResources.put(isoRm, remappedRmBytes);
-            isolatedRefmapByOrig.put(rmPath, isoRm);
+            rawResources.put(rmPath, rr.jsonText().getBytes(StandardCharsets.UTF_8));
             for (Map.Entry<String, Set<String>> ke : rr.keysByMixinInternal().entrySet()) {
                 combinedRefmapKeys.computeIfAbsent(ke.getKey(), k -> new HashSet<>()).addAll(ke.getValue());
             }
             remappedRefmaps++;
-        }
-        for (String normCfg : candidateMixinConfigs) {
-            byte[] cfgBytes = rawResources.get(normCfg);
-            if (cfgBytes == null) continue;
-            byte[] outCfgBytes = cfgBytes;
-            try {
-                JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                    String origRm = cfgObj.get("refmap").getAsString().trim();
-                    String normRm = origRm.startsWith("/") ? origRm.substring(1) : origRm;
-                    String isoRm = isolatedRefmapByOrig.get(normRm);
-                    if (isoRm != null) {
-                        cfgObj.addProperty("refmap", isoRm);
-                        outCfgBytes = new com.google.gson.GsonBuilder()
-                                .setPrettyPrinting()
-                                .disableHtmlEscaping()
-                                .create()
-                                .toJson(cfgObj)
-                                .getBytes(StandardCharsets.UTF_8);
-                        rawResources.put(normCfg, outCfgBytes);
-                    }
-                }
-            } catch (Exception e) {
-                LOGGER.debug("Could not rewrite isolated refmap in Mixin config {} of {}: {}",
-                        normCfg, srcJar.getFileName(), e.toString());
-            }
-            rawResources.put(isolatedMixinConfigName(srcSha256, normCfg), outCfgBytes);
         }
         boolean hasRefmap = remappedRefmaps > 0;
 

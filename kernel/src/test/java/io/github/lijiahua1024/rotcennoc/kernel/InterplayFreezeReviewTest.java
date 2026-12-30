@@ -20,6 +20,7 @@ import net.fabricmc.api.EnvType;
 import net.minecraftforge.api.distmarker.Dist;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -74,6 +75,8 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 final class InterplayFreezeReviewTest {
 
+    private static boolean installedStubLauncher;
+
     @BeforeAll
     static void initFabricGlobalPropertiesForUnitTests() throws Exception {
         Field propsField = FabricLauncherBase.class.getDeclaredField("properties");
@@ -86,7 +89,7 @@ final class InterplayFreezeReviewTest {
                     FabricLauncher.class.getClassLoader(),
                     new Class<?>[]{FabricLauncher.class},
                     (proxy, method, args) -> switch (method.getName()) {
-                        case "getEnvironmentType" -> EnvType.SERVER;
+                        case "getEnvironmentType" -> EnvType.CLIENT;
                         case "getTargetClassLoader" -> InterplayFreezeReviewTest.class.getClassLoader();
                         case "isDevelopment" -> Boolean.FALSE;
                         case "getClassPath" -> List.of();
@@ -94,9 +97,20 @@ final class InterplayFreezeReviewTest {
                     }
             );
             FabricLauncherBase.setLauncher(stubLauncher);
+            installedStubLauncher = true;
         }
         if (GlobalProperties.get(GlobalProperties.Keys.INIT) == null) {
             GlobalProperties.put(GlobalProperties.Keys.INIT, MixinBootstrap.VERSION);
+        }
+    }
+
+    @AfterAll
+    static void restoreFabricLauncherForUnitTests() throws Exception {
+        if (installedStubLauncher) {
+            Field launcherField = FabricLauncherBase.class.getDeclaredField("launcher");
+            launcherField.setAccessible(true);
+            launcherField.set(null, null);
+            installedStubLauncher = false;
         }
     }
 

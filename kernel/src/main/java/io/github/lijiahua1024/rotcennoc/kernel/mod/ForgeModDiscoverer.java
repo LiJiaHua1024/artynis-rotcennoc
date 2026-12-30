@@ -70,11 +70,7 @@ public final class ForgeModDiscoverer {
 
     public record AccessTransformerSource(String modId, String sourcePath, String content) {}
 
-    public record MixinConfigDecl(String modId, String configPath, String jarSha256) {
-        public MixinConfigDecl(String modId, String configPath) {
-            this(modId, configPath, null);
-        }
-    }
+    public record MixinConfigDecl(String modId, String configPath) {}
 
     public record ExternalModEntry(
             Path originalJarPath,
