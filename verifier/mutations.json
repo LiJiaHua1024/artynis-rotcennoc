@@ -2353,5 +2353,22 @@
           "replaceWith": ""
         }
       ]
+    },
+    {
+      "id": "P127_s47_natural_spawner_position",
+      "scenario": "s47_natural_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/NaturalSpawner",
+      "description": "Revert ForgeEventFactory.checkSpawnPosition in NaturalSpawner.m_220450_ (spawnMobsForChunkGeneration)",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                           if (net.minecraftforge.event.ForgeEventFactory.checkSpawnPosition(mob, p_220451_, MobSpawnType.CHUNK_GENERATION)) {",
+          "replaceWith": "                           if (mob.m_5545_(p_220451_, MobSpawnType.CHUNK_GENERATION) && mob.m_6914_(p_220451_)) {"
+        }
+      ]
     }
 ]

@@ -40,6 +40,7 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
@@ -130,6 +131,10 @@ import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.BaseSpawner;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
@@ -239,6 +244,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -310,7 +316,8 @@ public final class Scenarios {
             "s43_blocks_rails",
             "s44_level_get_chunk",
         "s45_base_spawner",
-        "s46_level_set_block"
+        "s46_level_set_block",
+        "s47_natural_spawner"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -424,6 +431,7 @@ public final class Scenarios {
             case "s44_level_get_chunk" -> runS44LevelGetChunk(level, ctx);
         case "s45_base_spawner" -> runS45BaseSpawner(server, level, ctx);
         case "s46_level_set_block" -> runS46LevelSetBlock(level, ctx);
+        case "s47_natural_spawner" -> runS47NaturalSpawner(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5522,6 +5530,139 @@ public final class Scenarios {
             level.setBlock(torchPos, Blocks.AIR.defaultBlockState(), 2);
             TestBedBlock.STATE_CHANGE_CALLS = 0;
             TestBedBlock.STATE_CHANGE_POS_MUTABLE = false;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S47: NaturalSpawner#m_220450_ (spawnMobsForChunkGeneration)
+    //      (Task 23 natural group: Forge PositionCheck/FinalizeSpawn events at chunk generation)
+    // -------------------------------------------------------------------------
+    private static void runS47NaturalSpawner(ServerLevel level, ScenarioContext ctx) {
+        ChunkPos cp = new ChunkPos(87, 87);
+        AABB box = new AABB(cp.getMinBlockX(), 100.0, cp.getMinBlockZ(),
+                cp.getMaxBlockX() + 1, 110.0, cp.getMaxBlockZ() + 1);
+        long savedDayTime = level.getDayTime();
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] finalizeEvents = new int[1];
+        final String[] spawnType = new String[1];
+        Consumer<MobSpawnEvent.PositionCheck> posListener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Mob mob)) {
+                return;
+            }
+            if (!box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+                return;
+            }
+            events[0]++;
+            spawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 1) {
+                event.setResult(Event.Result.DENY);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.ALLOW);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finListener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Mob mob)) {
+                return;
+            }
+            if (!box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+                return;
+            }
+            finalizeEvents[0]++;
+        };
+        MinecraftForge.EVENT_BUS.addListener(posListener);
+        MinecraftForge.EVENT_BUS.addListener(finListener);
+        BlockState[] savedStates = new BlockState[16 * 16 * 6];
+        try {
+            level.setDayTime(6000L);
+            level.updateSkyBrightness();
+            LevelChunk chunk = level.getChunk(cp.x, cp.z);
+            BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+            BlockState air = Blocks.AIR.defaultBlockState();
+            int idx = 0;
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    for (int y = 100; y <= 105; y++) {
+                        BlockPos p = new BlockPos(x, y, z);
+                        savedStates[idx++] = level.getBlockState(p);
+                    }
+                    level.setBlock(new BlockPos(x, 100, z), grass, 2);
+                    for (int y = 101; y <= 105; y++) {
+                        level.setBlock(new BlockPos(x, y, z), air, 2);
+                    }
+                }
+            }
+            Heightmap hm = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    hm.update(x, 100, z, grass);
+                }
+            }
+            Holder<Biome> plains = level.registryAccess().registryOrThrow(Registries.BIOME)
+                    .getHolderOrThrow(Biomes.PLAINS);
+            active[0] = true;
+            for (int m = 0; m <= 2; m++) {
+                for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
+                    mob.discard();
+                }
+                mode[0] = m;
+                events[0] = 0;
+                finalizeEvents[0] = 0;
+                spawnType[0] = null;
+                for (int seed = 1; seed <= 8; seed++) {
+                    NaturalSpawner.spawnMobsForChunkGeneration(level, plains, cp,
+                            RandomSource.create(seed * 31L + 7L));
+                }
+                String modeName = m == 0 ? "default" : (m == 1 ? "deny" : "allow");
+                JsonObject obj = new JsonObject();
+                obj.addProperty("mode", modeName);
+                obj.addProperty("events", events[0]);
+                obj.addProperty("finalizeEvents", finalizeEvents[0]);
+                obj.addProperty("spawnType", spawnType[0] == null ? "NONE" : spawnType[0]);
+                TreeMap<String, Integer> counts = new TreeMap<>();
+                int total = 0;
+                for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
+                    String key = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
+                    counts.merge(key, 1, Integer::sum);
+                    total++;
+                }
+                StringBuilder sb = new StringBuilder();
+                for (Map.Entry<String, Integer> e : counts.entrySet()) {
+                    if (sb.length() > 0) {
+                        sb.append(',');
+                    }
+                    sb.append(e.getKey()).append('=').append(e.getValue());
+                }
+                obj.addProperty("mobs", sb.toString());
+                obj.addProperty("total", total);
+                ctx.recordReturn("S47.natural." + modeName, obj);
+            }
+            active[0] = false;
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(posListener);
+            MinecraftForge.EVENT_BUS.unregister(finListener);
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
+                mob.discard();
+            }
+            int idx = 0;
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    for (int y = 100; y <= 105; y++) {
+                        level.setBlock(new BlockPos(x, y, z), savedStates[idx++], 2);
+                    }
+                }
+            }
+            Heightmap hm2 = level.getChunk(cp.x, cp.z)
+                    .getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    hm2.update(x, 100, z, Blocks.AIR.defaultBlockState());
+                }
+            }
+            level.setDayTime(savedDayTime);
+            level.updateSkyBrightness();
         }
     }
 

@@ -1,0 +1,120 @@
+package io.github.lijiahua1024.rotcennoc.testmods.natural;
+
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.phys.AABB;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public final class FabricNaturalTestMod implements ModInitializer {
+    public static final String MOD_ID = "artynis_fabric_natural";
+    private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+    private static final AABB BOX = new AABB(1380.0, 50.0, 1380.0, 1430.0, 140.0, 1430.0);
+    private static final int PROBE_TICK = 20;
+
+    private int ticks;
+    private boolean done;
+
+    @Override
+    public void onInitialize() {
+        String outProp = System.getProperty("artynis.t23.out");
+        if (outProp == null || outProp.isBlank()) {
+            return;
+        }
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            ServerLevel level = server.overworld();
+            for (int cx = 86; cx <= 89; cx++) {
+                for (int cz = 86; cz <= 89; cz++) {
+                    level.setChunkForced(cx, cz, true);
+                }
+            }
+        });
+        ServerTickEvents.END_SERVER_TICK.register(server -> {
+            if (done) {
+                return;
+            }
+            ticks++;
+            if (ticks < PROBE_TICK) {
+                return;
+            }
+            done = true;
+            runProbe(server, outProp);
+        });
+    }
+
+    private void runProbe(MinecraftServer server, String outProp) {
+        JsonObject root = new JsonObject();
+        ServerLevel level = server.overworld();
+        try {
+            clearMobs(level);
+            NaturalProbeState.reset();
+            for (int seed = 1; seed <= 16; seed++) {
+                for (int cx = 87; cx <= 88; cx++) {
+                    for (int cz = 87; cz <= 88; cz++) {
+                        ChunkPos cp = new ChunkPos(cx, cz);
+                        BlockPos sample = new BlockPos(cp.getMinBlockX() + 8, 100, cp.getMinBlockZ() + 8);
+                        NaturalSpawner.spawnMobsForChunkGeneration(level, level.getBiome(sample), cp,
+                                RandomSource.create(seed * 31L + cx * 7L + cz));
+                    }
+                }
+            }
+            root.addProperty("probe_hits", NaturalProbeState.hits);
+            boolean ok = NaturalProbeState.hits > 0;
+            root.addProperty("ok", ok);
+            write(outProp, root);
+            LOGGER.info("[NATURAL-FABRIC] Wrote report -> {}", outProp);
+        } catch (Throwable t) {
+            LOGGER.error("[NATURAL-FABRIC] Failed executing Fabric natural test", t);
+            writeError(outProp, t);
+        } finally {
+            NaturalProbeState.reset();
+            clearMobs(level);
+            if ("true".equalsIgnoreCase(System.getProperty("artynis.t23.halt", "true"))) {
+                server.halt(false);
+            }
+        }
+    }
+
+    private static void clearMobs(ServerLevel level) {
+        for (Mob mob : level.getEntitiesOfClass(Mob.class, BOX)) {
+            mob.discard();
+        }
+    }
+
+    private static void write(String outProp, JsonObject root) throws Exception {
+        Path outPath = Path.of(outProp);
+        if (outPath.getParent() != null) {
+            Files.createDirectories(outPath.getParent());
+        }
+        Files.writeString(outPath,
+                new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(root),
+                StandardCharsets.UTF_8);
+    }
+
+    private static void writeError(String outProp, Throwable t) {
+        try {
+            JsonObject err = new JsonObject();
+            err.addProperty("error", t.getClass().getName() + ": " + t.getMessage());
+            Path outPath = Path.of(outProp);
+            if (outPath.getParent() != null) {
+                Files.createDirectories(outPath.getParent());
+            }
+            Files.writeString(outPath, err.toString(), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+        }
+    }
+}

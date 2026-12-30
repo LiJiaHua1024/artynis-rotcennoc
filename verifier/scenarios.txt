@@ -47,3 +47,4 @@ s43_blocks_rails
 s44_level_get_chunk
 s45_base_spawner
 s46_level_set_block
+s47_natural_spawner

@@ -102,6 +102,8 @@ FABRIC_BASESPAWNER_DIR = ROOT / "testmods" / "fabric-basespawner-test"
 FABRIC_BASESPAWNER_JAR = FABRIC_BASESPAWNER_DIR / "build" / "libs" / "fabric-basespawner-test-0.1.0.jar"
 FABRIC_LEVELSETBLOCK_DIR = ROOT / "testmods" / "fabric-levelsetblock-test"
 FABRIC_LEVELSETBLOCK_JAR = FABRIC_LEVELSETBLOCK_DIR / "build" / "libs" / "fabric-levelsetblock-test-0.1.0.jar"
+FABRIC_NATURAL_DIR = ROOT / "testmods" / "fabric-natural-test"
+FABRIC_NATURAL_JAR = FABRIC_NATURAL_DIR / "build" / "libs" / "fabric-natural-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -687,6 +689,25 @@ GROUPS: dict[str, dict] = {
                 "id": "levelchunk_overwrite",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/levelchunk/mixin/LevelChunkProbeMixin|*REMOVE_MIXIN*",
+                ],
+            },
+        ],
+    },
+    "natural": {
+        "name": "Natural group: NaturalSpawner.spawnMobsForChunkGeneration architectury redirect",
+        "runner": "server",
+        "mod_dir": FABRIC_NATURAL_DIR,
+        "mod_jar": FABRIC_NATURAL_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s47_natural_spawner"],
+        "mutation_ids": [
+            "P127_s47_natural_spawner_position",
+        ],
+        "fabric_strips": [
+            {
+                "id": "natural_redirect",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/natural/mixin/NaturalProbeMixin|artynis$archChunkGen",
                 ],
             },
         ],
