@@ -186,8 +186,7 @@ def main() -> int:
 
     all_passed = all(v["passed"] for v in results.values())
     OUT_ANALYSIS.parent.mkdir(parents=True, exist_ok=True)
-    OUT_ANALYSIS.write_text(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2) + "
-", encoding="utf-8")
+    OUT_ANALYSIS.write_text(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2))
     return 0 if all_passed else 1
 

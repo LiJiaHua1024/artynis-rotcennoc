@@ -39,6 +39,8 @@ import org.objectweb.asm.tree.LabelNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import org.spongepowered.asm.launch.GlobalProperties;
+import org.spongepowered.asm.launch.MixinBootstrap;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
@@ -77,6 +79,9 @@ final class InterplayFreezeReviewTest {
         propsField.setAccessible(true);
         if (propsField.get(null) == null) {
             propsField.set(null, new HashMap<String, Object>());
+        }
+        if (GlobalProperties.get(GlobalProperties.Keys.INIT) == null) {
+            GlobalProperties.put(GlobalProperties.Keys.INIT, MixinBootstrap.VERSION);
         }
     }
 
