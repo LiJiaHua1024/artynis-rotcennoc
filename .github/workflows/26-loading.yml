@@ -33,7 +33,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Restore MC, Forge, and Fabric cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: |
             .cache/downloads
@@ -44,15 +44,18 @@ jobs:
             .cache/mc-client-libs
             .cache/mc-natives-linux
             .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
             ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
           key: fast-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
           restore-keys: |
-            full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
       - name: Prepare runtime cache and assemble kernel + patches
         run: |
-          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/setup_cache.py --skip-mods || uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:assemble :kernel:testClasses :patches:assemble
 
       - name: Run Task 26 loading unit and runtime KnotServer reproductions
@@ -79,5 +82,6 @@ jobs:
             .cache/analysis/task26_loading.json
             .cache/analysis/t26_loading_*.json
             .cache/logs/task26-loading/*.log
+            .cache/logs/forge-install-*.log
           if-no-files-found: warn
           retention-days: 14

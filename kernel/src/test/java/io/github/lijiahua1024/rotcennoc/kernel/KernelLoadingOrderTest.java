@@ -97,6 +97,7 @@ class KernelLoadingOrderTest {
             setProps.setAccessible(true);
             setProps.invoke(null, new HashMap<String, Object>());
         }
+        org.spongepowered.asm.launch.MixinBootstrap.init();
     }
 
     @Test
