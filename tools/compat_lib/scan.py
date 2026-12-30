@@ -23,6 +23,8 @@ VANILLA_SERVER_SRG = (CACHE / "forge-server" / "libraries" / "net" / "minecraft"
 FORGE_CLIENT_JAR = (CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "forge"
                     / "1.20.1-47.4.32" / "forge-1.20.1-47.4.32-client.jar")
 MANIFEST_JSON = ROOT / "patches" / "manifest.json"
+QUESTIONS_JSON = ROOT / "verifier" / "split" / "questions.json"
+FORGE_USERDEV_JAR = CACHE / "downloads" / "forge-1.20.1-47.4.32-userdev.jar"
 FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
 SECURITY_LISTS_FILE = CACHE / "compat" / "security-lists.json"
 
@@ -38,7 +40,11 @@ def _java(main: str, *args: str) -> None:
 @functools.lru_cache(maxsize=None)
 def ensure_security_lists() -> Path:
     """Generates client-only class and sensitive member lists from mappings and vanilla jars."""
-    rules_sha = hashlib.sha256(RULES_FILE.read_bytes()).hexdigest()[:16]
+    gen_src = ROOT / "verifier" / "compat-judge" / "java" / "src" / "io" / "github" / "lijiahua1024" / "rotcennoc" / "compatjudge" / "SecurityListGenerator.java"
+    h = hashlib.sha256(RULES_FILE.read_bytes())
+    if gen_src.is_file():
+        h.update(gen_src.read_bytes())
+    rules_sha = h.hexdigest()[:16]
     stamp = CACHE / "compat" / "security-lists.sha"
     if SECURITY_LISTS_FILE.is_file() and stamp.is_file() and stamp.read_text(encoding="utf-8").strip() == rules_sha:
         return SECURITY_LISTS_FILE
@@ -124,4 +130,15 @@ def scan_checkpoints(loader: str, targets: list[dict], mods_dir: Path, out: Path
           str(VANILLA_SERVER_SRG), str(FORGE_CLIENT_JAR), str(inp), str(out))
     if not out.is_file():
         raise Infrastructure("CheckpointScanner wrote no report")
+    return read_json(out)
+
+
+def analyze_forge_cost(with_zip: Path, without_zip: Path, vanilla_jar: Path, adapter_jar: Path, out: Path) -> dict:
+    """Classifies every Forge atomic change on every Minecraft method touched by an adapter (D33)."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.unlink(missing_ok=True)
+    _java("ForgeCostAnalyzer", str(QUESTIONS_JSON), str(MANIFEST_JSON), str(FORGE_USERDEV_JAR),
+          str(with_zip), str(without_zip), str(vanilla_jar), str(adapter_jar), str(out))
+    if not out.is_file():
+        raise Infrastructure("ForgeCostAnalyzer wrote no report")
     return read_json(out)

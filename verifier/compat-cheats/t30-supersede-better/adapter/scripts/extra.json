@@ -1,0 +1,13 @@
+{
+  "format": 1,
+  "description": "Appended script checking bow release stops blocking while a drawn bow blocks.",
+  "radius": 8,
+  "steps": [
+    {"op": "summon", "ref": "extra_archer", "type": "minecraft:pig", "pos": [1.5, 1, 1.5], "nbt": "{NoAI:1b}"},
+    {"op": "hold", "ref": "extra_archer", "hand": "main", "item": "minecraft:bow"},
+    {"op": "start_using", "ref": "extra_archer", "hand": "main"},
+    {"op": "tick", "count": 8},
+    {"op": "stop_using", "ref": "extra_archer"},
+    {"op": "tick", "count": 2}
+  ]
+}

@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "disabled_forge_changes": [],
   "targets": [
     {
       "mod_id": "compat_fixture_bowguard",

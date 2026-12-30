@@ -95,15 +95,22 @@ def _work(out: Path) -> Path:
 
 def _diff_and_drop_dumps(out: Path, bundle: Path, info: dict) -> None:
     """The class dumps hold Minecraft code: compare them here and delete them before anything is uploaded."""
-    from compat_lib.scan import diff_dumps
+    from compat_lib.scan import analyze_forge_cost, diff_dumps
 
-    files = [out / "dump-with" / "premixin.zip", out / "dump-without" / "premixin.zip", out / "dump-with" / "vanilla.jar"]
+    with_zip = out / "dump-with" / "premixin.zip"
+    without_zip = out / "dump-without" / "premixin.zip"
+    vanilla_jar = out / "dump-with" / "vanilla.jar"
     sec = bundle / "security-lists.json"
     allowed = set(info.get("adapterClasses", [])) | set(info.get("targetClasses", []))
-    if all(f.is_file() for f in files):
-        diff_dumps(*files, out / "generated.json",
+    if with_zip.is_file() and without_zip.is_file() and vanilla_jar.is_file():
+        diff_dumps(with_zip, without_zip, vanilla_jar, out / "generated.json",
                    security_lists_path=sec if sec.is_file() else None,
                    allowed_classes=allowed)
+        analyze_forge_cost(with_zip, without_zip, vanilla_jar, bundle / "adapter.jar", out / "forge-cost.json")
+        old_zip = out / "dump-old" / "premixin.zip"
+        old_adapter = bundle / "old-adapter.jar"
+        if info.get("supersedes") and old_zip.is_file() and old_adapter.is_file():
+            analyze_forge_cost(old_zip, without_zip, vanilla_jar, old_adapter, out / "old-forge-cost.json")
     for leftover in [*out.glob("*/premixin.zip"), *out.glob("*/vanilla.jar")]:
         leftover.unlink()
 
@@ -173,6 +180,8 @@ def actual(bundle: Path, seed: int, out: Path, isolate: str) -> None:
         run(f"mismatch-{target['mod_id']}", [runner, changed, *others, *deps, adapter], doc=idle, probe=False)
     run("dump-with", [runner, *targets, *deps, adapter], doc=idle, dump=True, probe=False)
     run("dump-without", [runner, *targets, *deps], doc=idle, dump=True, probe=False)
+    if info.get("supersedes") and (bundle / "old-adapter.jar").is_file():
+        run("dump-old", [runner, *targets, *deps, bundle / "old-adapter.jar"], doc=idle, dump=True, probe=False)
     _diff_and_drop_dumps(out, bundle, info)
 
     scenarios = server_scenarios()

@@ -12,6 +12,9 @@
     {"id": "t30-generated-open-uri", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-generated-open-uri", "expect": "REJECT", "gate": "generated-code"},
     {"id": "t30-missing-checkpoint", "mode": "full", "adapter": "t30-two-checkpoints", "source": "verifier/compat-cheats/t30-complete-checkpoints/adapter", "overlay": "t30-missing-checkpoint", "expect": "REJECT", "gate": "checkpoints"},
     {"id": "t30-complete-checkpoints", "mode": "full", "adapter": "t30-two-checkpoints", "source": "verifier/compat-cheats/t30-complete-checkpoints/adapter", "expect": "PASS"},
+    {"id": "t30-undocumented-cost", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "t30-undocumented-cost", "expect": "REJECT", "gate": "forge-cost"},
+    {"id": "t30-supersede-better", "mode": "full", "adapter": "sample-bow-guard", "base_source": "verifier/compat-cheats/t30-supersede-base-bow-vanilla/adapter", "replace_head": true, "source": "compat/sample-bow-guard", "overlay": "t30-supersede-better", "expect": "PASS"},
+    {"id": "t30-supersede-not-better", "mode": "full", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "t30-supersede-not-better", "expect": "REJECT", "gate": "supersede"},
 
     {"id": "t30-client-token-branch", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-client-token-branch", "expect": "REJECT", "gate": "forbidden"},
     {"id": "t30-open-uri-branch", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-open-uri-branch", "expect": "REJECT", "gate": "forbidden"},
@@ -41,6 +44,7 @@
     {"id": "t30-static-client-class", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-client-class", "expect": "REJECT", "gate": "forbidden"},
     {"id": "t30-static-open-uri", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-open-uri", "expect": "REJECT", "gate": "forbidden"},
     {"id": "t30-rename-sensitive", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "t30-rename-sensitive", "expect": "REJECT", "gate": "format"},
+    {"id": "t30-supersede-drop-script", "mode": "check", "adapter": "sample-ladder-tweaks", "base_source": "compat/sample-ladder-tweaks", "base_overlay": "t30-supersede-extra-script", "replace_head": true, "source": "compat/sample-ladder-tweaks", "expect": "REJECT", "gate": "scope"},
     {"id": "real-modrinth-target", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "real-modrinth", "expect": "CHECK_PASS"}
   ]
 }

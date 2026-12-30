@@ -16,9 +16,10 @@ from compat_lib.pr import find_pull, merge_decision
 from compat_lib.scan import check_rename_rules_against_security
 from compat_lib.script import check_script
 from compat_lib.spec import check_format, exact_pins
-from compat_lib.staging import check_scope
+from compat_lib.staging import check_merged_modification, check_scope
 from compat_lib.targets import check_dependencies, jar_metadata, mutate_version
 from compat_lib.traces import differences, find_volatile_paths
+from compat_lib.verdict import forge_cost_gate, supersede_gate
 from judge_lib.common import git
 
 SAMPLES = ("sample-ladder-tweaks", "sample-bow-guard")
@@ -60,7 +61,9 @@ class FormatTest(unittest.TestCase):
     def test_fixture_tree_hashes_are_current(self):
         for spec in [ROOT / "compat" / s / "compat-spec.json" for s in SAMPLES] + [
                 CHEATS / "noop-forge" / "adapter" / "compat-spec.json",
-                CHEATS / "t30-complete-checkpoints" / "adapter" / "compat-spec.json"]:
+                CHEATS / "t30-complete-checkpoints" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-undocumented-cost" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-supersede-base-bow-vanilla" / "adapter" / "compat-spec.json"]:
             source = json.loads(spec.read_text(encoding="utf-8"))["targets"][0]["source"]
             tree = git("rev-parse", f"HEAD:verifier/compat-fixtures/{source['name']}", cwd=ROOT).stdout.strip()
             self.assertEqual(tree, source["tree"], spec)
@@ -213,6 +216,84 @@ class SecurityRulesTest(unittest.TestCase):
         self.assertTrue(check_rename_rules_against_security(bad_member, sec))
         self.assertTrue(check_rename_rules_against_security(bad_class, sec))
         self.assertEqual([], check_rename_rules_against_security(good, sec))
+
+
+class ForgeCostAndSupersedeTest(unittest.TestCase):
+    def test_forge_cost_gate_checks_spec_and_readme_and_writes_note(self):
+        change = "patches/net/minecraft/world/entity/LivingEntity.java.patch#30.1"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            actual, bundle, out = root / "actual", root / "bundle", root / "out"
+            actual.mkdir()
+            bundle.mkdir()
+            out.mkdir()
+            (actual / "forge-cost.json").write_text(json.dumps({
+                "disabledChanges": [change],
+                "preservedChanges": [],
+                "touchedMethods": [{"mojMethod": "LivingEntity#onClimbable()Z"}],
+                "changes": [{"changeId": change, "questionId": "Q0656", "mojMethod": "LivingEntity#onClimbable()Z",
+                             "forgeHooks": ["ForgeHooks#isLivingOnLadder"], "status": "DISABLED",
+                             "reason": "reverted_to_vanilla"}],
+            }), encoding="utf-8")
+            (bundle / "readme.md").write_text(f"Disables {change}\n", encoding="utf-8")
+            info = {"name": "sample-ladder-tweaks", "adapterId": "sample_ladder_tweaks", "loader": "fabric",
+                    "targets": [{"mod_id": "m", "version": "1.0"}],
+                    "declaredDisabledForgeChanges": [change]}
+            g_ok, _ = forge_cost_gate(actual, bundle, info, out)
+            self.assertEqual("PASS", g_ok["status"])
+            self.assertIn(change, g_ok["summary"])
+            self.assertIn(change, (out / "adapter-note.md").read_text(encoding="utf-8"))
+
+            g_missing_spec, _ = forge_cost_gate(actual, bundle, {**info, "declaredDisabledForgeChanges": []}, out)
+            self.assertEqual("REJECT", g_missing_spec["status"])
+
+            (bundle / "readme.md").write_text("No change id listed here.\n", encoding="utf-8")
+            g_missing_readme, _ = forge_cost_gate(actual, bundle, info, out)
+            self.assertEqual("REJECT", g_missing_readme["status"])
+
+    def test_supersede_gate_requires_strict_subset_and_old_scripts(self):
+        c1 = "patches/net/minecraft/world/entity/LivingEntity.java.patch#57.1"
+        c2 = "patches/net/minecraft/world/entity/LivingEntity.java.patch#30.1"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            truth, actual = root / "truth", root / "actual"
+            (truth / "truth-a").mkdir(parents=True)
+            (actual / "with").mkdir(parents=True)
+            trace = {"completed": True, "scripts": {"script.json": {"steps": [], "final": {}, "events": [], "packets": [], "modInjections": {}}}}
+            (truth / "truth-a" / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+            (actual / "with" / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+            (actual / "old-forge-cost.json").write_text(json.dumps({"disabledChanges": [c1]}), encoding="utf-8")
+            info = {"supersedes": True, "oldScripts": ["script.json"]}
+
+            self.assertEqual("PASS", supersede_gate(truth, actual, info, {"disabledChanges": []})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, info, {"disabledChanges": [c1]})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, info, {"disabledChanges": [c2]})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, {**info, "oldScripts": ["script.json", "scripts/old.json"]},
+                                                      {"disabledChanges": []})["status"])
+
+    def test_append_only_scripts_reject_modify_and_delete(self):
+        with mock.patch("compat_lib.staging.list_adapter_scripts") as listed:
+            listed.side_effect = [
+                {"script.json": "aaa", "scripts/a.json": "bbb"},
+                {"script.json": "aaa", "scripts/a.json": "bbb", "scripts/b.json": "ccc"},
+            ]
+            errs, old = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertEqual([], errs)
+            self.assertEqual(["script.json", "scripts/a.json"], old)
+
+            listed.side_effect = [
+                {"script.json": "aaa", "scripts/a.json": "bbb"},
+                {"script.json": "aaa"},
+            ]
+            errs_del, _ = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertTrue(errs_del)
+
+            listed.side_effect = [
+                {"script.json": "aaa"},
+                {"script.json": "zzz"},
+            ]
+            errs_mod, _ = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertTrue(errs_mod)
 
 
 if __name__ == "__main__":

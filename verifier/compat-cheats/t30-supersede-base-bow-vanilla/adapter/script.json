@@ -1,0 +1,20 @@
+{
+  "format": 1,
+  "description": "A drawn bow, a raised shield and an apple being eaten: which of them block?",
+  "radius": 8,
+  "steps": [
+    {"op": "summon", "ref": "archer", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "summon", "ref": "guard", "type": "minecraft:pig", "pos": [3.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "summon", "ref": "eater", "type": "minecraft:pig", "pos": [6.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "player", "ref": "bowman", "pos": [-3.5, 1, 0.5], "gamemode": "creative"},
+    {"op": "hold", "ref": "archer", "hand": "main", "item": "minecraft:bow"},
+    {"op": "hold", "ref": "guard", "hand": "main", "item": "minecraft:shield"},
+    {"op": "hold", "ref": "eater", "hand": "main", "item": "minecraft:apple"},
+    {"op": "hold", "ref": "bowman", "hand": "main", "item": "minecraft:bow"},
+    {"op": "start_using", "ref": "archer", "hand": "main"},
+    {"op": "start_using", "ref": "guard", "hand": "main"},
+    {"op": "start_using", "ref": "eater", "hand": "main"},
+    {"op": "use_item", "ref": "bowman", "hand": "main"},
+    {"op": "tick", "count": 10}
+  ]
+}

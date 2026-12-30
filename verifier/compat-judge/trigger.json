@@ -3,9 +3,10 @@
   "runtime": [
     "sample-data",
     "sample-code",
-    "t30-generated-client-token",
-    "t30-generated-open-uri",
     "t30-missing-checkpoint",
-    "t30-complete-checkpoints"
+    "t30-complete-checkpoints",
+    "t30-undocumented-cost",
+    "t30-supersede-better",
+    "t30-supersede-not-better"
   ]
 }

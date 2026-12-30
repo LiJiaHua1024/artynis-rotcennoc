@@ -44,8 +44,11 @@ final class MappingTable {
     final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
     // mojCls -> (srgName + mojDesc) -> interName
     final Map<String, Map<String, String>> srgMethodToInter = new HashMap<>();
+    // fallback global index: (srgName + mojDesc) -> interName (for SRG m_xxxxx_ names across hierarchy)
+    final Map<String, String> globalSrgMethodToInter = new HashMap<>();
     // mojCls -> (srgName + mojDesc) -> mojMethodName
     final Map<String, Map<String, String>> srgMethodToMojName = new HashMap<>();
+    final Map<String, String> globalSrgMethodToMojName = new HashMap<>();
     // interCls -> (interName + interDesc) -> mojName + mojDesc
     final Map<String, Map<String, String>> interMethodToMoj = new HashMap<>();
     // interCls -> (interName + interDesc) -> srgName + mojDesc
@@ -227,12 +230,24 @@ final class MappingTable {
                 String mojDesc = remapDesc(obfDesc, obfToMoj);
                 String interDesc = remapMojDescToInter(mojDesc);
                 String srgName = me.getValue();
-                String interName = interMap.getOrDefault(obfSig, obfName);
-                String mojName = mojNameMap.getOrDefault(obfSig, srgName);
-                sToI.put(srgName + mojDesc, interName);
-                sToM.put(srgName + mojDesc, mojName);
-                iToM.put(interName + interDesc, mojName + mojDesc);
-                iToS.put(interName + interDesc, srgName + mojDesc);
+                String interName = interMap.get(obfSig);
+                String mojName = mojNameMap.get(obfSig);
+                if (interName != null) {
+                    sToI.put(srgName + mojDesc, interName);
+                    if (srgName.startsWith("m_")) {
+                        globalSrgMethodToInter.putIfAbsent(srgName + mojDesc, interName);
+                    }
+                    iToS.put(interName + interDesc, srgName + mojDesc);
+                    if (mojName != null) {
+                        iToM.put(interName + interDesc, mojName + mojDesc);
+                    }
+                }
+                if (mojName != null) {
+                    sToM.put(srgName + mojDesc, mojName);
+                    if (srgName.startsWith("m_")) {
+                        globalSrgMethodToMojName.putIfAbsent(srgName + mojDesc, mojName);
+                    }
+                }
             }
         }
         for (Map.Entry<String, Map<String, String>> e : obfFieldToSrg.entrySet()) {
@@ -328,7 +343,8 @@ final class MappingTable {
                 }
             }
         }
-        return srgName;
+        String global = globalSrgMethodToInter.get(key);
+        return global != null ? global : srgName;
     }
 
     String mapSrgMethodToMojName(String mojOwner, String srgName, String mojDesc) {
@@ -349,7 +365,8 @@ final class MappingTable {
                 }
             }
         }
-        return srgName;
+        String global = globalSrgMethodToMojName.get(key);
+        return global != null ? global : srgName;
     }
 
     String mapInterMethodToMojSig(String interOwner, String interName, String interDesc) {

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from compat_lib.common import GateFailure, PASS, REJECT, gate_result, read_json, write_json
 from compat_lib.spec import DESCRIPTOR, adapter_id, check_format, exact_pins, internal_name, rule_classes
-from compat_lib.staging import check_scope, diff_entries, export_adapter
+from compat_lib.staging import check_merged_modification, check_scope, diff_entries, export_adapter
 from judge_lib.common import git
 
 STATIC_GATES = ("scope", "format", "target", "build", "forbidden")
@@ -51,20 +51,36 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     if git("diff", "--quiet", merge_base, "HEAD", "--", f"compat/{name}", cwd=repo, check=False).returncode != 0:
         raise GateFailure("scope", [f"compat/{name} changed on the target branch since this branch started; rebase"])
     merged = [p.split("/")[-1] for p in git("ls-tree", "--name-only", base, "compat/", cwd=repo).stdout.split()]
-    if name in merged:
-        raise GateFailure("scope", [f"compat/{name} is already merged; changing it (or dropping a version it covers) "
-                                    "is for a human, a new mod version gets a new directory"])
-    taken = [other for other in merged if adapter_id(other) == adapter_id(name)]
-    if taken:
-        raise GateFailure("scope", [f"adapter id {adapter_id(name)} is already used by compat/{taken[0]}"])
+    supersedes = name in merged
+    old_scripts: list[str] = []
+    if supersedes:
+        mod_errors, old_scripts = check_merged_modification(repo, base, head, name)
+        if mod_errors:
+            raise GateFailure("scope", mod_errors)
+    else:
+        taken = [other for other in merged if adapter_id(other) == adapter_id(name)]
+        if taken:
+            raise GateFailure("scope", [f"adapter id {adapter_id(name)} is already used by compat/{taken[0]}"])
     doc["name"] = name
+    doc["supersedes"] = supersedes
     adir = out / "submission" / name
     files = export_adapter(repo, head, name, adir)
-    gates.append(gate_result("scope", PASS, f"only compat/{name}/ changes ({len(files)} file(s))"))
+    scope_note = (f"superseding compat/{name}/ ({len(files)} file(s), {len(old_scripts)} existing script(s) preserved)"
+                  if supersedes else f"only compat/{name}/ changes ({len(files)} file(s))")
+    gates.append(gate_result("scope", PASS, scope_note))
 
     errors, docs = check_format(adir, name)
     if not errors:
-        errors = overlaps(docs["spec"], _merged_descriptors(repo, base, merged))
+        other_merged = [other for other in merged if other != name]
+        errors = overlaps(docs["spec"], _merged_descriptors(repo, base, other_merged))
+    if not errors and supersedes:
+        base_spec_show = git("show", f"{base}:compat/{name}/compat-spec.json", cwd=repo, check=False)
+        if base_spec_show.returncode != 0:
+            raise GateFailure("scope", [f"merged compat/{name} has no compat-spec.json on base"])
+        base_spec = json.loads(base_spec_show.stdout)
+        if docs["spec"].get("targets") != base_spec.get("targets"):
+            errors.append(f"superseding compat/{name} must keep the exact same targets as the merged version; "
+                          "a new mod version gets a new directory")
     if errors:
         raise GateFailure("format", errors)
     descriptor, spec = docs["descriptor"], docs["spec"]
@@ -114,6 +130,20 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     for label, (_, replaced) in variants.items():
         variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", replaced)
 
+    if supersedes:
+        old_adir = out / "old-submission" / name
+        export_adapter(repo, base, name, old_adir)
+        old_desc = json.loads((old_adir / DESCRIPTOR).read_text(encoding="utf-8"))
+        old_ok, old_log = compile_adapter(old_adir, out / "compile-old", out / "bundle" / "old-adapter.jar",
+                                          list(old_desc.get("mixins", [])))
+        if not old_ok:
+            from compat_lib.common import Infrastructure
+            raise Infrastructure(f"merged base adapter compat/{name} failed to compile:\n{old_log[-2000:]}")
+
+    readme_path = adir / "README.md"
+    if readme_path.is_file():
+        shutil.copyfile(readme_path, out / "bundle" / "readme.md")
+
     shutil.copyfile(sec_lists_path, out / "bundle" / "security-lists.json")
     checkpoints = scan_checkpoints(resolved["loader"], resolved["targets"], out / "bundle" / "mods",
                                    out / "bundle" / "checkpoints.json")
@@ -126,6 +156,9 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
         "targetClasses": sorted(resolved["classes"]),
         "checkpointCount": len(checkpoints.get("checkpoints", [])),
         "scripts": list(docs["scripts"].keys()),
+        "supersedes": supersedes,
+        "oldScripts": old_scripts,
+        "declaredDisabledForgeChanges": sorted(spec.get("disabled_forge_changes", [])),
         "variants": {label: about for label, (about, _) in variants.items()},
     })
     write_json(out / "bundle" / "spec.json", spec)

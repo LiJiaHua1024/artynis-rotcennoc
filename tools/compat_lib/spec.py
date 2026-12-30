@@ -99,8 +99,13 @@ def _check_source(source, where: str) -> list[str]:
 
 def check_spec(spec: dict) -> list[str]:
     errors: list[str] = []
-    if spec.get("format") != 1 or not set(spec) <= {"format", "targets", "dependencies"}:
-        errors.append(f"{SPEC_FILE}: format must be 1 and only targets and dependencies are allowed")
+    if spec.get("format") != 1 or not set(spec) <= {"format", "targets", "dependencies", "disabled_forge_changes"}:
+        errors.append(f"{SPEC_FILE}: format must be 1 and only targets, dependencies and disabled_forge_changes are allowed")
+    disabled_changes = spec.get("disabled_forge_changes", [])
+    if not isinstance(disabled_changes, list) or any(not isinstance(c, str) or not c.strip() for c in disabled_changes):
+        errors.append(f"{SPEC_FILE}: disabled_forge_changes must be a list of non-empty Forge change ids")
+    elif len(set(disabled_changes)) != len(disabled_changes):
+        errors.append(f"{SPEC_FILE}: disabled_forge_changes contains duplicate entries")
     targets = spec.get("targets")
     deps = spec.get("dependencies", [])
     if not isinstance(targets, list) or not targets or not isinstance(deps, list):

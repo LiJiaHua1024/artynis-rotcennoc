@@ -19,7 +19,7 @@ RULES_FILE = JUDGE_DIR / "rules.json"
 FORBIDDEN_RULES = ROOT / "verifier" / "gates" / "forbidden-calls.json"
 
 GATE_ORDER = ("scope", "format", "target", "build", "forbidden", "truth", "sensitivity", "checkpoints",
-              "parity", "needed", "mismatch", "generated-code", "error-diff", "existing")
+              "parity", "needed", "mismatch", "generated-code", "error-diff", "existing", "forge-cost", "supersede")
 
 
 class GateFailure(Exception):

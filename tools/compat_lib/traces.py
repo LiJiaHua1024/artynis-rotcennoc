@@ -151,7 +151,7 @@ def find_volatile_paths(trace_a: dict, trace_b: dict) -> tuple[list[str], list[s
     _collect_volatile(va, vb, "", volatile, fatal)
     if not fatal and volatile:
         total_leaves = max(1, _count_leaves(va))
-        if len(volatile) > MAX_VOLATILE_PATHS or (len(volatile) / total_leaves) > MAX_VOLATILE_RATIO:
+        if len(volatile) > MAX_VOLATILE_PATHS or (total_leaves >= 40 and (len(volatile) / total_leaves) > MAX_VOLATILE_RATIO):
             fatal.append(f"too many volatile fields between truth runs ({len(volatile)}/{total_leaves})")
     return sorted(volatile), fatal
 

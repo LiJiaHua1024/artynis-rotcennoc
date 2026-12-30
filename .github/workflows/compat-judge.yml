@@ -65,8 +65,10 @@ jobs:
             .cache/compat/check/check.json
             .cache/compat/check/compile.log
             .cache/compat/check/scan/forbidden.json
-            .cache/compat/check/bundle/adapter.jar
+            .cache/compat/check/bundle/*.jar
+            .cache/compat/check/bundle/variants/*.jar
             .cache/compat/check/bundle/*.json
+            .cache/compat/check/bundle/readme.md
           include-hidden-files: true
           retention-days: 14
 

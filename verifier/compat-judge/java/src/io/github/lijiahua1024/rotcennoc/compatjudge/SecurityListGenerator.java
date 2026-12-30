@@ -69,6 +69,7 @@ public final class SecurityListGenerator {
     private final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
     private final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
     private final Map<String, Map<String, String>> srgMethodToInter = new HashMap<>();
+    private final Map<String, String> globalSrgMethodToInter = new HashMap<>();
     private final Map<String, Map<String, String>> srgFieldToInter = new HashMap<>();
 
     public static void main(String[] args) throws IOException {
@@ -223,8 +224,13 @@ public final class SecurityListGenerator {
                 String obfDesc = obfSig.substring(p);
                 String mojDesc = remapDesc(obfDesc, obfToMoj);
                 String srgName = me.getValue();
-                String interName = interMap.getOrDefault(obfSig, obfName);
-                out.put(srgName + mojDesc, interName);
+                String interName = interMap.get(obfSig);
+                if (interName != null) {
+                    out.put(srgName + mojDesc, interName);
+                    if (srgName.startsWith("m_")) {
+                        globalSrgMethodToInter.putIfAbsent(srgName + mojDesc, interName);
+                    }
+                }
             }
         }
         for (Map.Entry<String, Map<String, String>> e : obfFieldToSrg.entrySet()) {
@@ -262,7 +268,10 @@ public final class SecurityListGenerator {
                     int p = mSig.indexOf('(');
                     String srgName = mSig.substring(0, p);
                     String mojDesc = mSig.substring(p);
-                    String interName = srgMethodToInter.getOrDefault(moj, Map.of()).getOrDefault(mSig, srgName);
+                    String interName = srgMethodToInter.getOrDefault(moj, Map.of()).get(mSig);
+                    if (interName == null) {
+                        interName = globalSrgMethodToInter.getOrDefault(mSig, srgName);
+                    }
                     String interDesc = remapMojDescToInter(mojDesc);
                     clientOnlyInterMethodSigs.add(interCls + "#" + interName + interDesc);
                 }
