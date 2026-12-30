@@ -7,7 +7,9 @@ on:
       - main
       - 'task/**'
     paths:
-      - 'verifier/**'
+      - 'verifier/questions/**'
+      - 'verifier/cheats/**'
+      - 'verifier/src/**'
       - 'tools/judge*'
       - 'tools/judge_lib/**'
       - 'tools/test_judge.py'
