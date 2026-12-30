@@ -68,10 +68,10 @@
     "ServerPlayerGameModeReachMixin",
     "ServerPlayerSleepTimeConflictMixin",
     "StartAttackingConflictMixin",
+    "ThrowableProjectileConflictMixin",
     "StructuresFixConflictMixin",
     "TagFileConflictMixin",
-    "TagLoaderConflictMixin",
-    "ThrowableProjectileConflictMixin"
+    "TagLoaderConflictMixin"
   ],
   "client": [
     "MultiPlayerGameModeReachMixin",
