@@ -2,7 +2,7 @@ package io.github.lijiahua1024.rotcennoc.testmods.structure.mixin;
 
 import io.github.lijiahua1024.rotcennoc.testmods.structure.StructureProbeState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerLevelAccessor;
+import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
