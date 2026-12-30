@@ -42,18 +42,18 @@ public final class Task26InterplayJarBuilder {
         // Two Forge mods both declaring MixinConfigs: mixins.json and refmap.json
         Map<String, byte[]> modA = new LinkedHashMap<>();
         modA.put("META-INF/mods.toml", modsToml("t26_interplay_mixmod_a", "1.0.0", null).getBytes(StandardCharsets.UTF_8));
-        modA.put("mixins.json", "{"required":true,"minVersion":"0.8","package":"t26.interplay.d1a.mixin","refmap":"refmap.json","mixins":["ServerMixinA"]}".getBytes(StandardCharsets.UTF_8));
-        modA.put("refmap.json", "{"mappings":{"t26/interplay/d1a/mixin/ServerMixinA":{"loadLevel":"Lnet/minecraft/server/MinecraftServer;m_130006_()V"}}}".getBytes(StandardCharsets.UTF_8));
+        modA.put("mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1a.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ServerMixinA\"]}".getBytes(StandardCharsets.UTF_8));
+        modA.put("refmap.json", "{\"mappings\":{\"t26/interplay/d1a/mixin/ServerMixinA\":{\"runServer\":\"Lnet/minecraft/server/MinecraftServer;m_130011_()V\"}}}".getBytes(StandardCharsets.UTF_8));
         modA.put("t26/interplay/d1a/ModAInit.class", buildSimpleForgeModClass("t26/interplay/d1a/ModAInit", "t26_interplay_mixmod_a", null));
         modA.put("t26/interplay/d1a/mixin/ServerMixinA.class", buildServerHeadInjectMixin(
-                "t26/interplay/d1a/mixin/ServerMixinA", "loadLevel", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", "t26.interplay.d1.mixa"
+                "t26/interplay/d1a/mixin/ServerMixinA", "runServer", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", "t26.interplay.d1.mixa"
         ));
         writeJar(outDir.resolve("t26_interplay_mixmod_a.jar"), Map.of("MixinConfigs", "mixins.json"), modA);
 
         Map<String, byte[]> modB = new LinkedHashMap<>();
         modB.put("META-INF/mods.toml", modsToml("t26_interplay_mixmod_b", "1.0.0", "t26_interplay_mixmod_a").getBytes(StandardCharsets.UTF_8));
-        modB.put("mixins.json", "{"required":true,"minVersion":"0.8","package":"t26.interplay.d1b.mixin","refmap":"refmap.json","mixins":["ServerMixinB"]}".getBytes(StandardCharsets.UTF_8));
-        modB.put("refmap.json", "{"mappings":{"t26/interplay/d1b/mixin/ServerMixinB":{"createLevels":"Lnet/minecraft/server/MinecraftServer;m_129815_(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V"}}}".getBytes(StandardCharsets.UTF_8));
+        modB.put("mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1b.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ServerMixinB\"]}".getBytes(StandardCharsets.UTF_8));
+        modB.put("refmap.json", "{\"mappings\":{\"t26/interplay/d1b/mixin/ServerMixinB\":{\"createLevels\":\"Lnet/minecraft/server/MinecraftServer;m_129815_(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V\"}}}".getBytes(StandardCharsets.UTF_8));
         modB.put("t26/interplay/d1b/ModBInit.class", buildSimpleForgeModClass("t26/interplay/d1b/ModBInit", "t26_interplay_mixmod_b", null));
         modB.put("t26/interplay/d1b/mixin/ServerMixinB.class", buildServerCreateLevelsProbeMixin(
                 "t26/interplay/d1b/mixin/ServerMixinB", "createLevels"
@@ -63,7 +63,7 @@ public final class Task26InterplayJarBuilder {
         // Overlapping Fabric + Forge GAMELIBRARY connector test
         byte[] connectorBytes = buildMixinConnectorClass("t26/interplay/d1conn/SharedLibConnector", "t26.interplay.d1.conn");
         Map<String, byte[]> fabShadow = new LinkedHashMap<>();
-        fabShadow.put("fabric.mod.json", "{"schemaVersion":1,"id":"t26_interplay_fab_shadow","version":"1.0.0"}".getBytes(StandardCharsets.UTF_8));
+        fabShadow.put("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"t26_interplay_fab_shadow\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
         fabShadow.put("t26/interplay/d1conn/SharedLibConnector.class", connectorBytes);
         writeJar(outDir.resolve("t26_interplay_fab_shadow.jar"), Map.of(), fabShadow);
 
@@ -79,10 +79,10 @@ public final class Task26InterplayJarBuilder {
     }
 
     private static void writeCompatMixinPack(Path jarPath, String id, String pkgSlash, String propKey) throws Exception {
-        String desc = "{"schema_version":1,"id":"" + id + "","version":"1.0.0","
-                + ""targets":[{"mod_id":"t26_interplay_mixmod_a","loader":"forge","version_range":"*"}],"
-                + ""mixins":["compat.mixins.json"]}";
-        String mcfg = "{"required":true,"minVersion":"0.8","package":"" + pkgSlash.replace('/', '.') + "","mixins":["CompatServerMixin"]}";
+        String desc = "{\"schema_version\":1,\"id\":\"" + id + "\",\"version\":\"1.0.0\","
+                + "\"targets\":[{\"mod_id\":\"t26_interplay_mixmod_a\",\"loader\":\"forge\",\"version_range\":\"*\"}],"
+                + "\"mixins\":[\"compat.mixins.json\"]}";
+        String mcfg = "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"" + pkgSlash.replace('/', '.') + "\",\"mixins\":[\"CompatServerMixin\"]}";
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("META-INF/artynis-compat.json", desc.getBytes(StandardCharsets.UTF_8));
         entries.put("compat.mixins.json", mcfg.getBytes(StandardCharsets.UTF_8));
@@ -104,13 +104,13 @@ public final class Task26InterplayJarBuilder {
         byte[] fabBForgeClass = appendStaticStringHelper(origBytes, "t26InterplayFabBMarker", "fabB_ok");
 
         Map<String, byte[]> fabA = new LinkedHashMap<>();
-        fabA.put("fabric.mod.json", "{"schemaVersion":1,"id":"t26_interplay_d28_faba","version":"1.0.0","entrypoints":{"main":["t26.interplay.d28a.FabAEntry"]}}".getBytes(StandardCharsets.UTF_8));
+        fabA.put("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"t26_interplay_d28_faba\",\"version\":\"1.0.0\",\"entrypoints\":{\"main\":[\"t26.interplay.d28a.FabAEntry\"]}}".getBytes(StandardCharsets.UTF_8));
         fabA.put(targetForgeInternal + ".class", fabAForgeClass);
         fabA.put("t26/interplay/d28a/FabAEntry.class", buildD28FabricEntry("t26/interplay/d28a/FabAEntry", targetForgeInternal, "t26InterplayFabAMarker", "D28-FabA"));
         writeJar(outDir.resolve("t26_interplay_d28_faba.jar"), Map.of(), fabA);
 
         Map<String, byte[]> fabB = new LinkedHashMap<>();
-        fabB.put("fabric.mod.json", "{"schemaVersion":1,"id":"t26_interplay_d28_fabb","version":"1.0.0","entrypoints":{"main":["t26.interplay.d28b.FabBEntry"]}}".getBytes(StandardCharsets.UTF_8));
+        fabB.put("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"t26_interplay_d28_fabb\",\"version\":\"1.0.0\",\"entrypoints\":{\"main\":[\"t26.interplay.d28b.FabBEntry\"]}}".getBytes(StandardCharsets.UTF_8));
         fabB.put(targetForgeInternal + ".class", fabBForgeClass);
         fabB.put("t26/interplay/d28b/FabBEntry.class", buildD28FabricEntry("t26/interplay/d28b/FabBEntry", targetForgeInternal, "t26InterplayFabBMarker", "D28-FabB"));
         writeJar(outDir.resolve("t26_interplay_d28_fabb.jar"), Map.of(), fabB);
@@ -132,8 +132,7 @@ public final class Task26InterplayJarBuilder {
 
         Map<String, byte[]> cleanAddon = new LinkedHashMap<>();
         cleanAddon.put("META-INF/mods.toml", modsToml("t26_interplay_clean_addon", "1.0.0", "t26_interplay_clean_base").getBytes(StandardCharsets.UTF_8));
-        cleanAddon.put("META-INF/accesstransformer.cfg", "public-f t26.interplay.cleanbase.BaseSecret lockedValue
-".getBytes(StandardCharsets.UTF_8));
+        cleanAddon.put("META-INF/accesstransformer.cfg", "public-f t26.interplay.cleanbase.BaseSecret lockedValue\n".getBytes(StandardCharsets.UTF_8));
         cleanAddon.put("META-INF/jarjar/metadata.json", jarJarMeta("1.4.0", "[1.2.0,2.0.0)", "META-INF/jarjar/shared-1.4.0.jar").getBytes(StandardCharsets.UTF_8));
         cleanAddon.put("META-INF/jarjar/shared-1.4.0.jar", jij140);
         cleanAddon.put("t26/interplay/cleanaddon/ChildCustomEvent.class", buildCleanEventClass("t26/interplay/cleanaddon/ChildCustomEvent", "t26/interplay/cleanbase/BaseCustomEvent", false));
@@ -164,31 +163,19 @@ public final class Task26InterplayJarBuilder {
     }
 
     private static String jarJarMeta(String ver, String range, String path) {
-        return "{"jars":[{"identifier":{"group":"t26.interplay","artifact":"sharedjij"},"
-                + ""version":{"range":"" + range + "","artifactVersion":"" + ver + ""},"
-                + ""path":"" + path + "","isObfuscated":false}]}";
+        return "{\"jars\":[{\"identifier\":{\"group\":\"t26.interplay\",\"artifact\":\"sharedjij\"},"
+                + "\"version\":{\"range\":\"" + range + "\",\"artifactVersion\":\"" + ver + "\"},"
+                + "\"path\":\"" + path + "\",\"isObfuscated\":false}]}";
     }
 
     private static String modsToml(String modId, String version, String requiredDep) {
         StringBuilder sb = new StringBuilder();
-        sb.append("modLoader="javafml"
-loaderVersion="[47,)"
-license="LGPL-2.1-only"
-");
-        sb.append("[[mods]]
-modId="").append(modId).append(""
-version="").append(version).append(""
-displayName="").append(modId).append(""
-");
+        sb.append("modLoader=\"javafml\"\nloaderVersion=\"[47,)\"\nlicense=\"LGPL-2.1-only\"\n");
+        sb.append("[[mods]]\nmodId=\"").append(modId).append("\"\nversion=\"").append(version)
+          .append("\"\ndisplayName=\"").append(modId).append("\"\n");
         if (requiredDep != null) {
-            sb.append("[[dependencies.").append(modId).append("]]
-modId="").append(requiredDep)
-              .append(""
-mandatory=true
-versionRange="[1.0.0,)"
-ordering="AFTER"
-side="BOTH"
-");
+            sb.append("[[dependencies.").append(modId).append("]]\nmodId=\"").append(requiredDep)
+              .append("\"\nmandatory=true\nversionRange=\"[1.0.0,)\"\nordering=\"AFTER\"\nside=\"BOTH\"\n");
         }
         return sb.toString();
     }

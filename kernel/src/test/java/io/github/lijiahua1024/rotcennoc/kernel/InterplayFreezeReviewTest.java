@@ -85,16 +85,16 @@ final class InterplayFreezeReviewTest {
         Path modAJar = tmp.resolve("t26-interplay-moda.jar");
         Path modBJar = tmp.resolve("t26-interplay-modb.jar");
 
-        String cfgA = "{"required":true,"package":"t26.interplay.moda.mixin","refmap":"refmap.json","mixins":["MixinModA"]}";
-        String rmA = "{"mappings":{"t26/interplay/moda/mixin/MixinModA":{"hookA":"Lnet/minecraft/server/MinecraftServer;method_a()V"}}}";
+        String cfgA = "{\"required\":true,\"package\":\"t26.interplay.moda.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"MixinModA\"]}";
+        String rmA = "{\"mappings\":{\"t26/interplay/moda/mixin/MixinModA\":{\"hookA\":\"Lnet/minecraft/server/MinecraftServer;method_a()V\"}}}";
         writeJar(modAJar, Map.of(
                 "mixins.json", cfgA.getBytes(StandardCharsets.UTF_8),
                 "refmap.json", rmA.getBytes(StandardCharsets.UTF_8),
                 "t26/interplay/moda/mixin/MixinModA.class", buildSimpleMixinClass("t26/interplay/moda/mixin/MixinModA", "net/minecraft/server/MinecraftServer")
         ));
 
-        String cfgB = "{"required":true,"package":"t26.interplay.modb.mixin","refmap":"refmap.json","mixins":["MixinModB"]}";
-        String rmB = "{"mappings":{"t26/interplay/modb/mixin/MixinModB":{"hookB":"Lnet/minecraft/server/MinecraftServer;method_b()V"}}}";
+        String cfgB = "{\"required\":true,\"package\":\"t26.interplay.modb.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"MixinModB\"]}";
+        String rmB = "{\"mappings\":{\"t26/interplay/modb/mixin/MixinModB\":{\"hookB\":\"Lnet/minecraft/server/MinecraftServer;method_b()V\"}}}";
         writeJar(modBJar, Map.of(
                 "mixins.json", cfgB.getBytes(StandardCharsets.UTF_8),
                 "refmap.json", rmB.getBytes(StandardCharsets.UTF_8),
@@ -223,7 +223,7 @@ final class InterplayFreezeReviewTest {
         String mixinDot = mixinInternal.replace('/', '.');
         byte[] mixinBytes = buildMultiMethodAdaptMixin(mixinInternal, targetInter, healName + healDesc, shearsName + shearsDesc);
         String cfgName = "t26_interplay_adapt_a.mixins.json";
-        String cfgJson = "{"package":"t26.interplay.moda","mixins":["MultiMethodAdaptMixin"]}";
+        String cfgJson = "{\"package\":\"t26.interplay.moda\",\"mixins\":[\"MultiMethodAdaptMixin\"]}";
 
         Path modAJar = tmp.resolve("t26-interplay-faba.jar");
         writeJar(modAJar, Map.of(
@@ -249,24 +249,13 @@ final class InterplayFreezeReviewTest {
                   "access_transformers": []
                 }
                 """, StandardCharsets.UTF_8);
-        Files.writeString(conflictsFile, "{"conflicts":[]}", StandardCharsets.UTF_8);
+        Files.writeString(conflictsFile, "{\"conflicts\":[]}", StandardCharsets.UTF_8);
         PatchManifest manifest = PatchManifest.load(manifestFile.toString(), conflictsFile.toString());
 
         Map<String, byte[]> vMap = new HashMap<>(Map.of(targetInter, vanillaTarget));
         Map<String, byte[]> fMap = new HashMap<>(Map.of(targetDot, forgeTarget));
 
-        IMixinConfig mockCfg = (IMixinConfig) Proxy.newProxyInstance(
-                IMixinConfig.class.getClassLoader(),
-                new Class<?>[]{IMixinConfig.class},
-                (proxy, method, args) -> switch (method.getName()) {
-                    case "getName" -> cfgName;
-                    case "hasDecoration" -> "fabric-modId".equals(args[0]);
-                    case "getDecoration" -> "fabric-modId".equals(args[0]) ? "t26_interplay_faba" : null;
-                    case "isRequired", "select" -> Boolean.TRUE;
-                    case "getPriority", "getDefaultMixinPriority", "getDefaultRequiredInjections", "getMaxShiftByValue" -> 0;
-                    default -> null;
-                }
-        );
+        IMixinConfig mockCfg = simpleMockMixinConfig(cfgName, "t26_interplay_faba");
 
         MixinEnvironment env = MixinEnvironment.getCurrentEnvironment();
         Object prevTransformer = env.getActiveTransformer();
@@ -323,23 +312,23 @@ final class InterplayFreezeReviewTest {
 
         Path jar1 = tmp.resolve("fab1.jar");
         writeJar(jar1, Map.of(
-                "t26_fab1.mixins.json", "{"package":"t26.interplay.fab1","refmap":"shared.refmap.json","mixins":["Fab1Mixin"]}".getBytes(StandardCharsets.UTF_8),
-                "shared.refmap.json", "{"mappings":{"t26/interplay/fab1/Fab1Mixin":{"alias":"wrongMethod()V"}}}".getBytes(StandardCharsets.UTF_8),
+                "t26_fab1.mixins.json", "{\"package\":\"t26.interplay.fab1\",\"refmap\":\"shared.refmap.json\",\"mixins\":[\"Fab1Mixin\"]}".getBytes(StandardCharsets.UTF_8),
+                "shared.refmap.json", "{\"mappings\":{\"t26/interplay/fab1/Fab1Mixin\":{\"alias\":\"wrongMethod()V\"}}}".getBytes(StandardCharsets.UTF_8),
                 fab1Mixin + ".class", buildRefmapInjectMixin(fab1Mixin, "example/Target", "alias", "Lexample/Hooks;oldA()V")
         ));
 
         Path jar2 = tmp.resolve("fab2.jar");
         writeJar(jar2, Map.of(
-                "t26_fab2.mixins.json", "{"package":"t26.interplay.fab2","refmap":"shared.refmap.json","mixins":["Fab2Mixin"]}".getBytes(StandardCharsets.UTF_8),
-                "shared.refmap.json", "{"mappings":{"t26/interplay/fab2/Fab2Mixin":{"alias":"correctFab2Method()V"}}}".getBytes(StandardCharsets.UTF_8),
+                "t26_fab2.mixins.json", "{\"package\":\"t26.interplay.fab2\",\"refmap\":\"shared.refmap.json\",\"mixins\":[\"Fab2Mixin\"]}".getBytes(StandardCharsets.UTF_8),
+                "shared.refmap.json", "{\"mappings\":{\"t26/interplay/fab2/Fab2Mixin\":{\"alias\":\"correctFab2Method()V\"}}}".getBytes(StandardCharsets.UTF_8),
                 fab2Mixin + ".class", buildRefmapInjectMixin(fab2Mixin, "example/Target", "alias", "Lexample/Hooks;oldB()V")
         ));
 
         // Part B: External Forge mod jar added AFTER Phase 1 indexRegisteredRefmaps (simulating Step 7 / Phase 3).
         Path forgeRemappedJar = tmp.resolve("forge-remapped.jar");
         writeJar(forgeRemappedJar, Map.of(
-                "t26_forge.mixins.json", "{"package":"t26.interplay.forgemod","refmap":"forge.refmap.json","mixins":["ForgeDeferredMixin"]}".getBytes(StandardCharsets.UTF_8),
-                "forge.refmap.json", "{"mappings":{"t26/interplay/forgemod/ForgeDeferredMixin":{"forgeAlias":"resolvedForgeTarget()V"}}}".getBytes(StandardCharsets.UTF_8),
+                "t26_forge.mixins.json", "{\"package\":\"t26.interplay.forgemod\",\"refmap\":\"forge.refmap.json\",\"mixins\":[\"ForgeDeferredMixin\"]}".getBytes(StandardCharsets.UTF_8),
+                "forge.refmap.json", "{\"mappings\":{\"t26/interplay/forgemod/ForgeDeferredMixin\":{\"forgeAlias\":\"resolvedForgeTarget()V\"}}}".getBytes(StandardCharsets.UTF_8),
                 forgeMixin + ".class", buildRefmapInjectMixin(forgeMixin, "example/Target", "forgeAlias", "Lexample/Hooks;oldForge()V")
         ));
 
@@ -347,7 +336,6 @@ final class InterplayFreezeReviewTest {
         IMixinConfig cfg2 = simpleMockMixinConfig("t26_fab2.mixins.json", "t26_fab2");
         MixinEnvironment env = MixinEnvironment.getCurrentEnvironment();
         Object prevTransformer = env.getActiveTransformer();
-
         try (URLClassLoader phase1Cl = new URLClassLoader(
                 new URL[]{jar1.toUri().toURL(), jar2.toUri().toURL()}, getClass().getClassLoader())) {
             env.setActiveTransformer(buildMockTransformerWithPendingConfigs(List.of(cfg1, cfg2)));
@@ -417,10 +405,8 @@ final class InterplayFreezeReviewTest {
         SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
         Remapper remapper = mapper.createRemapper();
         List<PatchManifest.AccessTransformerEntry> ats = AccessTransformerParser.parse(
-                "public-f t26.interplay.clean.moda.ModAHolder secretValue
-"
-                        + "public-f t26.interplay.clean.moda.ModAHolder secretCompute()I
-",
+                "public-f t26.interplay.clean.moda.ModAHolder secretValue\n"
+                        + "public-f t26.interplay.clean.moda.ModAHolder secretCompute()I\n",
                 "t26_interplay_modb:accesstransformer.cfg", mapper, remapper
         );
         Map<String, List<PatchManifest.AccessTransformerEntry>> groupedAts = AccessTransformerParser.groupByInterClass(ats);
