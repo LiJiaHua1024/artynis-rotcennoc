@@ -58,7 +58,7 @@ public final class TestMod {
     public static final RegistryObject<TestItemHandlerBlock> TEST_ITEM_HANDLER_BLOCK = BLOCKS.register("test_item_handler_block",
             () -> new TestItemHandlerBlock(BlockBehaviour.Properties.copy(Blocks.STONE)));
     public static final RegistryObject<TestBedBlock> TEST_BED_BLOCK = BLOCKS.register("test_bed_block",
-            () -> new TestBedBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).lightEmission(1)));
+            () -> new TestBedBlock(BlockBehaviour.Properties.copy(Blocks.WHITE_WOOL).lightLevel(state -> 1)));
 
     public static final RegistryObject<Item> TEST_BREAK_BLOCK_ITEM = ITEMS.register("test_break_block",
             () -> new BlockItem(TEST_BREAK_BLOCK.get(), new Item.Properties()));
