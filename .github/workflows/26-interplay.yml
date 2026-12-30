@@ -58,7 +58,7 @@ jobs:
       - name: Prepare cache and build kernel + patches jars
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
-          ./gradlew --no-daemon :kernel:jar :patches:build :verifier:jar -x test
+          ./gradlew --no-daemon :kernel:assemble :patches:assemble :verifier:jar
 
       - name: Run Interplay JUnit reproducer suite
         id: junit

@@ -475,10 +475,10 @@ final class InterplayFreezeReviewTest {
         );
     }
 
-    private static IMixinTransformer buildMockTransformerWithPendingConfigs(List<IMixinConfig> configs) throws Exception {
+    private static IMixinTransformer buildMockTransformerWithPendingConfigs(List<IMixinConfig> inputConfigs) throws Exception {
         Object holder = new Object() {
             @SuppressWarnings("unused")
-            public final List<IMixinConfig> pendingConfigs = new ArrayList<>(configs);
+            public final List<IMixinConfig> pendingConfigs = new ArrayList<>(inputConfigs);
             @SuppressWarnings("unused")
             public final List<IMixinConfig> configs = List.of();
         };
