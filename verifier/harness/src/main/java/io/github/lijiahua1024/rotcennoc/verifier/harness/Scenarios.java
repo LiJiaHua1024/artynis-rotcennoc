@@ -5088,6 +5088,27 @@ public final class Scenarios {
             cap.reset();
             pig.baseTick();
             ctx.recordReturn("S38.breathe.drown_modify", cap.describe(pig));
+
+            // Case 7: Forge fluid type with canFluidExtinguish=true clears fire without water/rain/bubble
+            level.setBlock(pos, TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState(), 2);
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(300);
+            pig.setHealth(10.0F);
+            pig.setRemainingFireTicks(100);
+            pig.updateFluidHeightAndDoFluidPushing(state ->
+                    state.getFluidType() == TestMod.TEST_EXTINGUISH_FLUID_TYPE.get());
+            int fireBefore = pig.getRemainingFireTicks();
+            boolean inExtinguishTypeBefore = pig.isInFluidType(TestMod.TEST_EXTINGUISH_FLUID_TYPE.get());
+            current[0] = pig;
+            mode[0] = 0;
+            cap.reset();
+            pig.baseTick();
+            JsonObject extinguish = new JsonObject();
+            extinguish.addProperty("inFluidTypeBefore", inExtinguishTypeBefore);
+            extinguish.addProperty("fireBefore", fireBefore);
+            extinguish.addProperty("fireAfter", pig.getRemainingFireTicks());
+            ctx.recordReturn("S38.breathe.extinguish_fluid", extinguish);
         } finally {
             current[0] = null;
             MinecraftForge.EVENT_BUS.unregister(breatheListener);

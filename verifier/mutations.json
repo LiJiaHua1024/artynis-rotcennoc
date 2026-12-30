@@ -2067,12 +2067,12 @@
   {
     "id": "P106_s38_living_extinguish_fluid",
     "scenario": "s38_living_breathe",
-    "category": "unobservable",
+    "category": "patch_revert",
     "targetJar": "server",
     "className": "net/minecraft/world/entity/LivingEntity",
     "description": "Revert isInFluidType(canFluidExtinguish) term in LivingEntity.m_6075_ (baseTick) extinguish condition",
-    "expectedCatchable": false,
-    "unobservableReason": "Vanilla water already satisfies isInWaterRainOrBubble; observing the added isInFluidType(canFluidExtinguish) branch needs a custom FluidType with canFluidExtinguish=true that the harness does not register.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
     "edits": [
       {
         "type": "revertPatchHunk",

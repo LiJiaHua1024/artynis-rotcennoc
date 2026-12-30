@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'split | analyze | unit | judge-selftest | question-10 | breathe'
+        description: 'split | analyze | unit | missing-mutation | cheats | question-10 | breathe'
         required: true
         default: 'split'
       group:
@@ -170,6 +170,57 @@ jobs:
             .cache/judge/t31-missing/verdict.json
             .cache/judge/t31-missing/summary.md
           include-hidden-files: true
+          retention-days: 14
+
+  breathe:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'breathe'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Run Task 23 breathe group tests phase
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/verify_task23_conflicts.py \
+            --group breathe --phase tests \
+            --out .cache/analysis/task31_breathe_tests.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t31-breathe-tests
+          path: |
+            .cache/analysis/task31_breathe_tests.json
+            .cache/analysis/t23_conflicts_reverts_breathe.json
+            .cache/analysis/t23_breathe.json
+            .cache/logs/task23-conflicts/*.log
+          if-no-files-found: warn
           retention-days: 14
 
   split:
