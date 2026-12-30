@@ -2549,7 +2549,7 @@ public final class ClientScenarios {
                 mc.player.setShiftKeyDown(false);
                 mc.player.setPos(0.5, -60.0, 0.5);
                 mc.player.setDeltaMovement(Vec3.ZERO);
-                mc.player.onGround = true;
+                mc.player.setOnGround(true);
                 mc.options.keySprint.setDown(true);
                 mc.options.keyUp.setDown(true);
 
@@ -2570,14 +2570,14 @@ public final class ClientScenarios {
                 ctx.recordReturn("C17.localplayer.movement_input_update", evObj);
 
                 mc.player.setSprinting(false);
-                mc.player.onGround = true;
+                mc.player.setOnGround(true);
                 mc.player.setDeltaMovement(Vec3.ZERO);
                 mc.player.aiStep();
                 boolean sprintNormal = mc.player.isSprinting();
 
                 mc.player.setSprinting(false);
                 mc.player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 200, 0));
-                mc.player.onGround = true;
+                mc.player.setOnGround(true);
                 mc.player.aiStep();
                 boolean sprintBlind = mc.player.isSprinting();
                 mc.player.removeEffect(MobEffects.BLINDNESS);
