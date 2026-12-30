@@ -13,7 +13,7 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/25-freeze-sabotage.md`（冻结审查：查全和弄坏） | `task/25` | 进行中：步骤 1 查全清单与真 bug 复现测试已推 Actions |
+| `tasks/25-freeze-sabotage.md`（冻结审查：查全和弄坏） | `task/25` | 进行中：步骤 1 查全通过（run 52795102109）；步骤 2 38 处弄坏检查已推 Actions |
 | `tasks/26-freeze-review.md`（冻结审查：6 个方向） | `task/26-*` | 可开，每个方向一个会话，给强模型 |
 | `tasks/30-compat-judge-hardening.md`（适配判分收紧） | `task/30` | 可开，给最强模型。打开自动合并前必须做完 |
 | `tasks/31-revert-completeness.md`（撤回清单按拆题清单核对） | `task/31` | 可开，给中上模型 |
