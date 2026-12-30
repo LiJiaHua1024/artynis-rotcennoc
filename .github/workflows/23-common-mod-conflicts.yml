@@ -37,6 +37,7 @@ on:
           - basespawner
           - levelsetblock
           - natural
+          - structure
       phase:
         description: 'Verification phase'
         type: choice
@@ -78,6 +79,7 @@ on:
       - 'testmods/fabric-basespawner-test/**'
       - 'testmods/fabric-levelsetblock-test/**'
       - 'testmods/fabric-natural-test/**'
+      - 'testmods/fabric-structure-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -97,7 +99,7 @@ jobs:
           if [ "${{ inputs.group }}" != "" ] && [ "${{ inputs.group }}" != "all" ]; then
             echo 'groups=["${{ inputs.group }}"]' >> "$GITHUB_OUTPUT"
           else
-            echo 'groups=["looting","projectile","animal","persistent","breakspeed","bow","pickup","explosion","crop","die","living2","misc2","distticket","catspawn","phantom","startattack","chunkmap","playerlist","breathe","rangedbow","entityfluid","chest","potion","blocks","levelchunk","basespawner","levelsetblock","natural"]' >> "$GITHUB_OUTPUT"
+            echo 'groups=["looting","projectile","animal","persistent","breakspeed","bow","pickup","explosion","crop","die","living2","misc2","distticket","catspawn","phantom","startattack","chunkmap","playerlist","breathe","rangedbow","entityfluid","chest","potion","blocks","levelchunk","basespawner","levelsetblock","natural","structure"]' >> "$GITHUB_OUTPUT"
           fi
 
   server-group:

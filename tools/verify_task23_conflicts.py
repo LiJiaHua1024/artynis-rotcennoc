@@ -104,6 +104,8 @@ FABRIC_LEVELSETBLOCK_DIR = ROOT / "testmods" / "fabric-levelsetblock-test"
 FABRIC_LEVELSETBLOCK_JAR = FABRIC_LEVELSETBLOCK_DIR / "build" / "libs" / "fabric-levelsetblock-test-0.1.0.jar"
 FABRIC_NATURAL_DIR = ROOT / "testmods" / "fabric-natural-test"
 FABRIC_NATURAL_JAR = FABRIC_NATURAL_DIR / "build" / "libs" / "fabric-natural-test-0.1.0.jar"
+FABRIC_STRUCTURE_DIR = ROOT / "testmods" / "fabric-structure-test"
+FABRIC_STRUCTURE_JAR = FABRIC_STRUCTURE_DIR / "build" / "libs" / "fabric-structure-test-0.1.0.jar"
 STRIPPER_BUILD = CACHE / "tools-build" / "fabric-mixin-stripper"
 SEED = "20261226"
 
@@ -708,6 +710,26 @@ GROUPS: dict[str, dict] = {
                 "id": "natural_redirect",
                 "specs": [
                     "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/natural/mixin/NaturalProbeMixin|artynis$archChunkGen",
+                ],
+            },
+        ],
+    },
+    "structure": {
+        "name": "Structure group: StructureTemplate.placeInWorld yungs-api inject",
+        "runner": "server",
+        "mod_dir": FABRIC_STRUCTURE_DIR,
+        "mod_jar": FABRIC_STRUCTURE_JAR,
+        "mutation_catalog": MUTATIONS_JSON,
+        "scenarios": ["s48_structure_template"],
+        "mutation_ids": [
+            "P128_s48_structure_block_processors",
+            "P129_s48_structure_entity_processors",
+        ],
+        "fabric_strips": [
+            {
+                "id": "structure_entities",
+                "specs": [
+                    "*ROOT*|io/github/lijiahua1024/rotcennoc/testmods/structure/mixin/StructureProbeMixin|artynis$afterPlaceEntities",
                 ],
             },
         ],

@@ -2370,5 +2370,39 @@
           "replaceWith": "                           if (mob.m_5545_(p_220451_, MobSpawnType.CHUNK_GENERATION) && mob.m_6914_(p_220451_)) {"
         }
       ]
+    },
+    {
+      "id": "P128_s48_structure_block_processors",
+      "scenario": "s48_structure_template",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate",
+      "description": "Revert processBlockInfos call to vanilla m_74517_ in StructureTemplate.m_230328_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "            for(StructureTemplate.StructureBlockInfo structuretemplate$structureblockinfo : processBlockInfos(p_230329_, p_230330_, p_230331_, p_230332_, list, this)) {",
+          "replaceWith": "            for(StructureTemplate.StructureBlockInfo structuretemplate$structureblockinfo : m_74517_(p_230329_, p_230330_, p_230331_, p_230332_, list)) {"
+        }
+      ]
+    },
+    {
+      "id": "P129_s48_structure_entity_processors",
+      "scenario": "s48_structure_template",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate",
+      "description": "Skip processEntityInfos in StructureTemplate.addEntitiesToWorld",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "      for(StructureTemplate.StructureEntityInfo structuretemplate$structureentityinfo : processEntityInfos(this, p_74524_, p_74525_, placementIn, this.f_74483_)) {",
+          "replaceWith": "      for(StructureTemplate.StructureEntityInfo structuretemplate$structureentityinfo : this.f_74483_) {"
+        }
+      ]
     }
 ]
