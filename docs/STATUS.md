@@ -16,7 +16,7 @@
 | `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | 进行中，做完先合并 `main` |
 | `tasks/24-render-kernel.md` 末节（返工：物品渲染） | `task/24` | 可开，给强模型 |
 | `tasks/27-reachable-branches.md`（门槛剩下的 10 条分支） | `task/27` | 可开，有机器对照 |
-| `tasks/28-question-split.md`（拆题脚本和清单） | `task/28` | 可开，给中上模型 |
+| `tasks/28-question-split.md`（拆题脚本和清单） | `task/28` | 已完成待验收（1,211 题，`reports/28-question-split.md`） |
 | `tasks/29-compat-judge.md`（单模组适配的判分和自动合并） | `task/29` | 可开，给最强模型 |
 | `tasks/25-freeze-sabotage.md`（冻结审查：查全和弄坏） | `task/25` | 等 24 合并，给强模型 |
 | `tasks/26-freeze-review.md`（冻结审查：6 个方向） | `task/26-*` | 等 24 合并，给强模型 |
