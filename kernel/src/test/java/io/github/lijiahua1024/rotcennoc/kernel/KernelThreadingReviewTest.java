@@ -207,10 +207,10 @@ final class KernelThreadingReviewTest {
                                 int idx = readerSeed;
                                 while (!writerDone.get() && failure.get() == null) {
                                     int slot = (idx++) % stableCount;
-                                    byte[] got = transformer.loadPatchedClass(stableDots[slot]);
+                                    byte[] got = transformer.transform(stableDots[slot]);
                                     if (got == null || !Arrays.equals(stableBytes[slot], got)) {
                                         failure.compareAndSet(null,
-                                            "GameTransformer.loadPatchedClass returned "
+                                            "GameTransformer.transform returned "
                                                 + (got == null ? "null" : "mismatched bytes")
                                                 + " for untouched class " + stableDots[slot]
                                                 + " while mutating " + mapCls.getName());
@@ -219,7 +219,7 @@ final class KernelThreadingReviewTest {
                                 }
                             } catch (Throwable t) {
                                 failure.compareAndSet(null,
-                                    "Concurrent loadPatchedClass threw " + t + " on " + mapCls.getName());
+                                    "Concurrent GameTransformer.transform threw " + t + " on " + mapCls.getName());
                             }
                         }));
                     }
@@ -389,6 +389,7 @@ final class KernelThreadingReviewTest {
         @Override public boolean computeFramesForClass(MixinEnvironment env, String name, ClassNode cn) { return false; }
         @Override public byte[] transformClass(MixinEnvironment env, String name, byte[] bytes) { return bytes; }
         @Override public boolean transformClass(MixinEnvironment env, String name, ClassNode cn) { return false; }
+        @Override public boolean couldTransformClass(MixinEnvironment env, String name) { return false; }
         @Override public byte[] generateClass(MixinEnvironment env, String name) { return new byte[0]; }
         @Override public boolean generateClass(MixinEnvironment env, String name, ClassNode cn) { return false; }
         @Override public IExtensionRegistry getExtensions() { return null; }
