@@ -96,6 +96,7 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             channelField.setAccessible(true);
             channelField.set(conn, new EmbeddedChannel());
             server.getPlayerList().placeNewPlayer(conn, player);
+            player.setPos(1400.5, 120.0, 1400.5);
             if (!level.players().contains(player)) {
                 level.players().add(player);
             }

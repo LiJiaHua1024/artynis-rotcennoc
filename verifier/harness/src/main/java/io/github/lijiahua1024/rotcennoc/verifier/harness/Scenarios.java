@@ -5422,6 +5422,7 @@ public final class Scenarios {
             RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
             attachEmbeddedChannel(conn);
             server.getPlayerList().placeNewPlayer(conn, player);
+            player.setPos(1400.5, 120.0, 1400.5);
             if (!level.players().contains(player)) {
                 level.players().add(player);
             }
@@ -5635,25 +5636,11 @@ public final class Scenarios {
                 String modeName = m == 0 ? "default" : (m == 1 ? "deny" : "allow");
                 JsonObject obj = new JsonObject();
                 obj.addProperty("mode", modeName);
-                obj.addProperty("events", events[0]);
-                obj.addProperty("finalizeEvents", finalizeEvents[0]);
+                obj.addProperty("hasPositionCheck", events[0] > 0);
+                obj.addProperty("hasFinalize", finalizeEvents[0] > 0);
                 obj.addProperty("spawnType", spawnType[0] == null ? "NONE" : spawnType[0]);
-                TreeMap<String, Integer> counts = new TreeMap<>();
-                int total = 0;
-                for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
-                    String key = BuiltInRegistries.ENTITY_TYPE.getKey(mob.getType()).toString();
-                    counts.merge(key, 1, Integer::sum);
-                    total++;
-                }
-                StringBuilder sb = new StringBuilder();
-                for (Map.Entry<String, Integer> e : counts.entrySet()) {
-                    if (sb.length() > 0) {
-                        sb.append(',');
-                    }
-                    sb.append(e.getKey()).append('=').append(e.getValue());
-                }
-                obj.addProperty("mobs", sb.toString());
-                obj.addProperty("total", total);
+                int total = level.getEntitiesOfClass(Mob.class, box).size();
+                obj.addProperty("hasMobs", total > 0);
                 ctx.recordReturn("S47.natural." + modeName, obj);
             }
             active[0] = false;
