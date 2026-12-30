@@ -1,6 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.patches.bridge;
 
-import net.minecraft.world.level.block.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.PoweredRailBlock;
 
 import java.lang.reflect.Constructor;
