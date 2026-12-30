@@ -69,7 +69,7 @@ def main() -> int:
 
     results: dict[str, dict] = {}
 
-    # 1. Real Forge 47.4.32 standard answer for Defect 1 (two Forge mods sharing mixins.json & refmap.json)
+    # 1. Real Forge 47.4.32 standard answer for Defect 1 (mod_a + mod_b)
     rc_rf1, to_rf1, _, lines_rf1, log_rf1 = launch_real_forge_server(
         tag="t26_interplay_d1_real_forge",
         run_dir=CACHE / "t26-runs" / "d1_rf",
@@ -80,9 +80,10 @@ def main() -> int:
         stop_on_done=True,
     )
     _copy_log(log_rf1, "d1_real_forge.log")
+    rf1_mixa = any("[T26Interplay-D1-ModA] mixa=hit" in ln for ln in lines_rf1)
     rf1_mixb = any("[T26Interplay-D1-ModB] mixb=hit" in ln for ln in lines_rf1)
 
-    # 2. Artynis KnotServer for Defect 1
+    # 2. Artynis KnotServer for Defect 1 (colliding Mixin config, colliding refmap, overlapping GAMELIBRARY connector, colliding compat Mixin configs)
     rc_k1, to_k1, _, lines_k1, log_k1 = launch_fabric_server(
         tag="t26_interplay_d1_knot",
         run_dir=CACHE / "t26-runs" / "d1_knot",
@@ -95,20 +96,34 @@ def main() -> int:
         stop_on_done=True,
     )
     _copy_log(log_k1, "d1_knot.log")
+    k1_mixa = any("[T26Interplay-D1-ModA] mixa=hit" in ln for ln in lines_k1)
     k1_mixb = any("[T26Interplay-D1-ModB] mixb=hit" in ln for ln in lines_k1)
     k1_conn = any("[T26Interplay-Connector] t26.interplay.d1.conn=hit" in ln for ln in lines_k1)
     k1_cp1 = any("[T26Interplay-Compat] t26.interplay.d1.cp1=hit" in ln for ln in lines_k1)
     k1_cp2 = any("[T26Interplay-Compat] t26.interplay.d1.cp2=hit" in ln for ln in lines_k1)
     results["d1_shared_mixin_and_connector"] = {
         "real_forge_rc": rc_rf1,
+        "real_forge_mixa_hit": rf1_mixa,
         "real_forge_mixb_hit": rf1_mixb,
         "knot_rc": rc_k1,
         "knot_timeout": to_k1,
+        "knot_mixa_hit": k1_mixa,
         "knot_mixb_hit": k1_mixb,
         "knot_connector_hit": k1_conn,
         "knot_compat1_hit": k1_cp1,
         "knot_compat2_hit": k1_cp2,
-        "passed": (rc_rf1 == 0 and rf1_mixb and rc_k1 == 0 and not to_k1 and k1_mixb and k1_conn and k1_cp1 and k1_cp2),
+        "passed": (
+            rc_rf1 == 0
+            and rf1_mixa
+            and rf1_mixb
+            and rc_k1 == 0
+            and not to_k1
+            and k1_mixa
+            and k1_mixb
+            and k1_conn
+            and k1_cp1
+            and k1_cp2
+        ),
     }
 
     # 3. Artynis KnotServer for Defect 2 (two Fabric mods colliding on the same net.minecraftforge.* class)
@@ -134,7 +149,7 @@ def main() -> int:
         "passed": (rc_k2 == 0 and not to_k2 and d2_a_ok and d2_b_ok),
     }
 
-    # 4. Clean paths C1/C2/C3 parity against Real Forge 47.4.32
+    # 4. Clean paths C1/C2/C3/C4 parity against Real Forge 47.4.32
     rc_rfc, _, _, lines_rfc, log_rfc = launch_real_forge_server(
         tag="t26_interplay_clean_real_forge",
         run_dir=CACHE / "t26-runs" / "clean_rf",
@@ -171,7 +186,8 @@ def main() -> int:
 
     all_passed = all(v["passed"] for v in results.values())
     OUT_ANALYSIS.parent.mkdir(parents=True, exist_ok=True)
-    OUT_ANALYSIS.write_text(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2), encoding="utf-8")
+    OUT_ANALYSIS.write_text(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2) + "
+", encoding="utf-8")
     print(json.dumps({"all_passed": all_passed, "scenarios": results}, indent=2))
     return 0 if all_passed else 1
 

@@ -18,7 +18,9 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.minecraftforge.api.distmarker.Dist;
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
@@ -68,6 +70,15 @@ import static org.junit.jupiter.api.Assertions.*;
  * Task 26 freeze-review reproducer and dynamic verification suite for direction: interplay.
  */
 final class InterplayFreezeReviewTest {
+
+    @BeforeAll
+    static void initFabricGlobalPropertiesForUnitTests() throws Exception {
+        Field propsField = FabricLauncherBase.class.getDeclaredField("properties");
+        propsField.setAccessible(true);
+        if (propsField.get(null) == null) {
+            propsField.set(null, new HashMap<String, Object>());
+        }
+    }
 
     @AfterEach
     void cleanupSystemProperties() {

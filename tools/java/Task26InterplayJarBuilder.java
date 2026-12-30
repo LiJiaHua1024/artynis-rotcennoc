@@ -39,31 +39,34 @@ public final class Task26InterplayJarBuilder {
     }
 
     private static void buildDefect1Jars(Path outDir) throws Exception {
-        // Two Forge mods both declaring MixinConfigs: mixins.json and refmap.json
+        // Mod A declares shared.mixins.json (colliding with Fabric mod fab_shadow's shared.mixins.json on KnotClassLoader)
         Map<String, byte[]> modA = new LinkedHashMap<>();
         modA.put("META-INF/mods.toml", modsToml("t26_interplay_mixmod_a", "1.0.0", null).getBytes(StandardCharsets.UTF_8));
-        modA.put("mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1a.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ServerMixinA\"]}".getBytes(StandardCharsets.UTF_8));
-        modA.put("refmap.json", "{\"mappings\":{\"t26/interplay/d1a/mixin/ServerMixinA\":{\"runServer\":\"Lnet/minecraft/server/MinecraftServer;m_130011_()V\"}}}".getBytes(StandardCharsets.UTF_8));
+        modA.put("shared.mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1a.mixin\",\"refmap\":\"moda.refmap.json\",\"mixins\":[\"ServerMixinA\"]}".getBytes(StandardCharsets.UTF_8));
+        modA.put("moda.refmap.json", "{\"mappings\":{\"t26/interplay/d1a/mixin/ServerMixinA\":{\"runServer\":\"Lnet/minecraft/server/MinecraftServer;m_130011_()V\"}}}".getBytes(StandardCharsets.UTF_8));
         modA.put("t26/interplay/d1a/ModAInit.class", buildSimpleForgeModClass("t26/interplay/d1a/ModAInit", "t26_interplay_mixmod_a", null));
         modA.put("t26/interplay/d1a/mixin/ServerMixinA.class", buildServerHeadInjectMixin(
                 "t26/interplay/d1a/mixin/ServerMixinA", "runServer", "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", "t26.interplay.d1.mixa"
         ));
-        writeJar(outDir.resolve("t26_interplay_mixmod_a.jar"), Map.of("MixinConfigs", "mixins.json"), modA);
+        writeJar(outDir.resolve("t26_interplay_mixmod_a.jar"), Map.of("MixinConfigs", "shared.mixins.json"), modA);
 
+        // Mod B declares t26_modb.mixins.json with generic refmap.json (colliding with Fabric mod fab_shadow's refmap.json on KnotClassLoader)
         Map<String, byte[]> modB = new LinkedHashMap<>();
         modB.put("META-INF/mods.toml", modsToml("t26_interplay_mixmod_b", "1.0.0", "t26_interplay_mixmod_a").getBytes(StandardCharsets.UTF_8));
-        modB.put("mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1b.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ServerMixinB\"]}".getBytes(StandardCharsets.UTF_8));
+        modB.put("t26_modb.mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.d1b.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ServerMixinB\"]}".getBytes(StandardCharsets.UTF_8));
         modB.put("refmap.json", "{\"mappings\":{\"t26/interplay/d1b/mixin/ServerMixinB\":{\"createLevels\":\"Lnet/minecraft/server/MinecraftServer;m_129815_(Lnet/minecraft/server/level/progress/ChunkProgressListener;)V\"}}}".getBytes(StandardCharsets.UTF_8));
         modB.put("t26/interplay/d1b/ModBInit.class", buildSimpleForgeModClass("t26/interplay/d1b/ModBInit", "t26_interplay_mixmod_b", null));
         modB.put("t26/interplay/d1b/mixin/ServerMixinB.class", buildServerCreateLevelsProbeMixin(
                 "t26/interplay/d1b/mixin/ServerMixinB", "createLevels"
         ));
-        writeJar(outDir.resolve("t26_interplay_mixmod_b.jar"), Map.of("MixinConfigs", "mixins.json"), modB);
+        writeJar(outDir.resolve("t26_interplay_mixmod_b.jar"), Map.of("MixinConfigs", "t26_modb.mixins.json"), modB);
 
-        // Overlapping Fabric + Forge GAMELIBRARY connector test
+        // Overlapping Fabric mod bundling shared.mixins.json + refmap.json + SharedLibConnector class
         byte[] connectorBytes = buildMixinConnectorClass("t26/interplay/d1conn/SharedLibConnector", "t26.interplay.d1.conn");
         Map<String, byte[]> fabShadow = new LinkedHashMap<>();
-        fabShadow.put("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"t26_interplay_fab_shadow\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
+        fabShadow.put("fabric.mod.json", "{\"schemaVersion\":1,\"id\":\"t26_interplay_fab_shadow\",\"version\":\"1.0.0\",\"mixins\":[\"shared.mixins.json\"]}".getBytes(StandardCharsets.UTF_8));
+        fabShadow.put("shared.mixins.json", "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t26.interplay.fabshadow.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[]}".getBytes(StandardCharsets.UTF_8));
+        fabShadow.put("refmap.json", "{\"mappings\":{\"t26/interplay/fabshadow/mixin/Dummy\":{\"noop\":\"Lnet/minecraft/server/MinecraftServer;method_29741()V\"}},\"data\":{\"named:intermediary\":{\"t26/interplay/fabshadow/mixin/Dummy\":{\"noop\":\"Lnet/minecraft/server/MinecraftServer;method_29741()V\"}}}}".getBytes(StandardCharsets.UTF_8));
         fabShadow.put("t26/interplay/d1conn/SharedLibConnector.class", connectorBytes);
         writeJar(outDir.resolve("t26_interplay_fab_shadow.jar"), Map.of(), fabShadow);
 
@@ -267,53 +270,61 @@ public final class Task26InterplayJarBuilder {
         ctor.visitLdcInsn("[T26Interplay-Order] addon_init");
         ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
 
-        // 1. Cross-mod AT write + read
-        ctor.visitTypeInsn(Opcodes.NEW, "t26/interplay/cleanbase/BaseSecret");
-        ctor.visitInsn(Opcodes.DUP);
-        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "t26/interplay/cleanbase/BaseSecret", "<init>", "()V", false);
-        ctor.visitVarInsn(Opcodes.ASTORE, 1);
-        ctor.visitVarInsn(Opcodes.ALOAD, 1);
-        ctor.visitLdcInsn("at_widened_ok");
-        ctor.visitFieldInsn(Opcodes.PUTFIELD, "t26/interplay/cleanbase/BaseSecret", "lockedValue", "Ljava/lang/String;");
-
-        // 2. Cross-jar custom Event register + post on EVENT_BUS
         ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraftforge/common/MinecraftForge", "EVENT_BUS", "Lnet/minecraftforge/eventbus/api/IEventBus;");
         ctor.visitLdcInsn(Type.getObjectType(internal));
         ctor.visitMethodInsn(Opcodes.INVOKEINTERFACE, "net/minecraftforge/eventbus/api/IEventBus", "register", "(Ljava/lang/Object;)V", true);
-
-        ctor.visitTypeInsn(Opcodes.NEW, "t26/interplay/cleanaddon/ChildCustomEvent");
-        ctor.visitInsn(Opcodes.DUP);
-        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "t26/interplay/cleanaddon/ChildCustomEvent", "<init>", "()V", false);
-        ctor.visitVarInsn(Opcodes.ASTORE, 2);
-        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraftforge/common/MinecraftForge", "EVENT_BUS", "Lnet/minecraftforge/eventbus/api/IEventBus;");
-        ctor.visitVarInsn(Opcodes.ALOAD, 2);
-        ctor.visitMethodInsn(Opcodes.INVOKEINTERFACE, "net/minecraftforge/eventbus/api/IEventBus", "post", "(Lnet/minecraftforge/eventbus/api/Event;)Z", true);
-        ctor.visitInsn(Opcodes.POP);
-
-        // 3. Print summary line with AT value, Event count, and selected JiJ version
-        ctor.visitFieldInsn(Opcodes.GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
-        ctor.visitTypeInsn(Opcodes.NEW, "java/lang/StringBuilder");
-        ctor.visitInsn(Opcodes.DUP);
-        ctor.visitLdcInsn("[T26Interplay-Clean] at=");
-        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/StringBuilder", "<init>", "(Ljava/lang/String;)V", false);
-        ctor.visitVarInsn(Opcodes.ALOAD, 1);
-        ctor.visitFieldInsn(Opcodes.GETFIELD, "t26/interplay/cleanbase/BaseSecret", "lockedValue", "Ljava/lang/String;");
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
-        ctor.visitLdcInsn(" event=");
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
-        ctor.visitVarInsn(Opcodes.ALOAD, 2);
-        ctor.visitFieldInsn(Opcodes.GETFIELD, "t26/interplay/cleanaddon/ChildCustomEvent", "handledCount", "I");
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(I)Ljava/lang/StringBuilder;", false);
-        ctor.visitLdcInsn(" jij=");
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
-        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "t26/interplay/sharedjij/SharedJijVersion", "version", "()Ljava/lang/String;", false);
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "toString", "()Ljava/lang/String;", false);
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
-
         ctor.visitInsn(Opcodes.RETURN);
         ctor.visitMaxs(0, 0);
         ctor.visitEnd();
+
+        MethodVisitor onStart = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onServerStarting",
+                "(Lnet/minecraftforge/event/server/ServerStartingEvent;)V", null, null);
+        onStart.visitAnnotation("Lnet/minecraftforge/eventbus/api/SubscribeEvent;", true).visitEnd();
+        onStart.visitCode();
+
+        // 1. Cross-mod AT write + read
+        onStart.visitTypeInsn(Opcodes.NEW, "t26/interplay/cleanbase/BaseSecret");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "t26/interplay/cleanbase/BaseSecret", "<init>", "()V", false);
+        onStart.visitVarInsn(Opcodes.ASTORE, 1);
+        onStart.visitVarInsn(Opcodes.ALOAD, 1);
+        onStart.visitLdcInsn("at_widened_ok");
+        onStart.visitFieldInsn(Opcodes.PUTFIELD, "t26/interplay/cleanbase/BaseSecret", "lockedValue", "Ljava/lang/String;");
+
+        // 2. Cross-jar custom Event post on active MinecraftForge.EVENT_BUS
+        onStart.visitTypeInsn(Opcodes.NEW, "t26/interplay/cleanaddon/ChildCustomEvent");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "t26/interplay/cleanaddon/ChildCustomEvent", "<init>", "()V", false);
+        onStart.visitVarInsn(Opcodes.ASTORE, 2);
+        onStart.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraftforge/common/MinecraftForge", "EVENT_BUS", "Lnet/minecraftforge/eventbus/api/IEventBus;");
+        onStart.visitVarInsn(Opcodes.ALOAD, 2);
+        onStart.visitMethodInsn(Opcodes.INVOKEINTERFACE, "net/minecraftforge/eventbus/api/IEventBus", "post", "(Lnet/minecraftforge/eventbus/api/Event;)Z", true);
+        onStart.visitInsn(Opcodes.POP);
+
+        // 3. Print summary line with AT value, Event count, and selected JiJ version
+        onStart.visitFieldInsn(Opcodes.GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
+        onStart.visitTypeInsn(Opcodes.NEW, "java/lang/StringBuilder");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitLdcInsn("[T26Interplay-Clean] at=");
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/StringBuilder", "<init>", "(Ljava/lang/String;)V", false);
+        onStart.visitVarInsn(Opcodes.ALOAD, 1);
+        onStart.visitFieldInsn(Opcodes.GETFIELD, "t26/interplay/cleanbase/BaseSecret", "lockedValue", "Ljava/lang/String;");
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
+        onStart.visitLdcInsn(" event=");
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
+        onStart.visitVarInsn(Opcodes.ALOAD, 2);
+        onStart.visitFieldInsn(Opcodes.GETFIELD, "t26/interplay/cleanaddon/ChildCustomEvent", "handledCount", "I");
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(I)Ljava/lang/StringBuilder;", false);
+        onStart.visitLdcInsn(" jij=");
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKESTATIC, "t26/interplay/sharedjij/SharedJijVersion", "version", "()Ljava/lang/String;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "toString", "()Ljava/lang/String;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
+
+        onStart.visitInsn(Opcodes.RETURN);
+        onStart.visitMaxs(0, 0);
+        onStart.visitEnd();
         cw.visitEnd();
         return cw.toByteArray();
     }
@@ -344,8 +355,11 @@ public final class Task26InterplayJarBuilder {
         mv.visitLdcInsn("hit");
         mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/System", "setProperty", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", false);
         mv.visitInsn(Opcodes.POP);
+        mv.visitFieldInsn(Opcodes.GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
+        mv.visitLdcInsn("[T26Interplay-D1-ModA] mixa=hit");
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
         mv.visitInsn(Opcodes.RETURN);
-        mv.visitMaxs(3, 3);
+        mv.visitMaxs(4, 3);
         mv.visitEnd();
         cw.visitEnd();
         return cw.toByteArray();
