@@ -17,7 +17,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.BaseSpawner;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.SpawnData;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 import org.slf4j.Logger;
@@ -120,7 +122,20 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             nbt.put("SpawnData", wrapped);
             spawner.load(level, POS, nbt);
             BaseSpawnerProbeState.reset();
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true, server);
             spawner.serverTick(level, POS);
+            for (Field f : BaseSpawner.class.getDeclaredFields()) {
+                f.setAccessible(true);
+                if (f.getType() == int.class) {
+                    root.addProperty("f_" + f.getName(), f.getInt(spawner));
+                } else if (f.getType() == SpawnData.class) {
+                    Object v = f.get(spawner);
+                    root.addProperty("sd_" + f.getName(), String.valueOf(v));
+                }
+            }
+            root.addProperty("players_size", level.players().size());
+            root.addProperty("near", level.getNearestPlayer(1400.5, 120.5, 1400.5, 16.0, false) != null);
+            root.addProperty("do_mob_spawning", level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING));
             List<Pig> pigs = level.getEntitiesOfClass(Pig.class, BOX);
             root.addProperty("rules_redirects", BaseSpawnerProbeState.rulesRedirects);
             root.addProperty("obstruction_redirects", BaseSpawnerProbeState.obstructionRedirects);

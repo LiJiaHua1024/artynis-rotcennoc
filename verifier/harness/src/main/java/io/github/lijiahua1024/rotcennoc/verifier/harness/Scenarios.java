@@ -144,6 +144,7 @@ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProc
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
@@ -5410,7 +5411,9 @@ public final class Scenarios {
         MinecraftForge.EVENT_BUS.addListener(posListener);
         MinecraftForge.EVENT_BUS.addListener(finListener);
         ServerPlayer player = null;
+        boolean savedDoMobSpawning = level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
         try {
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true, server);
             clearEntitiesOfType(level, box, Pig.class);
             level.setBlock(pos.below(), Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
@@ -5456,6 +5459,7 @@ public final class Scenarios {
             }
         } finally {
             playerRef[0] = null;
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(savedDoMobSpawning, server);
             if (player != null) {
                 level.players().remove(player);
                 if (server.getPlayerList().getPlayers().contains(player)) {
