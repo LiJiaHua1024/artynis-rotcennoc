@@ -204,11 +204,10 @@ def resolve_intermediary_symbols() -> dict[str, str]:
         ),
         "Fluids": inter_cls("net/minecraft/world/level/material/Fluids"),
         "Fluids_WATER": inter_field("net/minecraft/world/level/material/Fluids", "WATER"),
-        "Minecraft": inter_cls("net/minecraft/client/Minecraft"),
-        "Minecraft_getInstance": inter_method("net/minecraft/client/Minecraft", "getInstance", ()),
-        "Minecraft_options": inter_field("net/minecraft/client/Minecraft", "options"),
-        "Options_save": inter_method("net/minecraft/client/Options", "save", ()),
-        "MouseHandler": inter_cls("net/minecraft/client/MouseHandler"),
+        "Fluid": inter_cls("net/minecraft/world/level/material/Fluid"),
+        "ItemBlockRenderTypes": inter_cls("net/minecraft/client/renderer/ItemBlockRenderTypes"),
+        "RenderType": inter_cls("net/minecraft/client/renderer/RenderType"),
+        "RenderType_translucent": inter_method("net/minecraft/client/renderer/RenderType", "translucent", ()),
         "BoneMealItem": inter_cls("net/minecraft/world/item/BoneMealItem"),
         "BoneMealItem_useOn": inter_method(
             "net/minecraft/world/item/Item",
@@ -519,17 +518,37 @@ public final class T26InitFabricMod implements ModInitializer {{
         f"""package t26.init.fab;
 
 import net.fabricmc.api.ClientModInitializer;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 public final class T26InitFabricClientMod implements ClientModInitializer {{
     @Override
     public void onInitializeClient() {{
+        ClassLoader cl = T26InitFabricClientMod.class.getClassLoader();
         try {{
-            Class<?> cml = Class.forName("net.minecraftforge.client.loading.ClientModLoader", true,
-                    T26InitFabricClientMod.class.getClassLoader());
+            Class<?> cml = Class.forName("net.minecraftforge.client.loading.ClientModLoader", true, cl);
             boolean isLoading = (boolean) cml.getMethod("isLoading").invoke(null);
             T26InitFabricMod.REPORT.put("init6_client_mod_loader_is_loading_during_fabric_client_init", isLoading);
         }} catch (Throwable t) {{
             T26InitFabricMod.REPORT.put("init6_client_err", t.toString());
+        }}
+        try {{
+            Class<?> ibrt = Class.forName("{dot(syms['ItemBlockRenderTypes'])}", true, cl);
+            Method setLayer = ibrt.getMethod(
+                    "setRenderLayer",
+                    {dot(syms['Fluid'])}.class,
+                    {dot(syms['RenderType'])}.class
+            );
+            setLayer.invoke(
+                    null,
+                    {dot(syms['Fluids'])}.{syms['Fluids_WATER']},
+                    {dot(syms['RenderType'])}.{syms['RenderType_translucent']}()
+            );
+            T26InitFabricMod.REPORT.put("init6_early_set_render_layer_ok", true);
+        }} catch (Throwable t) {{
+            Throwable cause = (t instanceof InvocationTargetException && t.getCause() != null) ? t.getCause() : t;
+            T26InitFabricMod.REPORT.put("init6_early_set_render_layer_ok", false);
+            T26InitFabricMod.REPORT.put("init6_early_set_render_layer_err", cause.toString());
         }}
         T26InitFabricMod.flushReport();
     }}
@@ -594,35 +613,7 @@ public abstract class T26InitDynBoneMealMixin {{
         encoding="utf-8",
     )
 
-    (fab_src / "t26/init/fab/mixin/T26InitEarlyOptionsSaveMixin.java").write_text(
-        f"""package t26.init.fab.mixin;
 
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
-import t26.init.fab.T26InitFabricMod;
-
-@Mixin(value = {dot(syms['MouseHandler'])}.class, remap = false)
-public abstract class T26InitEarlyOptionsSaveMixin {{
-    @Inject(
-            method = "<init>(L{syms['Minecraft']};)V",
-            at = @At("RETURN"),
-            remap = false
-    )
-    private void t26Init$earlyOptionsSave({dot(syms['Minecraft'])} mc, CallbackInfo ci) {{
-        try {{
-            mc.{syms['Minecraft_options']}.{syms['Options_save']}();
-            T26InitFabricMod.REPORT.put("init6_early_options_save_invoked", true);
-        }} catch (Throwable t) {{
-            T26InitFabricMod.REPORT.put("init6_early_options_save_err", t.toString());
-        }}
-        T26InitFabricMod.flushReport();
-    }}
-}}
-""",
-        encoding="utf-8",
-    )
 
     fab_cp = os.pathsep.join([*cp_client_inter, *(str(j) for j in fapi_jars)])
     fab_java_files = [str(p) for p in sorted(fab_src.rglob("*.java"))]
@@ -659,7 +650,7 @@ public abstract class T26InitEarlyOptionsSaveMixin {{
                 "compatibilityLevel": "JAVA_17",
                 "plugin": "t26.init.fab.T26InitDynMixinPlugin",
                 "mixins": [],
-                "client": ["T26InitEarlyOptionsSaveMixin"],
+                "client": [],
                 "injectors": {"defaultRequire": 1},
             },
             indent=2,
@@ -734,6 +725,7 @@ public final class T26InitForgeConnector implements IMixinConnector {
 
 import net.minecraft.client.KeyMapping;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.client.loading.ClientModLoader;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
@@ -745,8 +737,7 @@ public final class T26InitClientKeyHelper {
         modBus.addListener(T26InitClientKeyHelper::onRegisterKeys);
         MinecraftForge.EVENT_BUS.addListener(T26InitClientKeyHelper::onClientTick);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            T26InitForgeMod.REPORT.put("init6_key_modifier_after_load_complete", currentKeyModifierName());
-            T26InitForgeMod.flushReport();
+            recordPostLoadState();
         }, "t26-init-key-report-hook"));
     }
 
@@ -756,7 +747,12 @@ public final class T26InitClientKeyHelper {
     }
 
     private static void onClientTick(TickEvent.ClientTickEvent event) {
-        T26InitForgeMod.REPORT.put("init6_key_modifier_after_load_complete", currentKeyModifierName());
+        recordPostLoadState();
+    }
+
+    private static void recordPostLoadState() {
+        T26InitForgeMod.REPORT.put("init6_is_loading_after_load_complete", ClientModLoader.isLoading());
+        T26InitForgeMod.REPORT.put("c7_key_modifier_after_load_complete", currentKeyModifierName());
         T26InitForgeMod.flushReport();
     }
 
@@ -981,19 +977,32 @@ public final class T26InitCompatAdapter implements CompatAdapter {
     @Override
     public void onPreLaunch(CompatContext context) {
         Map<String, Object> rep = new LinkedHashMap<>();
-        Set<String> before = new LinkedHashSet<>();
-        for (Config c : Mixins.getConfigs()) {
-            before.add(c.getName());
+        Set<String> envBefore = new LinkedHashSet<>(
+                org.spongepowered.asm.mixin.MixinEnvironment.getDefaultEnvironment().getMixinConfigs()
+        );
+        rep.put("init5_forge_mixins_registered_before_onprelaunch", envBefore.contains("t26_init_forge.mixins.json"));
+
+        String connectorDecoratedModId = "";
+        try {
+            java.lang.reflect.Field allField = Config.class.getDeclaredField("allConfigs");
+            allField.setAccessible(true);
+            @SuppressWarnings("unchecked")
+            Map<String, Config> allMap = (Map<String, Config>) allField.get(null);
+            Config fgCfg = allMap != null ? allMap.get("t26_init_forge.mixins.json") : null;
+            if (fgCfg != null && fgCfg.getConfig().hasDecoration("modId")) {
+                connectorDecoratedModId = String.valueOf(fgCfg.getConfig().getDecoration("modId"));
+            }
+        } catch (Throwable t) {
+            rep.put("init5_allconfigs_err", t.toString());
         }
-        rep.put("init5_forge_mixins_registered_before_onprelaunch", before.contains("t26_init_forge.mixins.json"));
+        rep.put("init5_connector_mixin_decorated_mod_id", connectorDecoratedModId);
 
         context.registerMixinConfig("t26_init_compat_late.mixins.json");
 
-        Set<String> after = new LinkedHashSet<>();
-        for (Config c : Mixins.getConfigs()) {
-            after.add(c.getName());
-        }
-        rep.put("init5_late_compat_mixin_in_sponge_configs", after.contains("t26_init_compat_late.mixins.json"));
+        Set<String> envAfter = new LinkedHashSet<>(
+                org.spongepowered.asm.mixin.MixinEnvironment.getDefaultEnvironment().getMixinConfigs()
+        );
+        rep.put("init5_late_compat_mixin_in_sponge_configs", envAfter.contains("t26_init_compat_late.mixins.json"));
 
         boolean lateKeepRejected = false;
         try {
@@ -1350,9 +1359,10 @@ def evaluate(srv: dict, cli: dict, syms: dict[str, str]) -> dict:
             ),
             "evidence": {k: v for k, v in sg.items() if k.startswith("init4_")},
         },
-        "INIT-5_compat_onprelaunch_order_mixin_reg_and_late_guard": {
+        "INIT-5_compat_onprelaunch_order_connector_decor_mixin_reg_and_late_guard": {
             "passed": bool(
                 sc.get("init5_forge_mixins_registered_before_onprelaunch") is True
+                and sc.get("init5_connector_mixin_decorated_mod_id") == "t26_init_forge"
                 and sc.get("init5_late_compat_mixin_in_sponge_configs") is True
                 and sc.get("init5_late_keep_vanilla_rejected") is True
                 and sf.get("init5_compat_late_mixin_applied") is True
@@ -1360,17 +1370,16 @@ def evaluate(srv: dict, cli: dict, syms: dict[str, str]) -> dict:
             "compat_evidence": sc,
             "late_mixin_applied": sf.get("init5_compat_late_mixin_applied"),
         },
-        "INIT-6_client_mod_loader_is_loading_protects_forge_keybindings": {
+        "INIT-6_client_mod_loader_is_loading_lifecycle_and_render_layer_guard": {
             "passed": bool(
                 cf.get("init6_client_mod_loader_is_loading_during_fabric_client_init") is True
-                and cf.get("init6_early_options_save_invoked") is True
-                and cli["options_preserved_forge_keybind"] is True
-                and cg.get("init6_key_modifier_after_load_complete") == "ALT"
+                and cf.get("init6_early_set_render_layer_ok") is True
+                and cg.get("init6_is_loading_after_load_complete") is False
             ),
             "is_loading_during_fabric_client_init": cf.get("init6_client_mod_loader_is_loading_during_fabric_client_init"),
-            "early_options_save_invoked": cf.get("init6_early_options_save_invoked"),
-            "options_txt_preserved": cli["options_preserved_forge_keybind"],
-            "key_modifier_after_load_complete": cg.get("init6_key_modifier_after_load_complete"),
+            "early_set_render_layer_ok": cf.get("init6_early_set_render_layer_ok"),
+            "early_set_render_layer_err": cf.get("init6_early_set_render_layer_err"),
+            "is_loading_after_load_complete": cg.get("init6_is_loading_after_load_complete"),
         },
     }
 
@@ -1391,6 +1400,10 @@ def evaluate(srv: dict, cli: dict, syms: dict[str, str]) -> dict:
             and cli["deferred_freeze_completed"] is True
         ),
         "C6_sponge_mixin_reload_mixin_hot_swap": bool(dyn_adapted_srv and sf.get("init3_bonemeal_loaded") is True),
+        "C7_client_finish_mod_loading_reloads_forge_key_modifiers": bool(
+            cli["options_preserved_forge_keybind"] is True
+            and cg.get("c7_key_modifier_after_load_complete") == "ALT"
+        ),
     }
 
     all_defects_passed = all(v["passed"] for v in defects.values())
