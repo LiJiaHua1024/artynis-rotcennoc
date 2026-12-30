@@ -26,6 +26,7 @@ import org.spongepowered.asm.mixin.transformer.Config;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Orchestrates generic structural Mixin auto-adaptation (Rules R1-R6) and Layer A proactive
@@ -39,18 +40,19 @@ public final class MixinAutoAdapter {
 
     private final Map<String, byte[]> vanillaBytesByInter;
     private final Map<String, byte[]> patchedClassesByDot;
-    private final Map<String, ClassNode> vanillaNodes = new HashMap<>();
-    private final Map<String, ClassNode> forgeNodes = new HashMap<>();
+    private final Map<String, ClassNode> vanillaNodes = new ConcurrentHashMap<>();
+    private final Map<String, ClassNode> forgeNodes = new ConcurrentHashMap<>();
     private final Map<String, List<String>> hierarchyParents;
     private final PatchManifest manifest;
     private final VanillaFallbackManager fallbackManager;
     private final AdaptModels.AdaptReport report;
     private final boolean mixinExtrasAvailable;
+    private final Object stateLock = new Object();
     private final Set<String> processedConfigs = new HashSet<>();
     private final Set<String> modifiedMixinInternals = new HashSet<>();
     private final Map<String, MixinMeta> adaptedMixinMeta = new LinkedHashMap<>();
     private final Map<String, Set<String>> mixinToAdaptedMethodKeys = new LinkedHashMap<>();
-    private boolean inBatchPass = false;
+    private volatile boolean inBatchPass = false;
 
     private record MixinMeta(
             String modId,
@@ -86,25 +88,33 @@ public final class MixinAutoAdapter {
         if (inBatchPass || newlyReverted == null || newlyReverted.isEmpty()) return;
         // Reactive Layer B fallback occurred after batch adaptation: restore any adapted Mixin that
         // depended on a now-reverted method so it never runs Forge-retargeted @At against vanilla bytes.
-        for (Map.Entry<String, Set<String>> e : new ArrayList<>(mixinToAdaptedMethodKeys.entrySet())) {
-            String mixinDot = e.getKey();
-            boolean overlaps = false;
-            for (String dep : e.getValue()) {
-                if (newlyReverted.contains(dep)) {
-                    overlaps = true;
-                    break;
+        List<MixinMeta> toReload = new ArrayList<>();
+        synchronized (stateLock) {
+            for (Map.Entry<String, Set<String>> e : new ArrayList<>(mixinToAdaptedMethodKeys.entrySet())) {
+                String mixinDot = e.getKey();
+                boolean overlaps = false;
+                for (String dep : e.getValue()) {
+                    if (newlyReverted.contains(dep)) {
+                        overlaps = true;
+                        break;
+                    }
                 }
+                if (!overlaps) continue;
+                MixinMeta meta = adaptedMixinMeta.remove(mixinDot);
+                mixinToAdaptedMethodKeys.remove(mixinDot);
+                if (meta == null) continue;
+                modifiedMixinInternals.remove(meta.mixinInternal());
+                report.removeAdaptedForMixin(mixinDot);
+                if (meta.existedInPatched()) {
+                    patchedClassesByDot.put(mixinDot, meta.origBytes());
+                } else {
+                    patchedClassesByDot.remove(mixinDot);
+                }
+                toReload.add(meta);
             }
-            if (!overlaps) continue;
-            MixinMeta meta = adaptedMixinMeta.get(mixinDot);
-            if (meta == null) continue;
-            report.removeAdaptedForMixin(mixinDot);
-            mixinToAdaptedMethodKeys.remove(mixinDot);
-            if (meta.existedInPatched()) {
-                patchedClassesByDot.put(mixinDot, meta.origBytes());
-            } else {
-                patchedClassesByDot.remove(mixinDot);
-            }
+        }
+        for (MixinMeta meta : toReload) {
+            String mixinDot = meta.mixinInternal().replace('/', '.');
             reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
             LOGGER.info("[ArtynisAdapt] Rolled back adapted mixin {} after reactive fallback on {}", mixinDot, newlyReverted);
         }
@@ -217,7 +227,11 @@ public final class MixinAutoAdapter {
 
     public VanillaFallbackManager fallbackManager() { return fallbackManager; }
     public AdaptModels.AdaptReport report() { return report; }
-    public Set<String> modifiedMixinInternals() { return Collections.unmodifiableSet(modifiedMixinInternals); }
+    public Set<String> modifiedMixinInternals() {
+        synchronized (stateLock) {
+            return Set.copyOf(modifiedMixinInternals);
+        }
+    }
 
     /**
      * Scans all currently registered Fabric Mixin configs (via Mixins.getConfigs()), adapts
@@ -241,7 +255,10 @@ public final class MixinAutoAdapter {
             for (IMixinConfig cfg : configs) {
                 if (cfg == null) continue;
                 String cfgName = cfg.getName();
-                if (cfgName == null || !processedConfigs.add(cfgName)) continue;
+                if (cfgName == null) continue;
+                synchronized (stateLock) {
+                    if (!processedConfigs.add(cfgName)) continue;
+                }
                 if (isInternalOrForgeConfig(cfgName, cfg)) continue;
 
                 String modId = resolveFabricModId(cfg);
@@ -280,9 +297,11 @@ public final class MixinAutoAdapter {
 
                     byte[] rewritten = adaptMixinClassBytes(modId, cfgName, mixinBytes, refmap);
                     if (rewritten != null) {
-                        adaptedMixinMeta.put(mixinDot, new MixinMeta(modId, cfgName, mixinInternal, mixinBytes, existedInPatched, refmap));
+                        synchronized (stateLock) {
+                            adaptedMixinMeta.put(mixinDot, new MixinMeta(modId, cfgName, mixinInternal, mixinBytes, existedInPatched, refmap));
+                            modifiedMixinInternals.add(mixinInternal);
+                        }
                         patchedClassesByDot.put(mixinDot, rewritten);
-                        modifiedMixinInternals.add(mixinInternal);
                         if (isMixinAlreadyPrepared(mixinInternal)) {
                             reloadMixinInSponge(cfgName, mixinDot, rewritten);
                         }
@@ -315,21 +334,26 @@ public final class MixinAutoAdapter {
             if (reverted.isEmpty()) return;
 
             List<String> staleMixins = new ArrayList<>();
-            for (Map.Entry<String, Set<String>> e : mixinToAdaptedMethodKeys.entrySet()) {
-                for (String dep : e.getValue()) {
-                    if (reverted.contains(dep)) {
-                        staleMixins.add(e.getKey());
-                        break;
+            synchronized (stateLock) {
+                for (Map.Entry<String, Set<String>> e : mixinToAdaptedMethodKeys.entrySet()) {
+                    for (String dep : e.getValue()) {
+                        if (reverted.contains(dep)) {
+                            staleMixins.add(e.getKey());
+                            break;
+                        }
                     }
                 }
             }
             if (staleMixins.isEmpty()) return;
 
             for (String mixinDot : staleMixins) {
-                MixinMeta meta = adaptedMixinMeta.get(mixinDot);
-                if (meta == null) continue;
+                MixinMeta meta;
+                synchronized (stateLock) {
+                    meta = adaptedMixinMeta.get(mixinDot);
+                    if (meta == null) continue;
+                    mixinToAdaptedMethodKeys.remove(mixinDot);
+                }
                 report.removeAdaptedForMixin(mixinDot);
-                mixinToAdaptedMethodKeys.remove(mixinDot);
                 if (meta.existedInPatched()) {
                     patchedClassesByDot.put(mixinDot, meta.origBytes());
                 } else {
@@ -339,14 +363,18 @@ public final class MixinAutoAdapter {
                 byte[] reAdapted = adaptMixinClassBytes(meta.modId(), meta.configName(), meta.origBytes(), meta.refmap());
                 if (reAdapted != null) {
                     patchedClassesByDot.put(mixinDot, reAdapted);
-                    modifiedMixinInternals.add(meta.mixinInternal());
+                    synchronized (stateLock) {
+                        modifiedMixinInternals.add(meta.mixinInternal());
+                    }
                     if (isMixinAlreadyPrepared(meta.mixinInternal())) {
                         reloadMixinInSponge(meta.configName(), mixinDot, reAdapted);
                     }
                     LOGGER.info("[ArtynisAdapt] Reconciled mixin {} (kept non-reverted adaptations only)", mixinDot);
                 } else {
-                    adaptedMixinMeta.remove(mixinDot);
-                    modifiedMixinInternals.remove(meta.mixinInternal());
+                    synchronized (stateLock) {
+                        adaptedMixinMeta.remove(mixinDot);
+                        modifiedMixinInternals.remove(meta.mixinInternal());
+                    }
                     if (isMixinAlreadyPrepared(meta.mixinInternal())) {
                         reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
                     }
@@ -442,16 +470,22 @@ public final class MixinAutoAdapter {
             }
             if (anyDepReverted) {
                 report.removeAdaptedForMixin(mixinDot);
-                mixinToAdaptedMethodKeys.remove(mixinDot);
+                synchronized (stateLock) {
+                    mixinToAdaptedMethodKeys.remove(mixinDot);
+                }
                 return adaptMixinClassBytesInternal(modId, configName, mixinBytes, refmap, depth + 1);
             }
         }
 
         if (!mixinModified) {
-            mixinToAdaptedMethodKeys.remove(mixinDot);
+            synchronized (stateLock) {
+                mixinToAdaptedMethodKeys.remove(mixinDot);
+            }
             return null;
         }
-        mixinToAdaptedMethodKeys.put(mixinDot, adaptedKeysForThisMixin);
+        synchronized (stateLock) {
+            mixinToAdaptedMethodKeys.put(mixinDot, Set.copyOf(adaptedKeysForThisMixin));
+        }
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         mixinCn.accept(cw);
         return cw.toByteArray();
@@ -1478,6 +1512,7 @@ public final class MixinAutoAdapter {
     // ---- Helper methods ----
 
     private ClassNode getVanillaClassNode(String targetInter) {
+        if (targetInter == null) return null;
         return vanillaNodes.computeIfAbsent(targetInter, k -> {
             byte[] b = vanillaBytesByInter.get(k);
             if (b == null) return null;
@@ -1488,6 +1523,7 @@ public final class MixinAutoAdapter {
     }
 
     private ClassNode getCurrentForgeClassNode(String targetInter) {
+        if (targetInter == null) return null;
         // Always read fresh if fallback modified the class; cache otherwise
         String dot = targetInter.replace('/', '.');
         byte[] b = patchedClassesByDot.get(dot);

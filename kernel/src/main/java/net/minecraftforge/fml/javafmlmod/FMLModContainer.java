@@ -31,7 +31,7 @@ public class FMLModContainer extends ModContainer {
     private static final Marker LOADING = MarkerManager.getMarker("LOADING");
     private final ModFileScanData scanResults;
     private final IEventBus eventBus;
-    private Object modInstance;
+    private volatile Object modInstance;
     private final Class<?> modClass;
     private final FMLJavaModLoadingContext context;
 

@@ -19,11 +19,10 @@ import java.util.stream.Collectors;
  * instead of FMLLoader.getGameLayer().
  */
 public class ModStateManager {
-    static ModStateManager INSTANCE;
+    static volatile ModStateManager INSTANCE;
     private final EnumMap<ModLoadingPhase, List<IModLoadingState>> stateMap;
 
     public ModStateManager() {
-        INSTANCE = this;
         ServiceLoader<IModStateProvider> sl = ServiceLoader.load(IModStateProvider.class, ModStateManager.class.getClassLoader());
         this.stateMap = ServiceLoaderUtils.streamWithErrorHandling(sl, sce -> {})
                 .map(IModStateProvider::getAllStates)
@@ -33,10 +32,11 @@ public class ModStateManager {
                         () -> new EnumMap<>(ModLoadingPhase.class),
                         Collectors.toUnmodifiableList()
                 ));
+        INSTANCE = this;
     }
 
     public List<IModLoadingState> getStates(ModLoadingPhase phase) {
-        List<IModLoadingState> states = stateMap.get(phase);
+        List<IModLoadingState> states = stateMap.getOrDefault(phase, List.of());
         Map<String, IModLoadingState> stateByName = states.stream()
                 .collect(Collectors.toMap(IModLoadingState::name, Function.identity()));
         MutableGraph<IModLoadingState> graph = GraphBuilder.directed().allowsSelfLoops(false).build();

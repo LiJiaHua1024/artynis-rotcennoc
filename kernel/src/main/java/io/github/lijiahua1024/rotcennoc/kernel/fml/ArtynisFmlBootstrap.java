@@ -239,8 +239,8 @@ public final class ArtynisFmlBootstrap {
             return;
         }
         BackgroundScanHandler scanHandler = new BackgroundScanHandler(pendingScanModFiles);
-        pendingScanModList.addForScanning(scanHandler);
         FMLLoader.backgroundScanHandler = scanHandler;
+        pendingScanModList.addForScanning(scanHandler);
         backgroundScanStarted = true;
     }
 

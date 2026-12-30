@@ -29,6 +29,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
@@ -97,6 +98,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
+    private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
         activeConflictMethods = conflicts != null ? Set.copyOf(conflicts) : Collections.emptySet();
@@ -149,7 +151,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
      * OTHER classification before rethrowing the original error untouched.
      */
     public static synchronized void installTransformerWrapper(ClassLoader knotClassLoader) {
-        if (transformerWrapped || knotClassLoader == null) return;
+        if (knotClassLoader == null) return;
         try {
             Field delegateField = findField(knotClassLoader.getClass(), "delegate");
             if (delegateField == null) {
@@ -167,7 +169,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             }
             mtField.setAccessible(true);
             IMixinTransformer original = (IMixinTransformer) mtField.get(delegate);
-            if (original == null || Proxy.isProxyClass(original.getClass())) {
+            if (original == null || Proxy.isProxyClass(original.getClass()) || WRAPPED_DELEGATES.containsKey(delegate)) {
                 transformerWrapped = true;
                 return;
             }
@@ -184,13 +186,24 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                             targetCls = s;
                         }
 
-                        Object[] curArgs = args;
-                        while (true) {
+                        if (targetCls == null) {
                             try {
-                                return method.invoke(original, curArgs);
+                                return method.invoke(original, args);
                             } catch (InvocationTargetException ite) {
-                                Throwable targetEx = ite.getTargetException();
-                                if (targetCls != null) {
+                                throw ite.getTargetException();
+                            }
+                        }
+
+                        // Hold original's intrinsic monitor across the transform attempt, reactive
+                        // fallback ClassInfo/LVT eviction, and retry so concurrent classloading
+                        // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
+                        synchronized (original) {
+                            Object[] curArgs = args;
+                            while (true) {
+                                try {
+                                    return method.invoke(original, curArgs);
+                                } catch (InvocationTargetException ite) {
+                                    Throwable targetEx = ite.getTargetException();
                                     VanillaFallbackManager vfm = VanillaFallbackManager.active();
                                     byte[] revertedBytes = vfm != null ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
                                     if (revertedBytes != null) {
@@ -211,13 +224,14 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                                         }
                                     }
                                     reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
+                                    throw targetEx;
                                 }
-                                throw targetEx;
                             }
                         }
                     }
             );
             mtField.set(delegate, wrapped);
+            WRAPPED_DELEGATES.put(delegate, Boolean.TRUE);
             transformerWrapped = true;
             LOGGER.debug("Installed diagnostic IMixinTransformer wrapper on KnotClassDelegate");
         } catch (Throwable t) {
@@ -264,31 +278,42 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     }
 
     private static void markChainReported(Throwable th) {
-        Throwable cur = th;
-        int depth = 0;
-        while (cur != null && depth++ < 8) {
-            REPORTED_THROWABLES.add(cur);
-            cur = cur.getCause();
+        if (th == null) return;
+        synchronized (REPORTED_THROWABLES) {
+            Throwable cur = th;
+            int depth = 0;
+            while (cur != null && depth++ < 8) {
+                REPORTED_THROWABLES.add(cur);
+                cur = cur.getCause();
+            }
         }
     }
 
-    private static boolean isChainAlreadyReported(Throwable th) {
-        Throwable cur = th;
-        int depth = 0;
-        while (cur != null && depth++ < 8) {
-            if (REPORTED_THROWABLES.contains(cur)) {
-                return true;
+    private static boolean claimChainForReporting(Throwable th) {
+        if (th == null) return false;
+        synchronized (REPORTED_THROWABLES) {
+            Throwable cur = th;
+            int depth = 0;
+            while (cur != null && depth++ < 8) {
+                if (REPORTED_THROWABLES.contains(cur)) {
+                    return false;
+                }
+                cur = cur.getCause();
             }
-            cur = cur.getCause();
+            cur = th;
+            depth = 0;
+            while (cur != null && depth++ < 8) {
+                REPORTED_THROWABLES.add(cur);
+                cur = cur.getCause();
+            }
+            return true;
         }
-        return false;
     }
 
     static void reportUncaughtTransformError(String targetClassName, Throwable th, ClassLoader cl) {
-        if (th == null || isChainAlreadyReported(th)) {
+        if (!claimChainForReporting(th)) {
             return;
         }
-        markChainReported(th);
 
         String msg = fullThrowableMessage(th);
         String cfgName = "<unknown-config>";

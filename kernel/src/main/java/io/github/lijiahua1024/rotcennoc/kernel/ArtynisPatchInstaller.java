@@ -46,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -63,15 +64,15 @@ public final class ArtynisPatchInstaller {
     private static volatile boolean installed = false;
     private static volatile Throwable installFailure = null;
     private static volatile boolean externalMixinsRegistered = false;
-    private static PatchEngine installedEngine;
-    private static SrgToIntermediaryMapper installedMapper;
-    private static Map<String, byte[]> installedPatchedClasses;
-    private static MixinAutoAdapter installedAutoAdapter;
-    private static CompatManager installedCompatManager;
-    private static Path installedRemappedForgeUniversal;
-    private static Path installedRemappedAddedMc;
-    private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
-    private static List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConnectors = List.of();
+    private static volatile PatchEngine installedEngine;
+    private static volatile SrgToIntermediaryMapper installedMapper;
+    private static volatile Map<String, byte[]> installedPatchedClasses;
+    private static volatile MixinAutoAdapter installedAutoAdapter;
+    private static volatile CompatManager installedCompatManager;
+    private static volatile Path installedRemappedForgeUniversal;
+    private static volatile Path installedRemappedAddedMc;
+    private static volatile List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConfigs = List.of();
+    private static volatile List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConnectors = List.of();
 
     private ArtynisPatchInstaller() {}
 
@@ -122,13 +123,13 @@ public final class ArtynisPatchInstaller {
             // 1. Add EventBus (with EventSubclassTransformer on Event) + Forge base runtime libs FIRST
             List<Path> forgeOriginalJars = new ArrayList<>();
             Path transformedEventBus = ForgeApiRemapper.prepareEventBusJar(launcher.getTargetClassLoader());
-            launcher.addToClassPath(transformedEventBus);
             ArtynisCollisionDispatch.registerForgeCodeSource(transformedEventBus);
+            launcher.addToClassPath(transformedEventBus);
             forgeOriginalJars.add(transformedEventBus);
             List<Path> baseLibs = ForgeApiRemapper.collectBaseRuntimeLibs();
             for (Path lib : baseLibs) {
-                launcher.addToClassPath(lib);
                 ArtynisCollisionDispatch.registerForgeCodeSource(lib);
+                launcher.addToClassPath(lib);
                 forgeOriginalJars.add(lib);
             }
 
@@ -136,14 +137,14 @@ public final class ArtynisPatchInstaller {
             Remapper baseRemapper = mapper.createRemapper();
             ForgeApiRemapper.PreparedClasspath prepared = ForgeApiRemapper.prepare(
                     mapper, baseRemapper, manifest, launcher.getTargetClassLoader());
-            launcher.addToClassPath(prepared.remappedForgeUniversal());
             ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedForgeUniversal());
+            launcher.addToClassPath(prepared.remappedForgeUniversal());
             forgeOriginalJars.add(prepared.remappedForgeUniversal());
-            launcher.addToClassPath(prepared.remappedAddedMcClasses());
             ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedAddedMcClasses());
+            launcher.addToClassPath(prepared.remappedAddedMcClasses());
             if (launcher.getEnvironmentType() == EnvType.SERVER && prepared.remappedServerExtraMcClasses() != null) {
-                launcher.addToClassPath(prepared.remappedServerExtraMcClasses());
                 ArtynisCollisionDispatch.registerForgeCodeSource(prepared.remappedServerExtraMcClasses());
+                launcher.addToClassPath(prepared.remappedServerExtraMcClasses());
             }
             LOGGER.info("[{}] Added transformed EventBus, {} Forge runtime libs, remapped Forge API, and added MC classes to classpath",
                     trigger, baseLibs.size());
@@ -159,7 +160,7 @@ public final class ArtynisPatchInstaller {
                 );
                 if (mergedColliding != null && !mergedColliding.isEmpty()) {
                     Map<String, byte[]> currentPatched = (Map<String, byte[]>) patchedField.get(transformer);
-                    Map<String, byte[]> withD28 = currentPatched != null ? new HashMap<>(currentPatched) : new HashMap<>();
+                    Map<String, byte[]> withD28 = currentPatched != null ? new ConcurrentHashMap<>(currentPatched) : new ConcurrentHashMap<>();
                     Set<String> d28Internal = new HashSet<>();
                     for (Map.Entry<String, byte[]> e : mergedColliding.entrySet()) {
                         withD28.put(e.getKey(), e.getValue());
@@ -223,7 +224,7 @@ public final class ArtynisPatchInstaller {
             //    and transform target vanilla/Forge classes into GameTransformer.patchedClasses.
             PatchEngine engine = new PatchEngine(manifest, mapper, baseRemapper, extraAtsByInterClass, extraCoreMods);
             Map<String, byte[]> existing = (Map<String, byte[]>) patchedField.get(transformer);
-            Map<String, byte[]> merged = existing != null ? new HashMap<>(existing) : new HashMap<>();
+            Map<String, byte[]> merged = existing != null ? new ConcurrentHashMap<>(existing) : new ConcurrentHashMap<>();
             LOGGER.info("[{}] Fabric Loader pre-existing GameTransformer.patchedClasses ({}): {}",
                     trigger, merged.size(), new TreeSet<>(merged.keySet()));
 
@@ -366,8 +367,8 @@ public final class ArtynisPatchInstaller {
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
                             extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
-                    launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                    launcher.addToClassPath(sum.remappedJarPath());
                     for (String mc : lib.mixinConfigs()) {
                         mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
                     }
@@ -391,8 +392,8 @@ public final class ArtynisPatchInstaller {
                             mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
                             extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
-                    launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                    launcher.addToClassPath(sum.remappedJarPath());
                     ModFile remappedModFile = ArtynisFmlBootstrap.createRemappedExternalModFile(
                             sum.remappedJarPath(), mod.primaryModId(), mod.embedded()
                     );
