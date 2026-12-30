@@ -182,7 +182,7 @@ public final class ForgeModRemapper {
         }
     }
 
-    static boolean isMultiReleaseZip(ZipFile zf) {
+    public static boolean isMultiReleaseZip(ZipFile zf) {
         ZipEntry mfEntry = zf.getEntry(java.util.jar.JarFile.MANIFEST_NAME);
         if (mfEntry == null) {
             return false;
@@ -866,7 +866,7 @@ public final class ForgeModRemapper {
         return remappedInternalName + ".class";
     }
 
-    static String extractMultiReleasePrefix(String entryPath) {
+    public static String extractMultiReleasePrefix(String entryPath) {
         if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
             return "";
         }
@@ -874,7 +874,7 @@ public final class ForgeModRemapper {
         return m.matches() ? m.group(1) : "";
     }
 
-    static int extractMultiReleaseVersion(String entryPath) {
+    public static int extractMultiReleaseVersion(String entryPath) {
         if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
             return -1;
         }

@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.kernel.patch;
 
+import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import org.objectweb.asm.ClassReader;
@@ -39,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -50,6 +52,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.jar.Manifest;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -96,6 +99,8 @@ public final class ForgePackageCollisionMerger {
             return found;
         }
         Set<String> candidateResources = new TreeSet<>();
+        Map<String, byte[]> fallbackVersionedBytes = new HashMap<>();
+        int runtimeFeature = Runtime.version().feature();
         for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
             String modId = mod.getMetadata().getId();
             if ("minecraft".equals(modId)
@@ -106,57 +111,147 @@ public final class ForgePackageCollisionMerger {
             }
             for (Path root : mod.getRootPaths()) {
                 Path forgeDir = root.resolve("net").resolve("minecraftforge");
-                if (!Files.isDirectory(forgeDir)) {
-                    continue;
+                if (Files.isDirectory(forgeDir)) {
+                    try (Stream<Path> walk = Files.walk(forgeDir)) {
+                        walk.filter(Files::isRegularFile)
+                                .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
+                                .forEach(p -> {
+                                    String rel = root.relativize(p).toString().replace('\\', '/');
+                                    if (rel.startsWith(FORGE_PKG_PREFIX) && rel.endsWith(".class")) {
+                                        candidateResources.add(rel);
+                                    }
+                                });
+                    } catch (IOException e) {
+                        LOGGER.debug("Failed walking net/minecraftforge in mod {}: {}", modId, e.toString());
+                    }
                 }
-                try (Stream<Path> walk = Files.walk(forgeDir)) {
-                    walk.filter(Files::isRegularFile)
-                            .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
-                            .forEach(p -> {
-                                String rel = root.relativize(p).toString().replace('\\', '/');
-                                if (rel.startsWith(FORGE_PKG_PREFIX) && rel.endsWith(".class")) {
-                                    candidateResources.add(rel);
-                                }
-                            });
-                } catch (IOException e) {
-                    LOGGER.debug("Failed walking net/minecraftforge in mod {}: {}", modId, e.toString());
+                if (isMultiReleaseRoot(root)) {
+                    Path versionsDir = root.resolve("META-INF").resolve("versions");
+                    if (Files.isDirectory(versionsDir)) {
+                        List<Path> verDirs = new ArrayList<>();
+                        try (Stream<Path> verStream = Files.list(versionsDir)) {
+                            verStream.filter(Files::isDirectory).forEach(verDirs::add);
+                        } catch (IOException e) {
+                            LOGGER.debug("Failed listing META-INF/versions in mod {}: {}", modId, e.toString());
+                        }
+                        verDirs.sort(Comparator.comparingInt(ForgePackageCollisionMerger::parseVersionDirNumber));
+                        for (Path verDir : verDirs) {
+                            int ver = parseVersionDirNumber(verDir);
+                            if (ver < 9 || ver > runtimeFeature) {
+                                continue;
+                            }
+                            Path verForgeDir = verDir.resolve("net").resolve("minecraftforge");
+                            if (!Files.isDirectory(verForgeDir)) {
+                                continue;
+                            }
+                            try (Stream<Path> walk = Files.walk(verForgeDir)) {
+                                walk.filter(Files::isRegularFile)
+                                        .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
+                                        .forEach(p -> {
+                                            String rel = verDir.relativize(p).toString().replace('\\', '/');
+                                            if (rel.startsWith(FORGE_PKG_PREFIX) && rel.endsWith(".class")) {
+                                                candidateResources.add(rel);
+                                                try {
+                                                    fallbackVersionedBytes.put(rel, Files.readAllBytes(p));
+                                                } catch (IOException ioe) {
+                                                    LOGGER.debug("Failed reading versioned class {} in mod {}: {}", p, modId, ioe.toString());
+                                                }
+                                            }
+                                        });
+                            } catch (IOException e) {
+                                LOGGER.debug("Failed walking META-INF/versions/{}/net/minecraftforge in mod {}: {}", ver, modId, e.toString());
+                            }
+                        }
+                    }
                 }
             }
         }
         for (String res : candidateResources) {
+            String internal = res.substring(0, res.length() - 6);
             try (InputStream in = targetCl.getResourceAsStream(res)) {
                 if (in != null) {
-                    String internal = res.substring(0, res.length() - 6);
                     found.put(internal, in.readAllBytes());
+                    continue;
                 }
             } catch (IOException e) {
                 LOGGER.debug("Failed reading pre-existing Fabric class resource {}: {}", res, e.toString());
+            }
+            byte[] fallback = fallbackVersionedBytes.get(res);
+            if (fallback != null) {
+                found.put(internal, fallback);
             }
         }
         return found;
     }
 
+    private static boolean isMultiReleaseRoot(Path root) {
+        if (root == null) return false;
+        Path mfPath = root.resolve("META-INF").resolve("MANIFEST.MF");
+        if (!Files.isRegularFile(mfPath)) {
+            return false;
+        }
+        try (InputStream is = Files.newInputStream(mfPath)) {
+            Manifest mf = new Manifest(is);
+            return "true".equalsIgnoreCase(mf.getMainAttributes().getValue("Multi-Release"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static int parseVersionDirNumber(Path verDir) {
+        if (verDir == null || verDir.getFileName() == null) return -1;
+        try {
+            return Integer.parseInt(verDir.getFileName().toString().trim());
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
     /**
-     * Indexes all {@code net/minecraftforge/*.class} entries from Forge's prepared runtime jars.
+     * Indexes all {@code net/minecraftforge/*.class} entries from Forge's prepared runtime jars,
+     * selecting the highest active Multi-Release entry ({@code <= Runtime.version().feature()}) per jar.
      */
     public static Map<String, byte[]> indexForgeOriginalClasses(List<Path> forgeJars) throws IOException {
         Map<String, byte[]> result = new HashMap<>();
+        int runtimeFeature = Runtime.version().feature();
         for (Path jar : forgeJars) {
             if (jar == null || !Files.isRegularFile(jar)) continue;
+            Map<String, Integer> bestVerInJar = new HashMap<>();
+            Map<String, byte[]> bestBytesInJar = new LinkedHashMap<>();
             try (ZipFile zf = new ZipFile(jar.toFile())) {
+                boolean multiRelease = ForgeModRemapper.isMultiReleaseZip(zf);
                 Enumeration<? extends ZipEntry> en = zf.entries();
                 while (en.hasMoreElements()) {
                     ZipEntry ze = en.nextElement();
                     if (ze.isDirectory()) continue;
                     String name = ze.getName();
-                    if (!name.startsWith(FORGE_PKG_PREFIX) || !name.endsWith(".class")) continue;
-                    String internal = name.substring(0, name.length() - 6);
-                    if (!result.containsKey(internal)) {
+                    if (!name.endsWith(".class") || name.equals("module-info.class") || name.endsWith("/module-info.class")) {
+                        continue;
+                    }
+                    int effVer = 8;
+                    String logicalName = name;
+                    if (name.startsWith("META-INF/")) {
+                        if (!multiRelease) continue;
+                        int mrVer = ForgeModRemapper.extractMultiReleaseVersion(name);
+                        if (mrVer < 9 || mrVer > runtimeFeature) continue;
+                        String mrPrefix = ForgeModRemapper.extractMultiReleasePrefix(name);
+                        if (mrPrefix.isEmpty()) continue;
+                        logicalName = name.substring(mrPrefix.length());
+                        effVer = mrVer;
+                    }
+                    if (!logicalName.startsWith(FORGE_PKG_PREFIX)) continue;
+                    String internal = logicalName.substring(0, logicalName.length() - 6);
+                    Integer prevVer = bestVerInJar.get(internal);
+                    if (prevVer == null || effVer > prevVer) {
                         try (InputStream is = zf.getInputStream(ze)) {
-                            result.put(internal, is.readAllBytes());
+                            bestBytesInJar.put(internal, is.readAllBytes());
+                            bestVerInJar.put(internal, effVer);
                         }
                     }
                 }
+            }
+            for (Map.Entry<String, byte[]> e : bestBytesInJar.entrySet()) {
+                result.putIfAbsent(e.getKey(), e.getValue());
             }
         }
         return result;

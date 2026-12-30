@@ -183,6 +183,7 @@ public final class ArtynisPatchInstaller {
             Map<String, SafeClassWriter.Meta> earlyLangMetas = new HashMap<>();
             Map<String, List<String>> earlyLangInterfacesMap = new HashMap<>();
             FmlBytecodeTransforms earlyLangFml = new FmlBytecodeTransforms();
+            Set<Path> earlyInstalledLibraryPaths = new HashSet<>();
             ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discoverWithLanguageInstaller(
                     earlyEnv.gameDir(),
                     earlyEnv.dist(),
@@ -206,6 +207,15 @@ public final class ArtynisPatchInstaller {
                             for (String mid : lpEntry.modIds()) {
                                 ArtynisMixinErrorHandler.registerForgeModId(mid);
                             }
+                            boolean isEarlyLibrary = lpEntry.fileType() != net.minecraftforge.forgespi.locating.IModFile.Type.LANGPROVIDER;
+                            if (isEarlyLibrary
+                                    && lpEntry.mixinConfigs().isEmpty()
+                                    && isLibraryAlreadyFullyProvided(lpEntry.originalJarPath(), launcher.getTargetClassLoader())) {
+                                LOGGER.info("[{}] Skipping duplicate early library jar {} (all classes already on classpath)",
+                                        trigger, lpEntry.originalJarPath().getFileName());
+                                earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
+                                return;
+                            }
                             String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
                             ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                                     lpEntry.originalJarPath(),
@@ -225,9 +235,12 @@ public final class ArtynisPatchInstaller {
                             );
                             launcher.addToClassPath(sum.remappedJarPath());
                             ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                            if (isEarlyLibrary) {
+                                earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
+                            }
                         } catch (IOException e) {
                             throw new java.io.UncheckedIOException(
-                                    "Failed to remap external LANGPROVIDER jar " + lpEntry.originalJarPath(), e
+                                    "Failed to remap pre-language jar " + lpEntry.originalJarPath(), e
                             );
                         }
                     }
@@ -428,6 +441,15 @@ public final class ArtynisPatchInstaller {
                     ArtynisMixinErrorHandler.registerForgeModId(lib.primaryModId());
                     for (String mid : lib.modIds()) {
                         ArtynisMixinErrorHandler.registerForgeModId(mid);
+                    }
+                    if (earlyInstalledLibraryPaths.contains(lib.originalJarPath())) {
+                        for (String mc : lib.mixinConfigs()) {
+                            mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
+                        }
+                        for (String conn : lib.mixinConnectors()) {
+                            mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), conn));
+                        }
+                        continue;
                     }
                     if (lib.mixinConfigs().isEmpty() && isLibraryAlreadyFullyProvided(lib.originalJarPath(), launcher.getTargetClassLoader())) {
                         LOGGER.info("[{}] Skipping duplicate library jar {} (all classes already on classpath)",
@@ -644,19 +666,36 @@ public final class ArtynisPatchInstaller {
     }
 
     private static boolean isLibraryAlreadyFullyProvided(Path jarPath, ClassLoader cl) throws IOException {
-        if (cl == null) return false;
+        if (cl == null || jarPath == null || !Files.isRegularFile(jarPath)) return false;
         int classEntries = 0;
         try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            boolean multiRelease = ForgeModRemapper.isMultiReleaseZip(zf);
+            int runtimeFeature = Runtime.version().feature();
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
                 if (ze.isDirectory()) continue;
                 String name = ze.getName();
-                if (!name.endsWith(".class") || name.equals("module-info.class") || name.startsWith("META-INF/")) {
+                if (!name.endsWith(".class") || name.equals("module-info.class") || name.endsWith("/module-info.class")) {
                     continue;
                 }
+                String resourceName = name;
+                if (name.startsWith("META-INF/")) {
+                    if (!multiRelease) {
+                        continue;
+                    }
+                    int mrVer = ForgeModRemapper.extractMultiReleaseVersion(name);
+                    if (mrVer < 9 || mrVer > runtimeFeature) {
+                        continue;
+                    }
+                    String mrPrefix = ForgeModRemapper.extractMultiReleasePrefix(name);
+                    if (mrPrefix.isEmpty()) {
+                        continue;
+                    }
+                    resourceName = name.substring(mrPrefix.length());
+                }
                 classEntries++;
-                if (cl.getResource(name) == null) {
+                if (cl.getResource(resourceName) == null) {
                     return false;
                 }
             }

@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ZipSecureJar;
+import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.EarlyLoadingException;
 import net.minecraftforge.fml.loading.FMLLoader;
@@ -26,6 +27,10 @@ import org.apache.maven.artifact.versioning.ArtifactVersion;
 import org.apache.maven.artifact.versioning.DefaultArtifactVersion;
 import org.apache.maven.artifact.versioning.InvalidVersionSpecificationException;
 import org.apache.maven.artifact.versioning.VersionRange;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.commons.ClassRemapper;
+import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.ClassNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,12 +46,16 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.jar.Attributes;
@@ -251,12 +260,14 @@ public final class ForgeModDiscoverer {
             }
 
             if (!langProviderEntries.isEmpty()) {
-                for (ExternalModEntry lpEntry : langProviderEntries) {
-                    installLanguageProviderEntry.accept(lpEntry);
+                List<ExternalModEntry> orderedPreLangEntries =
+                        collectAndOrderPreLanguageEntries(langProviderEntries, gameLibraryEntries);
+                for (ExternalModEntry earlyEntry : orderedPreLangEntries) {
+                    installLanguageProviderEntry.accept(earlyEntry);
                 }
                 languageProvider.addAdditionalLanguages(List.of(forgeModFile));
-                LOGGER.info("Reloaded FML LanguageLoadingProvider after adding {} external LANGPROVIDER jar(s)",
-                        langProviderEntries.size());
+                LOGGER.info("Reloaded FML LanguageLoadingProvider after installing {} pre-language jar(s) ({} LANGPROVIDER)",
+                        orderedPreLangEntries.size(), langProviderEntries.size());
             }
 
             // 3. Validate candidate MOD files (identifyMods + identifyLanguage) identically to ModValidator
@@ -378,6 +389,210 @@ public final class ForgeModDiscoverer {
                 }
             }
         }
+    }
+
+    private static List<ExternalModEntry> collectAndOrderPreLanguageEntries(
+            List<ExternalModEntry> langProviders,
+            List<ExternalModEntry> gameLibraries
+    ) throws IOException {
+        Map<String, List<Integer>> libOwnersByClass = new HashMap<>();
+        for (int i = 0; i < gameLibraries.size(); i++) {
+            for (String internal : collectDefinedInternalClasses(gameLibraries.get(i).originalJarPath())) {
+                libOwnersByClass.computeIfAbsent(internal, k -> new ArrayList<>()).add(i);
+            }
+        }
+
+        Set<Path> selectedPaths = new LinkedHashSet<>();
+        Deque<ExternalModEntry> workQueue = new ArrayDeque<>();
+        for (ExternalModEntry lib : gameLibraries) {
+            if (lib.fileType() == IModFile.Type.LIBRARY && selectedPaths.add(lib.originalJarPath())) {
+                workQueue.add(lib);
+            }
+        }
+        for (ExternalModEntry lp : langProviders) {
+            if (selectedPaths.add(lp.originalJarPath())) {
+                workQueue.add(lp);
+            }
+        }
+
+        while (!workQueue.isEmpty()) {
+            ExternalModEntry cur = workQueue.poll();
+            if (libOwnersByClass.isEmpty()) {
+                continue;
+            }
+            for (String refInternal : collectReferencedInternalClasses(cur.originalJarPath())) {
+                List<Integer> owners = libOwnersByClass.get(refInternal);
+                if (owners == null) continue;
+                for (int ownerIdx : owners) {
+                    ExternalModEntry depLib = gameLibraries.get(ownerIdx);
+                    if (selectedPaths.add(depLib.originalJarPath())) {
+                        workQueue.add(depLib);
+                    }
+                }
+            }
+        }
+
+        List<ExternalModEntry> combined = new ArrayList<>();
+        for (ExternalModEntry lib : gameLibraries) {
+            if (selectedPaths.contains(lib.originalJarPath())) {
+                combined.add(lib);
+            }
+        }
+        combined.addAll(langProviders);
+        return sortEntriesByRawClassHierarchy(combined);
+    }
+
+    private static Set<String> collectDefinedInternalClasses(Path jarPath) throws IOException {
+        Set<String> defined = new LinkedHashSet<>();
+        if (jarPath == null || !Files.isRegularFile(jarPath)) return defined;
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            boolean multiRelease = ForgeModRemapper.isMultiReleaseZip(zf);
+            int runtimeFeature = Runtime.version().feature();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String name = ze.getName();
+                if (!name.endsWith(".class") || name.equals("module-info.class") || name.endsWith("/module-info.class")) {
+                    continue;
+                }
+                String logicalName = name;
+                if (name.startsWith("META-INF/")) {
+                    if (!multiRelease) continue;
+                    int mrVer = ForgeModRemapper.extractMultiReleaseVersion(name);
+                    if (mrVer < 9 || mrVer > runtimeFeature) continue;
+                    String mrPrefix = ForgeModRemapper.extractMultiReleasePrefix(name);
+                    if (mrPrefix.isEmpty()) continue;
+                    logicalName = name.substring(mrPrefix.length());
+                }
+                defined.add(logicalName.substring(0, logicalName.length() - 6));
+            }
+        }
+        return defined;
+    }
+
+    private static Set<String> collectReferencedInternalClasses(Path jarPath) throws IOException {
+        Set<String> referenced = new HashSet<>();
+        if (jarPath == null || !Files.isRegularFile(jarPath)) return referenced;
+        Remapper collector = new Remapper() {
+            @Override
+            public String map(String internalName) {
+                if (internalName != null) {
+                    referenced.add(internalName);
+                }
+                return internalName;
+            }
+        };
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            boolean multiRelease = ForgeModRemapper.isMultiReleaseZip(zf);
+            int runtimeFeature = Runtime.version().feature();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (ze.isDirectory()) continue;
+                String name = ze.getName();
+                if (!name.endsWith(".class") || name.equals("module-info.class") || name.endsWith("/module-info.class")) {
+                    continue;
+                }
+                if (name.startsWith("META-INF/")) {
+                    if (!multiRelease) continue;
+                    int mrVer = ForgeModRemapper.extractMultiReleaseVersion(name);
+                    if (mrVer < 9 || mrVer > runtimeFeature) continue;
+                    if (ForgeModRemapper.extractMultiReleasePrefix(name).isEmpty()) continue;
+                }
+                try (InputStream is = zf.getInputStream(ze)) {
+                    new ClassReader(is).accept(
+                            new ClassRemapper(new ClassNode(), collector),
+                            ClassReader.SKIP_FRAMES | ClassReader.SKIP_DEBUG
+                    );
+                }
+            }
+        }
+        return referenced;
+    }
+
+    private static List<ExternalModEntry> sortEntriesByRawClassHierarchy(List<ExternalModEntry> entries) throws IOException {
+        if (entries == null || entries.size() <= 1) {
+            return entries != null ? entries : List.of();
+        }
+        int n = entries.size();
+        Map<String, Integer> ownerByClass = new HashMap<>();
+        List<Map<String, String>> supersPerJar = new ArrayList<>(n);
+        List<Map<String, List<String>>> itfsPerJar = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Map<String, String> sup = new HashMap<>();
+            Map<String, List<String>> itfs = new HashMap<>();
+            ForgeModRemapper.collectHierarchyFromJar(entries.get(i).originalJarPath(), null, sup, null, itfs);
+            supersPerJar.add(sup);
+            itfsPerJar.add(itfs);
+            for (String cls : itfs.keySet()) {
+                ownerByClass.putIfAbsent(cls, i);
+            }
+            for (String cls : sup.keySet()) {
+                ownerByClass.putIfAbsent(cls, i);
+            }
+        }
+        List<Set<Integer>> dependents = new ArrayList<>(n);
+        int[] indegree = new int[n];
+        for (int i = 0; i < n; i++) {
+            dependents.add(new LinkedHashSet<>());
+        }
+        for (int i = 0; i < n; i++) {
+            Set<Integer> parents = new LinkedHashSet<>();
+            for (String sup : supersPerJar.get(i).values()) {
+                Integer owner = ownerByClass.get(sup);
+                if (owner != null && owner != i) {
+                    parents.add(owner);
+                }
+            }
+            for (List<String> itfList : itfsPerJar.get(i).values()) {
+                for (String itf : itfList) {
+                    Integer owner = ownerByClass.get(itf);
+                    if (owner != null && owner != i) {
+                        parents.add(owner);
+                    }
+                }
+            }
+            for (int p : parents) {
+                if (dependents.get(p).add(i)) {
+                    indegree[i]++;
+                }
+            }
+        }
+        PriorityQueue<Integer> ready = new PriorityQueue<>(
+                Comparator.comparingInt((Integer idx) -> preLangInstallTypeRank(entries.get(idx).fileType()))
+                        .thenComparingInt(Integer::intValue)
+        );
+        for (int i = 0; i < n; i++) {
+            if (indegree[i] == 0) {
+                ready.add(i);
+            }
+        }
+        List<ExternalModEntry> ordered = new ArrayList<>(n);
+        boolean[] emitted = new boolean[n];
+        while (!ready.isEmpty()) {
+            int cur = ready.poll();
+            emitted[cur] = true;
+            ordered.add(entries.get(cur));
+            for (int dep : dependents.get(cur)) {
+                if (--indegree[dep] == 0) {
+                    ready.add(dep);
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!emitted[i]) {
+                ordered.add(entries.get(i));
+            }
+        }
+        return ordered;
+    }
+
+    private static int preLangInstallTypeRank(IModFile.Type type) {
+        if (type == IModFile.Type.LIBRARY) return 0;
+        if (type == IModFile.Type.GAMELIBRARY) return 1;
+        if (type == IModFile.Type.LANGPROVIDER) return 2;
+        return 3;
     }
 
     private static List<Path> collectCandidateJarPaths(Path gameDir) throws IOException {
