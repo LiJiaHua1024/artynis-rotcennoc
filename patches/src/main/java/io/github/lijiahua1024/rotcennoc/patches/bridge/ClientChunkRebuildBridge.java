@@ -30,6 +30,9 @@ public final class ClientChunkRebuildBridge {
     private static volatile MethodHandle modelGetRenderTypes;
     private static volatile MethodHandle renderBatchedForge;
 
+    private static final boolean FRAPI_PRESENT = ClientChunkRebuildBridge.class.getClassLoader()
+            .getResource("net/fabricmc/fabric/api/renderer/v1/model/FabricBakedModel.class") != null;
+
     private ClientChunkRebuildBridge() {}
 
     private static RuntimeException unwrap(Throwable t) {
@@ -43,7 +46,7 @@ public final class ClientChunkRebuildBridge {
     }
 
     public static boolean isFabricCustomModel(BakedModel model) {
-        return model != null && !((FabricBakedModel) model).isVanillaAdapter();
+        return FRAPI_PRESENT && model != null && !((FabricBakedModel) model).isVanillaAdapter();
     }
 
     public static Object getTaskModelData(Object rebuildTask, BlockPos pos) {
