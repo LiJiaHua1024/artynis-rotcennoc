@@ -2,6 +2,7 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
@@ -45,7 +46,10 @@ public final class ClientChunkRebuildBridge {
     }
 
     public static boolean isFabricCustomModel(BakedModel model) {
-        return FRAPI_PRESENT && model != null && FrapiModelCheck.isCustom(model);
+        return FRAPI_PRESENT
+                && model != null
+                && FrapiModelCheck.isCustom(model)
+                && !ArtynisFrapiBridge.isBridgedModel(model);
     }
 
     private static final class FrapiModelCheck {
