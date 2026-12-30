@@ -5095,7 +5095,7 @@ public final class Scenarios {
             // Pig rides a boat so Entity#updateInWaterStateAndDoFluidPushing skips its generic custom-fluid
             // extinguish block; only LivingEntity#baseTick's isInFluidType(canFluidExtinguish) term remains.
             level.setBlock(pos, TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState(), 2);
-            Boat extinguishBoat = EntityType.OAK_BOAT.create(level);
+            Boat extinguishBoat = EntityType.BOAT.create(level);
             if (extinguishBoat == null) {
                 throw new IllegalStateException("failed to create boat");
             }
