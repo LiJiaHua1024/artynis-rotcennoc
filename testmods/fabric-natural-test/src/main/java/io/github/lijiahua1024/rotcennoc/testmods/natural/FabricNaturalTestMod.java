@@ -6,6 +6,10 @@ import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
@@ -62,12 +66,12 @@ public final class FabricNaturalTestMod implements ModInitializer {
         try {
             clearMobs(level);
             NaturalProbeState.reset();
-            for (int seed = 1; seed <= 16; seed++) {
+            Holder<Biome> plains = level.registryAccess().lookupOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.PLAINS);
+            for (int seed = 1; seed <= 64; seed++) {
                 for (int cx = 87; cx <= 88; cx++) {
                     for (int cz = 87; cz <= 88; cz++) {
                         ChunkPos cp = new ChunkPos(cx, cz);
-                        BlockPos sample = new BlockPos(cp.getMinBlockX() + 8, 100, cp.getMinBlockZ() + 8);
-                        NaturalSpawner.spawnMobsForChunkGeneration(level, level.getBiome(sample), cp,
+                        NaturalSpawner.spawnMobsForChunkGeneration(level, plains, cp,
                                 RandomSource.create(seed * 31L + cx * 7L + cz));
                     }
                 }

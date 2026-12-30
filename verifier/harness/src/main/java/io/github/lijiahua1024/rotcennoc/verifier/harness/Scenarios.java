@@ -5549,8 +5549,8 @@ public final class Scenarios {
     // -------------------------------------------------------------------------
     private static void runS47NaturalSpawner(ServerLevel level, ScenarioContext ctx) {
         ChunkPos cp = new ChunkPos(87, 87);
-        AABB box = new AABB(cp.getMinBlockX(), 100.0, cp.getMinBlockZ(),
-                cp.getMaxBlockX() + 1, 110.0, cp.getMaxBlockZ() + 1);
+        AABB box = new AABB(cp.getMinBlockX(), level.getMinBuildHeight(), cp.getMinBlockZ(),
+                cp.getMaxBlockX() + 1, level.getMaxBuildHeight(), cp.getMaxBlockZ() + 1);
         long savedDayTime = level.getDayTime();
         final boolean[] active = new boolean[1];
         final int[] mode = new int[1];
@@ -5622,7 +5622,7 @@ public final class Scenarios {
                 events[0] = 0;
                 finalizeEvents[0] = 0;
                 spawnType[0] = null;
-                for (int seed = 1; seed <= 8; seed++) {
+                for (int seed = 1; seed <= 64; seed++) {
                     NaturalSpawner.spawnMobsForChunkGeneration(level, plains, cp,
                             RandomSource.create(seed * 31L + 7L));
                 }
