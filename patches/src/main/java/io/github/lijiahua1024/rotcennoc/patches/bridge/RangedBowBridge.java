@@ -2,6 +2,7 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.Item;
 
@@ -22,7 +23,7 @@ public final class RangedBowBridge {
         try {
             Method m = getWeaponHoldingHand;
             if (m == null) {
-                Class<?> cls = Class.forName("net.minecraft.world.entity.projectile.ProjectileUtil");
+                Class<?> cls = ProjectileUtil.class;
                 m = cls.getMethod("getWeaponHoldingHand", LivingEntity.class, Predicate.class);
                 getWeaponHoldingHand = m;
             }
