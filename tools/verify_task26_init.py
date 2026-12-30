@@ -421,9 +421,9 @@ public final class T26InitFabricMod implements ModInitializer {{
         }}
 
         try {{
-            Object condRecKey = new {dot(syms['ResourceLocation'])}("forge", "conditional");
-            Object lootIdKey = new {dot(syms['ResourceLocation'])}("forge", "loot_table_id");
-            Object lootToolKey = new {dot(syms['ResourceLocation'])}("forge", "can_tool_perform_action");
+            {dot(syms['ResourceLocation'])} condRecKey = new {dot(syms['ResourceLocation'])}("forge", "conditional");
+            {dot(syms['ResourceLocation'])} lootIdKey = new {dot(syms['ResourceLocation'])}("forge", "loot_table_id");
+            {dot(syms['ResourceLocation'])} lootToolKey = new {dot(syms['ResourceLocation'])}("forge", "can_tool_perform_action");
             boolean hasCondRecipe = (({dot(syms['Registry'])}<?>) {dot(syms['BuiltInRegistries'])}.{syms['BIR_RECIPE_SERIALIZER']}).{syms['Registry_containsKey']}(condRecKey);
             boolean hasLootId = (({dot(syms['Registry'])}<?>) {dot(syms['BuiltInRegistries'])}.{syms['BIR_LOOT_CONDITION_TYPE']}).{syms['Registry_containsKey']}(lootIdKey);
             boolean hasLootTool = (({dot(syms['Registry'])}<?>) {dot(syms['BuiltInRegistries'])}.{syms['BIR_LOOT_CONDITION_TYPE']}).{syms['Registry_containsKey']}(lootToolKey);
