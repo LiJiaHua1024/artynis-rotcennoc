@@ -91,6 +91,31 @@ public final class ArtynisFrapiBridge {
     }
 
     /**
+     * Returns {@code true} iff {@code model}'s {@code FabricBakedModel#isVanillaAdapter()} delegates
+     * to this bridge (an Artynis-bridged Forge model rather than a native Fabric custom model).
+     */
+    public static boolean isBridgedModel(Object model) {
+        if (!isBridgeActive(model)) {
+            return false;
+        }
+        ItemBypassState st = ITEM_BYPASS.get();
+        Object prev = st.bypassedModel;
+        boolean prevProbing = st.probing;
+        boolean prevHit = st.probeHitBridge;
+        st.bypassedModel = model;
+        st.probing = true;
+        st.probeHitBridge = false;
+        try {
+            FrapiEmitterImpl.probeIsVanillaAdapter(model);
+            return st.probeHitBridge;
+        } finally {
+            st.bypassedModel = prev;
+            st.probing = prevProbing;
+            st.probeHitBridge = prevHit;
+        }
+    }
+
+    /**
      * Temporarily presents an Artynis-bridged Forge {@code BakedModel} as a vanilla adapter
      * during {@code ItemRenderer#render}'s FRAPI dispatch check so Forge's native item pipeline
      * ({@code isCustomRenderer} BEWLR, {@code getRenderPasses}, exact {@code getRenderTypes}

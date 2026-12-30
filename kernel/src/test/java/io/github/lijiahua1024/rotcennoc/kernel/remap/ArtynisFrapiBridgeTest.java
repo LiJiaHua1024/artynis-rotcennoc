@@ -287,6 +287,9 @@ final class ArtynisFrapiBridgeTest {
                 .invoke(null, new Object()));
         assertDoesNotThrow(() -> isolatedBridge.getMethod("endItemRenderVanillaBypass", Object.class)
                 .invoke(null, new Object()));
+        boolean isolatedBridged = (Boolean) isolatedBridge.getMethod("isBridgedModel", Object.class)
+                .invoke(null, new Object());
+        assertFalse(isolatedBridged, "isBridgedModel must return false when FRAPI is absent");
 
         // Verify ArtynisRenderHooks backed by CompatHooks
         AtomicBoolean shadow = new AtomicBoolean(false);
@@ -329,6 +332,10 @@ final class ArtynisFrapiBridgeTest {
         assertFalse(bridgedA.isVanillaAdapter());
         assertFalse(bridgedB.isVanillaAdapter());
         assertFalse(nativeFabric.isVanillaAdapter());
+        assertTrue(ArtynisFrapiBridge.isBridgedModel(bridgedA), "Bridged model must be identified by isBridgedModel");
+        assertFalse(ArtynisFrapiBridge.isBridgedModel(nativeFabric), "Native Fabric model must not be identified as bridged");
+        assertFalse(ArtynisFrapiBridge.isBridgedModel(new net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel() {}),
+                "Vanilla default FabricBakedModel must not be identified as bridged");
 
         // Bridged Forge model enters bypass window -> only that exact instance returns true
         ArtynisFrapiBridge.beginItemRenderVanillaBypass(bridgedA);
