@@ -2206,6 +2206,11 @@
         "type": "replace",
         "find": "f_43495_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.ITEMS, p_43503_, Ingredient.m_43929_(p_43504_), p_43505_));",
         "replaceWith": ""
+      },
+      {
+        "type": "replace",
+        "find": "   private static void m_43502_(Item p_43503_, Item p_43504_, Item p_43505_) {",
+        "replaceWith": "   public static void m_43502_(Item p_43503_, Item p_43504_, Item p_43505_) {"
       }
     ]
   },
@@ -2223,6 +2228,11 @@
         "type": "replace",
         "find": "f_43494_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.POTIONS, p_43514_, Ingredient.m_43929_(p_43515_), p_43516_));",
         "replaceWith": ""
+      },
+      {
+        "type": "replace",
+        "find": "   private static void m_43513_(Potion p_43514_, Item p_43515_, Potion p_43516_) {",
+        "replaceWith": "   public static void m_43513_(Potion p_43514_, Item p_43515_, Potion p_43516_) {"
       }
     ]
   },

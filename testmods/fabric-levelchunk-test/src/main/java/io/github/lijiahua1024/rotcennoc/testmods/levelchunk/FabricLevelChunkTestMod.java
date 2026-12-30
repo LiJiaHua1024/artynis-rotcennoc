@@ -5,25 +5,19 @@ import com.google.gson.JsonObject;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.minecraft.core.Holder;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.storage.WritableLevelData;
 import net.minecraft.world.level.chunk.ChunkAccess;
-import net.minecraft.world.level.chunk.ChunkStatus;
-import net.minecraft.world.level.dimension.DimensionType;
-import net.minecraft.world.level.storage.LevelResource;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.util.profiling.ProfilerFiller;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.function.Supplier;
 
 public final class FabricLevelChunkTestMod implements ModInitializer {
     public static final String MOD_ID = "artynis_fabric_levelchunk";
@@ -63,17 +57,22 @@ public final class FabricLevelChunkTestMod implements ModInitializer {
         });
     }
 
-    private static final class ProbeLevel extends Level {
-        private ProbeLevel(ServerLevel base) {
-            super(base.getLevelData(), base.dimension(), base.registryAccess(),
-                    base.dimensionTypeRegistration(), base::getProfiler,
-                    false, false, 20261226L, 384);
+    private static MethodHandle findLevelGetChunkSpecial() throws Exception {
+        Method target = null;
+        for (Method m : Level.class.getDeclaredMethods()) {
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 2 && p[0] == int.class && p[1] == int.class
+                    && ChunkAccess.class.isAssignableFrom(m.getReturnType())) {
+                target = m;
+                break;
+            }
         }
-
-        @Override
-        public ChunkAccess getChunk(int x, int z, ChunkStatus status, boolean load) {
-            return null;
+        if (target == null) {
+            throw new IllegalStateException("Level.getChunk(int,int) not found");
         }
+        target.setAccessible(true);
+        MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(Level.class, MethodHandles.lookup());
+        return lookup.unreflectSpecial(target, Level.class);
     }
 
     private void runProbe(MinecraftServer server, String outProp) {
@@ -81,11 +80,11 @@ public final class FabricLevelChunkTestMod implements ModInitializer {
         try {
             ServerLevel level = server.overworld();
             LevelChunkProbeState.reset();
-            ProbeLevel probe = new ProbeLevel(level);
-            ChunkAccess chunk = probe.getChunk(1400 >> 4, 1400 >> 4);
+            MethodHandle mh = findLevelGetChunkSpecial();
+            ChunkAccess chunk = (ChunkAccess) mh.invoke(level, 1400 >> 4, 1400 >> 4);
             root.addProperty("overwrite_calls", LevelChunkProbeState.overwriteCalls);
             root.addProperty("chunk_present", chunk != null);
-            boolean ok = LevelChunkProbeState.overwriteCalls >= 1;
+            boolean ok = LevelChunkProbeState.overwriteCalls >= 1 && chunk != null;
             root.addProperty("ok", ok);
             write(outProp, root);
             LOGGER.info("[LEVELCHUNK-FABRIC] Wrote report -> {}", outProp);

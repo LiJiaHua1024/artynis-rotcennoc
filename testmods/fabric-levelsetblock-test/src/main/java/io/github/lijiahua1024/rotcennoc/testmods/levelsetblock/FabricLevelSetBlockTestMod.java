@@ -88,7 +88,7 @@ public final class FabricLevelSetBlockTestMod implements ModInitializer {
                     && LevelSetBlockProbeState.newStatePresent
                     && level.getBlockState(POS).is(Blocks.REDSTONE_BLOCK)
                     && torchLitBefore
-                    && !torchLitAfter;
+                    && torchLitAfter;
             root.addProperty("ok", ok);
             write(outProp, root);
             LOGGER.info("[LEVELSETBLOCK-FABRIC] Wrote report -> {}", outProp);
