@@ -177,6 +177,12 @@ def main() -> int:
     hunk = patch_hunks.get("patches/net/minecraft/world/entity/LivingEntity.java.patch", {}).get(7)
     print("=== LIVINGENTITY PATCH HUNK 7 ===")
     print(hunk)
+    for pname, hunks in patch_hunks.items():
+        if pname.endswith("Entity.java.patch") or pname.endswith("FluidType.java.patch") or pname.endswith("FluidState.java.patch"):
+            for idx, htext in hunks.items():
+                if "forgeFluidTypeHeight" in htext or "updateFluidHeightAndDoFluidPushing" in htext or "canFluidExtinguish" in htext or "canExtinguish" in htext:
+                    print("=== PATCH", pname, "HUNK", idx, "===")
+                    print(htext[:4000])
     print_forge_api()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
