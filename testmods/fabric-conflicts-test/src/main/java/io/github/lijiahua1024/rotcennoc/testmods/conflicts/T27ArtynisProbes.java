@@ -9,6 +9,7 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraft.world.phys.Vec3;
@@ -47,7 +48,7 @@ public final class T27ArtynisProbes {
 
     @SuppressWarnings({"unchecked", "rawtypes"})
     private static boolean runCancelledFabricTeleport(ServerLevel overworld, ServerLevel endLevel) {
-        Entity pig = EntityType.PIG.create(overworld);
+        Pig pig = EntityType.PIG.create(overworld);
         if (pig == null) {
             throw new IllegalStateException("t27 failed to create pig for cancelled Fabric teleport probe");
         }

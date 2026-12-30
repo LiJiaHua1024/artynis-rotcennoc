@@ -77,7 +77,7 @@ jobs:
           uv run --project tools python tools/judge.py run --question all --seed "$SMOKE_SEED" --isolate docker \
             --out ".cache/judge/t27-smoke" || code=$?
           cat ".cache/judge/t27-smoke/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
-          echo "judge.py exited with code $code"
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -141,7 +141,7 @@ jobs:
           uv run --project tools python tools/judge.py run --question "$QIDS" --seed "$QSEED" --isolate docker \
             --out ".cache/judge/t27-question" || code=$?
           cat ".cache/judge/t27-question/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
-          echo "judge.py exited with code $code"
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -207,7 +207,7 @@ jobs:
           uv run --project tools python tools/judge.py run --question all --seed ${{ matrix.seed }} --isolate docker \
             --out ".cache/judge/t27-current-${{ matrix.seed }}" || code=$?
           cat ".cache/judge/t27-current-${{ matrix.seed }}/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
-          echo "Seed ${{ matrix.seed }} exited with code $code"
+          exit $code
       - uses: actions/upload-artifact@v4
         if: always()
         with:
