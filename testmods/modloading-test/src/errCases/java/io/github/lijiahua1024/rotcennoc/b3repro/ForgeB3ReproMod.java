@@ -1,8 +1,12 @@
 package io.github.lijiahua1024.rotcennoc.b3repro;
 
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.BlockElementFace;
@@ -10,6 +14,7 @@ import net.minecraft.client.renderer.block.model.BlockFaceUV;
 import net.minecraft.client.renderer.block.model.FaceBakery;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
+import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.client.resources.model.BlockModelRotation;
@@ -21,6 +26,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.Block;
@@ -56,9 +62,11 @@ import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @Mod(ForgeB3ReproMod.MOD_ID)
@@ -66,6 +74,9 @@ public final class ForgeB3ReproMod {
     public static final String MOD_ID = "artynis_forge_b3_repro";
     private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
     private static final String NOFRAPI_OUT = System.getProperty("artynis.b3.nofrapiOut", "");
+    private static final String ITEM_OUT = System.getProperty("artynis.b3.itemOut", "");
+    private static volatile boolean ITEM_PROBE_ACTIVE = false;
+    private static final List<String> ITEM_GET_RENDER_TYPES_CALLERS = new CopyOnWriteArrayList<>();
 
     public static final ModelProperty<Integer> PANEL_CODE = new ModelProperty<>();
     public static final ModelProperty<Integer> ENRICHED_CODE = new ModelProperty<>();
@@ -85,6 +96,8 @@ public final class ForgeB3ReproMod {
 
     private static final AtomicBoolean NOFRAPI_CHECKED = new AtomicBoolean(false);
     private static final AtomicBoolean NOFRAPI_WRITTEN = new AtomicBoolean(false);
+    private static final AtomicBoolean ITEM_CHECKED = new AtomicBoolean(false);
+    private static final AtomicBoolean ITEM_WRITTEN = new AtomicBoolean(false);
 
     public ForgeB3ReproMod() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
@@ -212,11 +225,15 @@ public final class ForgeB3ReproMod {
 
     public static final class ClientInit {
         private static int clientWorldTicks = 0;
+        private static int itemWorldTicks = 0;
 
         public static void init(IEventBus modBus) {
             modBus.addListener(ClientInit::onModifyBakingResult);
             if (!NOFRAPI_OUT.isBlank()) {
                 MinecraftForge.EVENT_BUS.addListener(ClientInit::onClientTickNoFrapi);
+            }
+            if (!ITEM_OUT.isBlank()) {
+                MinecraftForge.EVENT_BUS.addListener(ClientInit::onClientTickItemLayers);
             }
         }
 
@@ -259,6 +276,156 @@ public final class ForgeB3ReproMod {
             }
             BakedModel model = mc.getBlockRenderer().getBlockModel(DYNAMIC_PANEL.get().defaultBlockState());
             writeNoFrapiReport("client", model);
+        }
+
+        private static void onClientTickItemLayers(TickEvent.ClientTickEvent event) {
+            if (event.phase != TickEvent.Phase.END || ITEM_CHECKED.get()) {
+                return;
+            }
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.level == null || mc.player == null) {
+                return;
+            }
+            itemWorldTicks++;
+            if (itemWorldTicks < 6) {
+                return;
+            }
+            if (!ITEM_CHECKED.compareAndSet(false, true)) {
+                return;
+            }
+            runItemLayerProbe(mc);
+        }
+    }
+
+    private static void runItemLayerProbe(Minecraft mc) {
+        if (ITEM_OUT.isBlank() || !ITEM_WRITTEN.compareAndSet(false, true)) {
+            return;
+        }
+        JsonObject obj = new JsonObject();
+        String error = "";
+        RecordingMultiBufferSource buf = new RecordingMultiBufferSource();
+        String modelClass = "";
+        String isVanillaOutside = "absent";
+        List<String> callersSnapshot = List.of();
+        try {
+            ItemStack stack = new ItemStack(DYNAMIC_PANEL_ITEM.get());
+            BakedModel itemModel = mc.getItemRenderer().getModel(stack, mc.level, null, 0);
+            modelClass = itemModel.getClass().getName();
+            try {
+                Method m = itemModel.getClass().getMethod("isVanillaAdapter");
+                Object val = m.invoke(itemModel);
+                isVanillaOutside = String.valueOf(val);
+            } catch (NoSuchMethodException ignored) {
+                isVanillaOutside = "absent";
+            }
+
+            ITEM_GET_RENDER_TYPES_CALLERS.clear();
+            ITEM_PROBE_ACTIVE = true;
+            try {
+                mc.getItemRenderer().render(
+                        stack,
+                        ItemDisplayContext.GUI,
+                        false,
+                        new PoseStack(),
+                        buf,
+                        15728880,
+                        OverlayTexture.NO_OVERLAY,
+                        itemModel
+                );
+            } finally {
+                ITEM_PROBE_ACTIVE = false;
+            }
+            callersSnapshot = new ArrayList<>(ITEM_GET_RENDER_TYPES_CALLERS);
+        } catch (Throwable t) {
+            error = t.getClass().getName() + ": " + t.getMessage();
+            LOGGER.error("[B3-ITEM] Item render-layer probe failed", t);
+        }
+
+        boolean passed = error.isEmpty() && buf.totalVertices > 0 && !buf.renderTypeNames.isEmpty();
+        obj.addProperty("passed", passed);
+        obj.addProperty("model_class", modelClass);
+        obj.addProperty("is_vanilla_adapter_outside_render", isVanillaOutside);
+        JsonArray rtArr = new JsonArray();
+        buf.renderTypeNames.forEach(rtArr::add);
+        obj.add("render_types", rtArr);
+        obj.addProperty("vertex_count", buf.totalVertices);
+        obj.addProperty("get_render_types_call_count", callersSnapshot.size());
+        JsonArray callersArr = new JsonArray();
+        callersSnapshot.forEach(callersArr::add);
+        obj.add("get_render_types_callers", callersArr);
+        obj.addProperty("error", error);
+
+        LOGGER.info("[B3-ITEM] passed={} renderTypes={} vertices={} getRenderTypesCalls={} callers={} isVanillaOutside={}",
+                passed, buf.renderTypeNames, buf.totalVertices, callersSnapshot.size(), callersSnapshot, isVanillaOutside);
+
+        try {
+            Path p = Path.of(ITEM_OUT);
+            if (p.getParent() != null) {
+                Files.createDirectories(p.getParent());
+            }
+            Files.writeString(p, new GsonBuilder().setPrettyPrinting().create().toJson(obj) + "\n", StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            LOGGER.error("[B3-ITEM] Failed writing item layer report", e);
+        }
+    }
+
+    private static String normalizeRenderType(RenderType rt) {
+        String raw = rt.toString();
+        String typeName = raw;
+        if (raw.startsWith("RenderType[")) {
+            int colon = raw.indexOf(':', 11);
+            int end = raw.indexOf(']', 11);
+            int cut = (colon > 0 && (end < 0 || colon < end)) ? colon : end;
+            if (cut > 11) {
+                typeName = raw.substring(11, cut);
+            }
+        }
+        String texture = "";
+        int texStart = raw.indexOf("texture[Optional[");
+        if (texStart >= 0) {
+            int valStart = texStart + "texture[Optional[".length();
+            int valEnd = raw.indexOf(']', valStart);
+            if (valEnd > valStart) {
+                texture = raw.substring(valStart, valEnd);
+            }
+        }
+        return texture.isEmpty() ? typeName : typeName + "|" + texture;
+    }
+
+    private static String findDirectCaller() {
+        StackTraceElement[] trace = Thread.currentThread().getStackTrace();
+        for (StackTraceElement el : trace) {
+            String cn = el.getClassName();
+            if (cn.equals(Thread.class.getName())
+                    || cn.startsWith(ForgeB3ReproMod.class.getName())
+                    || cn.startsWith("java.lang.reflect.")
+                    || cn.startsWith("jdk.internal.reflect.")
+                    || cn.startsWith("java.lang.invoke.")) {
+                continue;
+            }
+            return cn + "#" + el.getMethodName();
+        }
+        return "<unknown>";
+    }
+
+    private static final class RecordingMultiBufferSource implements MultiBufferSource {
+        final List<String> renderTypeNames = new ArrayList<>();
+        int totalVertices = 0;
+
+        @Override
+        public VertexConsumer getBuffer(RenderType rt) {
+            renderTypeNames.add(normalizeRenderType(rt));
+            return new VertexConsumer() {
+                @Override public VertexConsumer vertex(double x, double y, double z) { return this; }
+                @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+                @Override public VertexConsumer uv(float u, float v) { return this; }
+                @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+                @Override public VertexConsumer uv2(int u, int v) { return this; }
+                @Override public VertexConsumer normal(float x, float y, float z) { return this; }
+                @Override public void endVertex() { totalVertices++; }
+                @Override public void defaultColor(int r, int g, int b, int a) {}
+                @Override public void unsetDefaultColor() {}
+            };
         }
     }
 
@@ -358,8 +525,12 @@ public final class ForgeB3ReproMod {
         public List<BakedModel> getRenderPasses(ItemStack itemStack, boolean fabulous) {
             if (pass0 == null || pass1 == null) {
                 TextureAtlasSprite sprite = getParticleIcon();
-                pass0 = new SinglePassItemBakedModel(delegate, makeSingleQuad(sprite, Direction.UP, Direction.UP, 101, true));
-                pass1 = new SinglePassItemBakedModel(delegate, makeSingleQuad(sprite, Direction.SOUTH, null, 202, false));
+                pass0 = new SinglePassItemBakedModel(
+                        delegate, makeSingleQuad(sprite, Direction.UP, Direction.UP, 101, true), RenderType.solid()
+                );
+                pass1 = new SinglePassItemBakedModel(
+                        delegate, makeSingleQuad(sprite, Direction.SOUTH, null, 202, false), RenderType.translucent()
+                );
             }
             return List.of(pass0, pass1);
         }
@@ -382,10 +553,12 @@ public final class ForgeB3ReproMod {
     public static final class SinglePassItemBakedModel implements BakedModel {
         private final BakedModel delegate;
         private final BakedQuad quad;
+        private final RenderType itemRenderType;
 
-        public SinglePassItemBakedModel(BakedModel delegate, BakedQuad quad) {
+        public SinglePassItemBakedModel(BakedModel delegate, BakedQuad quad, RenderType itemRenderType) {
             this.delegate = delegate;
             this.quad = quad;
+            this.itemRenderType = itemRenderType;
         }
 
         @Override
@@ -397,6 +570,16 @@ public final class ForgeB3ReproMod {
                 return List.of(quad);
             }
             return Collections.emptyList();
+        }
+
+        @Override
+        public @NotNull List<RenderType> getRenderTypes(@NotNull ItemStack itemStack, boolean fabulous) {
+            if (ITEM_PROBE_ACTIVE) {
+                ITEM_GET_RENDER_TYPES_CALLERS.add(
+                        normalizeRenderType(itemRenderType) + "|fabulous=" + fabulous + "|" + findDirectCaller()
+                );
+            }
+            return List.of(itemRenderType);
         }
 
         @Override public boolean useAmbientOcclusion() { return true; }

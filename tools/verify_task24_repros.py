@@ -41,6 +41,7 @@ from verify_fabric_api import (
     ROOT,
     get_fabric_classpath,
 )
+from verify_task07_c1_c2_c4 import launch_real_forge_client
 from verify_task09_repros import (
     build_fabric_repro,
     make_reverted_kernel_jar,
@@ -614,12 +615,78 @@ def check_render_mod(*, expect_fail: bool, verify_reverts: bool, max_threads: in
     }
 
 
+def _item_layers_match_forge(forge_rec: dict | None, actual_rec: dict | None) -> bool:
+    if not forge_rec or not actual_rec:
+        return False
+    if not (forge_rec.get("passed") is True and actual_rec.get("passed") is True):
+        return False
+    return (
+        actual_rec.get("render_types") == forge_rec.get("render_types")
+        and actual_rec.get("vertex_count") == forge_rec.get("vertex_count")
+        and actual_rec.get("get_render_types_call_count") == forge_rec.get("get_render_types_call_count")
+    )
+
+
+def _run_real_forge_b3_item_baseline(max_threads: int) -> dict:
+    forge_item_out = OUT_ANALYSIS / "t24_b3_real_forge_item.json"
+    forge_drv_out = OUT_ANALYSIS / "t24_b3_real_forge_driver.json"
+    _unlink_if_exists(forge_item_out, forge_drv_out)
+    run_dir = CACHE / "t24-repro-runs" / "b3_real_forge_item"
+    rc, to, ms, lines, log_f = launch_real_forge_client(
+        "t24_b3_real_forge_item",
+        run_dir,
+        [FORGE_B3_JAR, WORLD_DRIVER_JAR],
+        [
+            f"-Dartynis.b3.itemOut={forge_item_out}",
+            f"-Dartynis.forgeworld.out={forge_drv_out}",
+            "-Dartynis.forgeworld.ticks=40",
+        ],
+        max_threads=max_threads,
+    )
+    shutil.rmtree(run_dir, ignore_errors=True)
+    OUT_LOGS.mkdir(parents=True, exist_ok=True)
+    dst_log = OUT_LOGS / "b3_real_forge_item.log"
+    if log_f.is_file():
+        shutil.copy2(log_f, dst_log)
+    item_rec = _read_json(forge_item_out)
+    drv_rec = _read_json(forge_drv_out)
+    expected_rts = [
+        "solid|minecraft:textures/atlas/blocks.png",
+        "translucent|minecraft:textures/atlas/blocks.png",
+    ]
+    ok = (
+        (not to)
+        and rc == 0
+        and _world_ok(drv_rec, "client")
+        and bool(item_rec and item_rec.get("passed") is True)
+        and item_rec.get("render_types") == expected_rts
+        and item_rec.get("vertex_count") == 8
+        and item_rec.get("get_render_types_call_count") == 2
+    )
+    if not ok:
+        print(f"[FAIL] B3 Real Forge item baseline failed: rc={rc} to={to} item={item_rec} drv={drv_rec}", flush=True)
+        for ln in lines[-40:]:
+            print("  [B3-FORGE] " + ln, flush=True)
+    return {
+        "passed": ok,
+        "exit": rc,
+        "elapsed_ms": ms,
+        "record": item_rec,
+        "driver": drv_rec,
+        "log": str(dst_log),
+    }
+
+
 def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> dict:
     OUT_ANALYSIS.mkdir(parents=True, exist_ok=True)
+    forge_item_baseline = None if expect_fail else _run_real_forge_b3_item_baseline(max_threads)
+    forge_item_rec = forge_item_baseline["record"] if forge_item_baseline else None
+
     tag = "b3_prefix" if expect_fail else "b3_fixed_default_frapi"
     b3_out = OUT_ANALYSIS / f"t24_{tag}.json"
     drv_out = OUT_ANALYSIS / f"t24_{tag}_driver.json"
-    _unlink_if_exists(b3_out, drv_out)
+    item_out = OUT_ANALYSIS / f"t24_{tag}_item.json"
+    _unlink_if_exists(b3_out, drv_out, item_out)
 
     rc, to, ms, lines, crashes, log_f = launch_game(
         tag=tag,
@@ -628,6 +695,7 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
         with_engine=True,
         extra_jvm_args=[
             f"-Dartynis.b3.out={b3_out}",
+            f"-Dartynis.b3.itemOut={item_out}",
             f"-Dartynis.forgeworld.out={drv_out}",
             "-Dartynis.forgeworld.ticks=55",
         ],
@@ -635,9 +703,11 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
     )
     rec = _read_json(b3_out)
     drv = _read_json(drv_out)
+    item_rec = _read_json(item_out)
     world_ok = _world_ok(drv, "client")
 
     ext_renderer_res = None
+    default_item_parity = False
     if expect_fail:
         main_ok = (
             (not to)
@@ -650,13 +720,28 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
             )
         )
     else:
-        default_ok = (not to) and rc == 0 and world_ok and bool(rec and rec.get("passed") is True)
+        default_item_parity = _item_layers_match_forge(forge_item_rec, item_rec)
+        if not default_item_parity:
+            print(
+                f"[FAIL] B3 default FRAPI item render layers mismatch Real Forge: "
+                f"forge={forge_item_rec} actual={item_rec}",
+                flush=True,
+            )
+        default_ok = (
+            bool(forge_item_baseline and forge_item_baseline["passed"])
+            and (not to)
+            and rc == 0
+            and world_ok
+            and bool(rec and rec.get("passed") is True)
+            and default_item_parity
+        )
         # Also verify under external chunk renderer + FRAPI adapter where BakedModel carries a shadowing default method
         primary_jar = ensure_lock_mod_by_project_id(PRIMARY_RENDER_MOD_PROJECT_ID)
         adapter_jar = ensure_lock_mod_by_project_id(FRAPI_ADAPTER_MOD_PROJECT_ID)
         ext_out = OUT_ANALYSIS / "t24_b3_fixed_ext_renderer.json"
         ext_drv_out = OUT_ANALYSIS / "t24_b3_fixed_ext_renderer_driver.json"
-        _unlink_if_exists(ext_out, ext_drv_out)
+        ext_item_out = OUT_ANALYSIS / "t24_b3_fixed_ext_renderer_item.json"
+        _unlink_if_exists(ext_out, ext_drv_out, ext_item_out)
         rc_e, to_e, ms_e, lines_e, _, log_e = launch_game(
             tag="b3_fixed_ext_renderer",
             side="client",
@@ -664,6 +749,7 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
             with_engine=True,
             extra_jvm_args=[
                 f"-Dartynis.b3.out={ext_out}",
+                f"-Dartynis.b3.itemOut={ext_item_out}",
                 f"-Dartynis.forgeworld.out={ext_drv_out}",
                 "-Dartynis.forgeworld.ticks=55",
             ],
@@ -671,12 +757,34 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
         )
         ext_rec = _read_json(ext_out)
         ext_drv = _read_json(ext_drv_out)
-        ext_ok = (not to_e) and rc_e == 0 and _world_ok(ext_drv, "client") and bool(ext_rec and ext_rec.get("passed") is True)
+        ext_item_rec = _read_json(ext_item_out)
+        ext_item_parity = _item_layers_match_forge(forge_item_rec, ext_item_rec)
+        if not ext_item_parity:
+            print(
+                f"[FAIL] B3 external FRAPI renderer item render layers mismatch Real Forge: "
+                f"forge={forge_item_rec} actual={ext_item_rec}",
+                flush=True,
+            )
+        ext_ok = (
+            (not to_e)
+            and rc_e == 0
+            and _world_ok(ext_drv, "client")
+            and bool(ext_rec and ext_rec.get("passed") is True)
+            and ext_item_parity
+        )
         if not ext_ok:
-            print(f"[FAIL] B3 external FRAPI renderer run failed: rc={rc_e} rec={ext_rec}", flush=True)
+            print(f"[FAIL] B3 external FRAPI renderer run failed: rc={rc_e} rec={ext_rec} item={ext_item_rec}", flush=True)
             for ln in lines_e[-40:]:
                 print("  [B3-EXT] " + ln, flush=True)
-        ext_renderer_res = {"passed": ext_ok, "exit": rc_e, "elapsed_ms": ms_e, "record": ext_rec, "log": str(log_e)}
+        ext_renderer_res = {
+            "passed": ext_ok,
+            "exit": rc_e,
+            "elapsed_ms": ms_e,
+            "item_layers_match_forge": ext_item_parity,
+            "record": ext_rec,
+            "item_record": ext_item_rec,
+            "log": str(log_e),
+        }
         main_ok = default_ok and ext_ok
 
     if not main_ok:
@@ -767,12 +875,15 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
         "item": "b3_frapi_model_bridge",
         "expect_fail": expect_fail,
         "passed": main_ok and revert_ok,
+        "real_forge_item_baseline": forge_item_baseline,
         "main": {
             "passed": main_ok,
             "exit": rc,
             "elapsed_ms": ms,
             "world_entered": world_ok,
+            "item_layers_match_forge": default_item_parity,
             "record": rec,
+            "item_record": item_rec,
             "external_renderer": ext_renderer_res,
             "log": str(log_f),
         },
