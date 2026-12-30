@@ -5425,12 +5425,12 @@ public final class Scenarios {
             level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
             player = new ServerPlayer(server, level,
                     new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000045"), "VerifierSpawner45"));
-            player.setPos(1400.5, 120.0, 1400.5);
+            player.setPos(1402.5, 120.0, 1400.5);
             playerRef[0] = player;
             RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
             attachEmbeddedChannel(conn);
             server.getPlayerList().placeNewPlayer(conn, player);
-            player.setPos(1400.5, 120.0, 1400.5);
+            player.setPos(1402.5, 120.0, 1400.5);
             if (!level.players().contains(player)) {
                 level.players().add(player);
             }
