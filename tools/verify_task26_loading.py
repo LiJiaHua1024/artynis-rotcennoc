@@ -113,6 +113,7 @@ def _run_knot_server(
         f"-Dartynis.cache.dir={CACHE}",
         f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
         f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+        "-Dartynis.worldrun.worldName=world",
         *extra_jvm_args,
         "-cp",
         os.pathsep.join(cp_entries),
@@ -422,7 +423,15 @@ public final class T26LoadingLanguageProvider implements IModLanguageProvider {
 
     @Override
     public Consumer<ModFileScanData> getFileVisitor() {
-        return sd -> sd.addLanguageLoader(Map.of("t26loadinglang", new Target()));
+        return sd -> {
+            Map<String, IModLanguageLoader> targets = new java.util.LinkedHashMap<>();
+            for (var fileInfo : sd.getIModInfoData()) {
+                for (IModInfo modInfo : fileInfo.getMods()) {
+                    targets.put(modInfo.getModId(), new Target());
+                }
+            }
+            sd.addLanguageLoader(targets);
+        };
     }
 
     @Override
@@ -503,54 +512,24 @@ public final class MrVersionedSubscriber {
     public static boolean srgRemappedOk() { return false; }
 }
 """,
-            "com/t26loading/mr/T26LoadingMrMod.java": """
+            "com/t26loading/mr/MrEventBase.java": """
 package com.t26loading.mr;
 
-import net.minecraftforge.fml.common.Mod;
-import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
-import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
-
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
-@Mod("t26_loading_mr_mod")
-public final class T26LoadingMrMod {
-    public T26LoadingMrMod() {
-        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onCommonSetup);
-    }
-
-    private void onCommonSetup(FMLCommonSetupEvent event) {
-        int rel = MrVersionedSubscriber.activeRelease();
-        boolean fired = MrVersionedSubscriber.subscriberFired();
-        boolean srgOk = MrVersionedSubscriber.srgRemappedOk();
-        boolean ok = (rel == 17 && fired && srgOk);
-        String out = System.getProperty("artynis.t26.l5.out", "");
-        if (!out.isEmpty()) {
-            try {
-                Path p = Path.of(out);
-                if (p.getParent() != null) Files.createDirectories(p.getParent());
-                String json = "{\\"passed\\":" + ok
-                        + ",\\"active_release\\":" + rel
-                        + ",\\"subscriber_fired\\":" + fired
-                        + ",\\"srg_remapped\\":" + srgOk + "}\\n";
-                Files.writeString(p, json, StandardCharsets.UTF_8);
-            } catch (Exception e) {
-                throw new RuntimeException(e);
-            }
-        }
-        if (!ok) {
-            throw new IllegalStateException(
-                    "L5 Multi-Release mismatch: rel=" + rel + " fired=" + fired + " srgOk=" + srgOk
-            );
-        }
-    }
+public class MrEventBase {
 }
 """,
-            "com/t26loading/mr/FutureJdk25Entry.java": """
+            "com/t26loading/mr/Jdk21OnlySubscriber.java": """
 package com.t26loading.mr;
 
-public final class FutureJdk25Entry {
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLConstructModEvent;
+
+@Mod.EventBusSubscriber(modid = "t26_loading_mr_mod", bus = Mod.EventBusSubscriber.Bus.MOD)
+public final class Jdk21OnlySubscriber {
+    @SubscribeEvent
+    public static void onConstruct(FMLConstructModEvent event) {
+    }
 }
 """,
         },
@@ -586,6 +565,73 @@ public final class MrVersionedSubscriber {
     public static boolean srgRemappedOk() { return SRG_OK; }
 }
 """,
+            "com/t26loading/mr/MrEventBase.java": """
+package com.t26loading.mr;
+
+import net.minecraftforge.eventbus.api.Event;
+
+public class MrEventBase extends Event {
+}
+""",
+            "com/t26loading/mr/MrConcreteEvent.java": """
+package com.t26loading.mr;
+
+public final class MrConcreteEvent extends MrEventBase {
+    private int count;
+    public void increment() { count++; }
+    public int count() { return count; }
+}
+""",
+            "com/t26loading/mr/T26LoadingMrMod.java": """
+package com.t26loading.mr;
+
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+@Mod("t26_loading_mr_mod")
+public final class T26LoadingMrMod {
+    public T26LoadingMrMod() {
+        FMLJavaModLoadingContext.get().getModEventBus().addListener(this::onCommonSetup);
+    }
+
+    private void onCommonSetup(FMLCommonSetupEvent event) {
+        int rel = MrVersionedSubscriber.activeRelease();
+        boolean fired = MrVersionedSubscriber.subscriberFired();
+        boolean srgOk = MrVersionedSubscriber.srgRemappedOk();
+        MinecraftForge.EVENT_BUS.addListener((MrConcreteEvent ev) -> ev.increment());
+        MrConcreteEvent ev = new MrConcreteEvent();
+        MinecraftForge.EVENT_BUS.post(ev);
+        boolean eventOk = (ev.count() == 1);
+        boolean ok = (rel == 17 && fired && srgOk && eventOk);
+        String out = System.getProperty("artynis.t26.l5.out", "");
+        if (!out.isEmpty()) {
+            try {
+                Path p = Path.of(out);
+                if (p.getParent() != null) Files.createDirectories(p.getParent());
+                String json = "{\"passed\":" + ok
+                        + ",\"active_release\":" + rel
+                        + ",\"subscriber_fired\":" + fired
+                        + ",\"srg_remapped\":" + srgOk
+                        + ",\"mr_event_posted\":" + eventOk + "}\n";
+                Files.writeString(p, json, StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+        if (!ok) {
+            throw new IllegalStateException(
+                    "L5 Multi-Release mismatch: rel=" + rel + " fired=" + fired + " srgOk=" + srgOk + " eventOk=" + eventOk
+            );
+        }
+    }
+}
+""",
         },
         forge_cp,
         v17_cls,
@@ -604,8 +650,12 @@ public final class MrVersionedSubscriber {
             '[[mods]]\nmodId="t26_loading_mr_mod"\nversion="1.0.0"\ndisplayName="T26 Loading MR Mod"\n',
         )
         zf.write(
-            base_cls / "com/t26loading/mr/T26LoadingMrMod.class",
+            v17_cls / "com/t26loading/mr/T26LoadingMrMod.class",
             "com/t26loading/mr/T26LoadingMrMod.class",
+        )
+        zf.write(
+            v17_cls / "com/t26loading/mr/MrConcreteEvent.class",
+            "com/t26loading/mr/MrConcreteEvent.class",
         )
         zf.write(
             base_cls / "com/t26loading/mr/MrVersionedSubscriber.class",
@@ -615,10 +665,18 @@ public final class MrVersionedSubscriber {
             v17_cls / "com/t26loading/mr/MrVersionedSubscriber.class",
             "META-INF/versions/17/com/t26loading/mr/MrVersionedSubscriber.class",
         )
-        jdk25_bytes = bytearray((base_cls / "com/t26loading/mr/FutureJdk25Entry.class").read_bytes())
-        jdk25_bytes[6] = 0
-        jdk25_bytes[7] = 69
-        zf.writestr("META-INF/versions/25/com/t26loading/mr/FutureJdk25Entry.class", bytes(jdk25_bytes))
+        zf.write(
+            base_cls / "com/t26loading/mr/MrEventBase.class",
+            "com/t26loading/mr/MrEventBase.class",
+        )
+        zf.write(
+            v17_cls / "com/t26loading/mr/MrEventBase.class",
+            "META-INF/versions/17/com/t26loading/mr/MrEventBase.class",
+        )
+        jdk21_bytes = bytearray((base_cls / "com/t26loading/mr/Jdk21OnlySubscriber.class").read_bytes())
+        jdk21_bytes[6] = 0
+        jdk21_bytes[7] = 65
+        zf.writestr("META-INF/versions/21/com/t26loading/mr/Jdk21OnlySubscriber.class", bytes(jdk21_bytes))
 
     return mr_jar
 
@@ -656,7 +714,7 @@ def main() -> None:
     )
     rec1 = _read_json(l1_out)
     wr1 = _read_json(l1_wr)
-    ok1 = (not to1) and rc1 == 0 and bool(rec1 and rec1.get("passed")) and bool(wr1 and wr1.get("serverTargetReached"))
+    ok1 = (not to1) and rc1 == 0 and bool(rec1 and rec1.get("passed")) and bool(wr1 and wr1.get("passed") and wr1.get("server_target_reached"))
 
     # 2. L4: External LANGPROVIDER jar remapping & CodeSource registration order
     l4_lang_jar, l4_mod_jar = build_l4_jars(args.low_priority)
@@ -678,7 +736,7 @@ def main() -> None:
     )
     rec4 = _read_json(l4_out)
     wr4 = _read_json(l4_wr)
-    ok4 = (not to4) and rc4 == 0 and bool(rec4 and rec4.get("passed")) and bool(wr4 and wr4.get("serverTargetReached"))
+    ok4 = (not to4) and rc4 == 0 and bool(rec4 and rec4.get("passed")) and bool(wr4 and wr4.get("passed") and wr4.get("server_target_reached"))
 
     # 3. L5: Multi-Release Forge mod jar scanning & Java 17 class loading order
     l5_mr_jar = build_l5_jar(args.low_priority)
@@ -700,7 +758,7 @@ def main() -> None:
     )
     rec5 = _read_json(l5_out)
     wr5 = _read_json(l5_wr)
-    ok5 = (not to5) and rc5 == 0 and bool(rec5 and rec5.get("passed")) and bool(wr5 and wr5.get("serverTargetReached"))
+    ok5 = (not to5) and rc5 == 0 and bool(rec5 and rec5.get("passed")) and bool(wr5 and wr5.get("passed") and wr5.get("server_target_reached"))
 
     summary = {
         "passed": ok1 and ok4 and ok5,

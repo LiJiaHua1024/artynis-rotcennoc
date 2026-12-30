@@ -89,9 +89,20 @@ class KernelLoadingOrderTest {
         return mapper;
     }
 
+    private static void ensureFabricLauncherPropertiesForUnitTest() throws Exception {
+        Class<?> flb = Class.forName("net.fabricmc.loader.impl.launch.FabricLauncherBase");
+        Method getProps = flb.getDeclaredMethod("getProperties");
+        if (getProps.invoke(null) == null) {
+            Method setProps = flb.getDeclaredMethod("setProperties", Map.class);
+            setProps.setAccessible(true);
+            setProps.invoke(null, new HashMap<String, Object>());
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void testLoadingOrderL2EvictStaleClassInfoClearsCachedSubclassHierarchy() throws Exception {
+        ensureFabricLauncherPropertiesForUnitTest();
         Field cacheField = ClassInfo.class.getDeclaredField("cache");
         cacheField.setAccessible(true);
         Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
@@ -384,10 +395,29 @@ class KernelLoadingOrderTest {
             zos.closeEntry();
         }
 
-        Method findLoaded = ClassLoader.class.getDeclaredMethod("findLoadedClass", String.class);
-        findLoaded.setAccessible(true);
+        final class TrackingUrlClassLoader extends URLClassLoader {
+            final List<String> loadedClasses = new ArrayList<>();
 
-        try (URLClassLoader isolatedLoader = new URLClassLoader(new URL[]{hierarchyJar.toUri().toURL()}, null)) {
+            TrackingUrlClassLoader(URL[] urls) {
+                super(urls, null);
+            }
+
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (!name.startsWith("java.")) {
+                    loadedClasses.add(name);
+                }
+                return super.loadClass(name, resolve);
+            }
+
+            @Override
+            protected Class<?> findClass(String name) throws ClassNotFoundException {
+                loadedClasses.add(name);
+                return super.findClass(name);
+            }
+        }
+
+        try (TrackingUrlClassLoader isolatedLoader = new TrackingUrlClassLoader(new URL[]{hierarchyJar.toUri().toURL()})) {
             SafeClassWriter cw = new SafeClassWriter(
                     ClassWriter.COMPUTE_FRAMES,
                     SafeClassWriter.fromMetaMapAndClassLoader(Map.of(), isolatedLoader)
@@ -416,9 +446,8 @@ class KernelLoadingOrderTest {
             cw.visitEnd();
 
             byte[] out = cw.toByteArray();
-            assertNull(findLoaded.invoke(isolatedLoader, "com.t26loading.clean.CommonUnloadedParent"));
-            assertNull(findLoaded.invoke(isolatedLoader, "com.t26loading.clean.LeftUnloadedChild"));
-            assertNull(findLoaded.invoke(isolatedLoader, "com.t26loading.clean.RightUnloadedChild"));
+            assertEquals(List.of(), isolatedLoader.loadedClasses,
+                    "SafeClassWriter frame computation must not load target hierarchy classes into the JVM");
 
             ClassNode parsed = new ClassNode();
             new ClassReader(out).accept(parsed, 0);
