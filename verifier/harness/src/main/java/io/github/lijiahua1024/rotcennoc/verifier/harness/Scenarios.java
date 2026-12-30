@@ -5350,8 +5350,6 @@ public final class Scenarios {
         BaseSpawner spawner = newProbeSpawner();
         CompoundTag spawnData = new CompoundTag();
         spawnData.putString("id", "minecraft:pig");
-        CompoundTag wrapped = new CompoundTag();
-        wrapped.put("entity", spawnData);
         CompoundTag nbt = new CompoundTag();
         nbt.putShort("Delay", (short) 0);
         nbt.putShort("MinSpawnDelay", (short) 0);
@@ -5360,7 +5358,7 @@ public final class Scenarios {
         nbt.putShort("MaxNearbyEntities", (short) 10);
         nbt.putShort("RequiredPlayerRange", (short) 16);
         nbt.putShort("SpawnRange", (short) 0);
-        nbt.put("SpawnData", wrapped);
+        nbt.put("SpawnData", spawnData);
         spawner.load(level, pos, nbt);
         return spawner;
     }
