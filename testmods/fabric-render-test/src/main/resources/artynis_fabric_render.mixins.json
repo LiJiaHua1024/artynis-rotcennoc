@@ -1,0 +1,19 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.render.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [],
+  "injectors": {
+    "defaultRequire": 1
+  },
+  "client": [
+    "MinecraftInvoker",
+    "StartUseItemProbeMixin",
+    "GameRendererProbeMixin",
+    "ShaderInstanceProbeMixin",
+    "ShaderImportProbeMixin",
+    "LevelRendererProbeMixin",
+    "LiquidBlockRendererProbeMixin",
+    "RebuildTaskProbeMixin"
+  ]
+}

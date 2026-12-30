@@ -122,6 +122,7 @@ def write_client_options(run_dir: Path, sound_master: float = 0.0) -> None:
             "graphicsMode:0",
             "particles:2",
             "renderClouds:\"false\"",
+            "mipmapLevels:0",
             "pauseOnLostFocus:false",
             "onboardAccessibility:false",
             "skipMultiplayerWarning:true",
