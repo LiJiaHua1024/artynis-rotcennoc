@@ -28,6 +28,7 @@ import net.minecraftforge.fml.loading.moddiscovery.NightConfigWrapper;
 import net.minecraftforge.forgespi.Environment;
 import net.minecraftforge.forgespi.language.IConfigurable;
 import net.minecraftforge.forgespi.language.IModInfo;
+import net.minecraftforge.forgespi.language.ModFileScanData;
 import net.minecraftforge.forgespi.locating.IModFile;
 import net.minecraftforge.forgespi.locating.IModProvider;
 import net.minecraftforge.forgespi.locating.ModFileFactory;
@@ -44,6 +45,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -203,8 +207,9 @@ public final class ArtynisFmlBootstrap {
         loadingModList.setBrokenFiles(brokenFiles != null ? brokenFiles : List.of());
         FMLLoader.setLoadingModListForArtynis(loadingModList);
 
-        // Defer BackgroundScanHandler thread submission until after Mixins.addConfiguration() completes
-        // in PreLaunch, preventing ConcurrentModificationException in Mixins.getUnvisitedCount().
+        // Attach synchronous on-demand scan futures so early IMixinConnector.connect() callers can
+        // query ModFile.getScanResult() without spawning background threads during Mixins.addConfiguration().
+        attachLazyOnDemandScanners(orderedModFiles);
         pendingScanModList = loadingModList;
         pendingScanModFiles = List.copyOf(orderedModFiles);
 
@@ -222,6 +227,14 @@ public final class ArtynisFmlBootstrap {
             List<ModFile> systemModFiles
     ) {
         if (finalized) return;
+        attachLazyOnDemandScanners(systemModFiles);
+        if (errorLoadingModList.getModFiles() != null) {
+            for (ModFileInfo mfi : errorLoadingModList.getModFiles()) {
+                if (mfi != null && mfi.getFile() != null) {
+                    mfi.getFile().setFutureScanResult(new LazyOnDemandScanFuture(mfi.getFile()));
+                }
+            }
+        }
         FMLLoader.setLoadingModListForArtynis(errorLoadingModList);
         pendingScanModList = errorLoadingModList;
         pendingScanModFiles = List.copyOf(systemModFiles);
@@ -234,6 +247,49 @@ public final class ArtynisFmlBootstrap {
      * Starts FML's BackgroundScanHandler strictly AFTER all external Mixin configurations and
      * IMixinConnectors have been registered, avoiding concurrent iteration of Mixins' config map.
      */
+    private static void attachLazyOnDemandScanners(List<ModFile> modFiles) {
+        if (modFiles == null) return;
+        for (ModFile mf : modFiles) {
+            if (mf != null) {
+                mf.setFutureScanResult(new LazyOnDemandScanFuture(mf));
+            }
+        }
+    }
+
+    private static final class LazyOnDemandScanFuture extends CompletableFuture<ModFileScanData> {
+        private final ModFile modFile;
+        private boolean executed = false;
+
+        LazyOnDemandScanFuture(ModFile modFile) {
+            this.modFile = modFile;
+        }
+
+        private synchronized void runOnCallerThreadIfNeeded() {
+            if (executed) return;
+            executed = true;
+            try {
+                ModFileScanData data = modFile.compileContent();
+                modFile.setScanResult(data, null);
+                super.complete(data);
+            } catch (Throwable t) {
+                modFile.setScanResult(null, t);
+                super.completeExceptionally(t);
+            }
+        }
+
+        @Override
+        public ModFileScanData get() throws InterruptedException, ExecutionException {
+            runOnCallerThreadIfNeeded();
+            return super.get();
+        }
+
+        @Override
+        public ModFileScanData get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException {
+            runOnCallerThreadIfNeeded();
+            return super.get();
+        }
+    }
+
     public static synchronized void startBackgroundScan() {
         if (backgroundScanStarted || pendingScanModList == null || pendingScanModFiles == null) {
             return;

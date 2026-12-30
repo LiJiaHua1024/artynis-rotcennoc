@@ -167,7 +167,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             }
             mtField.setAccessible(true);
             IMixinTransformer original = (IMixinTransformer) mtField.get(delegate);
-            if (original == null || Proxy.isProxyClass(original.getClass())) {
+            if (original == null) {
+                return;
+            }
+            if (Proxy.isProxyClass(original.getClass())) {
                 transformerWrapped = true;
                 return;
             }

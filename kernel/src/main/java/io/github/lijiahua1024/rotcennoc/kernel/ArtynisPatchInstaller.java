@@ -425,6 +425,7 @@ public final class ArtynisPatchInstaller {
             installedCompatManager = compatManager;
             installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
+            ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
             installed = true;
 
             LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted, {} pending external Mixin configs) in {}ms",
@@ -445,21 +446,47 @@ public final class ArtynisPatchInstaller {
     public static synchronized void adaptLateFabricMixins() {
         if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
+        ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
+        Set<String> revertedBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
         installedAutoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
         if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
             evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
+        Set<String> newlyRevertedTargets = new LinkedHashSet<>();
+        for (String methodKey : installedAutoAdapter.fallbackManager().revertedMethods()) {
+            if (!revertedBefore.contains(methodKey)) {
+                int hash = methodKey.indexOf('#');
+                if (hash > 0) {
+                    newlyRevertedTargets.add(methodKey.substring(0, hash));
+                }
+            }
+        }
+        if (!newlyRevertedTargets.isEmpty()) {
+            evictStaleClassInfo(newlyRevertedTargets);
+            for (String targetInternal : newlyRevertedTargets) {
+                ClassInfo.forName(targetInternal);
+            }
+        }
+    }
+
+    public static synchronized void registerCompatMixins() {
+        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
+        installedCompatManager.registerMixins();
+    }
+
+    public static synchronized void invokeCompatPreLaunch() {
+        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
+        installedCompatManager.invokePreLaunch();
+        installedCompatManager.writeReportIfConfigured();
     }
 
     /**
      * Phase 4 of the D30 compatibility layer: registers conditional Mixin configs declared by
-     * active compat packs and invokes {@code CompatAdapter#onPreLaunch} after late Fabric Mixin
-     * auto-adaptation and before external Forge mod Mixin configs are added.
+     * active compat packs and invokes {@code CompatAdapter#onPreLaunch}.
      */
     public static synchronized void registerCompatMixinsAndPreLaunch() {
-        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
-        installedCompatManager.registerMixinsAndPreLaunch();
-        installedCompatManager.writeReportIfConfigured();
+        registerCompatMixins();
+        invokeCompatPreLaunch();
     }
 
     /**
