@@ -4521,6 +4521,11 @@ public final class Scenarios {
             level.setDayTime(18000L);
             level.updateSkyBrightness();
             level.getChunk(87, 87).setInhabitedTime(3600000L);
+            for (int cx = 85; cx <= 89; ++cx) {
+                for (int cz = 85; cz <= 89; ++cz) {
+                    level.getChunk(cx, cz);
+                }
+            }
             clearEntitiesOfType(level, box, Phantom.class);
             level.players().add(player);
             active[0] = true;
