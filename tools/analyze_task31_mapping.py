@@ -138,6 +138,16 @@ def main() -> int:
         })
         missing = [c["id"] for c in ch_out if not c["covered_by"]]
         print(f"{q['id']}: split={method_to_q.get(mk)} changes={len(ch_out)} mutations={len(q.get('mutations', []))} missing={len(missing)} {missing[:4]}")
+        for c in ch_out:
+            print("  CHANGE", q["id"], c["id"], c["kind"], "h=" + str(c["hunk_index"]), "e=" + str(c["edit_index"]), "cov=" + ",".join(m + ":" + h for m, h in c["covered_by"]))
+        for m in q_muts:
+            ed = []
+            for e in m["edits"]:
+                if e.get("type") == "revertPatchHunk":
+                    ed.append("H" + str(e.get("hunkIndex")))
+                else:
+                    ed.append("R:" + (e.get("find") or "").replace("\n", "\\n")[:80])
+            print("  MUT", q["id"], m["id"], m["category"], "catch=" + str(m["expectedCatchable"]), "|", " ; ".join(ed))
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
