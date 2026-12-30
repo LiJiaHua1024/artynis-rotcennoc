@@ -443,32 +443,41 @@ public final class T26ErrorsKernelTest {
     // ==================== Audited Clean Paths (Programmatic Verification) ====================
 
     @Test
-    void t26_errors_clean_adaptRuntimeAndReflectionBridgePropagateTargetExceptions() {
+    void t26_errors_clean_adaptRuntimeAndReflectionBridgePropagateTargetExceptions() throws Exception {
+        Class<?> opIface = Class.forName("com.llamalad7.mixinextras.injector.wrapoperation.Operation");
+        Method callMethod = opIface.getMethod("call", Object[].class);
+
         IllegalArgumentException targetRe = new IllegalArgumentException("t26_clean_op_re");
-        SampleOp<String> throwingReOp = args -> {
-            throw targetRe;
-        };
-        @SuppressWarnings("unchecked")
-        SampleOp<String> wrappedRe = (SampleOp<String>) ArtynisAdaptRuntime.wrapOperation(
+        Object throwingReOp = Proxy.newProxyInstance(
+                opIface.getClassLoader(),
+                new Class<?>[]{opIface},
+                (p, m, a) -> {
+                    throw targetRe;
+                }
+        );
+        Object wrappedRe = ArtynisAdaptRuntime.bindOperation(
                 throwingReOp, new Object[]{"a"}, new int[]{0}
         );
         IllegalArgumentException caughtRe = assertThrowsExactly(
                 IllegalArgumentException.class,
-                () -> wrappedRe.call("x")
+                () -> invokeUnwrapped(callMethod, wrappedRe, (Object) new Object[]{"x"})
         );
         assertSame(targetRe, caughtRe);
 
         AssertionError targetErr = new AssertionError("t26_clean_op_err");
-        SampleOp<String> throwingErrOp = args -> {
-            throw targetErr;
-        };
-        @SuppressWarnings("unchecked")
-        SampleOp<String> wrappedErr = (SampleOp<String>) ArtynisAdaptRuntime.wrapOperation(
+        Object throwingErrOp = Proxy.newProxyInstance(
+                opIface.getClassLoader(),
+                new Class<?>[]{opIface},
+                (p, m, a) -> {
+                    throw targetErr;
+                }
+        );
+        Object wrappedErr = ArtynisAdaptRuntime.bindOperation(
                 throwingErrOp, new Object[]{"a"}, new int[]{0}
         );
         AssertionError caughtErr = assertThrowsExactly(
                 AssertionError.class,
-                () -> wrappedErr.call("x")
+                () -> invokeUnwrapped(callMethod, wrappedErr, (Object) new Object[]{"x"})
         );
         assertSame(targetErr, caughtErr);
 

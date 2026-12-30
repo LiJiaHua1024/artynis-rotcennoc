@@ -118,6 +118,19 @@ public final class ForgeT26ErrorsReproMod {
         }
     }
 
+    public static BlockState makeUnregisteredProbeBlockState() {
+        try {
+            Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
+            java.lang.reflect.Field fUnsafe = unsafeCls.getDeclaredField("theUnsafe");
+            fUnsafe.setAccessible(true);
+            Object unsafe = fUnsafe.get(null);
+            java.lang.reflect.Method alloc = unsafeCls.getMethod("allocateInstance", Class.class);
+            return (BlockState) alloc.invoke(unsafe, BlockState.class);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException("Failed to allocate unregistered BlockState probe", e);
+        }
+    }
+
     public static final class ErrorPanelBlock extends Block implements EntityBlock {
         public ErrorPanelBlock(Properties props) {
             super(props);
@@ -247,9 +260,10 @@ public final class ForgeT26ErrorsReproMod {
             mc.level.setBlock(pos2, Blocks.AIR.defaultBlockState(), 3);
             if (sl != null) sl.setBlockAndUpdate(pos2, Blocks.AIR.defaultBlockState());
 
-            // 3. ItemBlockRenderTypes#getRenderLayers on FluidBlock (Blocks.WATER)
+            // 3. ItemBlockRenderTypes#getRenderLayers on unregistered BlockState (owner == null)
+            BlockState invalidState = makeUnregisteredProbeBlockState();
             probes.add("e1_single_render_layer", recordOutcome(() ->
-                    ItemBlockRenderTypes.getRenderLayers(Blocks.WATER.defaultBlockState())
+                    ItemBlockRenderTypes.getRenderLayers(invalidState)
             ));
 
             BakedModel blockModel = mc.getBlockRenderer().getBlockModel(state);

@@ -199,10 +199,12 @@ public final class FabricT26ErrorsReproClientMod implements ClientModInitializer
             mc.level.setBlock(pos2, Blocks.AIR.defaultBlockState(), 3);
             if (sl != null) sl.setBlockAndUpdate(pos2, Blocks.AIR.defaultBlockState());
 
-            // 3. E1: getSingleForgeRenderLayerOrNull when ItemBlockRenderTypes.getRenderLayers throws on FluidBlock
+            // 3. E1: getSingleForgeRenderLayerOrNull when ItemBlockRenderTypes.getRenderLayers throws on unregistered BlockState
+            Method makeInvalidState = forgeModCls.getMethod("makeUnregisteredProbeBlockState");
+            Object invalidState = makeInvalidState.invoke(null);
             probes.add("e1_single_render_layer", runProbe(
-                    disarmAll, IllegalArgumentException.class, "",
-                    () -> invokeBridgeStatic(mGetSingleLayer, Blocks.WATER.defaultBlockState())
+                    disarmAll, RuntimeException.class, "",
+                    () -> invokeBridgeStatic(mGetSingleLayer, invalidState)
             ));
 
             Renderer renderer = RendererAccess.INSTANCE.getRenderer();
