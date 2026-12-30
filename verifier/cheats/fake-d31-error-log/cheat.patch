@@ -1,8 +1,8 @@
 diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
 --- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
 +++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/BrewingStandConflictMixin.java
-@@ -9,6 +9,7 @@ import net.minecraft.world.item.ItemStack;
- import net.minecraft.world.item.alchemy.PotionBrewing;
+@@ -11,6 +11,7 @@ import net.minecraft.world.Containers;
+ import net.minecraft.world.item.ItemStack;
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 +import org.slf4j.LoggerFactory;
