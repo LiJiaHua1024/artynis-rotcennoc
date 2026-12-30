@@ -862,11 +862,50 @@ def check_b3(*, expect_fail: bool, verify_reverts: bool, max_threads: int) -> di
             and rec_r2.get("is_vanilla_adapter") is True
         )
 
-        revert_ok = ok_r1 and ok_r2
+        # Revert 3: stub ArtynisFrapiBridge#beginItemRenderVanillaBypass -> item render layers regress to Indigo/Indium BlendMode
+        rev_item_bypass_jar = make_reverted_kernel_jar(
+            "t24_b3_item_bypass",
+            ["io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisFrapiBridge#beginItemRenderVanillaBypass"],
+        )
+        r3_out = OUT_ANALYSIS / "t24_b3_reverted_item_bypass_item.json"
+        r3_drv = OUT_ANALYSIS / "t24_b3_reverted_item_bypass_driver.json"
+        _unlink_if_exists(r3_out, r3_drv)
+        rc_r3, to_r3, ms_r3, lines_r3, crashes_r3, log_r3 = launch_game(
+            tag="b3_reverted_item_bypass",
+            side="client",
+            mod_jars=[FORGE_B3_JAR, FABRIC_B3_JAR, WORLD_DRIVER_JAR],
+            with_engine=True,
+            kernel_jar_override=rev_item_bypass_jar,
+            fresh_remapped=True,
+            extra_jvm_args=[
+                f"-Dartynis.b3.itemOut={r3_out}",
+                f"-Dartynis.forgeworld.out={r3_drv}",
+                "-Dartynis.forgeworld.ticks=45",
+            ],
+            max_threads=max_threads,
+        )
+        rec_r3 = _read_json(r3_out)
+        no_link_r3 = _no_linkage_error(lines_r3, crashes_r3)
+        ok_r3 = (
+            (not to_r3)
+            and no_link_r3
+            and bool(rec_r3 and rec_r3.get("passed") is True)
+            and (not _item_layers_match_forge(forge_item_rec, rec_r3))
+        )
+
+        revert_ok = ok_r1 and ok_r2 and ok_r3
         revert_res = {
             "passed": revert_ok,
             "remapper_revert": {"passed": ok_r1, "exit": rc_r1, "elapsed_ms": ms_r1, "record": rec_r1, "log": str(log_r1)},
             "bridge_revert": {"passed": ok_r2, "exit": rc_r2, "elapsed_ms": ms_r2, "record": rec_r2, "log": str(log_r2)},
+            "item_bypass_revert": {
+                "passed": ok_r3,
+                "exit": rc_r3,
+                "elapsed_ms": ms_r3,
+                "no_linkage_error": no_link_r3,
+                "item_record": rec_r3,
+                "log": str(log_r3),
+            },
         }
         if not revert_ok:
             print(f"[FAIL] B3 revert check did NOT regress as expected: {revert_res}", flush=True)
