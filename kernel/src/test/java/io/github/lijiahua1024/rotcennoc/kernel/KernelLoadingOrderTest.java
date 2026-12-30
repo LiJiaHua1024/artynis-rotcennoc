@@ -1,12 +1,23 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import cpw.mods.jarhandling.SecureJar;
+import cpw.mods.modlauncher.api.IEnvironment;
+import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ZipSecureJar;
+import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
+import io.github.lijiahua1024.rotcennoc.kernel.patch.ForgePackageCollisionMerger;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.loading.FMLLoader;
+import net.minecraftforge.fml.loading.LanguageLoadingProvider;
+import net.minecraftforge.fml.loading.moddiscovery.ModFile;
+import net.minecraftforge.fml.loading.moddiscovery.ModFileInfo;
+import net.minecraftforge.fml.loading.moddiscovery.ModFileParser;
+import net.minecraftforge.forgespi.Environment;
+import net.minecraftforge.forgespi.language.IModLanguageProvider;
 import net.minecraftforge.forgespi.locating.IModFile;
 import net.minecraftforge.forgespi.locating.IModProvider;
 import org.junit.jupiter.api.Test;
@@ -495,6 +506,414 @@ class KernelLoadingOrderTest {
             }
             assertTrue(sawMergedParentFrame, "SafeClassWriter must compute common supertype frame from bytecode alone");
         }
+    }
+
+    @Test
+    void testLoadingOrderL6DiscovererInstallsCompanionLibraryAndParentLangProviderBeforeReload(@TempDir Path tempDir) throws Exception {
+        Map<String, Object> versionArgs = new LinkedHashMap<>();
+        versionArgs.put("forgeVersion", "47.4.32");
+        versionArgs.put("fmlVersion", "47.4.32");
+        versionArgs.put("mcVersion", "1.20.1");
+        versionArgs.put("mcpVersion", "20230612.114412");
+        versionArgs.put("forgeGroup", "net.minecraftforge");
+        versionArgs.put("launchTarget", "forgeserver");
+        FMLLoader.initForArtynis(Dist.DEDICATED_SERVER, tempDir, versionArgs, null, null);
+        if (Environment.get() == null) {
+            Class<?> envCls = Class.forName(
+                    "io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap$ArtynisEnvironment"
+            );
+            Constructor<?> envCtor = envCls.getDeclaredConstructor(Dist.class, Path.class);
+            envCtor.setAccessible(true);
+            Environment.build((IEnvironment) envCtor.newInstance(Dist.DEDICATED_SERVER, tempDir));
+        }
+
+        LanguageLoadingProvider languageProvider = new LanguageLoadingProvider();
+        FMLLoader.setLanguageLoadingProviderForArtynis(languageProvider);
+
+        Class<?> provCls = Class.forName(
+                "io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap$ArtynisModProvider"
+        );
+        Constructor<?> provCtor = provCls.getDeclaredConstructor(String.class, boolean.class);
+        provCtor.setAccessible(true);
+        IModProvider mcProv = (IModProvider) provCtor.newInstance("minecraft", false);
+        IModProvider forgeProv = (IModProvider) provCtor.newInstance("forge", false);
+
+        Method buildMcInfo = ArtynisFmlBootstrap.class.getDeclaredMethod("buildMinecraftModFileInfo", IModFile.class);
+        buildMcInfo.setAccessible(true);
+
+        Path dummyMcJar = tempDir.resolve("dummy-mc.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(dummyMcJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        Path dummyForgeJar = tempDir.resolve("dummy-forge.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(dummyForgeJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/mods.toml"));
+            zos.write("""
+                    modLoader="javafml"
+                    loaderVersion="[47,)"
+                    license="LGPL-2.1-only"
+                    [[mods]]
+                    modId="forge"
+                    version="47.4.32"
+                    displayName="Forge"
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        Path modsDir = tempDir.resolve("mods");
+        Files.createDirectories(modsDir);
+
+        Path companionStdlibFile = tempDir.resolve("l6_companion_stdlib-1.0.0.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(companionStdlibFile))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nFMLModType: LIBRARY\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/t26loading/l6unit/CompanionStdlib.class"));
+            zos.write(buildSimpleClass("com/t26loading/l6unit/CompanionStdlib", "java/lang/Object", null, false));
+            zos.closeEntry();
+        }
+        byte[] companionBytes = Files.readAllBytes(companionStdlibFile);
+
+        Path childLangBundle = modsDir.resolve("a_child_lang_bundle.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(childLangBundle))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nFMLModType: LANGPROVIDER\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/jarjar/metadata.json"));
+            zos.write("""
+                    {
+                      "jars": [
+                        {
+                          "identifier": { "group": "com.t26loading", "artifact": "l6-companion-stdlib" },
+                          "version": { "range": "[1.0.0,)", "artifactVersion": "1.0.0" },
+                          "path": "META-INF/jarjar/l6_companion_stdlib-1.0.0.jar",
+                          "isObfuscated": true
+                        }
+                      ]
+                    }
+                    """.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/jarjar/l6_companion_stdlib-1.0.0.jar"));
+            zos.write(companionBytes);
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/t26loading/l6unit/ChildLangProvider.class"));
+            zos.write(buildSimpleClass(
+                    "com/t26loading/l6unit/ChildLangProvider",
+                    "com/t26loading/l6unit/ParentLangBase",
+                    null,
+                    false
+            ));
+            zos.closeEntry();
+        }
+
+        Path parentLangJar = modsDir.resolve("z_parent_langprovider.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(parentLangJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nFMLModType: LANGPROVIDER\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/t26loading/l6unit/ParentLangBase.class"));
+            zos.write(buildSimpleClass("com/t26loading/l6unit/ParentLangBase", "java/lang/Object", null, false));
+            zos.closeEntry();
+        }
+
+        String prevRemapDir = System.getProperty("artynis.remapped.dir");
+        System.setProperty("artynis.remapped.dir", tempDir.resolve("remapped").toString());
+        try (ZipSecureJar mcSj = ZipSecureJar.from(dummyMcJar, "minecraft");
+             ZipSecureJar forgeSj = ZipSecureJar.from(dummyForgeJar, "forge")) {
+            ModFile mcModFile = new ModFile(mcSj, mcProv, mf -> {
+                try {
+                    return (ModFileInfo) buildMcInfo.invoke(null, mf);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            });
+            ModFile forgeModFile = new ModFile(forgeSj, forgeProv, ModFileParser::modsTomlParser);
+            assertTrue(mcModFile.identifyMods());
+            assertTrue(forgeModFile.identifyMods());
+            mcModFile.identifyLanguage();
+            forgeModFile.identifyLanguage();
+
+            List<String> installedOrder = new ArrayList<>();
+            ForgeModDiscoverer.discoverWithLanguageInstaller(
+                    tempDir,
+                    Dist.DEDICATED_SERVER,
+                    mcModFile,
+                    forgeModFile,
+                    languageProvider,
+                    entry -> installedOrder.add(entry.originalJarPath().getFileName().toString())
+            );
+
+            int stdlibIdx = -1;
+            int parentIdx = -1;
+            int childIdx = -1;
+            for (int i = 0; i < installedOrder.size(); i++) {
+                String fn = installedOrder.get(i);
+                if (fn.endsWith("l6_companion_stdlib-1.0.0.jar")) stdlibIdx = i;
+                else if ("z_parent_langprovider.jar".equals(fn)) parentIdx = i;
+                else if ("a_child_lang_bundle.jar".equals(fn)) childIdx = i;
+            }
+
+            assertTrue(stdlibIdx >= 0,
+                    "Companion LIBRARY/GAMELIBRARY jars must be installed before LanguageLoadingProvider reloads ServiceLoader: " + installedOrder);
+            assertTrue(parentIdx >= 0 && childIdx >= 0,
+                    "All LANGPROVIDER jars must be installed: " + installedOrder);
+            assertTrue(stdlibIdx < childIdx,
+                    "Companion library must load before child LANGPROVIDER: " + installedOrder);
+            assertTrue(parentIdx < childIdx,
+                    "Parent LANGPROVIDER must load before child LANGPROVIDER regardless of filename order: " + installedOrder);
+        } finally {
+            if (prevRemapDir == null) System.clearProperty("artynis.remapped.dir");
+            else System.setProperty("artynis.remapped.dir", prevRemapDir);
+        }
+    }
+
+    @Test
+    void testLoadingOrderL7IsLibraryAlreadyFullyProvidedChecksMultiReleaseClasses(@TempDir Path tempDir) throws Exception {
+        Method isProvided = ArtynisPatchInstaller.class.getDeclaredMethod(
+                "isLibraryAlreadyFullyProvided", Path.class, ClassLoader.class
+        );
+        isProvided.setAccessible(true);
+
+        Path preExistingBaseJar = tempDir.resolve("pre-existing-base.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(preExistingBaseJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/l7/SharedBase.class"));
+            zos.write(buildSimpleClass("com/t26loading/l7/SharedBase", "java/lang/Object", null, false));
+            zos.closeEntry();
+        }
+
+        Path mrMissingV17Jar = tempDir.resolve("mr-missing-v17.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mrMissingV17Jar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("com/t26loading/l7/SharedBase.class"));
+            zos.write(buildSimpleClass("com/t26loading/l7/SharedBase", "java/lang/Object", null, false));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/com/t26loading/l7/Jdk17OnlyExtension.class"));
+            zos.write(buildSimpleClass("com/t26loading/l7/Jdk17OnlyExtension", "java/lang/Object", null, false));
+            zos.closeEntry();
+        }
+
+        Path mrAllActiveProvidedJar = tempDir.resolve("mr-all-active-provided.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mrAllActiveProvidedJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/com/t26loading/l7/SharedBase.class"));
+            zos.write(buildSimpleClass("com/t26loading/l7/SharedBase", "java/lang/Object", null, false));
+            zos.closeEntry();
+            byte[] jdk25Bytes = buildSimpleClass("com/t26loading/l7/FutureJdk25Only", "java/lang/Object", null, false);
+            jdk25Bytes[6] = 0;
+            jdk25Bytes[7] = 69;
+            zos.putNextEntry(new ZipEntry("META-INF/versions/25/com/t26loading/l7/FutureJdk25Only.class"));
+            zos.write(jdk25Bytes);
+            zos.closeEntry();
+        }
+
+        try (URLClassLoader cl = new URLClassLoader(new URL[]{preExistingBaseJar.toUri().toURL()}, null)) {
+            assertFalse((Boolean) isProvided.invoke(null, mrMissingV17Jar, cl),
+                    "Multi-Release library jar with unprovided META-INF/versions/17 class must not be skipped");
+            assertTrue((Boolean) isProvided.invoke(null, mrAllActiveProvidedJar, cl),
+                    "Multi-Release library jar whose active <=17 classes are all on classpath (ignoring versions/25+) must be detected as provided");
+        }
+    }
+
+    @Test
+    void testLoadingOrderL8D28CollisionMergerResolvesMultiReleaseJars(@TempDir Path tempDir) throws Exception {
+        Path mrForgeJar = tempDir.resolve("mr-forge-original.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mrForgeJar))) {
+            zos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
+            zos.write("Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("net/minecraftforge/t26loading/MrCollidingSpec.class"));
+            zos.write(buildInterfaceWithDefaultMethods(
+                    "net/minecraftforge/t26loading/MrCollidingSpec",
+                    List.of("forgeBase")
+            ));
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/net/minecraftforge/t26loading/MrCollidingSpec.class"));
+            zos.write(buildInterfaceWithDefaultMethods(
+                    "net/minecraftforge/t26loading/MrCollidingSpec",
+                    List.of("forgeBase", "forgeJdk17")
+            ));
+            zos.closeEntry();
+
+            byte[] v25 = buildInterfaceWithDefaultMethods(
+                    "net/minecraftforge/t26loading/MrCollidingSpec",
+                    List.of("forgeBase", "forgeJdk25")
+            );
+            v25[6] = 0;
+            v25[7] = 69;
+            zos.putNextEntry(new ZipEntry("META-INF/versions/25/net/minecraftforge/t26loading/MrCollidingSpec.class"));
+            zos.write(v25);
+            zos.closeEntry();
+
+            zos.putNextEntry(new ZipEntry("META-INF/versions/17/net/minecraftforge/t26loading/MrJdk17OnlySpec.class"));
+            zos.write(buildInterfaceWithDefaultMethods(
+                    "net/minecraftforge/t26loading/MrJdk17OnlySpec",
+                    List.of("forgeOnlyJdk17")
+            ));
+            zos.closeEntry();
+        }
+
+        Map<String, byte[]> fabricClasses = new LinkedHashMap<>();
+        fabricClasses.put(
+                "net/minecraftforge/t26loading/MrCollidingSpec",
+                buildInterfaceWithDefaultMethods("net/minecraftforge/t26loading/MrCollidingSpec", List.of("fabricFacet"))
+        );
+        fabricClasses.put(
+                "net/minecraftforge/t26loading/MrJdk17OnlySpec",
+                buildInterfaceWithDefaultMethods("net/minecraftforge/t26loading/MrJdk17OnlySpec", List.of("fabricJdk17Facet"))
+        );
+
+        Map<String, byte[]> merged = ForgePackageCollisionMerger.merge(
+                fabricClasses,
+                List.of(mrForgeJar),
+                KernelLoadingOrderTest.class.getClassLoader()
+        );
+
+        byte[] mergedColliding = merged.get("net.minecraftforge.t26loading.MrCollidingSpec");
+        assertNotNull(mergedColliding, "MrCollidingSpec must be merged");
+        ClassNode cn1 = new ClassNode();
+        new ClassReader(mergedColliding).accept(cn1, 0);
+        List<String> m1 = cn1.methods.stream().map(m -> m.name).toList();
+        assertTrue(m1.contains("forgeBase") && m1.contains("forgeJdk17") && m1.contains("fabricFacet"),
+                "Merged Multi-Release class must combine active Java 17 Forge methods and Fabric methods: " + m1);
+        assertFalse(m1.contains("forgeJdk25"),
+                "Inactive Java 25+ Multi-Release entry must not be selected on JDK 17: " + m1);
+
+        byte[] mergedV17Only = merged.get("net.minecraftforge.t26loading.MrJdk17OnlySpec");
+        assertNotNull(mergedV17Only, "Java-17-only Multi-Release Forge class must be indexed and merged");
+        ClassNode cn2 = new ClassNode();
+        new ClassReader(mergedV17Only).accept(cn2, 0);
+        List<String> m2 = cn2.methods.stream().map(m -> m.name).toList();
+        assertTrue(m2.contains("forgeOnlyJdk17") && m2.contains("fabricJdk17Facet"),
+                "Merged Java-17-only Multi-Release class must preserve both Forge and Fabric methods: " + m2);
+    }
+
+    @Test
+    void testLoadingOrderVerifiedCleanSortEntriesByClassHierarchyTopologicalAndCycleSafe(@TempDir Path tempDir) throws Exception {
+        SrgToIntermediaryMapper mapper = createSyntheticMapper(tempDir);
+
+        Path leafJar = tempDir.resolve("0_leaf.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(leafJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/clean2/LeafImpl.class"));
+            zos.write(buildSimpleClass(
+                    "com/t26loading/clean2/LeafImpl",
+                    "java/lang/Object",
+                    new String[]{"com/t26loading/clean2/MidItf"},
+                    false
+            ));
+            zos.closeEntry();
+        }
+        Path midJar = tempDir.resolve("1_mid.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(midJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/clean2/MidItf.class"));
+            zos.write(buildSimpleClass(
+                    "com/t26loading/clean2/MidItf",
+                    "java/lang/Object",
+                    new String[]{"com/t26loading/clean2/RootItf"},
+                    true
+            ));
+            zos.closeEntry();
+        }
+        Path rootJar = tempDir.resolve("2_root.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(rootJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/clean2/RootItf.class"));
+            zos.write(buildSimpleClass("com/t26loading/clean2/RootItf", "java/lang/Object", null, true));
+            zos.closeEntry();
+        }
+        Path cycAJar = tempDir.resolve("3_cyc_a.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(cycAJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/clean2/CycA.class"));
+            zos.write(buildSimpleClass("com/t26loading/clean2/CycA", "com/t26loading/clean2/CycB", null, false));
+            zos.closeEntry();
+        }
+        Path cycBJar = tempDir.resolve("4_cyc_b.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(cycBJar))) {
+            zos.putNextEntry(new ZipEntry("com/t26loading/clean2/CycB.class"));
+            zos.write(buildSimpleClass("com/t26loading/clean2/CycB", "com/t26loading/clean2/CycA", null, false));
+            zos.closeEntry();
+        }
+
+        List<ForgeModDiscoverer.ExternalModEntry> input = List.of(
+                dummyLibEntry("leaf", leafJar),
+                dummyLibEntry("mid", midJar),
+                dummyLibEntry("root", rootJar),
+                dummyLibEntry("cyc_a", cycAJar),
+                dummyLibEntry("cyc_b", cycBJar)
+        );
+
+        List<ForgeModDiscoverer.ExternalModEntry> sorted =
+                ArtynisPatchInstaller.sortEntriesByClassHierarchy(input, mapper);
+        List<String> ids = sorted.stream().map(ForgeModDiscoverer.ExternalModEntry::primaryModId).toList();
+        assertEquals(5, ids.size(), "Topological sort must retain all entries even when a cycle exists: " + ids);
+        assertTrue(ids.indexOf("root") < ids.indexOf("mid") && ids.indexOf("mid") < ids.indexOf("leaf"),
+                "Parent interfaces/superclasses must precede implementing child jars: " + ids);
+    }
+
+    @Test
+    void testLoadingOrderVerifiedCleanLanguageLoadingProviderIgnoresMismatchedWorkerTccl() throws Exception {
+        List<String> loadedProviders = new ArrayList<>();
+        Throwable[] failure = new Throwable[1];
+        Thread worker = new Thread(() -> {
+            try (URLClassLoader emptyTccl = new URLClassLoader(new URL[0], null)) {
+                Thread.currentThread().setContextClassLoader(emptyTccl);
+                LanguageLoadingProvider provider = new LanguageLoadingProvider();
+                loadedProviders.addAll(provider.applyForEach(IModLanguageProvider::name).toList());
+            } catch (Throwable t) {
+                failure[0] = t;
+            }
+        }, "t26-loading-tccl-probe");
+        worker.start();
+        worker.join(10_000L);
+        assertNull(failure[0], () -> "LanguageLoadingProvider failed under isolated worker TCCL: " + failure[0]);
+        assertTrue(loadedProviders.contains("javafml") && loadedProviders.contains("minecraft"),
+                "LanguageLoadingProvider must discover providers via its defining classloader rather than worker TCCL: " + loadedProviders);
+    }
+
+    private static ForgeModDiscoverer.ExternalModEntry dummyLibEntry(String id, Path jar) throws IOException {
+        return new ForgeModDiscoverer.ExternalModEntry(
+                jar,
+                ForgeModDiscoverer.sha256File(jar),
+                id,
+                List.of(),
+                IModFile.Type.GAMELIBRARY,
+                false,
+                List.of(),
+                false,
+                List.of(),
+                List.of()
+        );
+    }
+
+    private static byte[] buildInterfaceWithDefaultMethods(String internalName, List<String> methodNames) {
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(
+                Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT | Opcodes.ACC_INTERFACE,
+                internalName,
+                null,
+                "java/lang/Object",
+                null
+        );
+        for (String mName : methodNames) {
+            MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, mName, "()Ljava/lang/String;", null, null);
+            mv.visitCode();
+            mv.visitLdcInsn(mName);
+            mv.visitInsn(Opcodes.ARETURN);
+            mv.visitMaxs(1, 1);
+            mv.visitEnd();
+        }
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 
     private static ClassNode emptyClassNode(String name, String superName, List<String> interfaces) {

@@ -685,6 +685,428 @@ public final class T26LoadingMrMod {
     return mr_jar
 
 
+
+def build_l6_jars(low_priority: bool) -> tuple[Path, Path, Path]:
+    srg_stubs = _ensure_srg_stub_classes(low_priority)
+    forge_cp = [srg_stubs, *_collect_forge_compile_jars()]
+
+    l6_lib_cls = BUILD_ROOT / "l6-stdlib-classes"
+    _compile_java(
+        {
+            "com/t26loading/l6lib/L6LanguageStdlib.java": """
+package com.t26loading.l6lib;
+
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
+import net.minecraft.world.item.ItemStack;
+
+public final class L6LanguageStdlib {
+    public static String providerName() {
+        return "t26loadingl6";
+    }
+
+    public static boolean checkSrgEmpty() {
+        return ItemStack.f_41583_.m_41619_();
+    }
+
+    public static boolean checkIsFabricCaller() {
+        return ArtynisCollisionDispatch.isFabricCaller(Object.class);
+    }
+}
+""",
+            "com/t26loading/l6lib/L6BaseEvent.java": """
+package com.t26loading.l6lib;
+
+import net.minecraftforge.eventbus.api.Event;
+
+public class L6BaseEvent extends Event {
+}
+""",
+        },
+        forge_cp,
+        l6_lib_cls,
+        low_priority,
+    )
+
+    stdlib_jar = BUILD_ROOT / "t26_loading_l6_stdlib-1.0.0.jar"
+    with zipfile.ZipFile(stdlib_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\r\nFMLModType: LIBRARY\r\n\r\n",
+        )
+        for cls_file in sorted(l6_lib_cls.rglob("*.class")):
+            zf.write(cls_file, cls_file.relative_to(l6_lib_cls).as_posix())
+
+    l6_parent_cls = BUILD_ROOT / "l6-parent-lang-classes"
+    _compile_java(
+        {
+            "com/t26loading/l6parent/L6ParentLangBase.java": """
+package com.t26loading.l6parent;
+
+import com.t26loading.l6lib.L6LanguageStdlib;
+import net.minecraftforge.forgespi.language.ILifecycleEvent;
+import net.minecraftforge.forgespi.language.IModLanguageProvider;
+
+import java.util.function.Supplier;
+
+public abstract class L6ParentLangBase implements IModLanguageProvider {
+    @Override
+    public String name() {
+        return L6LanguageStdlib.providerName();
+    }
+
+    @Override
+    public <R extends ILifecycleEvent<R>> void consumeLifecycleEvent(Supplier<R> consumeEvent) {}
+}
+""",
+        },
+        [l6_lib_cls, *forge_cp],
+        l6_parent_cls,
+        low_priority,
+    )
+
+    parent_lang_jar = BUILD_ROOT / "z_t26_loading_l6_parent_lang.jar"
+    with zipfile.ZipFile(parent_lang_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\r\nFMLModType: LANGPROVIDER\r\nImplementation-Version: 1.0\r\n\r\n",
+        )
+        for cls_file in sorted(l6_parent_cls.rglob("*.class")):
+            zf.write(cls_file, cls_file.relative_to(l6_parent_cls).as_posix())
+
+    l6_child_cls = BUILD_ROOT / "l6-child-lang-classes"
+    _compile_java(
+        {
+            "com/t26loading/l6child/L6ConcreteEvent.java": """
+package com.t26loading.l6child;
+
+import com.t26loading.l6lib.L6BaseEvent;
+
+public final class L6ConcreteEvent extends L6BaseEvent {
+    private int hits;
+    public void recordHit() { hits++; }
+    public int hits() { return hits; }
+}
+""",
+            "com/t26loading/l6child/L6ModContainer.java": """
+package com.t26loading.l6child;
+
+import net.minecraftforge.fml.ModContainer;
+import net.minecraftforge.forgespi.language.IModInfo;
+
+import java.util.Objects;
+
+public final class L6ModContainer extends ModContainer {
+    private final Object modInstance = "t26_loading_l6_instance";
+
+    public L6ModContainer(IModInfo info) {
+        super(info);
+        this.contextExtension = () -> null;
+    }
+
+    @Override
+    public boolean matches(Object mod) {
+        return Objects.equals(mod, modInstance);
+    }
+
+    @Override
+    public Object getMod() {
+        return modInstance;
+    }
+}
+""",
+            "com/t26loading/l6child/T26LoadingL6ChildLangProvider.java": """
+package com.t26loading.l6child;
+
+import com.t26loading.l6lib.L6LanguageStdlib;
+import com.t26loading.l6parent.L6ParentLangBase;
+import net.minecraftforge.eventbus.api.BusBuilder;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.forgespi.language.IModInfo;
+import net.minecraftforge.forgespi.language.ModFileScanData;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.Consumer;
+
+public final class T26LoadingL6ChildLangProvider extends L6ParentLangBase {
+    @Override
+    public Consumer<ModFileScanData> getFileVisitor() {
+        return sd -> {
+            Map<String, IModLanguageLoader> targets = new LinkedHashMap<>();
+            for (var fileInfo : sd.getIModInfoData()) {
+                for (IModInfo modInfo : fileInfo.getMods()) {
+                    targets.put(modInfo.getModId(), new Target());
+                }
+            }
+            sd.addLanguageLoader(targets);
+        };
+    }
+
+    public static final class Target implements IModLanguageLoader {
+        @SuppressWarnings("unchecked")
+        @Override
+        public <T> T loadMod(IModInfo info, ModFileScanData modFileScanResults, ModuleLayer gameLayer) {
+            boolean srgOk = L6LanguageStdlib.checkSrgEmpty();
+            boolean isFab = L6LanguageStdlib.checkIsFabricCaller();
+            IEventBus bus = BusBuilder.builder().build();
+            Consumer<L6ConcreteEvent> listener = L6ConcreteEvent::recordHit;
+            bus.addListener(listener);
+            L6ConcreteEvent ev = new L6ConcreteEvent();
+            bus.post(ev);
+            boolean eventOk = (ev.hits() == 1);
+            boolean ok = srgOk && !isFab && eventOk;
+            String out = System.getProperty("artynis.t26.l6.out", "");
+            if (!out.isEmpty()) {
+                try {
+                    Path p = Path.of(out);
+                    if (p.getParent() != null) Files.createDirectories(p.getParent());
+                    String json = "{\\"passed\\":" + ok
+                            + ",\\"srg_stdlib_ok\\":" + srgOk
+                            + ",\\"is_fabric_caller\\":" + isFab
+                            + ",\\"cross_jar_event_ok\\":" + eventOk
+                            + ",\\"mod_id\\":\\"" + info.getModId() + "\\"}\\n";
+                    Files.writeString(p, json, StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+            if (!ok) {
+                throw new IllegalStateException("L6 check failed: srgOk=" + srgOk + ", isFab=" + isFab + ", eventOk=" + eventOk);
+            }
+            return (T) new L6ModContainer(info);
+        }
+    }
+}
+""",
+        },
+        [l6_parent_cls, l6_lib_cls, *forge_cp],
+        l6_child_cls,
+        low_priority,
+    )
+
+    child_lang_jar = BUILD_ROOT / "a_t26_loading_l6_child_lang.jar"
+    with zipfile.ZipFile(child_lang_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\r\nFMLModType: LANGPROVIDER\r\nImplementation-Version: 1.0\r\n\r\n",
+        )
+        zf.writestr(
+            "META-INF/services/net.minecraftforge.forgespi.language.IModLanguageProvider",
+            "com.t26loading.l6child.T26LoadingL6ChildLangProvider\n",
+        )
+        zf.writestr(
+            "META-INF/jarjar/metadata.json",
+            json.dumps(
+                {
+                    "jars": [
+                        {
+                            "identifier": {"group": "com.t26loading", "artifact": "l6-stdlib"},
+                            "version": {"range": "[1.0.0,)", "artifactVersion": "1.0.0"},
+                            "path": "META-INF/jarjar/t26_loading_l6_stdlib-1.0.0.jar",
+                            "isObfuscated": True,
+                        }
+                    ]
+                },
+                indent=2,
+            ),
+        )
+        zf.write(stdlib_jar, "META-INF/jarjar/t26_loading_l6_stdlib-1.0.0.jar")
+        for cls_file in sorted(l6_child_cls.rglob("*.class")):
+            zf.write(cls_file, cls_file.relative_to(l6_child_cls).as_posix())
+
+    consumer_jar = BUILD_ROOT / "t26_loading_l6_consumer_mod.jar"
+    with zipfile.ZipFile(consumer_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/mods.toml",
+            'modLoader="t26loadingl6"\nloaderVersion="[1,)"\nlicense="LGPL-2.1-only"\n'
+            '[[mods]]\nmodId="t26_loading_l6_consumer_mod"\nversion="1.0.0"\ndisplayName="T26 Loading L6 Consumer"\n',
+        )
+
+    return child_lang_jar, parent_lang_jar, consumer_jar
+
+
+def build_l8_jars(low_priority: bool) -> tuple[Path, Path]:
+    cp_entries, _ = get_fabric_classpath("server")
+    fabric_only_cp = [
+        p for p in cp_entries
+        if any(k in Path(p).name for k in ("fabric-loader", "sponge-mixin", "asm-"))
+    ]
+    l8_fab_cls = BUILD_ROOT / "l8-mr-fabric-classes"
+    _compile_java(
+        {
+            "net/minecraftforge/fml/config/IConfigSpec.java": """
+package net.minecraftforge.fml.config;
+
+public interface IConfigSpec<T extends IConfigSpec<T>> {
+    default String t26LoadingMrFabricFacet() {
+        return "mr-fabric-17";
+    }
+}
+""",
+            "com/t26loading/mrfabric/MrEarlyFabricLoadingPlugin.java": """
+package com.t26loading.mrfabric;
+
+import org.objectweb.asm.tree.ClassNode;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+
+public final class MrEarlyFabricLoadingPlugin implements IMixinConfigPlugin {
+    @Override
+    public void onLoad(String mixinPackage) {
+        String out = System.getProperty("artynis.t26.l8.out", "");
+        try {
+            Class<?> cls = Class.forName(
+                    "net.minecraftforge.fml.config.IConfigSpec",
+                    false,
+                    MrEarlyFabricLoadingPlugin.class.getClassLoader()
+            );
+            List<String> names = new ArrayList<>();
+            for (Method m : cls.getDeclaredMethods()) {
+                names.add(m.getName());
+            }
+            Collections.sort(names);
+            boolean hasForge = names.contains("isCorrect") && names.contains("acceptConfig");
+            boolean hasMrFabric = names.contains("t26LoadingMrFabricFacet");
+            boolean ok = hasForge && hasMrFabric;
+            if (!out.isEmpty()) {
+                Path p = Path.of(out);
+                if (p.getParent() != null) Files.createDirectories(p.getParent());
+                StringBuilder sb = new StringBuilder();
+                sb.append("{\\"passed\\":").append(ok)
+                  .append(",\\"has_forge_methods\\":").append(hasForge)
+                  .append(",\\"has_mr_fabric_facet\\":").append(hasMrFabric)
+                  .append(",\\"methods\\":[");
+                for (int i = 0; i < names.size(); i++) {
+                    if (i > 0) sb.append(',');
+                    sb.append('\\"').append(names.get(i)).append('\\"');
+                }
+                sb.append("]}\\n");
+                Files.writeString(p, sb.toString(), StandardCharsets.UTF_8);
+            }
+        } catch (Throwable t) {
+            if (!out.isEmpty()) {
+                try {
+                    Path p = Path.of(out);
+                    if (p.getParent() != null) Files.createDirectories(p.getParent());
+                    Files.writeString(p, "{\\"passed\\":false,\\"error\\":\\"" + t.getClass().getName() + "\\"}\\n",
+                            StandardCharsets.UTF_8);
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    @Override public String getRefMapperConfig() { return null; }
+    @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) { return true; }
+    @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+    @Override public List<String> getMixins() { return null; }
+    @Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    @Override public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+}
+""",
+        },
+        fabric_only_cp,
+        l8_fab_cls,
+        low_priority,
+    )
+
+    mr_fab_jar = BUILD_ROOT / "000_aaa_t26_loading_mr_fabric.jar"
+    with zipfile.ZipFile(mr_fab_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/MANIFEST.MF",
+            "Manifest-Version: 1.0\r\nMulti-Release: true\r\n\r\n",
+        )
+        zf.writestr(
+            "fabric.mod.json",
+            json.dumps(
+                {
+                    "schemaVersion": 1,
+                    "id": "aaa_t26_loading_mr_fabric",
+                    "version": "0.1.0",
+                    "name": "T26 Loading MR Fabric Probe",
+                    "environment": "*",
+                    "mixins": ["aaa_t26_loading_mr_fabric.mixins.json"],
+                },
+                indent=2,
+            ),
+        )
+        zf.writestr(
+            "aaa_t26_loading_mr_fabric.mixins.json",
+            json.dumps(
+                {
+                    "required": True,
+                    "minVersion": "0.8",
+                    "package": "com.t26loading.mrfabric.mixin",
+                    "compatibilityLevel": "JAVA_17",
+                    "plugin": "com.t26loading.mrfabric.MrEarlyFabricLoadingPlugin",
+                    "mixins": [],
+                },
+                indent=2,
+            ),
+        )
+        zf.write(
+            l8_fab_cls / "com/t26loading/mrfabric/MrEarlyFabricLoadingPlugin.class",
+            "com/t26loading/mrfabric/MrEarlyFabricLoadingPlugin.class",
+        )
+        # Package colliding net.minecraftforge.* class ONLY under META-INF/versions/17/ (zero root entry)
+        zf.write(
+            l8_fab_cls / "net/minecraftforge/fml/config/IConfigSpec.class",
+            "META-INF/versions/17/net/minecraftforge/fml/config/IConfigSpec.class",
+        )
+
+    forge_cp = _collect_forge_compile_jars()
+    l8_fg_cls = BUILD_ROOT / "l8-forge-classes"
+    _compile_java(
+        {
+            "com/t26loading/l8forge/T26LoadingL8ForgeMod.java": """
+package com.t26loading.l8forge;
+
+import com.electronwill.nightconfig.core.CommentedConfig;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.IConfigSpec;
+
+@Mod("t26_loading_l8_forge")
+public final class T26LoadingL8ForgeMod {
+    public T26LoadingL8ForgeMod() {
+        try {
+            IConfigSpec.class.getMethod("isCorrect", CommentedConfig.class);
+            IConfigSpec.class.getMethod("t26LoadingMrFabricFacet");
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("IConfigSpec missing Multi-Release D28 merged methods in KnotClassLoader", e);
+        }
+    }
+}
+""",
+        },
+        forge_cp,
+        l8_fg_cls,
+        low_priority,
+    )
+    l8_fg_jar = BUILD_ROOT / "t26_loading_l8_forge.jar"
+    with zipfile.ZipFile(l8_fg_jar, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "META-INF/mods.toml",
+            'modLoader="javafml"\nloaderVersion="[47,)"\nlicense="LGPL-2.1-only"\n'
+            '[[mods]]\nmodId="t26_loading_l8_forge"\nversion="1.0.0"\ndisplayName="T26 Loading L8 Forge"\n',
+        )
+        for cls_file in sorted(l8_fg_cls.rglob("*.class")):
+            zf.write(cls_file, cls_file.relative_to(l8_fg_cls).as_posix())
+
+    return mr_fab_jar, l8_fg_jar
+
+
 def _read_json(p: Path) -> dict | None:
     return json.loads(p.read_text(encoding="utf-8")) if p.is_file() else None
 
@@ -764,8 +1186,52 @@ def main() -> None:
     wr5 = _read_json(l5_wr)
     ok5 = (not to5) and rc5 == 0 and bool(rec5 and rec5.get("passed")) and bool(wr5 and wr5.get("passed") and wr5.get("server_target_reached"))
 
+    # 4. L6: Companion LIBRARY/GAMELIBRARY & parent LANGPROVIDER class loading order before ServiceLoader reload
+    l6_child_jar, l6_parent_jar, l6_mod_jar = build_l6_jars(args.low_priority)
+    l6_out = OUT_ANALYSIS / "t26_loading_l6.json"
+    l6_wr = OUT_ANALYSIS / "t26_loading_l6_worldrun.json"
+    for p in (l6_out, l6_wr):
+        if p.exists():
+            p.unlink()
+    rc6, to6, ms6, lines6, log6 = _run_knot_server(
+        tag="t26_loading_l6_langprovider_library_order",
+        run_dir=CACHE / "t26-loading-l6",
+        mod_jars=[driver_jar, l6_child_jar, l6_parent_jar, l6_mod_jar],
+        extra_jvm_args=[
+            "-Dartynis.worldrun.ticks=2",
+            f"-Dartynis.worldrun.out={l6_wr}",
+            f"-Dartynis.t26.l6.out={l6_out}",
+        ],
+        max_threads=args.max_threads,
+    )
+    rec6 = _read_json(l6_out)
+    wr6 = _read_json(l6_wr)
+    ok6 = (not to6) and rc6 == 0 and bool(rec6 and rec6.get("passed")) and bool(wr6 and wr6.get("passed") and wr6.get("server_target_reached"))
+
+    # 5. L8: Multi-Release Fabric mod META-INF/versions/17/net/minecraftforge/* D28 merge & fronting order
+    l8_fab_jar, l8_fg_jar = build_l8_jars(args.low_priority)
+    l8_out = OUT_ANALYSIS / "t26_loading_l8.json"
+    l8_wr = OUT_ANALYSIS / "t26_loading_l8_worldrun.json"
+    for p in (l8_out, l8_wr):
+        if p.exists():
+            p.unlink()
+    rc8, to8, ms8, lines8, log8 = _run_knot_server(
+        tag="t26_loading_l8_multirelease_d28_collision",
+        run_dir=CACHE / "t26-loading-l8",
+        mod_jars=[driver_jar, l8_fab_jar, l8_fg_jar],
+        extra_jvm_args=[
+            "-Dartynis.worldrun.ticks=2",
+            f"-Dartynis.worldrun.out={l8_wr}",
+            f"-Dartynis.t26.l8.out={l8_out}",
+        ],
+        max_threads=args.max_threads,
+    )
+    rec8 = _read_json(l8_out)
+    wr8 = _read_json(l8_wr)
+    ok8 = (not to8) and rc8 == 0 and bool(rec8 and rec8.get("passed")) and bool(wr8 and wr8.get("passed") and wr8.get("server_target_reached"))
+
     summary = {
-        "passed": ok1 and ok4 and ok5,
+        "passed": ok1 and ok4 and ok5 and ok6 and ok8,
         "cases": {
             "t26_loading_l1_early_fabric_plugin": {
                 "passed": ok1,
@@ -794,6 +1260,24 @@ def main() -> None:
                 "worldrun": wr5,
                 "log": str(log5),
             },
+            "t26_loading_l6_langprovider_library_order": {
+                "passed": ok6,
+                "exit": rc6,
+                "timeout": to6,
+                "elapsed_ms": ms6,
+                "probe": rec6,
+                "worldrun": wr6,
+                "log": str(log6),
+            },
+            "t26_loading_l8_multirelease_d28_collision": {
+                "passed": ok8,
+                "exit": rc8,
+                "timeout": to8,
+                "elapsed_ms": ms8,
+                "probe": rec8,
+                "worldrun": wr8,
+                "log": str(log8),
+            },
         },
     }
     report_path = OUT_ANALYSIS / "task26_loading.json"
@@ -804,6 +1288,8 @@ def main() -> None:
         ("l1", lines1, ok1),
         ("l4", lines4, ok4),
         ("l5", lines5, ok5),
+        ("l6", lines6, ok6),
+        ("l8", lines8, ok8),
     ):
         if not ok:
             print(f"[FAIL] {cname} log tail:", flush=True)
