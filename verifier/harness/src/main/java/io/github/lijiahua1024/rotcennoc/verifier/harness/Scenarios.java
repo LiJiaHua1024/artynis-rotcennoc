@@ -4492,6 +4492,7 @@ public final class Scenarios {
         final int[] mode = new int[1];
         final int[] phantomEvents = new int[1];
         final int[] finalizeEvents = new int[1];
+        final int[] joinEvents = new int[1];
         final String[] finalizeEntity = new String[1];
         final String[] finalizeSpawnType = new String[1];
         Consumer<PlayerSpawnPhantomsEvent> phantomListener = event -> {
@@ -4514,8 +4515,14 @@ public final class Scenarios {
             finalizeEntity[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
             finalizeSpawnType[0] = event.getSpawnType().name();
         };
+        Consumer<EntityJoinLevelEvent> joinListener = event -> {
+            if (active[0] && event.getEntity() instanceof Phantom) {
+                joinEvents[0]++;
+            }
+        };
         MinecraftForge.EVENT_BUS.addListener(phantomListener);
         MinecraftForge.EVENT_BUS.addListener(finalizeListener);
+        MinecraftForge.EVENT_BUS.addListener(joinListener);
         try {
             server.setDifficulty(Difficulty.HARD, true);
             level.setDayTime(18000L);
@@ -4534,32 +4541,35 @@ public final class Scenarios {
             mode[0] = 0;
             phantomEvents[0] = 0;
             finalizeEvents[0] = 0;
+            joinEvents[0] = 0;
             finalizeEntity[0] = null;
             finalizeSpawnType[0] = null;
             setIntField(nextTickField, spawner, 0);
             level.getRandom().setSeed(0x5A17L);
             int retAllow = spawner.tick(level, true, true);
-            ctx.recordReturn("S34.phantom.allow", describePhantom(level, box, retAllow, phantomEvents[0],
-                    finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            ctx.recordReturn("S34.phantom.allow", describePhantom(level, retAllow, phantomEvents[0],
+                    finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
             clearEntitiesOfType(level, box, Phantom.class);
 
             // Case 2: DENY
             mode[0] = 1;
             phantomEvents[0] = 0;
             finalizeEvents[0] = 0;
+            joinEvents[0] = 0;
             finalizeEntity[0] = null;
             finalizeSpawnType[0] = null;
             setIntField(nextTickField, spawner, 0);
             level.getRandom().setSeed(0x5A17L);
             int retDeny = spawner.tick(level, true, true);
-            ctx.recordReturn("S34.phantom.deny", describePhantom(level, box, retDeny, phantomEvents[0],
-                    finalizeEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            ctx.recordReturn("S34.phantom.deny", describePhantom(level, retDeny, phantomEvents[0],
+                    finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
             active[0] = false;
             clearEntitiesOfType(level, box, Phantom.class);
         } finally {
             active[0] = false;
             MinecraftForge.EVENT_BUS.unregister(phantomListener);
             MinecraftForge.EVENT_BUS.unregister(finalizeListener);
+            MinecraftForge.EVENT_BUS.unregister(joinListener);
             level.players().remove(player);
             player.discard();
             clearEntitiesOfType(level, box, Phantom.class);
@@ -4569,15 +4579,15 @@ public final class Scenarios {
         }
     }
 
-    private static JsonObject describePhantom(ServerLevel level, AABB box, int returned, int phantomEvents,
-                                               int finalizeEvents, String entity, String spawnType) {
+    private static JsonObject describePhantom(int returned, int phantomEvents, int finalizeEvents,
+                                               int joinEvents, String entity, String spawnType) {
         JsonObject obj = new JsonObject();
         obj.addProperty("returned", returned);
         obj.addProperty("phantomEvents", phantomEvents);
         obj.addProperty("finalizeEvents", finalizeEvents);
+        obj.addProperty("joinEvents", joinEvents);
         obj.addProperty("finalizeEntity", entity == null ? "NONE" : entity);
         obj.addProperty("finalizeSpawnType", spawnType == null ? "NONE" : spawnType);
-        obj.addProperty("phantoms", level.getEntitiesOfClass(Phantom.class, box).size());
         return obj;
     }
 
