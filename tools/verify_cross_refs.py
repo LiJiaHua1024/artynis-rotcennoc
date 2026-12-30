@@ -14,12 +14,15 @@ Enforces a strict, exhaustive unreachability classifier on every single caller:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import shutil
+import struct
 import subprocess
 import sys
-from collections import Counter
+import zipfile
+from collections import Counter, deque
 from pathlib import Path
 
 from env_utils import (
@@ -40,6 +43,9 @@ FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
 KERNEL_JAR = ROOT / "kernel" / "build" / "libs" / "artynis-rotcennoc-kernel-0.1.0.jar"
 PATCHES_JAR = ROOT / "patches" / "build" / "libs" / "artynis-rotcennoc-patches-0.1.0.jar"
 
+MIXINEXTRAS_GEN_PREFIX = "com/llamalad7/mixinextras/sugar/impl/ref/generated/"
+MIXINEXTRAS_REF_PREFIX = "com/llamalad7/mixinextras/sugar/ref/"
+
 FORBIDDEN_KINDS = {
     "INACCESSIBLE_CLASS",
     "INACCESSIBLE_FIELD",
@@ -51,6 +57,16 @@ CATEGORY_DESCRIPTIONS = {
     "client_macos_objc_bridge": (
         "Vanilla MacosUtil (class_6417) -> ca.weblite.objc.* (macOS-only library guarded by Minecraft.ON_OSX; "
         "absent on Linux/Windows per Mojang OS library rules)."
+    ),
+    "t25_mixinextras_generated_localref": (
+        "Post-Mixin hand-written patch target -> MixinExtras @Share runtime-generated Local*RefImpl class "
+        "(com/llamalad7/mixinextras/sugar/impl/ref/generated/Local*RefImpl, verified against bundled "
+        "com/llamalad7/mixinextras/sugar/ref/Local*Ref interfaces on the Fabric classpath)."
+    ),
+    "t25_fabric_api_untransformed_iface_target": (
+        "Post-Mixin hand-written patch target invoking a method injected by an active Fabric API module "
+        "(verified against fabric-api loom:injected_interfaces and active @Mixin bytecode) onto a Minecraft "
+        "target class outside post_mixin_patch_targets (loaded pre-Mixin by CrossClassReferenceVerifier)."
     ),
     "server_forge_client_pkg": (
         "Forge client-only classes (net/minecraftforge/client/**, ForgeSnapshotsModClient, "
@@ -95,6 +111,308 @@ CATEGORY_DESCRIPTIONS = {
         "ForgeApiRemapper's server-extra MC jar mirroring Forge's merged server jar."
     ),
 }
+
+
+def _skip_annotation_element_value(
+    data: bytes,
+    pos: int,
+    cp_utf8: dict[int, str],
+    collect_targets: list[str] | None = None,
+) -> int:
+    tag = chr(data[pos])
+    pos += 1
+    if tag in "BCDFIJSZs":
+        val_idx = struct.unpack_from(">H", data, pos)[0]
+        pos += 2
+        if tag == "s" and collect_targets is not None and val_idx in cp_utf8:
+            raw = cp_utf8[val_idx].strip().replace(".", "/")
+            if raw:
+                collect_targets.append(raw)
+        return pos
+    if tag == "e":
+        return pos + 4
+    if tag == "c":
+        desc_idx = struct.unpack_from(">H", data, pos)[0]
+        pos += 2
+        if collect_targets is not None and desc_idx in cp_utf8:
+            desc = cp_utf8[desc_idx]
+            if desc.startswith("L") and desc.endswith(";"):
+                collect_targets.append(desc[1:-1])
+        return pos
+    if tag == "@":
+        pos, _ = _parse_single_annotation(data, pos, cp_utf8)
+        return pos
+    if tag == "[":
+        count = struct.unpack_from(">H", data, pos)[0]
+        pos += 2
+        for _ in range(count):
+            pos = _skip_annotation_element_value(data, pos, cp_utf8, collect_targets)
+        return pos
+    raise ValueError(f"Unknown JVM annotation element tag {tag!r} at offset {pos - 1}")
+
+
+def _parse_single_annotation(
+    data: bytes,
+    pos: int,
+    cp_utf8: dict[int, str],
+) -> tuple[int, list[str]]:
+    type_idx, num_pairs = struct.unpack_from(">HH", data, pos)
+    pos += 4
+    is_mixin = cp_utf8.get(type_idx) == "Lorg/spongepowered/asm/mixin/Mixin;"
+    targets: list[str] = []
+    for _ in range(num_pairs):
+        name_idx = struct.unpack_from(">H", data, pos)[0]
+        pos += 2
+        pair_name = cp_utf8.get(name_idx, "")
+        if is_mixin and pair_name in ("value", "targets"):
+            pos = _skip_annotation_element_value(data, pos, cp_utf8, targets)
+        else:
+            pos = _skip_annotation_element_value(data, pos, cp_utf8, None)
+    return pos, targets
+
+
+def _parse_mixin_annotation_targets(
+    data: bytes,
+    start: int,
+    end: int,
+    cp_utf8: dict[int, str],
+) -> list[str]:
+    pos = start
+    num_ann = struct.unpack_from(">H", data, pos)[0]
+    pos += 2
+    targets: list[str] = []
+    for _ in range(num_ann):
+        pos, item_targets = _parse_single_annotation(data, pos, cp_utf8)
+        targets.extend(item_targets)
+    if pos != end:
+        raise ValueError(f"Annotation attribute length mismatch: parsed={pos} expected={end}")
+    return targets
+
+
+def _parse_classfile_info(
+    data: bytes,
+) -> tuple[str, str | None, list[str], list[tuple[int, str]], list[str]]:
+    magic, _minor, _major, cp_count = struct.unpack_from(">IHHH", data, 0)
+    if magic != 0xCAFEBABE:
+        raise ValueError(f"Invalid classfile magic: {magic:#x}")
+    off = 10
+    cp_utf8: dict[int, str] = {}
+    cp_class_name_idx: dict[int, int] = {}
+    idx = 1
+    while idx < cp_count:
+        tag = data[off]
+        off += 1
+        if tag == 1:
+            ln = struct.unpack_from(">H", data, off)[0]
+            off += 2
+            cp_utf8[idx] = data[off:off + ln].decode("utf-8", errors="replace")
+            off += ln
+        elif tag in (3, 4):
+            off += 4
+        elif tag in (5, 6):
+            off += 8
+            idx += 2
+            continue
+        elif tag == 7:
+            cp_class_name_idx[idx] = struct.unpack_from(">H", data, off)[0]
+            off += 2
+        elif tag in (8, 16, 19, 20):
+            off += 2
+        elif tag in (9, 10, 11, 12, 17, 18):
+            off += 4
+        elif tag == 15:
+            off += 3
+        else:
+            raise ValueError(f"Unknown constant-pool tag {tag} at index {idx}")
+        idx += 1
+
+    _access, this_idx, super_idx, if_count = struct.unpack_from(">HHHH", data, off)
+    off += 8
+    this_name = cp_utf8[cp_class_name_idx[this_idx]]
+    super_name = cp_utf8[cp_class_name_idx[super_idx]] if super_idx != 0 else None
+    ifaces: list[str] = []
+    for _ in range(if_count):
+        i_idx = struct.unpack_from(">H", data, off)[0]
+        off += 2
+        ifaces.append(cp_utf8[cp_class_name_idx[i_idx]])
+
+    fields_count = struct.unpack_from(">H", data, off)[0]
+    off += 2
+    for _ in range(fields_count):
+        _f_acc, _f_name, _f_desc, f_attrs = struct.unpack_from(">HHHH", data, off)
+        off += 8
+        for _ in range(f_attrs):
+            _a_name, a_len = struct.unpack_from(">HI", data, off)
+            off += 6 + a_len
+
+    methods_count = struct.unpack_from(">H", data, off)[0]
+    off += 2
+    methods: list[tuple[int, str]] = []
+    for _ in range(methods_count):
+        m_acc, m_name, m_desc, m_attrs = struct.unpack_from(">HHHH", data, off)
+        off += 8
+        methods.append((m_acc, cp_utf8[m_name] + cp_utf8[m_desc]))
+        for _ in range(m_attrs):
+            _a_name, a_len = struct.unpack_from(">HI", data, off)
+            off += 6 + a_len
+
+    cls_attrs = struct.unpack_from(">H", data, off)[0]
+    off += 2
+    mixin_targets: list[str] = []
+    for _ in range(cls_attrs):
+        a_name_idx, a_len = struct.unpack_from(">HI", data, off)
+        off += 6
+        a_name = cp_utf8.get(a_name_idx, "")
+        if a_name in ("RuntimeInvisibleAnnotations", "RuntimeVisibleAnnotations"):
+            mixin_targets.extend(_parse_mixin_annotation_targets(data, off, off + a_len, cp_utf8))
+        off += a_len
+
+    return this_name, super_name, ifaces, methods, mixin_targets
+
+
+def _iter_jar_and_nested_zips(jar_path: Path):
+    if not jar_path.is_file():
+        return
+    with zipfile.ZipFile(jar_path) as outer:
+        yield outer
+        for zi in outer.infolist():
+            if zi.filename.startswith("META-INF/jars/") and zi.filename.endswith(".jar"):
+                nested_bytes = outer.read(zi)
+                with zipfile.ZipFile(io.BytesIO(nested_bytes)) as inner:
+                    yield inner
+
+
+def _env_matches_side(env_val: str | None, side: str) -> bool:
+    env = (env_val or "*").strip().lower()
+    if env in ("", "*"):
+        return True
+    return env == side
+
+
+def load_verified_mixinextras_localrefs(side: str, cp_entries: list[str] | None = None) -> set[str]:
+    if cp_entries is None:
+        try:
+            if side == "client":
+                cp_entries, _, _ = build_fabric_client_classpath()
+            else:
+                cp_entries, _ = get_fabric_classpath("server")
+        except Exception:
+            return set()
+
+    generated_targets: set[str] = set()
+    for entry in cp_entries:
+        p = Path(entry)
+        if not p.is_file() or p.suffix.lower() != ".jar":
+            continue
+        for zf in _iter_jar_and_nested_zips(p):
+            for name in zf.namelist():
+                if not name.startswith(MIXINEXTRAS_REF_PREFIX) or not name.endswith("Ref.class"):
+                    continue
+                base = name[len(MIXINEXTRAS_REF_PREFIX):-6]
+                if "/" not in base and base.startswith("Local"):
+                    generated_targets.add(f"{MIXINEXTRAS_GEN_PREFIX}{base}Impl")
+    return generated_targets
+
+
+def load_verified_fabric_api_injected_methods(
+    side: str,
+    fabric_api_jar: Path = FABRIC_API_JAR,
+) -> dict[str, set[str]]:
+    if not fabric_api_jar.is_file():
+        return {}
+
+    all_classes: dict[str, tuple[str | None, list[str], list[tuple[int, str]], list[str]]] = {}
+    for zf in _iter_jar_and_nested_zips(fabric_api_jar):
+        for zi in zf.infolist():
+            fn = zi.filename
+            if (
+                zi.is_dir()
+                or not fn.endswith(".class")
+                or fn == "module-info.class"
+                or fn.startswith("META-INF/versions/")
+            ):
+                continue
+            cls_info = _parse_classfile_info(zf.read(zi))
+            all_classes[cls_info[0]] = (cls_info[1], cls_info[2], cls_info[3], cls_info[4])
+
+    injected_ifaces_by_owner: dict[str, set[str]] = {}
+    injected_methods_by_owner: dict[str, set[str]] = {}
+
+    for zf in _iter_jar_and_nested_zips(fabric_api_jar):
+        if "fabric.mod.json" not in zf.namelist():
+            continue
+        mod_json = json.loads(zf.read("fabric.mod.json").decode("utf-8"))
+        if not _env_matches_side(mod_json.get("environment"), side):
+            continue
+
+        custom = mod_json.get("custom")
+        if isinstance(custom, dict):
+            loom_ifaces = custom.get("loom:injected_interfaces")
+            if isinstance(loom_ifaces, dict):
+                for mc_cls, iface_list in loom_ifaces.items():
+                    if not isinstance(iface_list, list):
+                        continue
+                    owner = str(mc_cls).replace(".", "/")
+                    for iface in iface_list:
+                        injected_ifaces_by_owner.setdefault(owner, set()).add(
+                            str(iface).replace(".", "/")
+                        )
+
+        mixins_decl = mod_json.get("mixins")
+        if isinstance(mixins_decl, list):
+            for m_item in mixins_decl:
+                if isinstance(m_item, str):
+                    cfg_name = m_item
+                    cfg_env = "*"
+                elif isinstance(m_item, dict):
+                    cfg_name = str(m_item.get("config", ""))
+                    cfg_env = str(m_item.get("environment", "*"))
+                else:
+                    continue
+                if not cfg_name or not _env_matches_side(cfg_env, side) or cfg_name not in zf.namelist():
+                    continue
+                cfg = json.loads(zf.read(cfg_name).decode("utf-8"))
+                pkg = str(cfg.get("package", "")).replace(".", "/").strip("/")
+                entries: list[str] = []
+                for key in ("mixins", "client" if side == "client" else "server"):
+                    arr = cfg.get(key)
+                    if isinstance(arr, list):
+                        entries.extend(str(x) for x in arr if isinstance(x, str))
+                for rel_cls in entries:
+                    rel_internal = rel_cls.replace(".", "/")
+                    full_internal = f"{pkg}/{rel_internal}" if pkg else rel_internal
+                    info = all_classes.get(full_internal)
+                    if info is None:
+                        continue
+                    _sup, m_ifaces, m_methods, m_targets = info
+                    for tgt in m_targets:
+                        for ifc in m_ifaces:
+                            injected_ifaces_by_owner.setdefault(tgt, set()).add(ifc)
+                        for m_acc, m_sig in m_methods:
+                            if (m_acc & 0x0001) != 0 and not m_sig.startswith("<"):
+                                injected_methods_by_owner.setdefault(tgt, set()).add(m_sig)
+
+    for owner, root_ifaces in injected_ifaces_by_owner.items():
+        queue = deque(root_ifaces)
+        seen: set[str] = set()
+        dest = injected_methods_by_owner.setdefault(owner, set())
+        while queue:
+            cur = queue.popleft()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            info = all_classes.get(cur)
+            if info is None:
+                continue
+            sup, ifaces, methods, _ = info
+            if sup and sup != "java/lang/Object":
+                queue.append(sup)
+            queue.extend(ifaces)
+            for _m_acc, m_sig in methods:
+                if not m_sig.startswith("<"):
+                    dest.add(m_sig)
+
+    return injected_methods_by_owner
 
 
 def stage_mods(run_dir: Path) -> None:
@@ -195,10 +513,30 @@ def classify_caller(
     target: str,
     caller: str,
     client_missing_classes: set[str],
+    post_mixin_targets: set[str] | None = None,
+    verified_mixinextras_refs: set[str] | None = None,
+    verified_fabric_api_methods: dict[str, set[str]] | None = None,
 ) -> str | None:
     if kind in FORBIDDEN_KINDS:
         return None
     caller_class, _, caller_method = caller.partition("#")
+
+    if source_group == "patched_vanilla" and post_mixin_targets and caller_class in post_mixin_targets:
+        if (
+            kind == "MISSING_CLASS"
+            and verified_mixinextras_refs
+            and target in verified_mixinextras_refs
+        ):
+            return "t25_mixinextras_generated_localref"
+        if kind == "MISSING_METHOD" and verified_fabric_api_methods:
+            target_owner, _, target_sig = target.partition("#")
+            if (
+                target_owner
+                and target_sig
+                and target_owner not in post_mixin_targets
+                and target_sig in verified_fabric_api_methods.get(target_owner, ())
+            ):
+                return "t25_fabric_api_untransformed_iface_target"
 
     if side == "client":
         if (
@@ -324,10 +662,21 @@ def classify_caller(
     return None
 
 
-def classify_side(side: str, report: dict, client_missing_classes: set[str]) -> dict:
+def classify_side(
+    side: str,
+    report: dict,
+    client_missing_classes: set[str],
+    verified_mixinextras_refs: set[str] | None = None,
+    verified_fabric_api_methods: dict[str, set[str]] | None = None,
+) -> dict:
     category_ref_counts: Counter[str] = Counter()
     category_target_sets: dict[str, set[str]] = {}
     unclassified: list[dict] = []
+    post_mixin_targets = set(report.get("post_mixin_patch_targets", []))
+    if verified_mixinextras_refs is None:
+        verified_mixinextras_refs = load_verified_mixinextras_localrefs(side)
+    if verified_fabric_api_methods is None:
+        verified_fabric_api_methods = load_verified_fabric_api_injected_methods(side)
 
     for item in report.get("grouped_issues", []):
         source_group = item["source_group"]
@@ -343,7 +692,17 @@ def classify_side(side: str, report: dict, client_missing_classes: set[str]) -> 
         bad_callers: list[str] = []
         matched_by_cat: Counter[str] = Counter()
         for caller in callers:
-            cat = classify_caller(side, source_group, kind, target, caller, client_missing_classes)
+            cat = classify_caller(
+                side,
+                source_group,
+                kind,
+                target,
+                caller,
+                client_missing_classes,
+                post_mixin_targets=post_mixin_targets,
+                verified_mixinextras_refs=verified_mixinextras_refs,
+                verified_fabric_api_methods=verified_fabric_api_methods,
+            )
             if cat is None:
                 bad_callers.append(caller)
             else:
@@ -396,13 +755,14 @@ def main() -> None:
     cli = run_side("client", args.max_threads, args.low_priority)
     srv = run_side("server", args.max_threads, args.low_priority)
 
+    verified_cli_localrefs = load_verified_mixinextras_localrefs("client")
     client_missing_classes = {
         item["target"]
         for item in cli.get("grouped_issues", [])
-        if item["kind"] == "MISSING_CLASS"
+        if item["kind"] == "MISSING_CLASS" and item["target"] not in verified_cli_localrefs
     }
 
-    cli_cls = classify_side("client", cli, client_missing_classes)
+    cli_cls = classify_side("client", cli, client_missing_classes, verified_mixinextras_refs=verified_cli_localrefs)
     srv_cls = classify_side("server", srv, client_missing_classes)
 
     summary = {

@@ -358,6 +358,15 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
         Map<String, ClassNode> refNodes = new TreeMap<>();
         Map<String, String> superMap = new HashMap<>();
         superMap.put(GENERIC_EVENT_INTERNAL, EVENT_INTERNAL);
+        Path rawEventBusJar = cache.resolve("forge-client/libraries/net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar");
+        if (Files.isRegularFile(rawEventBusJar)) {
+            for (Map.Entry<String, byte[]> e : loadAllJarClasses(rawEventBusJar).entrySet()) {
+                ClassReader cr = new ClassReader(e.getValue());
+                if (cr.getSuperName() != null) {
+                    superMap.put(cr.getClassName(), cr.getSuperName());
+                }
+            }
+        }
         for (Map.Entry<String, byte[]> e : srcUniv.entrySet()) {
             ClassNode cn = ref.remapClassToNode(e.getValue(), refRemapper);
             remapExactMojangClassLdcStrings(cn, ref);
@@ -1091,10 +1100,10 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
 
         ClassNode remapClassToNode(byte[] srgBytes, Remapper remapper) {
             ClassNode out = new ClassNode();
-            new ClassReader(srgBytes).accept(new ClassRemapper(out, remapper) {
+            new ClassReader(srgBytes).accept(new ClassRemapper(Opcodes.ASM9, out, remapper) {
                 @Override
                 protected MethodVisitor createMethodRemapper(MethodVisitor mv) {
-                    return new MethodRemapper(mv, remapper) {
+                    return new MethodRemapper(Opcodes.ASM9, mv, remapper) {
                         @Override
                         public void visitInvokeDynamicInsn(String name, String descriptor, Handle bsm, Object... bsmArgs) {
                             if (bsm != null && "java/lang/invoke/LambdaMetafactory".equals(bsm.getOwner())
