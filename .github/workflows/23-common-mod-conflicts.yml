@@ -38,6 +38,8 @@ on:
           - levelsetblock
           - natural
           - structure
+          - localplayer
+          - levelrenderer
       phase:
         description: 'Verification phase'
         type: choice
@@ -80,6 +82,8 @@ on:
       - 'testmods/fabric-levelsetblock-test/**'
       - 'testmods/fabric-natural-test/**'
       - 'testmods/fabric-structure-test/**'
+      - 'testmods/fabric-localplayer-test/**'
+      - 'testmods/fabric-levelrenderer-test/**'
       - 'verifier/**'
       - 'tools/verify_task23_*.py'
       - '.github/workflows/23-common-mod-conflicts.yml'
@@ -99,7 +103,7 @@ jobs:
           if [ "${{ inputs.group }}" != "" ] && [ "${{ inputs.group }}" != "all" ]; then
             echo 'groups=["${{ inputs.group }}"]' >> "$GITHUB_OUTPUT"
           else
-            echo 'groups=["looting","projectile","animal","persistent","breakspeed","bow","pickup","explosion","crop","die","living2","misc2","distticket","catspawn","phantom","startattack","chunkmap","playerlist","breathe","rangedbow","entityfluid","chest","potion","blocks","levelchunk","basespawner","levelsetblock","natural","structure"]' >> "$GITHUB_OUTPUT"
+            echo 'groups=["looting","projectile","animal","persistent","breakspeed","bow","pickup","explosion","crop","die","living2","misc2","distticket","catspawn","phantom","startattack","chunkmap","playerlist","breathe","rangedbow","entityfluid","chest","potion","blocks","levelchunk","basespawner","levelsetblock","natural","structure","localplayer","levelrenderer"]' >> "$GITHUB_OUTPUT"
           fi
 
   server-group:
@@ -142,13 +146,27 @@ jobs:
             full-mc-cache-v2-${{ runner.os }}-
             fast-mc-cache-v2-${{ runner.os }}-
 
+      - name: Install Xvfb and Mesa software renderer
+        if: ${{ (inputs.group == '' || inputs.group == 'all' || inputs.group == matrix.group) && (matrix.group == 'localplayer' || matrix.group == 'levelrenderer') }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
       - name: Run Task 23 verification
         if: ${{ inputs.group == '' || inputs.group == 'all' || inputs.group == matrix.group }}
         run: |
           uv run --project tools python tools/setup_cache.py --skip-mods
-          uv run --project tools python tools/verify_task23_conflicts.py \
-            --group ${{ matrix.group }} --phase ${{ inputs.phase || 'tests' }} \
-            --out .cache/analysis/task23_${{ matrix.group }}_${{ inputs.phase || 'tests' }}.json
+          if [ "${{ matrix.group }}" = "localplayer" ] || [ "${{ matrix.group }}" = "levelrenderer" ]; then
+            xvfb-run -a uv run --project tools python tools/verify_task23_conflicts.py \
+              --group ${{ matrix.group }} --phase ${{ inputs.phase || 'tests' }} \
+              --out .cache/analysis/task23_${{ matrix.group }}_${{ inputs.phase || 'tests' }}.json
+          else
+            uv run --project tools python tools/verify_task23_conflicts.py \
+              --group ${{ matrix.group }} --phase ${{ inputs.phase || 'tests' }} \
+              --out .cache/analysis/task23_${{ matrix.group }}_${{ inputs.phase || 'tests' }}.json
+          fi
 
       - name: Upload Task 23 report and logs
         if: always() && (inputs.group == '' || inputs.group == 'all' || inputs.group == matrix.group)

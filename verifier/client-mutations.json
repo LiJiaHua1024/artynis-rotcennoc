@@ -1323,5 +1323,95 @@
         "replaceWith": "if (flag && d2 > 9.0D)"
       }
     ]
+  },
+  {
+    "id": "CP74_c17_localplayer_movement_input_event",
+    "scenario": "c17_localplayer_ai_step",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Remove ForgeHooksClient.onMovementInputUpdate call in LocalPlayer.aiStep",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "        net.minecraftforge.client.ForgeHooksClient.onMovementInputUpdate(this, this.input);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP75_c17_localplayer_can_start_swimming_trigger",
+    "scenario": "c17_localplayer_ai_step",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert canStartSwimming term in LocalPlayer.aiStep sprintTriggerTime condition",
+    "expectedCatchable": false,
+    "unobservableReason": "For vanilla water, canStartSwimming() is true only when the eye is in water, which already makes isUnderWater() true; observing the added term needs a custom FluidType with canSwim=true that is not registered in the client harness.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "        if ((flag5 || this.isUnderWater() || this.canStartSwimming()) && flag6 && flag4) {",
+        "replaceWith": "        if ((flag5 || this.isUnderWater()) && flag6 && flag4) {"
+      }
+    ]
+  },
+  {
+    "id": "CP76_c17_localplayer_sprint_start_condition",
+    "scenario": "c17_localplayer_ai_step",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge sprint start condition in LocalPlayer.aiStep to the vanilla water/flag4 check",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "        if (!this.isSprinting() && (!(this.isInWater() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType))) || (this.isUnderWater() || this.canStartSwimming())) && this.hasEnoughImpulseToStartSprinting() && flag4 && !this.isUsingItem() && !this.hasEffect(MobEffects.BLINDNESS) && this.minecraft.options.keySprint.isDown()) {",
+        "replaceWith": "        if ((!this.isInWater() || this.isUnderWater()) && flag4 && this.minecraft.options.keySprint.isDown()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP77_c17_localplayer_fluid_swim_flags",
+    "scenario": "c17_localplayer_ai_step",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert fluid-type swimming stop terms in LocalPlayer.aiStep",
+    "expectedCatchable": false,
+    "unobservableReason": "For vanilla water, isInWater()/isUnderWater() already cover the added isInFluidType(canSwim) and !canStartSwimming() terms; observing them needs a custom FluidType not registered in the client harness.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            boolean flag8 = flag7 || this.horizontalCollision && !this.minorHorizontalCollision || this.isInWater() && !this.isUnderWater() || (this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)) && !this.canStartSwimming());",
+        "replaceWith": "            boolean flag8 = flag7 || this.horizontalCollision && !this.minorHorizontalCollision || this.isInWater() && !this.isUnderWater();"
+      },
+      {
+        "type": "replace",
+        "find": "                if (!this.onGround() && !this.input.shiftKeyDown && flag7 || !(this.isInWater() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)))) {",
+        "replaceWith": "                if (!this.onGround() && !this.input.shiftKeyDown && flag7 || !this.isInWater()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP78_c18_level_renderer_light_emission",
+    "scenario": "c18_level_renderer_light",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert Forge state.getLightEmission(level,pos) call in LevelRenderer.getLightColor",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            int k = p_109539_.getLightEmission(p_109538_, p_109540_);",
+        "replaceWith": "            int k = p_109539_.getLightEmission();"
+      }
+    ]
   }
 ]

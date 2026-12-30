@@ -49,6 +49,11 @@ public class TestBedBlock extends Block {
     }
 
     @Override
+    public int getLightEmission(BlockState state, BlockGetter level, BlockPos pos) {
+        return 11;
+    }
+
+    @Override
     public void onBlockStateChange(LevelReader level, BlockPos pos, BlockState oldState, BlockState newState) {
         STATE_CHANGE_CALLS++;
         STATE_CHANGE_POS_MUTABLE = pos instanceof BlockPos.MutableBlockPos;

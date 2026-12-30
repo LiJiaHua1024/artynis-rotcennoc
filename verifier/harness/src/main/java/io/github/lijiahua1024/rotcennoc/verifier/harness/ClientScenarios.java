@@ -41,6 +41,7 @@ import net.minecraft.client.particle.Particle;
 import net.minecraft.client.particle.ParticleEngine;
 import net.minecraft.client.particle.ParticleRenderType;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.ScreenEffectRenderer;
@@ -94,6 +95,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Skeleton;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -127,6 +130,7 @@ import net.minecraft.world.phys.HitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
+import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.ModelEvent;
 import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
@@ -164,6 +168,8 @@ import javax.sound.sampled.AudioFormat;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -211,7 +217,9 @@ public final class ClientScenarios {
             "c13_sound_engine",
             "c14_client_network",
             "c15_screen_effect_renderer",
-            "c16_reach_client"
+            "c16_reach_client",
+            "c17_localplayer_ai_step",
+            "c18_level_renderer_light"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -392,6 +400,8 @@ public final class ClientScenarios {
             case "c14_client_network" -> new C14ClientNetworkTask(worldName);
             case "c15_screen_effect_renderer" -> syncTask(ClientScenarios::runC15ScreenEffectRenderer);
             case "c16_reach_client" -> new C16ReachClientTask();
+            case "c17_localplayer_ai_step" -> new C17LocalPlayerTask();
+            case "c18_level_renderer_light" -> new C18LevelRendererTask();
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -2522,6 +2532,159 @@ public final class ClientScenarios {
     // =========================================================================
     // C16: GameRenderer#pick + MultiPlayerGameMode#getPickRange Forge reach attributes
     // =========================================================================
+    private static final class C17LocalPlayerTask implements ScenarioTask {
+        private int state = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) {
+            if (mc.player == null || mc.level == null) {
+                return false;
+            }
+            if (state == 0) {
+                state = 1;
+                stabilizeWorldAndPlayer(mc);
+                mc.player.removeAllEffects();
+                mc.player.getFoodData().setFoodLevel(20);
+                mc.player.setSprinting(false);
+                mc.player.setShiftKeyDown(false);
+                mc.player.setPos(0.5, -60.0, 0.5);
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                mc.player.onGround = true;
+                mc.options.keySprint.setDown(true);
+                mc.options.keyUp.setDown(true);
+
+                final int[] events = new int[1];
+                Consumer<MovementInputUpdateEvent> listener = event -> {
+                    if (event.getEntity() == mc.player) {
+                        events[0]++;
+                    }
+                };
+                MinecraftForge.EVENT_BUS.addListener(listener);
+                try {
+                    mc.player.aiStep();
+                } finally {
+                    MinecraftForge.EVENT_BUS.unregister(listener);
+                }
+                JsonObject evObj = new JsonObject();
+                evObj.addProperty("events", events[0]);
+                ctx.recordReturn("C17.localplayer.movement_input_update", evObj);
+
+                mc.player.setSprinting(false);
+                mc.player.onGround = true;
+                mc.player.setDeltaMovement(Vec3.ZERO);
+                mc.player.aiStep();
+                boolean sprintNormal = mc.player.isSprinting();
+
+                mc.player.setSprinting(false);
+                mc.player.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 200, 0));
+                mc.player.onGround = true;
+                mc.player.aiStep();
+                boolean sprintBlind = mc.player.isSprinting();
+                mc.player.removeEffect(MobEffects.BLINDNESS);
+
+                JsonObject sprintObj = new JsonObject();
+                sprintObj.addProperty("normal", sprintNormal);
+                sprintObj.addProperty("blindness", sprintBlind);
+                ctx.recordReturn("C17.localplayer.sprint_conditions", sprintObj);
+                cleanup(mc);
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            if (mc != null) {
+                mc.options.keySprint.setDown(false);
+                mc.options.keyUp.setDown(false);
+                if (mc.player != null) {
+                    mc.player.setSprinting(false);
+                    mc.player.removeAllEffects();
+                }
+            }
+        }
+    }
+
+    private static final class C18LevelRendererTask implements ScenarioTask {
+        private static final BlockPos TESTBED_POS = new BlockPos(8, -63, 8);
+        private static final BlockPos STONE_POS = new BlockPos(9, -63, 8);
+        private int state = 0;
+        private int wait = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (mc.player == null || mc.level == null) {
+                return false;
+            }
+            MinecraftServer srv = mc.getSingleplayerServer();
+            if (srv == null) {
+                return false;
+            }
+            if (state == 0) {
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(TESTBED_POS, TestMod.TEST_BED_BLOCK.get().defaultBlockState(), 3);
+                    level.setBlock(STONE_POS, Blocks.STONE.defaultBlockState(), 3);
+                });
+                state = 1;
+                wait = 0;
+                return false;
+            }
+            if (state == 1) {
+                wait++;
+                boolean synced = mc.level.getBlockState(TESTBED_POS).is(TestMod.TEST_BED_BLOCK.get())
+                        && mc.level.getBlockState(STONE_POS).is(Blocks.STONE);
+                if (synced || wait > 80) {
+                    state = 2;
+                }
+                return false;
+            }
+            Method method = null;
+            for (Method m : LevelRenderer.class.getDeclaredMethods()) {
+                Class<?>[] p = m.getParameterTypes();
+                if (Modifier.isStatic(m.getModifiers()) && m.getReturnType() == int.class
+                        && p.length == 3 && p[0] == BlockAndTintGetter.class
+                        && p[1] == BlockState.class && p[2] == BlockPos.class) {
+                    method = m;
+                    break;
+                }
+            }
+            if (method == null) {
+                throw new IllegalStateException("LevelRenderer.getLightColor(BlockAndTintGetter,BlockState,BlockPos) not found");
+            }
+            method.setAccessible(true);
+            int testbed = (int) method.invoke(null, mc.level,
+                    mc.level.getBlockState(TESTBED_POS), TESTBED_POS);
+            int stone = (int) method.invoke(null, mc.level,
+                    mc.level.getBlockState(STONE_POS), STONE_POS);
+            JsonObject obj = new JsonObject();
+            obj.addProperty("testbed_light", testbed);
+            obj.addProperty("stone_light", stone);
+            ctx.recordReturn("C18.level_renderer.light_color", obj);
+            JsonObject obj2 = new JsonObject();
+            obj2.addProperty("testbed_state_emission", mc.level.getBlockState(TESTBED_POS).getLightEmission());
+            obj2.addProperty("stone_state_emission", mc.level.getBlockState(STONE_POS).getLightEmission());
+            ctx.recordReturn("C18.level_renderer.state_emission", obj2);
+            return true;
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            if (mc != null && mc.level != null) {
+                mc.level.setBlock(TESTBED_POS, Blocks.AIR.defaultBlockState(), 3);
+                mc.level.setBlock(STONE_POS, Blocks.AIR.defaultBlockState(), 3);
+            }
+            MinecraftServer srv = mc == null ? null : mc.getSingleplayerServer();
+            if (srv != null) {
+                srv.execute(() -> {
+                    ServerLevel level = srv.overworld();
+                    level.setBlock(TESTBED_POS, Blocks.AIR.defaultBlockState(), 3);
+                    level.setBlock(STONE_POS, Blocks.AIR.defaultBlockState(), 3);
+                });
+            }
+        }
+    }
+
     private static final class C16ReachClientTask implements ScenarioTask {
         private static final int BASE_Y = -59;
         private static final int BASE_Z = 20;

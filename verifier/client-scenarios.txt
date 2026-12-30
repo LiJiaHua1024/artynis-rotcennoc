@@ -16,3 +16,5 @@ c14_client_network
 c15_screen_effect_renderer
 
 c16_reach_client
+c17_localplayer_ai_step
+c18_level_renderer_light
