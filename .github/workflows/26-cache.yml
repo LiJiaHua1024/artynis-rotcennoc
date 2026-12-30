@@ -1,0 +1,103 @@
+name: Task 26 Cache Freeze Review
+
+on:
+  push:
+    branches:
+      - task/26-cache
+  workflow_dispatch:
+
+concurrency:
+  group: task26-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cache-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Run Task 26 cache JUnit suite (continue to capture E2E results too)
+        id: junit
+        run: |
+          set +e
+          ./gradlew --no-daemon :kernel:test --tests "*KernelCacheFreezeReviewTest*" --rerun-tasks --info
+          JUNIT_RC=$?
+          set -e
+          echo "junit_rc=$JUNIT_RC" >> "$GITHUB_OUTPUT"
+          echo "Task 26 cache JUnit exit code: $JUNIT_RC"
+
+      - name: Setup dev cache and build jars for end-to-end cache checks
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:assemble :patches:assemble :verifier:jar
+          (cd testmods && ./gradlew --no-daemon build)
+          (cd testmods/modloading-test && ../gradlew --no-daemon assemble)
+
+      - name: Run Task 26 cache end-to-end player & KnotServer verification
+        id: e2e
+        run: |
+          set +e
+          uv run --project tools python tools/verify_task26_cache.py --work-dir /tmp/task26-cache-e2e --out task26-cache-out/report.json
+          E2E_RC=$?
+          set -e
+          echo "e2e_rc=$E2E_RC" >> "$GITHUB_OUTPUT"
+          echo "Task 26 cache E2E exit code: $E2E_RC"
+
+      - name: Run Task 19 resilience regression check
+        id: t19res
+        if: steps.junit.outputs.junit_rc == '0' && steps.e2e.outputs.e2e_rc == '0'
+        run: |
+          uv run --project tools python tools/verify_task19_player.py resilience --run-dir /tmp/task26-t19-resilience --out task26-cache-out/task19-resilience.json
+
+      - name: Upload Task 26 cache reports, JUnit XML, and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task26-cache-reports
+          path: |
+            kernel/build/test-results/test/*.xml
+            task26-cache-out/*.json
+            task19-out/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce JUnit and E2E pass gate
+        run: |
+          JUNIT_RC="${{ steps.junit.outputs.junit_rc }}"
+          E2E_RC="${{ steps.e2e.outputs.e2e_rc }}"
+          echo "Final gate: junit_rc=$JUNIT_RC e2e_rc=$E2E_RC"
+          if [ "$JUNIT_RC" != "0" ] || [ "$E2E_RC" != "0" ]; then
+            exit 1
+          fi
