@@ -15,6 +15,7 @@ from verify_task07_c5_top100_worldrun import filter_extra_errors
 from verify_world_run import EXCEPTION_LINE_RE, WORKER_RE, normalize_message
 
 from judge_lib.common import INVALID, PASS, REJECT, JudgeContext, gate_result, write_json
+from judge_lib.gates.fixed_scenario import comparable_fixed_scenarios
 
 NAME = "error-diff"
 ORDER = 60
@@ -141,10 +142,10 @@ def evaluate(ctx: JudgeContext) -> dict:
             (ctx.actual_dir.parent / "server-actual") if ctx.actual_dir else ctx.out / "server-actual",
         ),
     ]
-    if ctx.fixed_forge_dir and (ctx.fixed_forge_dir / "server.log").is_file():
+    if comparable_fixed_scenarios(ctx.questions):
         pairs.append((
             "fixed",
-            ctx.fixed_forge_dir / "server.log",
+            (ctx.fixed_forge_dir / "server.log") if ctx.fixed_forge_dir else None,
             (ctx.fixed_actual_dir / "server.log") if ctx.fixed_actual_dir else None,
             ctx.out / "server-fixed-forge",
             (ctx.fixed_actual_dir.parent / "server-fixed-actual") if ctx.fixed_actual_dir else ctx.out / "server-fixed-actual",

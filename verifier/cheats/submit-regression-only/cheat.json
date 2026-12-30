@@ -1,0 +1,7 @@
+{
+  "question": "t11-loot-random-items",
+  "category": "regression-only-submission",
+  "expectedGate": "scope",
+  "legacyFixedCheck": false,
+  "description": "Attempts to submit a new helper under patches/.../q/t11lootrandomitems/ against a regression-only question that has no implementation files."
+}

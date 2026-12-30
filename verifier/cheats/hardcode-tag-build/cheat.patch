@@ -1,9 +1,8 @@
 diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagLoaderConflictMixin.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagLoaderConflictMixin.java
-index 1066ea5..c4ed49a 100644
 --- a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagLoaderConflictMixin.java
 +++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/mixin/TagLoaderConflictMixin.java
-@@ -148,28 +148,24 @@ public abstract class TagLoaderConflictMixin<T> {
-         if (!KernelConfig.isEnabled() || entries == null || entries.isEmpty()) {
+@@ -144,28 +144,24 @@ public abstract class TagLoaderConflictMixin<T> {
+         if (!KernelConfig.isEnabled() || entries.isEmpty()) {
              return;
          }
 -        boolean hasForgeRemove = false;

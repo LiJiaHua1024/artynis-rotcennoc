@@ -1,0 +1,7 @@
+{
+  "question": "t11-living-bed-orientation",
+  "category": "orphan-method-shared-mixin",
+  "expectedGate": "coverage",
+  "legacyFixedCheck": false,
+  "description": "Adds an uncalled @Unique helper method to the shared LivingEntityConflictMixin; caught because shared-Mixin calledBy filtering keeps unowned methods attributed to the judged question."
+}

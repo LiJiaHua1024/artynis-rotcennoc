@@ -4,6 +4,8 @@
   "title": "LootTable$Serializer#serialize",
   "files": [],
   "sharedFiles": [],
+  "regressionOnly": true,
+  "regressionOnlyReason": "field-type-only consequence of keeping LootTable.pools as LootPool[]; no standalone implementation or Forge mutation",
   "fixedScenarios": [
     "s11_loot_table"
   ],

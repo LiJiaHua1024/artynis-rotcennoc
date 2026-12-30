@@ -9,15 +9,23 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.util.UUID;
 import java.util.function.Consumer;
 
-/** BucketItem#playEmptySound (m_7718_) on the custom Forge fluid bucket with random position and player. */
+/** BucketItem#playEmptySound (m_7718_) across custom and vanilla buckets with random position and player. */
 final class BucketSoundCases implements RandomCases.CaseExecutor {
+    private static final Method PLAY_EMPTY_SOUND = findPlayEmptySound();
+
     private final MinecraftServer server;
     private final ServerLevel level;
     private final CaseRecorder rec;
@@ -31,6 +39,38 @@ final class BucketSoundCases implements RandomCases.CaseExecutor {
         this.server = server;
         this.level = level;
         this.rec = rec;
+    }
+
+    private static Method findPlayEmptySound() {
+        for (Method m : BucketItem.class.getDeclaredMethods()) {
+            Class<?>[] params = m.getParameterTypes();
+            if (params.length == 3
+                    && params[0] == Player.class
+                    && params[1] == LevelAccessor.class
+                    && params[2] == BlockPos.class
+                    && m.getReturnType() == void.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("Could not locate BucketItem#playEmptySound(Player, LevelAccessor, BlockPos)");
+    }
+
+    private static void invokePlayEmptySound(BucketItem bucket, ServerPlayer player, LevelAccessor level, BlockPos pos) {
+        try {
+            PLAY_EMPTY_SOUND.invoke(bucket, player, level, pos);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException("BucketItem#playEmptySound failed", cause);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("BucketItem#playEmptySound inaccessible", e);
+        }
     }
 
     @Override
@@ -62,6 +102,14 @@ final class BucketSoundCases implements RandomCases.CaseExecutor {
     @Override
     public void run(JsonObject c) {
         BlockPos pos = CaseRecorder.pos(c.get("pos"));
+        String kind = c.has("kind") ? c.get("kind").getAsString() : "custom";
+        BucketItem bucket = switch (kind) {
+            case "custom" -> TestMod.TEST_CUSTOM_BUCKET.get();
+            case "water" -> (BucketItem) Items.WATER_BUCKET;
+            case "lava" -> (BucketItem) Items.LAVA_BUCKET;
+            case "empty" -> (BucketItem) Items.BUCKET;
+            default -> throw new IllegalArgumentException("Unknown bucket kind: " + kind);
+        };
         ServerPlayer player = null;
         if (!c.get("player").isJsonNull()) {
             JsonObject profile = c.getAsJsonObject("player");
@@ -74,11 +122,17 @@ final class BucketSoundCases implements RandomCases.CaseExecutor {
         watching = true;
         JsonObject out = new JsonObject();
         ServerPlayer actor = player;
-        out.addProperty("outcome", CaseRecorder.outcome(
-                () -> TestMod.TEST_CUSTOM_BUCKET.get().triggerPlayEmptySound(actor, level, pos)));
+        out.addProperty("outcome", CaseRecorder.outcome(() -> {
+            if ("custom".equals(kind)) {
+                TestMod.TEST_CUSTOM_BUCKET.get().triggerPlayEmptySound(actor, level, pos);
+            } else {
+                invokePlayEmptySound(bucket, actor, level, pos);
+            }
+        }));
         watching = false;
         activePos = null;
-        out.addProperty("fluid", BuiltInRegistries.FLUID.getKey(TestMod.TEST_CUSTOM_BUCKET.get().getFluid()).toString());
+        out.addProperty("kind", kind);
+        out.addProperty("fluid", BuiltInRegistries.FLUID.getKey(bucket.getFluid()).toString());
         rec.result("BucketItem.playEmptySound", out);
     }
 }

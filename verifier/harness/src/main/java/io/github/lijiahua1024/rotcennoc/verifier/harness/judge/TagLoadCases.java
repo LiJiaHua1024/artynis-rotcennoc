@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness.judge;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.datafixers.util.Either;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.AbstractPackResources;
 import net.minecraft.server.packs.PackResources;
@@ -10,10 +11,13 @@ import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.CloseableResourceManager;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagLoader;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -26,10 +30,48 @@ import java.util.Set;
 
 /** TagLoader#load + build over random in-memory data packs. */
 final class TagLoadCases implements RandomCases.CaseExecutor {
+    private static final Method BUILD_SINGLE = findBuildSingle();
+
     private final CaseRecorder rec;
 
     TagLoadCases(CaseRecorder rec) {
         this.rec = rec;
+    }
+
+    private static Method findBuildSingle() {
+        for (Method m : TagLoader.class.getDeclaredMethods()) {
+            Class<?>[] params = m.getParameterTypes();
+            if (params.length == 2
+                    && params[0] == TagEntry.Lookup.class
+                    && params[1] == List.class
+                    && m.getReturnType() == Either.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("Could not locate TagLoader#build(TagEntry.Lookup, List)");
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Either<Collection<TagLoader.EntryWithSource>, Collection<String>> invokeBuildSingle(
+            TagLoader<String> loader,
+            TagEntry.Lookup<String> lookup,
+            List<TagLoader.EntryWithSource> entries) {
+        try {
+            return (Either<Collection<TagLoader.EntryWithSource>, Collection<String>>)
+                    BUILD_SINGLE.invoke(loader, lookup, entries);
+        } catch (InvocationTargetException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException("TagLoader#build failed", cause);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("TagLoader#build inaccessible", e);
+        }
     }
 
     @Override
@@ -37,6 +79,7 @@ final class TagLoadCases implements RandomCases.CaseExecutor {
         String namespace = c.get("namespace").getAsString();
         String missingPrefix = c.get("missingPrefix").getAsString();
         String directory = c.get("directory").getAsString();
+        boolean directBuild = c.has("directBuild") && c.get("directBuild").getAsBoolean();
         List<PackResources> packs = new ArrayList<>();
         for (JsonElement element : c.getAsJsonArray("packs")) {
             JsonObject pack = element.getAsJsonObject();
@@ -56,10 +99,50 @@ final class TagLoadCases implements RandomCases.CaseExecutor {
             try (CloseableResourceManager manager = new MultiPackResourceManager(PackType.SERVER_DATA, packs)) {
                 Map<ResourceLocation, List<TagLoader.EntryWithSource>> loaded = loader.load(manager);
                 result.add("loaded", describeLoaded(loaded));
-                result.add("built", describeBuilt(loader.build(loaded)));
+                if (directBuild) {
+                    Map<ResourceLocation, Collection<String>> built = new LinkedHashMap<>();
+                    Map<ResourceLocation, List<TagLoader.EntryWithSource>> missing = new LinkedHashMap<>();
+                    TagEntry.Lookup<String> lookup = new TagEntry.Lookup<>() {
+                        @Override
+                        public String element(ResourceLocation id) {
+                            return id.getPath().startsWith(missingPrefix) ? null : id.toString();
+                        }
+
+                        @Override
+                        public Collection<String> tag(ResourceLocation id) {
+                            return built.get(id);
+                        }
+                    };
+                    List<ResourceLocation> ordered = new ArrayList<>(loaded.keySet());
+                    ordered.sort(Comparator.comparingInt(TagLoadCases::tagSuffixIndex)
+                            .thenComparing(ResourceLocation::toString));
+                    for (ResourceLocation id : ordered) {
+                        Either<Collection<TagLoader.EntryWithSource>, Collection<String>> res =
+                                invokeBuildSingle(loader, lookup, loaded.get(id));
+                        res.ifLeft(miss -> missing.put(id, new ArrayList<>(miss)));
+                        res.ifRight(vals -> built.put(id, vals));
+                    }
+                    result.add("built", describeBuilt(built));
+                    result.add("missing", describeLoaded(missing));
+                } else {
+                    result.add("built", describeBuilt(loader.build(loaded)));
+                }
             }
         }));
         rec.result("TagLoader.loadAndBuild", result);
+    }
+
+    private static int tagSuffixIndex(ResourceLocation id) {
+        String path = id.getPath();
+        int sep = path.lastIndexOf('_');
+        if (sep < 0) {
+            return Integer.MAX_VALUE;
+        }
+        try {
+            return Integer.parseInt(path.substring(sep + 1));
+        } catch (NumberFormatException ignored) {
+            return Integer.MAX_VALUE;
+        }
     }
 
     private static JsonObject describeLoaded(Map<ResourceLocation, List<TagLoader.EntryWithSource>> loaded) {

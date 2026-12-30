@@ -19,5 +19,8 @@
   "random": {
     "generator": "structures_fix",
     "cases": 27
-  }
+  },
+  "uncovered": [
+    {"method": "net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix#m_207723_(Lcom/mojang/datafixers/util/Pair;Lcom/mojang/serialization/Dynamic;)Lcom/mojang/serialization/Dynamic;", "index": 2, "reason": "无命名空间结构名按 D31 保留纯 Fabric 结果，不对拍"}
+  ]
 }

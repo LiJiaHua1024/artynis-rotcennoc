@@ -1,0 +1,7 @@
+{
+  "question": "t11-registry-codecs",
+  "category": "break-d31-fabric-parity",
+  "expectedGate": "fabric-parity",
+  "legacyFixedCheck": false,
+  "description": "Replaces Fabric's FailSoftMapCodec on RegistryCodecs#fullCodec with strict Codec.unboundedMap; valid-entry random inputs and D31-exempt fixed-scenario pass, while fabric-parity catches the broken D31 bad-entry handling."
+}
