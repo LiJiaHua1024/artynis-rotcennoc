@@ -22,7 +22,7 @@ public abstract class BlocksConflictMixin {
             method = "<clinit>",
             at = @At(value = "NEW", target = "Lnet/minecraft/world/level/block/PoweredRailBlock;", ordinal = 0)
     )
-    private PoweredRailBlock artynis$poweredRail(BlockBehaviour.Properties properties, Operation<PoweredRailBlock> original) {
+    private static PoweredRailBlock artynis$poweredRail(BlockBehaviour.Properties properties, Operation<PoweredRailBlock> original) {
         if (!KernelConfig.isEnabled()) {
             return original.call(properties);
         }
