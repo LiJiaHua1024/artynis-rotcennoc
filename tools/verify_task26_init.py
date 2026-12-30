@@ -161,12 +161,18 @@ def resolve_intermediary_symbols() -> dict[str, str]:
     def inter_field(moj_c: str, f_name: str) -> str:
         obf_c = moj_cls_to_obf[moj_c]
         obf_f = moj_fields[(moj_c, f_name)]
-        return obf_field_to_inter.get(obf_c, {}).get(obf_f, obf_f)
+        res = obf_field_to_inter.get(obf_c, {}).get(obf_f)
+        if not res:
+            raise KeyError(f"Missing Intermediary field mapping for {moj_c}.{f_name} ({obf_c}.{obf_f})")
+        return res
 
     def inter_method(moj_c: str, m_name: str, args: tuple[str, ...]) -> str:
         obf_c = moj_cls_to_obf[moj_c]
         obf_m, obf_desc = moj_methods[(moj_c, m_name, args)]
-        return obf_method_to_inter.get(obf_c, {}).get((obf_m, obf_desc), obf_m)
+        res = obf_method_to_inter.get(obf_c, {}).get((obf_m, obf_desc))
+        if not res:
+            raise KeyError(f"Missing Intermediary method mapping for {moj_c}.{m_name}{args} ({obf_c}.{obf_m}{obf_desc})")
+        return res
 
     def srg_method(moj_c: str, m_name: str, args: tuple[str, ...]) -> str:
         obf_c = moj_cls_to_obf[moj_c]
@@ -204,7 +210,7 @@ def resolve_intermediary_symbols() -> dict[str, str]:
         "Options_save": inter_method("net/minecraft/client/Options", "save", ()),
         "BoneMealItem": inter_cls("net/minecraft/world/item/BoneMealItem"),
         "BoneMealItem_useOn": inter_method(
-            "net/minecraft/world/item/BoneMealItem",
+            "net/minecraft/world/item/Item",
             "useOn",
             ("net.minecraft.world.item.context.UseOnContext",),
         ),
