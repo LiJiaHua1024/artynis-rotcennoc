@@ -114,7 +114,12 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
           MESA_GL_VERSION_OVERRIDE: '3.3'
         run: |
-          uv run --project tools python tools/setup_cache.py --skip-mods
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py --skip-mods && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
           ./gradlew --no-daemon :kernel:build :patches:build
           xvfb-run -a -s "-screen 0 1280x720x24" \
             uv run --project tools python tools/verify_task25_exhaustive.py run-non-parity
@@ -182,7 +187,12 @@ jobs:
           GALLIUM_DRIVER: llvmpipe
           MESA_GL_VERSION_OVERRIDE: '3.3'
         run: |
-          uv run --project tools python tools/setup_cache.py --skip-mods
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py --skip-mods && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
           ./gradlew --no-daemon :kernel:build :patches:build
           xvfb-run -a -s "-screen 0 1280x720x24" \
             uv run --project tools python tools/verify_forge_parity.py --side both

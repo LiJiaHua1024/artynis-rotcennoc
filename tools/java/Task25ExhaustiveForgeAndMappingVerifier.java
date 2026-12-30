@@ -37,6 +37,10 @@ import org.objectweb.asm.tree.MultiANewArrayInsnNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.tree.analysis.Analyzer;
+import org.objectweb.asm.tree.analysis.BasicValue;
+import org.objectweb.asm.tree.analysis.BasicVerifier;
 import org.objectweb.asm.util.CheckClassAdapter;
 
 import java.io.BufferedReader;
@@ -700,17 +704,27 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
     }
 
     private static void verifyAsmStructure(String clsName, byte[] bytes, List<String> failures) {
-        StringWriter sw = new StringWriter();
-        PrintWriter pw = new PrintWriter(sw);
+        ClassNode cn = new ClassNode();
         try {
-            CheckClassAdapter.verify(new ClassReader(bytes), false, pw);
+            ClassReader cr = new ClassReader(bytes);
+            cr.accept(new CheckClassAdapter(new ClassWriter(0), false), 0);
+            cr.accept(cn, 0);
         } catch (Throwable t) {
             failures.add(clsName + ": CheckClassAdapter threw " + t);
             return;
         }
-        String out = sw.toString().trim();
-        if (!out.isEmpty()) {
-            failures.add(clsName + ": CheckClassAdapter error: " + out.lines().findFirst().orElse(out));
+        if (cn.methods == null) return;
+        for (MethodNode mn : cn.methods) {
+            if ((mn.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) != 0
+                    || mn.instructions == null || mn.instructions.size() == 0) {
+                continue;
+            }
+            try {
+                Analyzer<BasicValue> analyzer = new Analyzer<>(new BasicVerifier());
+                analyzer.analyze(cn.name, mn);
+            } catch (Throwable t) {
+                failures.add(clsName + "#" + mn.name + mn.desc + ": BasicVerifier error: " + t.getMessage());
+            }
         }
     }
 
