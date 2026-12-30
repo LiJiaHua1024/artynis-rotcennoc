@@ -11,6 +11,7 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -114,7 +115,17 @@ public final class TestMod {
             () -> new TestCustomBucketItem(TEST_T27_LAVA_FLUID, new Item.Properties().stacksTo(1)));
 
     public static final RegistryObject<FluidType> TEST_EXTINGUISH_FLUID_TYPE = FLUID_TYPES.register("test_extinguish_fluid",
-            () -> new FluidType(FluidType.Properties.create().canExtinguish(true)));
+            () -> new FluidType(FluidType.Properties.create().canExtinguish(true)) {
+                @Override
+                public boolean isVanilla() {
+                    return true;
+                }
+
+                @Override
+                public boolean canExtinguish(Entity entity) {
+                    return true;
+                }
+            });
     public static final RegistryObject<FlowingFluid> TEST_EXTINGUISH_FLUID = FLUIDS.register("test_extinguish_fluid",
             () -> new ForgeFlowingFluid.Source(extinguishFluidProps()));
     public static final RegistryObject<FlowingFluid> TEST_EXTINGUISH_FLUID_FLOWING = FLUIDS.register("test_extinguish_fluid_flowing",
