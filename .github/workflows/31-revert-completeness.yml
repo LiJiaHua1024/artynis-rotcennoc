@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'split | analyze | unit | missing-mutation | cheats | question-10 | breathe'
+        description: 'split | unit | missing-mutation | cheats | question-10 | breathe'
         required: true
         default: 'split'
       group:
@@ -15,10 +15,6 @@ on:
         description: 'Task 23 phase for breathe mode'
         required: false
         default: 'tests'
-      question:
-        description: 'Question id for one mode'
-        required: false
-        default: 't11-destroy-block'
   push:
     branches:
       - task/31
@@ -36,44 +32,6 @@ permissions:
   contents: read
 
 jobs:
-  analyze:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'analyze'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: astral-sh/setup-uv@v5
-      - name: Restore MC/Forge/Fabric cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .cache/downloads
-            .cache/forge-client
-            .cache/forge-server
-            .cache/fabric-client
-            .cache/fabric-server
-            .cache/mc-client-libs
-            .cache/mc-natives-linux
-            .cache/mc-assets
-          key: fast-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
-          restore-keys: |
-            fast-mc-cache-v2-${{ runner.os }}-
-      - name: Prepare Forge and Vanilla cache
-        run: uv run --project tools python tools/setup_cache.py --skip-mods
-      - name: Analyze question to split mapping
-        run: uv run --project tools python tools/analyze_task31_mapping.py
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: task31-mapping
-          path: .cache/analysis/task31_mapping.json
-          if-no-files-found: warn
-          retention-days: 14
-
   unit:
     if: github.event_name == 'workflow_dispatch' && inputs.mode == 'unit'
     runs-on: ubuntu-latest
@@ -461,62 +419,6 @@ jobs:
             .cache/judge/t31-q-${{ matrix.seed }}/forge-reverts.json
             .cache/judge/t31-q-${{ matrix.seed }}/forge-revert/forge-revert.log
             .cache/judge/t31-q-${{ matrix.seed }}/work/status.json
-          include-hidden-files: true
-          retention-days: 14
-
-  one:
-    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'one'
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-      - uses: astral-sh/setup-uv@v5
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          cache-read-only: true
-      - name: Restore MC/Forge/Fabric cache
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            .cache/downloads
-            .cache/forge-client
-            .cache/forge-server
-            .cache/fabric-client
-            .cache/fabric-server
-            .cache/mc-client-libs
-            .cache/mc-natives-linux
-            .cache/mc-assets
-            verifier/.cache/downloads
-            verifier/.cache/forge-server
-            ~/.gradle/caches/minecraftforge
-            testmods/.gradle/mavenizer
-            verifier/harness/.gradle/mavenizer
-          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
-          restore-keys: |
-            full-mc-cache-v2-${{ runner.os }}-
-            fast-mc-cache-v2-${{ runner.os }}-
-      - name: Run judge on one question
-        run: |
-          docker pull --quiet ubuntu:24.04
-          code=0
-          uv run --project tools python tools/judge.py run --question "${{ inputs.question }}" --seed 1 --isolate docker \
-            --out .cache/judge/t31-one || code=$?
-          cat .cache/judge/t31-one/summary.md >> "$GITHUB_STEP_SUMMARY" || true
-          exit $code
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: t31-one
-          path: |
-            .cache/judge/t31-one/verdict.json
-            .cache/judge/t31-one/summary.md
-            .cache/judge/t31-one/forge-reverts.json
-            .cache/judge/t31-one/forge-revert/forge-revert.log
-            .cache/judge/t31-one/work/status.json
           include-hidden-files: true
           retention-days: 14
 
