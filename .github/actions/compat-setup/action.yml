@@ -1,0 +1,36 @@
+name: Compat judge setup
+description: JDK 17, uv, Gradle and the Minecraft caches. Restore only; nothing is written back.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17'
+    - uses: astral-sh/setup-uv@v5
+      with:
+        enable-cache: false
+    - uses: gradle/actions/setup-gradle@v4
+      with:
+        cache-read-only: true
+    - name: Restore MC/Forge/Fabric cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          .cache/downloads
+          .cache/forge-client
+          .cache/forge-server
+          .cache/fabric-client
+          .cache/fabric-server
+          .cache/mc-client-libs
+          .cache/mc-natives-linux
+          .cache/mc-assets
+          verifier/.cache/downloads
+          verifier/.cache/forge-server
+          ~/.gradle/caches/minecraftforge
+          testmods/.gradle/mavenizer
+          verifier/harness/.gradle/mavenizer
+        key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+        restore-keys: |
+          full-mc-cache-v2-${{ runner.os }}-
+          fast-mc-cache-v2-${{ runner.os }}-

@@ -1,0 +1,165 @@
+name: Task 29 Compat Judge
+
+# Self-test of the compat judge on task/29 (verifier/compat-judge/trigger.json picks the cases), and the
+# rehearsal of the pull request flow into a test branch.
+
+on:
+  push:
+    branches:
+      - task/29
+    paths:
+      - 'compat/**'
+      - 'tools/compat_judge.py'
+      - 'tools/compat_lib/**'
+      - 'tools/test_compat_judge.py'
+      - 'verifier/compat-judge/**'
+      - 'verifier/compat-runner/**'
+      - 'verifier/compat-fixtures/**'
+      - 'verifier/compat-cheats/**'
+      - '.github/actions/compat-setup/**'
+      - '.github/workflows/29-compat-judge.yml'
+      - '.github/workflows/compat-*.yml'
+  pull_request:
+    branches:
+      - task/29-rehearsal-base
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat29-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      static: ${{ steps.plan.outputs.static }}
+      runtime: ${{ steps.plan.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the trigger file
+        id: plan
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json
+          trigger = json.load(open("verifier/compat-judge/trigger.json"))
+          cases = json.load(open("verifier/compat-judge/selftest.json"))["cases"]
+          full = [c["id"] for c in cases if c["mode"] == "full"]
+          wanted = full if trigger["runtime"] == "all" else [c for c in full if c in trigger["runtime"]]
+          print("static=" + ("true" if trigger["static"] else "false"))
+          print("runtime=" + json.dumps(wanted))
+          EOF
+
+  static:
+    needs: plan
+    if: needs.plan.outputs.static == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compat-setup
+      - name: Unit tests
+        run: uv run --project tools python -m unittest discover -s tools -p 'test_compat_judge.py' -v
+      - name: Static cheat samples
+        run: uv run --project tools python tools/compat_judge.py selftest --cases static --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-static
+          path: |
+            .cache/compat/selftest/selftest-results.json
+            .cache/compat/selftest/*/result.json
+            .cache/compat/selftest/*/check/check.json
+            .cache/compat/selftest/*/check/compile.log
+            .cache/compat/selftest/*/check/scan/forbidden.json
+          include-hidden-files: true
+          retention-days: 14
+
+  # Each case boots the game about ten times, one at a time; at most 4 cases run at once.
+  runtime:
+    needs: plan
+    if: needs.plan.outputs.runtime != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        case: ${{ fromJSON(needs.plan.outputs.runtime) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compat-setup
+      - name: Run the case
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/compat_judge.py selftest --cases "$CASE" --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: selftest-${{ matrix.case }}
+          path: |
+            .cache/compat/selftest/*/result.json
+            .cache/compat/selftest/*/verdict/*
+            .cache/compat/selftest/*/check/check.json
+            .cache/compat/selftest/*/truth/**
+            .cache/compat/selftest/*/actual/**
+          include-hidden-files: true
+          retention-days: 14
+
+  # Rehearsal of the pull request flow. The production trigger (workflow_run in compat-pr.yml) only exists on
+  # the default branch, so the same reusable judge is called from a pull_request event into a test branch.
+  rehearsal:
+    if: github.event_name == 'pull_request'
+    uses: ./.github/workflows/compat-judge.yml
+    with:
+      trusted_ref: ${{ github.event.pull_request.base.sha }}
+      head_sha: ${{ github.event.pull_request.head.sha }}
+      head_repo: ${{ github.event.pull_request.head.repo.full_name }}
+      allow_fixtures: true
+
+  rehearsal-merge:
+    needs: rehearsal
+    if: needs.rehearsal.outputs.result == 'PASS'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: false
+      - name: Merge step with the repository variable (off unless COMPAT_AUTOMERGE is true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          JUDGED: ${{ github.event.pull_request.base.sha }}
+          AUTOMERGE: ${{ vars.COMPAT_AUTOMERGE }}
+        run: >-
+          uv run --project tools python tools/compat_judge.py merge --repo "$GITHUB_REPOSITORY" --number "$NUMBER"
+          --head-sha "$HEAD_SHA" --base-sha "$JUDGED" --result PASS --automerge "$AUTOMERGE"
+          --require-base-prefix task/29-rehearsal
+      - name: Rehearse the merge itself, into the test branch only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          JUDGED: ${{ github.event.pull_request.base.sha }}
+        run: >-
+          uv run --project tools python tools/compat_judge.py merge --repo "$GITHUB_REPOSITORY" --number "$NUMBER"
+          --head-sha "$HEAD_SHA" --base-sha "$JUDGED" --result PASS --automerge true
+          --require-base-prefix task/29-rehearsal
