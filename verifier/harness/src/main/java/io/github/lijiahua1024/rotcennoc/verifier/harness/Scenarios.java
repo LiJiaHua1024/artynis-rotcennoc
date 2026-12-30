@@ -5759,7 +5759,7 @@ public final class Scenarios {
         entities.add(entity);
         tag.put("entities", entities);
         StructureTemplate template = new StructureTemplate();
-        template.load(level.registryAccess().registryOrThrow(Registries.BLOCK), tag);
+        template.load(level.registryAccess().lookupOrThrow(Registries.BLOCK), tag);
         return template;
     }
 
