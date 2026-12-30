@@ -108,6 +108,7 @@ final class BucketSoundCases implements RandomCases.CaseExecutor {
             case "water" -> (BucketItem) Items.WATER_BUCKET;
             case "lava" -> (BucketItem) Items.LAVA_BUCKET;
             case "empty" -> (BucketItem) Items.BUCKET;
+            case "t27_lava_no_sound" -> TestMod.TEST_T27_LAVA_BUCKET.get();
             default -> throw new IllegalArgumentException("Unknown bucket kind: " + kind);
         };
         ServerPlayer player = null;

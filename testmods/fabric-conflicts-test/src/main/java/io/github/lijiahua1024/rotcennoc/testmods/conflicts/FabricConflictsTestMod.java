@@ -18,6 +18,7 @@ import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.JsonOps;
 import com.mojang.serialization.Lifecycle;
 import net.fabricmc.api.ModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.fabric.api.dimension.v1.FabricDimensions;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerBlockEntityEvents;
@@ -167,6 +168,7 @@ public final class FabricConflictsTestMod implements ModInitializer {
     private Fluid g4FabricFluid;
     private TestFabricBucketItem g4FabricBucket;
     private Item g4FabricAttrTool;
+    private T27DualAttrItem t27DualAttrItem;
 
     private volatile BlockPos g4BreakCancelPos;
     private volatile BlockPos g4BreakAllowPos;
@@ -310,6 +312,18 @@ public final class FabricConflictsTestMod implements ModInitializer {
                         Attributes.MAX_HEALTH,
                         new AttributeModifier(G4_FAB_EVENT_UUID, "fab_event_hp", 6.0D, AttributeModifier.Operation.ADDITION)
                 );
+            }
+        });
+
+        t27DualAttrItem = Registry.register(
+                BuiltInRegistries.ITEM,
+                new ResourceLocation(MOD_ID, "t27_dual_attr_item"),
+                new T27DualAttrItem(new Item.Properties().stacksTo(1))
+        );
+        ModifyItemAttributeModifiersCallback.EVENT.register((stack, slot, modifiers) -> {
+            if (slot == EquipmentSlot.MAINHAND && stack.is(t27DualAttrItem)) {
+                // Keep MOD_A (in vanillaDefault) and add MOD_EXTRA (not in vanillaDefault).
+                modifiers.put(Attributes.ARMOR, T27DualAttrItem.MOD_EXTRA);
             }
         });
 
@@ -1030,6 +1044,9 @@ public final class FabricConflictsTestMod implements ModInitializer {
                             && chunkBeCheckNull
                             && "g4_unknown_struct|g4_unknown_struct".equals(structuresFixOut)
             );
+            if (FabricLoader.getInstance().isModLoaded("artynis_rotcennoc")) {
+                T27ArtynisProbes.run(t27DualAttrItem, level, endLevel);
+            }
         } finally {
             g4BreakCancelPos = null;
             g4BreakAllowPos = null;

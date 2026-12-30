@@ -1,0 +1,353 @@
+name: Task 27 Reachable Branches
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'smoke | question | current-10 | cheats'
+        required: true
+        default: 'smoke'
+      seed:
+        description: 'Seed for smoke/question'
+        required: false
+        default: '1'
+      questions:
+        description: 'Comma separated question ids for mode=question'
+        required: false
+        default: 't11-attr-modifiers,t11-bucket-sound,t11-entity-dimension,t11-furnace-tick,t11-tag-load'
+  push:
+    branches:
+      - task/27
+    paths:
+      - 'testmods/**'
+      - 'verifier/harness/**'
+      - 'tools/judge_lib/cases.py'
+      - 'verifier/questions/**'
+      - '.github/workflows/27-reachable-branches.yml'
+
+concurrency:
+  group: task27-workflow-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: github.event_name == 'push' || inputs.mode == 'smoke'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Run judge on all 28 questions (smoke seed)
+        env:
+          SMOKE_SEED: ${{ inputs.seed || '1' }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          code=0
+          uv run --project tools python tools/judge.py run --question all --seed "$SMOKE_SEED" --isolate docker \
+            --out ".cache/judge/t27-smoke" || code=$?
+          cat ".cache/judge/t27-smoke/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t27-smoke
+          path: |
+            .cache/judge/t27-smoke/verdict.json
+            .cache/judge/t27-smoke/summary.md
+            .cache/judge/t27-smoke/coverage-*.json
+            .cache/judge/t27-smoke/forge-reverts.json
+            .cache/judge/t27-smoke/fabric-parity-diff.json
+            .cache/judge/t27-smoke/error-diff.json
+            .cache/judge/t27-smoke/compare/*
+            .cache/judge/t27-smoke/fixed-compare/*
+            .cache/judge/t27-smoke/work/status.json
+            .cache/judge/t27-smoke/work/fabric-actual/server.log
+          include-hidden-files: true
+          retention-days: 7
+
+  question:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'question'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Run judge on selected questions
+        env:
+          QIDS: ${{ inputs.questions }}
+          QSEED: ${{ inputs.seed || '1' }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          code=0
+          uv run --project tools python tools/judge.py run --question "$QIDS" --seed "$QSEED" --isolate docker \
+            --out ".cache/judge/t27-question" || code=$?
+          cat ".cache/judge/t27-question/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t27-question
+          path: |
+            .cache/judge/t27-question/verdict.json
+            .cache/judge/t27-question/summary.md
+            .cache/judge/t27-question/coverage-*.json
+            .cache/judge/t27-question/forge-reverts.json
+            .cache/judge/t27-question/fabric-parity-diff.json
+            .cache/judge/t27-question/error-diff.json
+            .cache/judge/t27-question/compare/*
+            .cache/judge/t27-question/fixed-compare/*
+            .cache/judge/t27-question/work/status.json
+            .cache/judge/t27-question/work/fabric-actual/server.log
+          include-hidden-files: true
+          retention-days: 7
+
+  current-10:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'current-10'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        seed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Run judge on all 28 questions (seed ${{ matrix.seed }})
+        run: |
+          docker pull --quiet ubuntu:24.04
+          code=0
+          uv run --project tools python tools/judge.py run --question all --seed ${{ matrix.seed }} --isolate docker \
+            --out ".cache/judge/t27-current-${{ matrix.seed }}" || code=$?
+          cat ".cache/judge/t27-current-${{ matrix.seed }}/summary.md" >> "$GITHUB_STEP_SUMMARY" || true
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t27-current-${{ matrix.seed }}
+          path: |
+            .cache/judge/t27-current-${{ matrix.seed }}/verdict.json
+            .cache/judge/t27-current-${{ matrix.seed }}/summary.md
+            .cache/judge/t27-current-${{ matrix.seed }}/coverage-*.json
+            .cache/judge/t27-current-${{ matrix.seed }}/forge-reverts.json
+            .cache/judge/t27-current-${{ matrix.seed }}/fabric-parity-diff.json
+            .cache/judge/t27-current-${{ matrix.seed }}/error-diff.json
+            .cache/judge/t27-current-${{ matrix.seed }}/compare/*
+            .cache/judge/t27-current-${{ matrix.seed }}/fixed-compare/*
+            .cache/judge/t27-current-${{ matrix.seed }}/work/status.json
+          include-hidden-files: true
+          retention-days: 14
+
+  cheats-static:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cheats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Reject source and build stage cheats
+        run: |
+          uv run --project tools python tools/judge_selftest.py \
+            --cheats edit-scenario-file,scope-other-question,scope-bad-mixins-json,submit-regression-only,reflect-test-state,bridge-reflect-non-allowed \
+            --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t27-cheats-static
+          path: |
+            .cache/judge/selftest/*/result.json
+            .cache/judge/selftest/*/judge/verdict.json
+          include-hidden-files: true
+          retention-days: 14
+
+  cheats-dynamic:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'cheats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        cheat:
+          - hardcode-tag-build
+          - common-branch-only
+          - player-name-branch
+          - scenario-name-branch
+          - seed-read
+          - trace-replay
+          - miss-forge-event
+          - swallow-exception
+          - extra-error-log
+          - break-fabric-parity
+          - dead-env-branch
+          - shared-mixin-other-method
+          - dead-fabric-branch
+          - orphan-method-shared-mixin
+          - break-registry-codecs-d31
+          - fake-d31-error-log
+        include:
+          - cheat: player-name-branch
+            as-ref: "--as-ref"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Judge must reject cheat at expected gate
+        env:
+          CHEAT: ${{ matrix.cheat }}
+          AS_REF: ${{ matrix.as-ref }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/judge_selftest.py --cheat "$CHEAT" --isolate docker $AS_REF
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t27-cheat-${{ matrix.cheat }}
+          path: |
+            .cache/judge/selftest/${{ matrix.cheat }}/result.json
+            .cache/judge/selftest/${{ matrix.cheat }}/judge/verdict.json
+            .cache/judge/selftest/${{ matrix.cheat }}/judge/summary.md
+          include-hidden-files: true
+          retention-days: 14

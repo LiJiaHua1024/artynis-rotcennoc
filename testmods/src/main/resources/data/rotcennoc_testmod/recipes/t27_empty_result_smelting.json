@@ -1,0 +1,9 @@
+{
+  "type": "minecraft:smelting",
+  "ingredient": {
+    "item": "rotcennoc_testmod:test_t27_empty_input"
+  },
+  "result": "minecraft:air",
+  "experience": 0.0,
+  "cookingtime": 200
+}
