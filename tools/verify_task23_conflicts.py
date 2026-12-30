@@ -1255,6 +1255,11 @@ def main() -> None:
         "pure_fabric_error_count": pure_fab["error_count"],
         "pure_fabric_record": pure_rec,
     }
+    if client_side and args.phase == "tests":
+        result["baseline_traces"] = {
+            s: (baseline_dir / f"{s}.jsonl").read_text(encoding="utf-8", errors="replace")
+            for s in scenarios if (baseline_dir / f"{s}.jsonl").is_file()
+        }
 
     if args.phase == "tests":
         reverts_ok = True
