@@ -96,6 +96,9 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             channelField.setAccessible(true);
             channelField.set(conn, new EmbeddedChannel());
             server.getPlayerList().placeNewPlayer(conn, player);
+            if (!level.players().contains(player)) {
+                level.players().add(player);
+            }
             BaseSpawner spawner = new BaseSpawner() {
                 @Override
                 public void broadcastEvent(Level pLevel, BlockPos pPos, int pId) {
@@ -103,6 +106,8 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             };
             CompoundTag spawnData = new CompoundTag();
             spawnData.putString("id", "minecraft:pig");
+            CompoundTag wrapped = new CompoundTag();
+            wrapped.put("entity", spawnData);
             CompoundTag nbt = new CompoundTag();
             nbt.putShort("Delay", (short) 0);
             nbt.putShort("MinSpawnDelay", (short) 0);
@@ -111,7 +116,7 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             nbt.putShort("MaxNearbyEntities", (short) 10);
             nbt.putShort("RequiredPlayerRange", (short) 16);
             nbt.putShort("SpawnRange", (short) 0);
-            nbt.put("SpawnData", spawnData);
+            nbt.put("SpawnData", wrapped);
             spawner.load(level, POS, nbt);
             BaseSpawnerProbeState.reset();
             spawner.serverTick(level, POS);
@@ -131,8 +136,11 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             LOGGER.error("[BASESPAWNER-FABRIC] Failed executing Fabric basespawner test", t);
             writeError(outProp, t);
         } finally {
-            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
-                server.getPlayerList().remove(player);
+            if (player != null) {
+                level.players().remove(player);
+                if (server.getPlayerList().getPlayers().contains(player)) {
+                    server.getPlayerList().remove(player);
+                }
             }
             clearPigs(level);
             BaseSpawnerProbeState.reset();

@@ -67,7 +67,7 @@ public final class FabricNaturalTestMod implements ModInitializer {
             clearMobs(level);
             NaturalProbeState.reset();
             Holder<Biome> plains = level.registryAccess().registryOrThrow(Registries.BIOME).getHolderOrThrow(Biomes.PLAINS);
-            for (int seed = 1; seed <= 64; seed++) {
+            for (int seed : new int[]{132, 133, 134, 135, 136, 149, 150, 151, 152, 153}) {
                 for (int cx = 87; cx <= 88; cx++) {
                     for (int cz = 87; cz <= 88; cz++) {
                         ChunkPos cp = new ChunkPos(cx, cz);

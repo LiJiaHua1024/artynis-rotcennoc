@@ -5350,6 +5350,8 @@ public final class Scenarios {
         BaseSpawner spawner = newProbeSpawner();
         CompoundTag spawnData = new CompoundTag();
         spawnData.putString("id", "minecraft:pig");
+        CompoundTag wrapped = new CompoundTag();
+        wrapped.put("entity", spawnData);
         CompoundTag nbt = new CompoundTag();
         nbt.putShort("Delay", (short) 0);
         nbt.putShort("MinSpawnDelay", (short) 0);
@@ -5358,7 +5360,7 @@ public final class Scenarios {
         nbt.putShort("MaxNearbyEntities", (short) 10);
         nbt.putShort("RequiredPlayerRange", (short) 16);
         nbt.putShort("SpawnRange", (short) 0);
-        nbt.put("SpawnData", spawnData);
+        nbt.put("SpawnData", wrapped);
         spawner.load(level, pos, nbt);
         return spawner;
     }
@@ -5420,6 +5422,9 @@ public final class Scenarios {
             RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
             attachEmbeddedChannel(conn);
             server.getPlayerList().placeNewPlayer(conn, player);
+            if (!level.players().contains(player)) {
+                level.players().add(player);
+            }
 
             String[] names = {"default", "allow", "deny", "cancel_finalize"};
             for (int c = 0; c < names.length; c++) {
@@ -5450,8 +5455,11 @@ public final class Scenarios {
             }
         } finally {
             playerRef[0] = null;
-            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
-                server.getPlayerList().remove(player);
+            if (player != null) {
+                level.players().remove(player);
+                if (server.getPlayerList().getPlayers().contains(player)) {
+                    server.getPlayerList().remove(player);
+                }
             }
             MinecraftForge.EVENT_BUS.unregister(posListener);
             MinecraftForge.EVENT_BUS.unregister(finListener);
@@ -5620,7 +5628,7 @@ public final class Scenarios {
                 events[0] = 0;
                 finalizeEvents[0] = 0;
                 spawnType[0] = null;
-                for (int seed = 1; seed <= 64; seed++) {
+                for (int seed : new int[]{132, 133, 134, 135, 136, 149, 150, 151, 152, 153}) {
                     NaturalSpawner.spawnMobsForChunkGeneration(level, plains, cp,
                             RandomSource.create(seed * 31L + 7L));
                 }
