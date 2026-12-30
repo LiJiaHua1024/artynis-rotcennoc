@@ -24,6 +24,9 @@ import io.github.lijiahua1024.rotcennoc.kernel.verify.BytecodeVerifier;
 import io.github.lijiahua1024.rotcennoc.kernel.verify.CrossClassReferenceVerifier;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.metadata.ModOrigin;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.game.patch.GameTransformer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
@@ -115,9 +118,10 @@ public final class ArtynisPatchInstaller {
             ArtynisReflectionBridge.init(mapper);
 
             FabricLauncher launcher = FabricLauncherBase.getLauncher();
-            Map<String, byte[]> preExistingFabricForgeClasses =
-                    ForgePackageCollisionMerger.collectPreExistingFabricForgeClasses(launcher.getTargetClassLoader());
+            Map<String, List<byte[]>> preExistingFabricForgeClasses =
+                    ForgePackageCollisionMerger.collectAllPreExistingFabricForgeClasses();
             ArtynisCollisionDispatch.registerForgeCodeSourceForClass(ArtynisPatchInstaller.class);
+            registerInitialContainerCodeSources();
 
             // 1. Add EventBus (with EventSubclassTransformer on Event) + Forge base runtime libs FIRST
             List<Path> forgeOriginalJars = new ArrayList<>();
@@ -154,7 +158,7 @@ public final class ArtynisPatchInstaller {
             Field patchedField = GameTransformer.class.getDeclaredField("patchedClasses");
             patchedField.setAccessible(true);
             if (!preExistingFabricForgeClasses.isEmpty()) {
-                Map<String, byte[]> mergedColliding = ForgePackageCollisionMerger.merge(
+                Map<String, byte[]> mergedColliding = ForgePackageCollisionMerger.mergeMulti(
                         preExistingFabricForgeClasses, forgeOriginalJars, launcher.getTargetClassLoader()
                 );
                 if (mergedColliding != null && !mergedColliding.isEmpty()) {
@@ -227,17 +231,25 @@ public final class ArtynisPatchInstaller {
             LOGGER.info("[{}] Fabric Loader pre-existing GameTransformer.patchedClasses ({}): {}",
                     trigger, merged.size(), new TreeSet<>(merged.keySet()));
 
-            SafeClassWriter.ClassByteSource byteSource = internalName -> {
-                String dot = internalName.replace('/', '.');
-                byte[] b = merged.get(dot);
-                if (b != null) return b;
-                try {
-                    byte[] fromLauncher = launcher.getClassByteArray(dot, false);
-                    if (fromLauncher != null) return fromLauncher;
-                } catch (IOException e) {
-                    LOGGER.debug("Launcher getClassByteArray failed for {}: {}", dot, e.toString());
+            SafeClassWriter.ClassByteSource byteSource = new SafeClassWriter.ClassByteSource() {
+                @Override
+                public byte[] findClassBytes(String internalName) {
+                    String dot = internalName.replace('/', '.');
+                    byte[] b = merged.get(dot);
+                    if (b != null) return b;
+                    try {
+                        byte[] fromLauncher = launcher.getClassByteArray(dot, false);
+                        if (fromLauncher != null) return fromLauncher;
+                    } catch (IOException e) {
+                        LOGGER.debug("Launcher getClassByteArray failed for {}: {}", dot, e.toString());
+                    }
+                    return SafeClassWriter.fromMapAndClassLoader(null, launcher.getTargetClassLoader()).findClassBytes(internalName);
                 }
-                return SafeClassWriter.fromMapAndClassLoader(null, launcher.getTargetClassLoader()).findClassBytes(internalName);
+
+                @Override
+                public ClassLoader backingClassLoader() {
+                    return launcher.getTargetClassLoader();
+                }
             };
 
             int transformed = 0;
@@ -356,7 +368,9 @@ public final class ArtynisPatchInstaller {
                     for (String mid : lib.modIds()) {
                         ArtynisMixinErrorHandler.registerForgeModId(mid);
                     }
-                    if (lib.mixinConfigs().isEmpty() && isLibraryAlreadyFullyProvided(lib.originalJarPath(), launcher.getTargetClassLoader())) {
+                    if (lib.mixinConfigs().isEmpty()
+                            && lib.mixinConnectors().isEmpty()
+                            && isLibraryAlreadyFullyProvided(lib.originalJarPath(), launcher.getTargetClassLoader())) {
                         LOGGER.info("[{}] Skipping duplicate library jar {} (all classes already on classpath)",
                                 trigger, lib.originalJarPath().getFileName());
                         continue;
@@ -369,10 +383,10 @@ public final class ArtynisPatchInstaller {
                     launcher.addToClassPath(sum.remappedJarPath());
                     ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
                     for (String mc : lib.mixinConfigs()) {
-                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc));
+                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc, lib.jarSha256()));
                     }
                     for (String conn : lib.mixinConnectors()) {
-                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), conn));
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), conn, lib.jarSha256()));
                     }
                 }
 
@@ -398,10 +412,10 @@ public final class ArtynisPatchInstaller {
                     );
                     finalModFiles.add(remappedModFile);
                     for (String mc : mod.mixinConfigs()) {
-                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), mc));
+                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), mc, mod.jarSha256()));
                     }
                     for (String conn : mod.mixinConnectors()) {
-                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), conn));
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(mod.primaryModId(), conn, mod.jarSha256()));
                     }
                 }
 
@@ -475,21 +489,43 @@ public final class ArtynisPatchInstaller {
             return;
         }
 
-        Set<String> added = new LinkedHashSet<>();
+        ClassLoader cl = FabricLauncherBase.getLauncher().getTargetClassLoader();
+        Set<String> occupied = new LinkedHashSet<>();
+        for (IMixinConfig existingCfg : MixinAutoAdapter.collectAllRegisteredConfigs()) {
+            if (existingCfg != null && existingCfg.getName() != null) {
+                occupied.add(existingCfg.getName());
+                String normExisting = existingCfg.getName().startsWith("/")
+                        ? existingCfg.getName().substring(1) : existingCfg.getName();
+                occupied.add(normExisting);
+            }
+        }
         for (ForgeModDiscoverer.MixinConfigDecl decl : pendingExternalMixinConfigs) {
-            if (!added.add(decl.configPath())) continue;
-            ArtynisMixinErrorHandler.registerForgeMixinConfig(decl.configPath(), decl.modId());
-            Mixins.addConfiguration(decl.configPath());
+            String rawCfg = decl.configPath();
+            String normCfg = rawCfg.startsWith("/") ? rawCfg.substring(1) : rawCfg;
+            boolean collides = occupied.contains(rawCfg)
+                    || occupied.contains(normCfg)
+                    || countClasspathResources(cl, normCfg) > 1;
+            String targetCfg = rawCfg;
+            if (collides && decl.jarSha256() != null) {
+                String isoCfg = ForgeModRemapper.isolatedMixinConfigName(decl.jarSha256(), normCfg);
+                if (cl != null && cl.getResource(isoCfg) != null) {
+                    targetCfg = isoCfg;
+                }
+            }
+            if (!occupied.add(targetCfg)) continue;
+            occupied.add(normCfg);
+            ArtynisMixinErrorHandler.registerForgeMixinConfig(targetCfg, decl.modId());
+            ArtynisMixinErrorHandler.registerForgeMixinConfig(rawCfg, decl.modId());
+            Mixins.addConfiguration(targetCfg);
             for (Config cfg : Mixins.getConfigs()) {
-                if (decl.configPath().equals(cfg.getName())) {
+                if (targetCfg.equals(cfg.getName())) {
                     cfg.getConfig().decorate("modId", decl.modId());
                     cfg.getConfig().decorate("fabric-modId", decl.modId());
                 }
             }
-            LOGGER.info("Registered Forge mod Mixin config '{}' for mod '{}'", decl.configPath(), decl.modId());
+            LOGGER.info("Registered Forge mod Mixin config '{}' (declared '{}') for mod '{}'",
+                    targetCfg, rawCfg, decl.modId());
         }
-
-        ClassLoader cl = FabricLauncherBase.getLauncher().getTargetClassLoader();
         Set<String> connected = new LinkedHashSet<>();
         for (ForgeModDiscoverer.MixinConfigDecl connDecl : pendingExternalMixinConnectors) {
             String connectorClass = connDecl.configPath();
@@ -523,6 +559,42 @@ public final class ArtynisPatchInstaller {
      * net.minecraftforge.* before Artynis injects fmlcore/forge-universal (e.g. a Fabric port of
      * Forge's config package), surfacing the exact class and source URL cleanly in startup logs.
      */
+    private static void registerInitialContainerCodeSources() {
+        try {
+            for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+                String modId = mod.getMetadata().getId();
+                if (mod.getOrigin().getKind() != ModOrigin.Kind.PATH) continue;
+                if ("minecraft".equals(modId)) {
+                    for (Path p : mod.getOrigin().getPaths()) {
+                        ArtynisCollisionDispatch.registerMinecraftCodeSource(p);
+                    }
+                } else if (modId.startsWith("artynis_rotcennoc")) {
+                    for (Path p : mod.getOrigin().getPaths()) {
+                        ArtynisCollisionDispatch.registerForgeCodeSource(p);
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not register initial container code sources: {}", t.toString());
+        }
+    }
+
+    private static int countClasspathResources(ClassLoader cl, String resourcePath) {
+        if (cl == null || resourcePath == null || resourcePath.isEmpty()) return 0;
+        try {
+            int count = 0;
+            Enumeration<java.net.URL> en = cl.getResources(resourcePath);
+            while (en.hasMoreElements()) {
+                en.nextElement();
+                count++;
+                if (count > 1) return count;
+            }
+            return count;
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
     private static void detectPreExistingForgeApiShadowing(ClassLoader cl) {
         if (cl == null) return;
         for (String res : new String[]{

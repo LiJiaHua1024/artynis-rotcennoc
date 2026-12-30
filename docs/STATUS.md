@@ -3,7 +3,7 @@
 更新：2026-12-30
 
 - 阶段 0 试路：过关
-- 阶段 1 微内核：进行中，冻结前审查（任务 25、26）。`task/26-interplay` 已提交 4 个缺陷复现测试与工作流，等待 Actions 失败基线运行号
+- 阶段 1 微内核：进行中，冻结前审查（任务 25、26）。`task/26-interplay` 失败基线 run `52792560280` 已确认，已推送 4 项内核修复待远程验收
 - 阶段 2 验证器：服务端、快速模式、客户端通过
 - 最近一次审阅：`reports/23-29-review.md`。任务 23、24、27、28、29 通过并合入 `main`
 - 仓库：https://github.com/LiJiaHua1024/artynis-rotcennoc ，公开
@@ -13,13 +13,13 @@
 | 任务 | 分支 | 状态 |
 |---|---|---|
 | `tasks/25-freeze-sabotage.md`（查全和弄坏） | `task/25` | 可开 |
-| `tasks/26-freeze-review.md`（`interplay`：模组之间的影响） | `task/26-interplay` | 进行中：步骤 1 复现测试已推送，待收集失败运行号后推送内核修复 |
+| `tasks/26-freeze-review.md`（`interplay`：模组之间的影响） | `task/26-interplay` | 进行中：失败基线 `52792560280` 已确认，步骤 2 内核修复已推送，待验证通过号与任务 07 条件 1–5 |
 | `tasks/30-compat-judge-hardening.md`（适配判分收紧） | `task/30` | 可开 |
 | `tasks/31-revert-completeness.md`（撤回清单核对） | `task/31` | 可开 |
 
 ## 之后
 
-1. 收集 `26-interplay.yml` 失败运行号，单独提交 `kernel/` 修复并验证通过运行号与任务 07 条件 1–5
+1. 收集 `task/26-interplay` 修复后通过运行号，按并发 `<= 4` 跑完任务 07 条件 1–5 并写入 `reports/26-interplay.md`
 2. 冻结审查一轮无新问题后冻结内核（D23），进入阶段 3 写题目测试
 3. 开放贡献前完成判分提速（D34）、挑错和 `join.txt`（D33）
 
