@@ -42,6 +42,9 @@ import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
@@ -135,10 +138,15 @@ import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.Biomes;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessor;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorType;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -317,7 +325,8 @@ public final class Scenarios {
             "s44_level_get_chunk",
         "s45_base_spawner",
         "s46_level_set_block",
-        "s47_natural_spawner"
+        "s47_natural_spawner",
+        "s48_structure_template"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -432,6 +441,7 @@ public final class Scenarios {
         case "s45_base_spawner" -> runS45BaseSpawner(server, level, ctx);
         case "s46_level_set_block" -> runS46LevelSetBlock(level, ctx);
         case "s47_natural_spawner" -> runS47NaturalSpawner(level, ctx);
+        case "s48_structure_template" -> runS48StructureTemplate(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -5548,10 +5558,11 @@ public final class Scenarios {
         final int[] finalizeEvents = new int[1];
         final String[] spawnType = new String[1];
         Consumer<MobSpawnEvent.PositionCheck> posListener = event -> {
-            if (!active[0] || !(event.getEntity() instanceof Mob mob)) {
+            if (!active[0]) {
                 return;
             }
-            if (!box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+            Mob mob = event.getEntity();
+            if (mob == null || !box.contains(mob.getX(), mob.getY(), mob.getZ())) {
                 return;
             }
             events[0]++;
@@ -5563,10 +5574,11 @@ public final class Scenarios {
             }
         };
         Consumer<MobSpawnEvent.FinalizeSpawn> finListener = event -> {
-            if (!active[0] || !(event.getEntity() instanceof Mob mob)) {
+            if (!active[0]) {
                 return;
             }
-            if (!box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+            Mob mob = event.getEntity();
+            if (mob == null || !box.contains(mob.getX(), mob.getY(), mob.getZ())) {
                 return;
             }
             finalizeEvents[0]++;
@@ -5663,6 +5675,134 @@ public final class Scenarios {
             }
             level.setDayTime(savedDayTime);
             level.updateSkyBrightness();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S48: StructureTemplate#m_230328_ (placeInWorld)
+    //      (Task 23 structure group: Forge processBlockInfos/processEntityInfos hooks)
+    // -------------------------------------------------------------------------
+    private static final class S48Processor extends StructureProcessor {
+        @Override
+        public StructureTemplate.StructureBlockInfo processBlock(LevelReader level, BlockPos origin, BlockPos pivot,
+                StructureTemplate.StructureBlockInfo original, StructureTemplate.StructureBlockInfo current,
+                StructurePlaceSettings settings) {
+            return current;
+        }
+
+        @Override
+        public StructureTemplate.StructureBlockInfo process(LevelReader level, BlockPos origin, BlockPos pivot,
+                StructureTemplate.StructureBlockInfo original, StructureTemplate.StructureBlockInfo current,
+                StructurePlaceSettings settings, StructureTemplate template) {
+            if (template != null && current.state().is(Blocks.GOLD_BLOCK)) {
+                return new StructureTemplate.StructureBlockInfo(current.pos(),
+                        Blocks.DIAMOND_BLOCK.defaultBlockState(), current.nbt());
+            }
+            return current;
+        }
+
+        @Override
+        public StructureTemplate.StructureEntityInfo processEntity(LevelReader world, BlockPos seedPos,
+                StructureTemplate.StructureEntityInfo rawEntityInfo, StructureTemplate.StructureEntityInfo entityInfo,
+                StructurePlaceSettings placementSettings, StructureTemplate template) {
+            CompoundTag nbt = entityInfo.nbt.copy();
+            nbt.putBoolean("NoAI", true);
+            nbt.putString("CustomName", "\"s48\"");
+            return new StructureTemplate.StructureEntityInfo(entityInfo.pos, entityInfo.blockPos, nbt);
+        }
+
+        @Override
+        protected StructureProcessorType<?> getType() {
+            return StructureProcessorType.NOP;
+        }
+    }
+
+    private static ListTag s48IntList(int... values) {
+        ListTag tag = new ListTag();
+        for (int v : values) {
+            tag.add(IntTag.valueOf(v));
+        }
+        return tag;
+    }
+
+    private static ListTag s48DoubleList(double... values) {
+        ListTag tag = new ListTag();
+        for (double v : values) {
+            tag.add(DoubleTag.valueOf(v));
+        }
+        return tag;
+    }
+
+    private static StructureTemplate buildS48Template(ServerLevel level) {
+        CompoundTag tag = new CompoundTag();
+        tag.put("size", s48IntList(1, 1, 1));
+        CompoundTag paletteEntry = new CompoundTag();
+        paletteEntry.putString("Name", "minecraft:gold_block");
+        ListTag palette = new ListTag();
+        palette.add(paletteEntry);
+        tag.put("palette", palette);
+        CompoundTag block = new CompoundTag();
+        block.put("pos", s48IntList(0, 0, 0));
+        block.putInt("state", 0);
+        block.put("nbt", new CompoundTag());
+        ListTag blocks = new ListTag();
+        blocks.add(block);
+        tag.put("blocks", blocks);
+        CompoundTag entity = new CompoundTag();
+        entity.put("pos", s48DoubleList(0.5D, 0.0D, 0.5D));
+        entity.put("blockPos", s48IntList(0, 0, 0));
+        CompoundTag entityNbt = new CompoundTag();
+        entityNbt.putString("id", "minecraft:pig");
+        entityNbt.putBoolean("NoAI", false);
+        entity.put("nbt", entityNbt);
+        ListTag entities = new ListTag();
+        entities.add(entity);
+        tag.put("entities", entities);
+        StructureTemplate template = new StructureTemplate();
+        template.load(level.registryAccess().registryOrThrow(Registries.BLOCK), tag);
+        return template;
+    }
+
+    private static void runS48StructureTemplate(ServerLevel level, ScenarioContext ctx) {
+        BlockPos target = new BlockPos(1300, 120, 1310);
+        AABB box = new AABB(1299.0, 119.0, 1309.0, 1302.0, 123.0, 1312.0);
+        StructureTemplate template = buildS48Template(level);
+        try {
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
+            StructurePlaceSettings settings1 = new StructurePlaceSettings();
+            settings1.addProcessor(new S48Processor());
+            boolean placed1 = template.placeInWorld(level, target, target, settings1, RandomSource.create(1L), 2);
+            JsonObject blockObj = new JsonObject();
+            blockObj.addProperty("placed", placed1);
+            blockObj.addProperty("state", BuiltInRegistries.BLOCK.getKey(level.getBlockState(target).getBlock()).toString());
+            ctx.recordReturn("S48.structure.block_processor", blockObj);
+
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
+            StructurePlaceSettings settings2 = new StructurePlaceSettings();
+            settings2.addProcessor(new S48Processor());
+            boolean placed2 = template.placeInWorld(level, target, target, settings2, RandomSource.create(2L), 2);
+            List<Pig> pigs = level.getEntitiesOfClass(Pig.class, box);
+            JsonObject entityObj = new JsonObject();
+            entityObj.addProperty("placed", placed2);
+            entityObj.addProperty("entities", pigs.size());
+            if (!pigs.isEmpty()) {
+                Pig pig = pigs.get(0);
+                entityObj.addProperty("noAi", pig.isNoAi());
+                entityObj.addProperty("customName",
+                        pig.getCustomName() == null ? "NONE" : pig.getCustomName().getString());
+            }
+            ctx.recordReturn("S48.structure.entity_processor", entityObj);
+        } finally {
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
         }
     }
 
