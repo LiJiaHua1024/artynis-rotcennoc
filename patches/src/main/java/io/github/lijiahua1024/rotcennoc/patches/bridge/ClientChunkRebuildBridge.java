@@ -2,7 +2,6 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
-import net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.BlockRenderDispatcher;
 import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
@@ -46,7 +45,15 @@ public final class ClientChunkRebuildBridge {
     }
 
     public static boolean isFabricCustomModel(BakedModel model) {
-        return FRAPI_PRESENT && model != null && !((FabricBakedModel) model).isVanillaAdapter();
+        return FRAPI_PRESENT && model != null && FrapiModelCheck.isCustom(model);
+    }
+
+    private static final class FrapiModelCheck {
+        private FrapiModelCheck() {}
+
+        static boolean isCustom(BakedModel model) {
+            return !((net.fabricmc.fabric.api.renderer.v1.model.FabricBakedModel) model).isVanillaAdapter();
+        }
     }
 
     public static Object getTaskModelData(Object rebuildTask, BlockPos pos) {

@@ -6,6 +6,7 @@ import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.ClientModConflictBridge;
 import net.minecraft.client.renderer.BlockEntityWithoutLevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
@@ -24,7 +25,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Handwritten patch for conflict method ItemRenderer#render (m_115143_): keeps the vanilla
@@ -167,6 +170,41 @@ public abstract class ItemRendererConflictMixin {
             return transformed;
         }
         return original;
+    }
+
+    @Inject(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/vertex/PoseStack;translate(FFF)V",
+                    ordinal = 0,
+                    shift = At.Shift.AFTER
+            )
+    )
+    private void artynis$beginItemRenderFrapiBypass(
+            ItemStack stack, ItemDisplayContext displayContext, boolean leftHand,
+            PoseStack poseStack, MultiBufferSource buffer, int light, int overlay,
+            BakedModel model, CallbackInfo ci) {
+        if (KernelConfig.isEnabled()) {
+            ArtynisFrapiBridge.beginItemRenderVanillaBypass(model);
+        }
+    }
+
+    @Inject(
+            method = "render(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/item/ItemDisplayContext;ZLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;IILnet/minecraft/client/resources/model/BakedModel;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/resources/model/BakedModel;isCustomRenderer()Z",
+                    shift = At.Shift.AFTER
+            )
+    )
+    private void artynis$endItemRenderFrapiBypass(
+            ItemStack stack, ItemDisplayContext displayContext, boolean leftHand,
+            PoseStack poseStack, MultiBufferSource buffer, int light, int overlay,
+            BakedModel model, CallbackInfo ci) {
+        if (KernelConfig.isEnabled()) {
+            ArtynisFrapiBridge.endItemRenderVanillaBypass(model);
+        }
     }
 
     @WrapOperation(
