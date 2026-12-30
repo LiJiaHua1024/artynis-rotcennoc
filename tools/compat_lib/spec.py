@@ -269,6 +269,8 @@ def check_code(adir: Path, descriptor: dict, aid: str) -> list[str]:
         if name not in present:
             errors.append(f"descriptor: mixin config {name} does not exist")
             continue
+        if not name.startswith(aid):
+            errors.append(f"descriptor: mixin config {name} must be named after the adapter ({aid}*.mixins.json)")
         errors += _check_mixin_config(resources / name, classes, aid)
     for entry in descriptor.get("entrypoints", []):
         if entry not in classes:

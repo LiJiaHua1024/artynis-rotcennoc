@@ -61,6 +61,8 @@ def merge(repo: str, number: int, head_sha: str, judged_base: str, result: str, 
     do_it, reason = merge_decision(result, automerge, judged_base, current, required_prefix, base_ref)
     print(f"[compat-merge] #{number} -> {base_ref}: {reason}")
     if do_it:
-        gh("pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head_sha)
+        # The message is ours: the pull request's title could say [skip ci] and silence the checks on main.
+        gh("pr", "merge", str(number), "--repo", repo, "--squash", "--match-head-commit", head_sha,
+           "--subject", f"feat: merge compat adapter from pull request #{number}", "--body", "")
         print(f"[compat-merge] merged #{number}")
     return 0

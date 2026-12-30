@@ -47,6 +47,10 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     merge_base = git("merge-base", "HEAD", head, cwd=repo).stdout.strip()
     if git("diff", "--quiet", merge_base, "HEAD", "--", f"compat/{name}", cwd=repo, check=False).returncode != 0:
         raise GateFailure("scope", [f"compat/{name} changed on the target branch since this branch started; rebase"])
+    listing = git("ls-tree", "--name-only", "HEAD", "compat/", cwd=repo).stdout.split()
+    taken = [p for p in listing if p != f"compat/{name}" and adapter_id(p.split("/")[-1]) == adapter_id(name)]
+    if taken:
+        raise GateFailure("scope", [f"adapter id {adapter_id(name)} is already used by {taken[0]}"])
     doc["name"] = name
     adir = out / "submission" / name
     files = export_adapter(repo, head, name, adir)

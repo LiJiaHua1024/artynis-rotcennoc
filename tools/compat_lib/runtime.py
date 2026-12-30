@@ -13,6 +13,7 @@ import string
 from pathlib import Path
 
 from compat_lib.common import CACHE, Infrastructure, ROOT, read_json, write_json
+from compat_lib.traces import completed, load_trace
 
 
 def run_document(script: dict, seed: int) -> dict:
@@ -107,10 +108,16 @@ def actual(bundle: Path, seed: int, out: Path, isolate: str) -> None:
         run_game(side="ours", loader=loader, run_dir=work / tag, out=out / tag, mods=mods, run_doc=doc,
                  isolate=isolate, dump=dump)
 
+    def run_must_fail(tag: str, mods: list[Path]) -> None:
+        """A run expected to fail gets a second try, so a flaky crash cannot pass for "needed"."""
+        run(tag, mods)
+        if not completed(load_trace(out / tag / "trace.json")):
+            run(tag, mods)
+
     run("with", [runner, *targets, *deps, adapter])
-    run("without", [runner, *targets, *deps])
+    run_must_fail("without", [runner, *targets, *deps])
     for label in info["variants"]:
-        run(f"without-{label}", [runner, *targets, *deps, bundle / "variants" / f"{label}.jar"])
+        run_must_fail(f"without-{label}", [runner, *targets, *deps, bundle / "variants" / f"{label}.jar"])
     idle = run_document({"format": 1, "radius": 1, "steps": []}, seed)
     for target, path in zip(info["targets"], targets):
         changed = work / f"mismatch-{target['mod_id']}.jar"

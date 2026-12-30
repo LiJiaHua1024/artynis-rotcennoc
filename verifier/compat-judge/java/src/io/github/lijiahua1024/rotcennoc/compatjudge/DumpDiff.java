@@ -6,6 +6,7 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.LdcInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
 import java.io.IOException;
@@ -97,9 +98,18 @@ public final class DumpDiff {
                             keys.put(s + "|harness_marker", new String[]{s, "harness_marker"});
                         }
                     }
+                } else if (insn instanceof MethodInsnNode call && readsTheClock(call.owner, call.name)) {
+                    // Behaviour that depends on the date can differ from what was judged.
+                    String reference = call.owner + "#" + call.name;
+                    keys.put(reference + "|clock", new String[]{reference, "clock"});
                 }
             }
         }
         return keys;
+    }
+
+    private static boolean readsTheClock(String owner, String name) {
+        return owner.startsWith("java/time/") || owner.equals("java/util/Date") || owner.equals("java/util/Calendar")
+                || owner.equals("java/lang/System") && (name.equals("currentTimeMillis") || name.equals("nanoTime"));
     }
 }
