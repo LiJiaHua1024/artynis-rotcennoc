@@ -76,9 +76,9 @@ public final class FabricNaturalTestMod implements ModInitializer {
                     }
                 }
             }
-            root.addProperty("probe_hits", NaturalProbeState.hits);
-            boolean ok = NaturalProbeState.hits > 0;
-            root.addProperty("ok", ok);
+            boolean hit = NaturalProbeState.hits > 0;
+            root.addProperty("hit", hit);
+            root.addProperty("ok", hit);
             write(outProp, root);
             LOGGER.info("[NATURAL-FABRIC] Wrote report -> {}", outProp);
         } catch (Throwable t) {
