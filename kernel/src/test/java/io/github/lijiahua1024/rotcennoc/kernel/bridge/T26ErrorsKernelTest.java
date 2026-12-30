@@ -166,7 +166,7 @@ public final class T26ErrorsKernelTest {
                             null,
                             makeDummyQuadEmitter(),
                             makeDummyMaterialFinder(dummyMat),
-                            BlendMode.DEFAULT,
+                            null,
                             true,
                             List.of(new ThrowingAoQuad()),
                             Direction.UP,
@@ -548,11 +548,10 @@ public final class T26ErrorsKernelTest {
         wrappedFlag.setBoolean(null, false);
         try {
             AssertionError expectedErr = new AssertionError("t26_clean_mixin_transform_boom");
-            IMixinTransformer failingTransformer = (IMixinTransformer) Proxy.newProxyInstance(
-                    IMixinTransformer.class.getClassLoader(),
-                    new Class<?>[]{IMixinTransformer.class},
-                    (p, m, a) -> {
-                        if ("transformClassBytes".equals(m.getName())) {
+            IMixinTransformer failingTransformer = createConcreteStub(
+                    IMixinTransformer.class,
+                    mName -> {
+                        if ("transformClassBytes".equals(mName)) {
                             throw expectedErr;
                         }
                         return null;
@@ -812,12 +811,106 @@ public final class T26ErrorsKernelTest {
         );
     }
 
+    @FunctionalInterface
+    public interface StubDispatcher {
+        Object dispatch(String methodName);
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger STUB_SEQ = new java.util.concurrent.atomic.AtomicInteger();
+
+    private static <T> T createConcreteStub(Class<T> iface, StubDispatcher dispatcher) {
+        try {
+            String internalName = "io/github/lijiahua1024/rotcennoc/kernel/bridge/T26ConcreteStub$" + STUB_SEQ.incrementAndGet();
+            String ifaceInternal = org.objectweb.asm.Type.getInternalName(iface);
+            String dispDesc = org.objectweb.asm.Type.getDescriptor(StubDispatcher.class);
+            String dispInternal = org.objectweb.asm.Type.getInternalName(StubDispatcher.class);
+
+            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS | ClassWriter.COMPUTE_FRAMES);
+            cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, internalName, null, "java/lang/Object", new String[]{ifaceInternal});
+            cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, "dispatcher", dispDesc, null, null).visitEnd();
+
+            org.objectweb.asm.MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(" + dispDesc + ")V", null, null);
+            init.visitCode();
+            init.visitVarInsn(Opcodes.ALOAD, 0);
+            init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+            init.visitVarInsn(Opcodes.ALOAD, 0);
+            init.visitVarInsn(Opcodes.ALOAD, 1);
+            init.visitFieldInsn(Opcodes.PUTFIELD, internalName, "dispatcher", dispDesc);
+            init.visitInsn(Opcodes.RETURN);
+            init.visitMaxs(0, 0);
+            init.visitEnd();
+
+            java.util.Set<String> emitted = new java.util.HashSet<>();
+            for (Method m : iface.getMethods()) {
+                if (!java.lang.reflect.Modifier.isAbstract(m.getModifiers())) {
+                    continue;
+                }
+                String mDesc = org.objectweb.asm.Type.getMethodDescriptor(m);
+                if (!emitted.add(m.getName() + mDesc)) {
+                    continue;
+                }
+                org.objectweb.asm.MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, m.getName(), mDesc, null, null);
+                mv.visitCode();
+                Class<?> rt = m.getReturnType();
+                if (rt == iface) {
+                    mv.visitVarInsn(Opcodes.ALOAD, 0);
+                    mv.visitInsn(Opcodes.ARETURN);
+                } else {
+                    mv.visitVarInsn(Opcodes.ALOAD, 0);
+                    mv.visitFieldInsn(Opcodes.GETFIELD, internalName, "dispatcher", dispDesc);
+                    mv.visitLdcInsn(m.getName());
+                    mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, dispInternal, "dispatch", "(Ljava/lang/String;)Ljava/lang/Object;", true);
+                    if (rt == void.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.RETURN);
+                    } else if (rt == boolean.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.ICONST_0);
+                        mv.visitInsn(Opcodes.IRETURN);
+                    } else if (rt == int.class || rt == byte.class || rt == short.class || rt == char.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.ICONST_0);
+                        mv.visitInsn(Opcodes.IRETURN);
+                    } else if (rt == long.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.LCONST_0);
+                        mv.visitInsn(Opcodes.LRETURN);
+                    } else if (rt == float.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.FCONST_0);
+                        mv.visitInsn(Opcodes.FRETURN);
+                    } else if (rt == double.class) {
+                        mv.visitInsn(Opcodes.POP);
+                        mv.visitInsn(Opcodes.DCONST_0);
+                        mv.visitInsn(Opcodes.DRETURN);
+                    } else {
+                        if (rt != Object.class) {
+                            mv.visitTypeInsn(Opcodes.CHECKCAST, org.objectweb.asm.Type.getInternalName(rt));
+                        }
+                        mv.visitInsn(Opcodes.ARETURN);
+                    }
+                }
+                mv.visitMaxs(0, 0);
+                mv.visitEnd();
+            }
+            cw.visitEnd();
+            byte[] bytes = cw.toByteArray();
+            ClassLoader cl = new ClassLoader(T26ErrorsKernelTest.class.getClassLoader()) {
+                Class<?> define(String dotName, byte[] b) {
+                    return defineClass(dotName, b, 0, b.length);
+                }
+            };
+            Method mDef = cl.getClass().getDeclaredMethod("define", String.class, byte[].class);
+            mDef.setAccessible(true);
+            Class<?> cls = (Class<?>) mDef.invoke(cl, internalName.replace('/', '.'), bytes);
+            return iface.cast(cls.getConstructor(StubDispatcher.class).newInstance(dispatcher));
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
     private static MaterialFinder makeDummyMaterialFinder(RenderMaterial mat) {
-        return (MaterialFinder) Proxy.newProxyInstance(
-                MaterialFinder.class.getClassLoader(),
-                new Class<?>[]{MaterialFinder.class},
-                (p, m, a) -> "find".equals(m.getName()) ? mat : p
-        );
+        return createConcreteStub(MaterialFinder.class, mName -> "find".equals(mName) ? mat : null);
     }
 
     private static QuadEmitter makeDummyQuadEmitter() {
