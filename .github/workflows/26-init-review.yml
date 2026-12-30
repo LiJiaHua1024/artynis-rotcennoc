@@ -104,6 +104,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: t26-init-outputs
+          include-hidden-files: true
           path: |
             .cache/probe-t26-init/**
             .cache/analysis/t26_init_*.json
@@ -163,6 +164,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: t26-init-task07-c1-c4
+          include-hidden-files: true
           path: |
             .cache/analysis/task07_*.json
             .cache/probe/task07_summary.txt
@@ -233,6 +235,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: t26-init-c5-shard-${{ matrix.shard }}
+          include-hidden-files: true
           path: |
             .cache/analysis/task07_c5_shard_${{ matrix.shard }}.json
             .cache/logs/task07-c5/*.log
@@ -267,6 +270,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: t26-init-c5-merged
+          include-hidden-files: true
           path: .cache/analysis/task07_c5_top100_worldrun.json
           if-no-files-found: warn
           retention-days: 7

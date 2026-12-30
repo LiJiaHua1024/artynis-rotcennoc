@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,6 +41,18 @@ from verify_fabric_api import (
 OUT_LOGS = CACHE / "logs" / "t26-init"
 BUILD_ROOT = CACHE / "tools-build" / "t26-init"
 
+PRIMITIVE_DESCS = {
+    "boolean": "Z",
+    "byte": "B",
+    "char": "C",
+    "short": "S",
+    "int": "I",
+    "long": "J",
+    "float": "F",
+    "double": "D",
+    "void": "V",
+}
+
 
 def extract_fapi_subjars() -> list[Path]:
     dst_dir = BUILD_ROOT / "fapi-subjars"
@@ -56,46 +69,227 @@ def extract_fapi_subjars() -> list[Path]:
     return out
 
 
-def resolve_intermediary_symbols(low_priority: bool) -> dict[str, str]:
-    sym_dir = BUILD_ROOT / "sym-resolver"
-    sym_dir.mkdir(parents=True, exist_ok=True)
-    src = sym_dir / "T26InitSymbolResolver.java"
+def _moj_type_to_obf_desc(moj_type: str, moj_cls_to_obf: dict[str, str]) -> str:
+    arr = 0
+    t = moj_type.strip()
+    while t.endswith("[]"):
+        arr += 1
+        t = t[:-2].strip()
+    prefix = "[" * arr
+    if t in PRIMITIVE_DESCS:
+        return prefix + PRIMITIVE_DESCS[t]
+    slash = t.replace(".", "/")
+    obf = moj_cls_to_obf.get(slash, slash)
+    return f"{prefix}L{obf};"
+
+
+def resolve_intermediary_symbols() -> dict[str, str]:
+    moj_map = CACHE / "forge-client/libraries/net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-mappings.txt"
+    mcp_zip = CACHE / "downloads/mcp_config-1.20.1-20230612.114412.zip"
+    inter_jar = CACHE / "downloads/intermediary-1.20.1-v2.jar"
+
+    moj_cls_to_obf: dict[str, str] = {}
+    moj_fields: dict[tuple[str, str], str] = {}
+    moj_methods_raw: list[tuple[str, str, tuple[str, ...], str, str]] = []
+
+    cur_moj: str | None = None
+    line_num_re = re.compile(r"^\d+:\d+:")
+    for raw_line in moj_map.read_text(encoding="utf-8").splitlines():
+        if not raw_line or raw_line.startswith("#"):
+            continue
+        if not raw_line[0].isspace():
+            if " -> " in raw_line and raw_line.endswith(":"):
+                m_cls, o_cls = raw_line[:-1].split(" -> ", 1)
+                cur_moj = m_cls.strip().replace(".", "/")
+                moj_cls_to_obf[cur_moj] = o_cls.strip().replace(".", "/")
+            else:
+                cur_moj = None
+        elif cur_moj is not None and " -> " in raw_line:
+            lhs, obf_member = raw_line.strip().split(" -> ", 1)
+            lhs = line_num_re.sub("", lhs).strip()
+            obf_member = obf_member.strip()
+            if "(" in lhs and lhs.endswith(")"):
+                ret_and_name, arg_str = lhs[:-1].split("(", 1)
+                ret_type, m_name = ret_and_name.rsplit(" ", 1)
+                args = tuple(a.strip() for a in arg_str.split(",") if a.strip())
+                moj_methods_raw.append((cur_moj, m_name.strip(), args, ret_type.strip(), obf_member))
+            else:
+                _, f_name = lhs.rsplit(" ", 1)
+                moj_fields[(cur_moj, f_name.strip())] = obf_member
+
+    moj_methods: dict[tuple[str, str, tuple[str, ...]], tuple[str, str]] = {}
+    for c_moj, m_name, args, ret_type, obf_member in moj_methods_raw:
+        obf_desc = "(" + "".join(_moj_type_to_obf_desc(a, moj_cls_to_obf) for a in args) + ")" + _moj_type_to_obf_desc(ret_type, moj_cls_to_obf)
+        moj_methods[(c_moj, m_name, args)] = (obf_member, obf_desc)
+
+    obf_cls_to_inter: dict[str, str] = {}
+    obf_field_to_inter: dict[str, dict[str, str]] = {}
+    obf_method_to_inter: dict[str, dict[tuple[str, str], str]] = {}
+    with zipfile.ZipFile(inter_jar, "r") as zf:
+        tiny_lines = zf.read("mappings/mappings.tiny").decode("utf-8").splitlines()
+    cur_obf: str | None = None
+    for line in tiny_lines[1:]:
+        if line.startswith("c\t"):
+            p = line.split("\t")
+            cur_obf = p[1]
+            obf_cls_to_inter[cur_obf] = p[2]
+        elif line.startswith("\tf\t") and cur_obf is not None:
+            p = line.split("\t")
+            obf_field_to_inter.setdefault(cur_obf, {})[p[3]] = p[4]
+        elif line.startswith("\tm\t") and cur_obf is not None:
+            p = line.split("\t")
+            obf_method_to_inter.setdefault(cur_obf, {})[(p[3], p[2])] = p[4]
+
+    obf_method_to_srg: dict[str, dict[tuple[str, str], str]] = {}
+    with zipfile.ZipFile(mcp_zip, "r") as zf:
+        tsrg_lines = zf.read("config/joined.tsrg").decode("utf-8").splitlines()
+    cur_obf = None
+    for line in tsrg_lines[1:]:
+        if not line:
+            continue
+        if not line.startswith("\t"):
+            cur_obf = line.split(" ")[0]
+        elif not line.startswith("\t\t") and cur_obf is not None:
+            p = line[1:].split(" ")
+            if len(p) == 4 and p[1].startswith("("):
+                obf_method_to_srg.setdefault(cur_obf, {})[(p[0], p[1])] = p[2]
+
+    def inter_cls(moj_c: str) -> str:
+        obf_c = moj_cls_to_obf[moj_c]
+        return obf_cls_to_inter.get(obf_c, moj_c)
+
+    def inter_field(moj_c: str, f_name: str) -> str:
+        obf_c = moj_cls_to_obf[moj_c]
+        obf_f = moj_fields[(moj_c, f_name)]
+        return obf_field_to_inter.get(obf_c, {}).get(obf_f, obf_f)
+
+    def inter_method(moj_c: str, m_name: str, args: tuple[str, ...]) -> str:
+        obf_c = moj_cls_to_obf[moj_c]
+        obf_m, obf_desc = moj_methods[(moj_c, m_name, args)]
+        return obf_method_to_inter.get(obf_c, {}).get((obf_m, obf_desc), obf_m)
+
+    def srg_method(moj_c: str, m_name: str, args: tuple[str, ...]) -> str:
+        obf_c = moj_cls_to_obf[moj_c]
+        obf_m, obf_desc = moj_methods[(moj_c, m_name, args)]
+        return obf_method_to_srg.get(obf_c, {}).get((obf_m, obf_desc), obf_m)
+
+    return {
+        "Ingredient": inter_cls("net/minecraft/world/item/crafting/Ingredient"),
+        "Ingredient_fromJson2": inter_method(
+            "net/minecraft/world/item/crafting/Ingredient",
+            "fromJson",
+            ("com.google.gson.JsonElement", "boolean"),
+        ),
+        "BuiltInRegistries": inter_cls("net/minecraft/core/registries/BuiltInRegistries"),
+        "BIR_RECIPE_SERIALIZER": inter_field("net/minecraft/core/registries/BuiltInRegistries", "RECIPE_SERIALIZER"),
+        "BIR_LOOT_CONDITION_TYPE": inter_field("net/minecraft/core/registries/BuiltInRegistries", "LOOT_CONDITION_TYPE"),
+        "Registry": inter_cls("net/minecraft/core/Registry"),
+        "Registry_containsKey": inter_method(
+            "net/minecraft/core/Registry",
+            "containsKey",
+            ("net.minecraft.resources.ResourceLocation",),
+        ),
+        "ResourceLocation": inter_cls("net/minecraft/resources/ResourceLocation"),
+        "ResourceKey": inter_cls("net/minecraft/resources/ResourceKey"),
+        "ResourceKey_createRegistryKey_srg": srg_method(
+            "net/minecraft/resources/ResourceKey",
+            "createRegistryKey",
+            ("net.minecraft.resources.ResourceLocation",),
+        ),
+        "Fluids": inter_cls("net/minecraft/world/level/material/Fluids"),
+        "Fluids_WATER": inter_field("net/minecraft/world/level/material/Fluids", "WATER"),
+        "Minecraft": inter_cls("net/minecraft/client/Minecraft"),
+        "Minecraft_getInstance": inter_method("net/minecraft/client/Minecraft", "getInstance", ()),
+        "Minecraft_options": inter_field("net/minecraft/client/Minecraft", "options"),
+        "Options_save": inter_method("net/minecraft/client/Options", "save", ()),
+        "BoneMealItem": inter_cls("net/minecraft/world/item/BoneMealItem"),
+        "BoneMealItem_useOn": inter_method(
+            "net/minecraft/world/item/BoneMealItem",
+            "useOn",
+            ("net.minecraft.world.item.context.UseOnContext",),
+        ),
+        "BoneMealItem_growCrop": inter_method(
+            "net/minecraft/world/item/BoneMealItem",
+            "growCrop",
+            (
+                "net.minecraft.world.item.ItemStack",
+                "net.minecraft.world.level.Level",
+                "net.minecraft.core.BlockPos",
+            ),
+        ),
+        "UseOnContext": inter_cls("net/minecraft/world/item/context/UseOnContext"),
+        "InteractionResult": inter_cls("net/minecraft/world/InteractionResult"),
+        "ItemStack": inter_cls("net/minecraft/world/item/ItemStack"),
+        "Level": inter_cls("net/minecraft/world/level/Level"),
+        "BlockPos": inter_cls("net/minecraft/core/BlockPos"),
+        "Bootstrap": inter_cls("net/minecraft/server/Bootstrap"),
+        "Bootstrap_bootStrap": inter_method("net/minecraft/server/Bootstrap", "bootStrap", ()),
+        "Bootstrap_bootStrap_srg": srg_method("net/minecraft/server/Bootstrap", "bootStrap", ()),
+    }
+
+
+def ensure_intermediary_compile_jar(low_priority: bool) -> Path:
+    out_jar = BUILD_ROOT / "mc-intermediary-compile.jar"
+    if out_jar.is_file() and out_jar.stat().st_size > 1_000_000:
+        return out_jar
+
+    rem_dir = BUILD_ROOT / "srg-remapper"
+    if rem_dir.exists():
+        shutil.rmtree(rem_dir)
+    rem_dir.mkdir(parents=True, exist_ok=True)
+    src = rem_dir / "T26InitSrgJarRemapper.java"
     src.write_text(
         """
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
-import java.nio.file.Paths;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.commons.Remapper;
 
-public final class T26InitSymbolResolver {
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.Enumeration;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipFile;
+
+public final class T26InitSrgJarRemapper {
     public static void main(String[] args) throws Exception {
-        SrgToIntermediaryMapper m = SrgToIntermediaryMapper.load(
-                Paths.get(args[0]), Paths.get(args[1]), Paths.get(args[2])
-        );
-        System.out.println("Ingredient=" + m.mapClass("net/minecraft/world/item/crafting/Ingredient"));
-        System.out.println("Ingredient_fromJson=" + m.mapMethodName("net/minecraft/world/item/crafting/Ingredient", "m_43917_", "(Lcom/google/gson/JsonElement;)Lnet/minecraft/world/item/crafting/Ingredient;"));
-        System.out.println("BuiltInRegistries=" + m.mapClass("net/minecraft/core/registries/BuiltInRegistries"));
-        System.out.println("BIR_RECIPE_SERIALIZER=" + m.mapFieldName("net/minecraft/core/registries/BuiltInRegistries", "f_256767_"));
-        System.out.println("BIR_LOOT_CONDITION_TYPE=" + m.mapFieldName("net/minecraft/core/registries/BuiltInRegistries", "f_256979_"));
-        System.out.println("Registry=" + m.mapClass("net/minecraft/core/Registry"));
-        System.out.println("Registry_containsKey=" + m.mapMethodName("net/minecraft/core/Registry", "m_7804_", "(Lnet/minecraft/resources/ResourceLocation;)Z"));
-        System.out.println("ResourceLocation=" + m.mapClass("net/minecraft/resources/ResourceLocation"));
-        System.out.println("ResourceKey=" + m.mapClass("net/minecraft/resources/ResourceKey"));
-        System.out.println("ResourceKey_location=" + m.mapMethodName("net/minecraft/resources/ResourceKey", "m_135782_", "()Lnet/minecraft/resources/ResourceLocation;"));
-        System.out.println("Fluids=" + m.mapClass("net/minecraft/world/level/material/Fluids"));
-        System.out.println("Fluids_WATER=" + m.mapFieldName("net/minecraft/world/level/material/Fluids", "f_76193_"));
-        System.out.println("Minecraft=" + m.mapClass("net/minecraft/client/Minecraft"));
-        System.out.println("Minecraft_getInstance=" + m.mapMethodName("net/minecraft/client/Minecraft", "m_91087_", "()Lnet/minecraft/client/Minecraft;"));
-        System.out.println("Minecraft_options=" + m.mapFieldName("net/minecraft/client/Minecraft", "f_91066_"));
-        System.out.println("Options_save=" + m.mapMethodName("net/minecraft/client/Options", "m_92172_", "()V"));
-        System.out.println("BoneMealItem=" + m.mapClass("net/minecraft/world/item/BoneMealItem"));
-        System.out.println("BoneMealItem_useOn=" + m.mapMethodName("net/minecraft/world/item/BoneMealItem", "m_6225_", "(Lnet/minecraft/world/item/context/UseOnContext;)Lnet/minecraft/world/InteractionResult;"));
-        System.out.println("BoneMealItem_growCrop=" + m.mapMethodName("net/minecraft/world/item/BoneMealItem", "m_40627_", "(Lnet/minecraft/world/item/ItemStack;Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;)Z"));
-        System.out.println("UseOnContext=" + m.mapClass("net/minecraft/world/item/context/UseOnContext"));
-        System.out.println("InteractionResult=" + m.mapClass("net/minecraft/world/InteractionResult"));
-        System.out.println("ItemStack=" + m.mapClass("net/minecraft/world/item/ItemStack"));
-        System.out.println("Level=" + m.mapClass("net/minecraft/world/level/Level"));
-        System.out.println("BlockPos=" + m.mapClass("net/minecraft/core/BlockPos"));
-        System.out.println("Bootstrap=" + m.mapClass("net/minecraft/server/Bootstrap"));
-        System.out.println("Bootstrap_bootStrap=" + m.mapMethodName("net/minecraft/server/Bootstrap", "m_135889_", "()V"));
+        Path mojMap = Paths.get(args[0]);
+        Path mcpZip = Paths.get(args[1]);
+        Path interJar = Paths.get(args[2]);
+        Path srgClient = Paths.get(args[3]);
+        Path outJar = Paths.get(args[4]);
+
+        SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
+        mapper.load(mojMap, mcpZip, interJar, srgClient);
+        Remapper remapper = mapper.createRemapper();
+
+        Files.createDirectories(outJar.getParent());
+        Set<String> seen = new HashSet<>();
+        try (ZipFile zf = new ZipFile(srgClient.toFile());
+             JarOutputStream jos = new JarOutputStream(Files.newOutputStream(outJar))) {
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                String name = ze.getName();
+                if (!name.endsWith(".class") || name.startsWith("META-INF/")) continue;
+                byte[] raw;
+                try (InputStream is = zf.getInputStream(ze)) {
+                    raw = is.readAllBytes();
+                }
+                byte[] remapped = mapper.remapClassToBytes(raw, remapper);
+                String outName = new ClassReader(remapped).getClassName() + ".class";
+                if (seen.add(outName)) {
+                    jos.putNextEntry(new JarEntry(outName));
+                    jos.write(remapped);
+                    jos.closeEntry();
+                }
+            }
+        }
     }
 }
 """,
@@ -103,24 +297,32 @@ public final class T26InitSymbolResolver {
     )
     cp_entries, _ = get_fabric_classpath("client")
     cp = os.pathsep.join([str(KERNEL_JAR), *cp_entries])
-    run_subprocess([javac17_exe(), "-encoding", "UTF-8", "-cp", cp, "-d", str(sym_dir), str(src)], check=True, low_priority=low_priority)
+    run_subprocess(
+        [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-cp", cp, "-d", str(rem_dir), str(src)],
+        check=True,
+        low_priority=low_priority,
+    )
 
     moj_map = CACHE / "forge-client/libraries/net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-mappings.txt"
     mcp_zip = CACHE / "downloads/mcp_config-1.20.1-20230612.114412.zip"
     inter_jar = CACHE / "downloads/intermediary-1.20.1-v2.jar"
-    proc = run_subprocess(
-        [java17_exe(), "-cp", os.pathsep.join([str(sym_dir), cp]), "T26InitSymbolResolver", str(moj_map), str(mcp_zip), str(inter_jar)],
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+    srg_client = CACHE / "forge-client/libraries/net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-srg.jar"
+    run_subprocess(
+        [
+            java17_exe(),
+            "-cp",
+            os.pathsep.join([str(rem_dir), cp]),
+            "T26InitSrgJarRemapper",
+            str(moj_map),
+            str(mcp_zip),
+            str(inter_jar),
+            str(srg_client),
+            str(out_jar),
+        ],
         check=True,
         low_priority=low_priority,
     )
-    syms: dict[str, str] = {}
-    for line in proc.stdout.decode("utf-8", errors="replace").splitlines():
-        if "=" in line:
-            k, v = line.strip().split("=", 1)
-            syms[k] = v
-    return syms
+    return out_jar
 
 
 def pack_jar(src_dir: Path, out_jar: Path) -> Path:
@@ -142,7 +344,12 @@ def pack_jar(src_dir: Path, out_jar: Path) -> Path:
 
 def build_t26_init_jars(syms: dict[str, str], low_priority: bool) -> tuple[Path, Path, Path]:
     fapi_jars = extract_fapi_subjars()
-    cp_client, _ = get_fabric_classpath("client")
+    mc_inter_jar = ensure_intermediary_compile_jar(low_priority)
+    cp_client_raw, _ = get_fabric_classpath("client")
+    cp_client_inter = [
+        str(mc_inter_jar),
+        *(c for c in cp_client_raw if not c.endswith("minecraft-1.20.1-client.jar")),
+    ]
 
     def dot(internal: str) -> str:
         return internal.replace("/", ".")
@@ -193,7 +400,8 @@ public final class T26InitFabricMod implements ModInitializer {{
         }}
 
         try {{
-            Object ing = {dot(syms['Ingredient'])}.{syms['Ingredient_fromJson']}(JsonParser.parseString("{{\\"item\\":\\"minecraft:stick\\"}}"));
+            Object ing = {dot(syms['Ingredient'])}.{syms['Ingredient_fromJson2']}(
+                    JsonParser.parseString("{{\\"item\\":\\"minecraft:stick\\"}}"), false);
             REPORT.put("init1_vanilla_ingredient_ok", ing != null);
         }} catch (Throwable t) {{
             REPORT.put("init1_vanilla_ingredient_ok", false);
@@ -231,19 +439,20 @@ public final class T26InitFabricMod implements ModInitializer {{
             Object attackVal = ifrCls.getMethod("getValue", {dot(syms['ResourceLocation'])}.class)
                     .invoke(attrReg, new {dot(syms['ResourceLocation'])}("forge", "attack_range"));
 
-            Set<String> dpKeys = new LinkedHashSet<>();
+            boolean sawBiomeMod = false;
+            boolean sawStructMod = false;
             for (var entry : DynamicRegistries.getDynamicRegistries()) {{
                 Object rk = entry.getClass().getRecordComponents()[0].getAccessor().invoke(entry);
-                Object loc = (({dot(syms['ResourceKey'])}<?>) rk).{syms['ResourceKey_location']}();
-                dpKeys.add(loc.toString());
+                String rkStr = String.valueOf(rk);
+                if (rkStr.contains("forge:biome_modifier")) sawBiomeMod = true;
+                if (rkStr.contains("forge:structure_modifier")) sawStructMod = true;
             }}
 
             REPORT.put("init1_has_conditional_recipe", hasCondRecipe);
             REPORT.put("init1_has_loot_conditions", hasLootId && hasLootTool);
             REPORT.put("init1_display_contexts_count", dispVals.size());
             REPORT.put("init1_attribute_aliases_ok", reachVal != null && attackVal != null);
-            REPORT.put("init1_early_forge_datapack_regs_ok",
-                    dpKeys.contains("forge:biome_modifier") && dpKeys.contains("forge:structure_modifier"));
+            REPORT.put("init1_early_forge_datapack_regs_ok", sawBiomeMod && sawStructMod);
         }} catch (Throwable t) {{
             REPORT.put("init1_registries_err", (t.getCause() != null ? t.getCause() : t).toString());
         }}
@@ -372,9 +581,13 @@ public abstract class T26InitDynBoneMealMixin {{
         encoding="utf-8",
     )
 
-    fab_cp = os.pathsep.join([*cp_client, *(str(j) for j in fapi_jars)])
+    fab_cp = os.pathsep.join([*cp_client_inter, *(str(j) for j in fapi_jars)])
     fab_java_files = [str(p) for p in sorted(fab_src.rglob("*.java"))]
-    run_subprocess([javac17_exe(), "-encoding", "UTF-8", "-cp", fab_cp, "-d", str(fab_cls), *fab_java_files], check=True, low_priority=low_priority)
+    run_subprocess(
+        [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-cp", fab_cp, "-d", str(fab_cls), *fab_java_files],
+        check=True,
+        low_priority=low_priority,
+    )
 
     (fab_cls / "fabric.mod.json").write_text(
         json.dumps(
@@ -477,6 +690,8 @@ public final class T26InitForgeConnector implements IMixinConnector {
 
 import net.minecraft.client.KeyMapping;
 import net.minecraftforge.client.event.RegisterKeyMappingsEvent;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 
 public final class T26InitClientKeyHelper {
@@ -484,11 +699,21 @@ public final class T26InitClientKeyHelper {
 
     public static void register(IEventBus modBus) {
         modBus.addListener(T26InitClientKeyHelper::onRegisterKeys);
+        MinecraftForge.EVENT_BUS.addListener(T26InitClientKeyHelper::onClientTick);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            T26InitForgeMod.REPORT.put("init6_key_modifier_after_load_complete", currentKeyModifierName());
+            T26InitForgeMod.flushReport();
+        }, "t26-init-key-report-hook"));
     }
 
     private static void onRegisterKeys(RegisterKeyMappingsEvent event) {
         TEST_KEY = new KeyMapping("key.t26_init.test_action", 72, "key.categories.misc");
         event.register(TEST_KEY);
+    }
+
+    private static void onClientTick(TickEvent.ClientTickEvent event) {
+        T26InitForgeMod.REPORT.put("init6_key_modifier_after_load_complete", currentKeyModifierName());
+        T26InitForgeMod.flushReport();
     }
 
     public static String currentKeyModifierName() {
@@ -500,7 +725,7 @@ public final class T26InitClientKeyHelper {
     )
 
     (fg_src / "t26/init/forge/T26InitForgeMod.java").write_text(
-        """package t26.init.forge;
+        f"""package t26.init.forge;
 
 import com.google.gson.GsonBuilder;
 import com.mojang.serialization.Codec;
@@ -528,24 +753,25 @@ import java.nio.file.Paths;
 import java.util.*;
 
 @Mod("t26_init_forge")
-public final class T26InitForgeMod {
+public final class T26InitForgeMod {{
     @ObjectHolder(registryName = "minecraft:attribute", value = "forge:swim_speed")
     public static Attribute HELD_SWIM_SPEED = null;
 
     public static final ResourceKey<net.minecraft.core.Registry<String>> INIT_DP_KEY =
-            ResourceKey.m_135788_(new ResourceLocation("t26_init_forge", "init_dp_entry"));
+            ResourceKey.{syms['ResourceKey_createRegistryKey_srg']}(new ResourceLocation("t26_init_forge", "init_dp_entry"));
 
     public static final List<String> STAGES = Collections.synchronizedList(new ArrayList<>());
     public static final Map<String, Object> REPORT = Collections.synchronizedMap(new LinkedHashMap<>());
 
-    public T26InitForgeMod() {
+    public T26InitForgeMod() {{
         STAGES.add("CONSTRUCT");
         REPORT.put("init4_scan_result_non_null", T26InitForgeConnector.SCAN_RESULT_NON_NULL);
         REPORT.put("init4_scan_found_mod_annotation", T26InitForgeConnector.SCAN_FOUND_MOD_ANNOTATION);
         REPORT.put("init4_transformer_wrapper_early", T26InitForgeConnector.TRANSFORMER_WRAPPER_ALREADY_INSTALLED);
         REPORT.put("init4_connector_error", T26InitForgeConnector.CONNECTOR_ERROR);
 
-        String remappedBoot = ObfuscationReflectionHelper.remapName(INameMappingService.Domain.METHOD, "m_135889_");
+        String remappedBoot = ObfuscationReflectionHelper.remapName(
+                INameMappingService.Domain.METHOD, "{syms['Bootstrap_bootStrap_srg']}");
         REPORT.put("c2_obf_remap_bootstrap", remappedBoot);
         REPORT.put("c4_javafml_provider_present", FMLLoader.getLanguageLoadingProvider() != null);
 
@@ -556,83 +782,77 @@ public final class T26InitForgeMod {
         modBus.addListener(this::onEnqueueImc);
         modBus.addListener(this::onProcessImc);
         modBus.addListener(this::onLoadComplete);
-        if (FMLLoader.getDist() == Dist.CLIENT) {
+        if (FMLLoader.getDist() == Dist.CLIENT) {{
             T26InitClientKeyHelper.register(modBus);
-        }
+        }}
         flushReport();
-    }
+    }}
 
-    private void onDataPackNewRegistry(DataPackRegistryEvent.NewRegistry event) {
+    private void onDataPackNewRegistry(DataPackRegistryEvent.NewRegistry event) {{
         STAGES.add("DATAPACK_NEW_REGISTRY");
         event.dataPackRegistry(INIT_DP_KEY, Codec.STRING, Codec.STRING);
         flushReport();
-    }
+    }}
 
-    private void onCommonSetup(FMLCommonSetupEvent event) {
+    private void onCommonSetup(FMLCommonSetupEvent event) {{
         STAGES.add("COMMON_SETUP");
         REPORT.put("c5_object_holder_populated_at_common_setup", HELD_SWIM_SPEED != null);
         REPORT.put("init2_dp_synced_at_common_setup", isCustomDatapackSyncedInFabric());
         flushReport();
-    }
+    }}
 
-    private void onClientSetup(FMLClientSetupEvent event) {
+    private void onClientSetup(FMLClientSetupEvent event) {{
         STAGES.add("CLIENT_SETUP");
         REPORT.put("init2_dp_synced_at_client_setup", isCustomDatapackSyncedInFabric());
         flushReport();
-    }
+    }}
 
-    private void onEnqueueImc(InterModEnqueueEvent event) {
+    private void onEnqueueImc(InterModEnqueueEvent event) {{
         STAGES.add("ENQUEUE_IMC");
         InterModComms.sendTo("t26_init_forge", "ping", () -> "pong_t26_init");
         flushReport();
-    }
+    }}
 
-    private void onProcessImc(InterModProcessEvent event) {
+    private void onProcessImc(InterModProcessEvent event) {{
         STAGES.add("PROCESS_IMC");
         List<Object> msgs = event.getIMCStream().map(m -> m.messageSupplier().get()).toList();
         REPORT.put("c5_imc_received", msgs);
         flushReport();
-    }
+    }}
 
-    private void onLoadComplete(FMLLoadCompleteEvent event) {
+    private void onLoadComplete(FMLLoadCompleteEvent event) {{
         STAGES.add("LOAD_COMPLETE");
-        if (FMLLoader.getDist() == Dist.CLIENT) {
-            event.enqueueWork(() -> {
-                REPORT.put("init6_key_modifier_after_load_complete", T26InitClientKeyHelper.currentKeyModifierName());
-                flushReport();
-            });
-        }
         flushReport();
-    }
+    }}
 
-    private static boolean isCustomDatapackSyncedInFabric() {
-        try {
+    private static boolean isCustomDatapackSyncedInFabric() {{
+        try {{
             Class<?> dr = Class.forName("net.fabricmc.fabric.api.event.registry.DynamicRegistries", true,
                     T26InitForgeMod.class.getClassLoader());
             List<?> list = (List<?>) dr.getMethod("getDynamicRegistries").invoke(null);
-            for (Object entry : list) {
+            for (Object entry : list) {{
                 Object rk = entry.getClass().getRecordComponents()[0].getAccessor().invoke(entry);
-                if (rk != null && rk.toString().contains("t26_init_forge:init_dp_entry")) {
+                if (rk != null && rk.toString().contains("t26_init_forge:init_dp_entry")) {{
                     return true;
-                }
-            }
-        } catch (Throwable t) {
+                }}
+            }}
+        }} catch (Throwable t) {{
             REPORT.put("init2_inspect_err", t.toString());
-        }
+        }}
         return false;
-    }
+    }}
 
-    public static void flushReport() {
+    public static void flushReport() {{
         String out = System.getProperty("t26.init.forge.out", "");
         if (out.isEmpty()) return;
-        try {
+        try {{
             REPORT.put("stages", new ArrayList<>(STAGES));
             Files.createDirectories(Paths.get(out).getParent());
             Files.writeString(Paths.get(out), new GsonBuilder().setPrettyPrinting().create().toJson(REPORT), StandardCharsets.UTF_8);
-        } catch (Throwable ignored) {
-        }
-    }
-}
+        }} catch (Throwable ignored) {{
+        }}
+    }}
+}}
 """,
         encoding="utf-8",
     )
@@ -643,7 +863,11 @@ public final class T26InitForgeMod {
     mc_lib_jars = [str(p) for p in sorted((CACHE / "mc-client-libs").rglob("*.jar"))]
     fg_cp = os.pathsep.join([str(forge_uni), str(srg_client), *forge_lib_jars, *mc_lib_jars])
     fg_java_files = [str(p) for p in sorted(fg_src.rglob("*.java"))]
-    run_subprocess([javac17_exe(), "-encoding", "UTF-8", "-cp", fg_cp, "-d", str(fg_cls), *fg_java_files], check=True, low_priority=low_priority)
+    run_subprocess(
+        [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-cp", fg_cp, "-d", str(fg_cls), *fg_java_files],
+        check=True,
+        low_priority=low_priority,
+    )
 
     (fg_cls / "META-INF").mkdir(parents=True, exist_ok=True)
     (fg_cls / "META-INF/MANIFEST.MF").write_text(
@@ -762,9 +986,13 @@ public abstract class T26InitCompatBootstrapMixin {{
         encoding="utf-8",
     )
 
-    cm_cp = os.pathsep.join([str(KERNEL_JAR), *cp_client])
+    cm_cp = os.pathsep.join([str(KERNEL_JAR), *cp_client_inter])
     cm_java_files = [str(p) for p in sorted(cm_src.rglob("*.java"))]
-    run_subprocess([javac17_exe(), "-encoding", "UTF-8", "-cp", cm_cp, "-d", str(cm_cls), *cm_java_files], check=True, low_priority=low_priority)
+    run_subprocess(
+        [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-cp", cm_cp, "-d", str(cm_cls), *cm_java_files],
+        check=True,
+        low_priority=low_priority,
+    )
 
     (cm_cls / "META-INF").mkdir(parents=True, exist_ok=True)
     (cm_cls / "META-INF/artynis-compat.json").write_text(
@@ -1007,7 +1235,7 @@ def run_client_suite(mod_jars: list[Path], max_threads: int) -> dict:
     }
 
 
-def evaluate(srv: dict, cli: dict) -> dict:
+def evaluate(srv: dict, cli: dict, syms: dict[str, str]) -> dict:
     sf = srv["fabric"]
     sg = srv["forge"]
     sc = srv["compat"]
@@ -1096,7 +1324,9 @@ def evaluate(srv: dict, cli: dict) -> dict:
 
     clean_paths = {
         "C1_early_plugin_pre_classinfo_patch_install": bool(srv["early_plugin_trigger"] and cli["early_plugin_trigger"]),
-        "C2_runtime_srg_to_intermediary_obf_reflection_at_construct": sg.get("c2_obf_remap_bootstrap") == "method_12851",
+        "C2_runtime_srg_to_intermediary_obf_reflection_at_construct": (
+            sg.get("c2_obf_remap_bootstrap") == syms["Bootstrap_bootStrap"]
+        ),
         "C3_bootstrap_fluid_types_and_vanilla_snapshot_guard": bool(
             sf.get("c3_water_fluid_type_present") is True and sf.get("c3_vanilla_snapshot_block_present") is True
         ),
@@ -1131,12 +1361,12 @@ def main() -> int:
 
     low_prio = default_low_priority()
     max_threads = default_max_threads()
-    syms = resolve_intermediary_symbols(low_prio)
+    syms = resolve_intermediary_symbols()
     fab_jar, fg_jar, cm_jar = build_t26_init_jars(syms, low_prio)
 
     srv = run_server_suite([fab_jar, fg_jar, cm_jar], max_threads)
     cli = run_client_suite([fab_jar, fg_jar, cm_jar], max_threads)
-    summary = evaluate(srv, cli)
+    summary = evaluate(srv, cli, syms)
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")

@@ -79,7 +79,7 @@ public final class Task26InitTimingTest {
                 "SRG name function must stay empty during early coremod phase so ASMAPI keeps SRG identifiers");
 
         BiFunction<INameMappingService.Domain, String, String> runtimeFn = (domain, srg) -> switch (domain) {
-            case METHOD -> "m_135889_".equals(srg) ? "method_12851" : srg;
+            case METHOD -> "m_135870_".equals(srg) ? "method_12851" : srg;
             case FIELD -> "f_135867_".equals(srg) ? "field_13358" : srg;
             case CLASS -> "net.minecraft.server.Bootstrap".equals(srg) ? "net.minecraft.class_2966" : srg;
         };
@@ -87,7 +87,7 @@ public final class Task26InitTimingTest {
 
         Optional<BiFunction<INameMappingService.Domain, String, String>> resolved = FMLLoader.getNameFunction("srg");
         assertTrue(resolved.isPresent(), "Runtime SRG->Intermediary mapping must activate immediately after PatchEngine");
-        assertEquals("method_12851", resolved.get().apply(INameMappingService.Domain.METHOD, "m_135889_"));
+        assertEquals("method_12851", resolved.get().apply(INameMappingService.Domain.METHOD, "m_135870_"));
         assertEquals("field_13358", resolved.get().apply(INameMappingService.Domain.FIELD, "f_135867_"));
     }
 
