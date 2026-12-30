@@ -96,17 +96,33 @@ def parity_gate(truth: Path, actual: Path, info: dict) -> dict:
     return gate_result("parity", PASS, "same observations as the own loader; every declared piece applied")
 
 
-def needed_gate(truth: Path, actual: Path) -> dict:
+def needed_gate(truth: Path, actual: Path, info: dict) -> dict:
+    """The script fails without the adapter, and without each of its parts (D11)."""
     expected = load_trace(truth / "truth-a" / "trace.json")
-    got = load_trace(actual / "without" / "trace.json")
     if not completed(expected):
         return gate_result("needed", INVALID, "no truth to compare with")
-    if not completed(got):
-        return gate_result("needed", PASS, "without the adapter the script does not finish")
-    found = differences(expected, got)
-    if not found:
-        return gate_result("needed", REJECT, "the script passes without the adapter")
-    return gate_result("needed", PASS, f"fails without the adapter: {found[0]}")
+    unneeded, evidence = [], ""
+    for label in [None, *info.get("variants", [])]:
+        got = load_trace(actual / (f"without-{label}" if label else "without") / "trace.json")
+        found = differences(expected, got) if completed(got) else ["the script does not finish"]
+        if not found:
+            unneeded.append(_part_name(label, info))
+        elif label is None:
+            evidence = found[0]
+    if unneeded:
+        return gate_result("needed", REJECT, "the script passes without " + ", ".join(unneeded))
+    parts = len(info.get("variants", []))
+    return gate_result("needed", PASS, f"fails without the adapter{f' and each of its {parts} parts' if parts else ''}: "
+                       + evidence)
+
+
+def _part_name(label: str | None, info: dict) -> str:
+    if label is None:
+        return "the adapter"
+    if label == "code":
+        return "its code"
+    rule = info["rules"][int(label.removeprefix("rule"))]
+    return f"rules[{label.removeprefix('rule')}] ({rule.get('type')} {rule.get('method') or rule.get('mixin') or ''})"
 
 
 def mismatch_gate(actual: Path, info: dict) -> dict:
@@ -213,7 +229,7 @@ def judge(check_dir: Path, truth: Path | None, actual: Path | None, out: Path) -
         work = out / "existing"
         work.mkdir(parents=True, exist_ok=True)
         gates += [truth_gate(truth), sensitivity_gate(truth), parity_gate(truth, actual, info),
-                  needed_gate(truth, actual), mismatch_gate(actual, info), generated_gate(actual),
+                  needed_gate(truth, actual, info), mismatch_gate(actual, info), generated_gate(actual),
                   error_gate(truth, actual), existing_gate(truth, actual, work)]
     result = overall(gates, list(GATE_ORDER))
     first = next((g["gate"] for name in GATE_ORDER for g in gates if g["gate"] == name and g["status"] == REJECT),

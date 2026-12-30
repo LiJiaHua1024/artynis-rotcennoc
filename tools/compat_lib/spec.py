@@ -37,6 +37,7 @@ RULE_KEYS = {
 }
 MIXIN_CONFIG_KEYS = {"required", "minVersion", "package", "compatibilityLevel", "mixins", "client", "server",
                      "injectors", "priority", "overwrites"}
+MAX_RULES = 8  # every rule costs one game run in the needed gate
 
 
 def adapter_id(name: str) -> str:
@@ -220,6 +221,8 @@ def check_descriptor(descriptor: dict, spec: dict, expected_id: str) -> list[str
         return errors + ["descriptor: rules, mixins and entrypoints must be lists"]
     if not (rules or mixins or entrypoints):
         errors.append("descriptor: the adapter does nothing")
+    if len(rules) > MAX_RULES:
+        errors.append(f"descriptor: more than {MAX_RULES} rules; a fix this wide belongs in a general rule (D30)")
     for index, rule in enumerate(rules):
         errors += _check_rule(rule, index)
     for value in mixins + entrypoints:

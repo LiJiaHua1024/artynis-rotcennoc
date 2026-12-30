@@ -9,6 +9,7 @@ import unittest
 import zipfile
 from pathlib import Path
 
+from compat_lib.check import part_variants
 from compat_lib.common import ROOT
 from compat_lib.pr import merge_decision
 from compat_lib.script import check_script
@@ -79,6 +80,17 @@ def fake_jar(path: Path, entries: dict) -> Path:
         for name, text in entries.items():
             jar.writestr(name, text)
     return path
+
+
+class VariantTest(unittest.TestCase):
+    def test_every_part_is_removed_once(self):
+        rule = {"type": "keep_vanilla"}
+        self.assertEqual({}, part_variants({"rules": [rule]}))
+        self.assertEqual({}, part_variants({"entrypoints": ["a.B"]}))
+        self.assertEqual(["rule0", "rule1"], list(part_variants({"rules": [rule, rule]})))
+        mixed = part_variants({"rules": [rule], "entrypoints": ["a.B"]})
+        self.assertEqual(["rule0", "code"], list(mixed))
+        self.assertEqual(([], []), (mixed["code"]["entrypoints"], mixed["rule0"]["rules"]))
 
 
 class TargetTest(unittest.TestCase):

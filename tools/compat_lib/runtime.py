@@ -109,6 +109,8 @@ def actual(bundle: Path, seed: int, out: Path, isolate: str) -> None:
 
     run("with", [runner, *targets, *deps, adapter])
     run("without", [runner, *targets, *deps])
+    for label in info["variants"]:
+        run(f"without-{label}", [runner, *targets, *deps, bundle / "variants" / f"{label}.jar"])
     idle = run_document({"format": 1, "radius": 1, "steps": []}, seed)
     for target, path in zip(info["targets"], targets):
         changed = work / f"mismatch-{target['mod_id']}.jar"

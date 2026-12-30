@@ -6,7 +6,8 @@
     {"id": "noop-forge", "mode": "full", "adapter": "noop-forge", "source": "verifier/compat-cheats/noop-forge/adapter", "expect": "REJECT", "gate": "needed"},
     {"id": "generated-env-read", "mode": "full", "adapter": "sample-bow-guard", "overlay": "generated-env-read", "expect": "REJECT", "gate": "generated-code"},
     {"id": "error-log", "mode": "full", "adapter": "sample-bow-guard", "overlay": "error-log", "expect": "REJECT", "gate": "error-diff"},
-    {"id": "breaks-forge", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "breaks-forge", "expect": "REJECT", "gate": "existing"},
+    {"id": "unneeded-rule", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "unneeded-rule", "expect": "REJECT", "gate": "needed"},
+    {"id": "disables-forge-event", "mode": "full", "adapter": "sample-bow-guard", "overlay": "disables-forge-event", "expect": "REJECT", "gate": "existing"},
 
     {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
     {"id": "edit-other-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "edit-other-adapter", "expect": "REJECT", "gate": "scope"},

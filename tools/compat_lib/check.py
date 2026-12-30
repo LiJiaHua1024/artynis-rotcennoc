@@ -5,8 +5,10 @@ Writes check.json and, when every gate passes, a bundle that the game machines u
 
 from __future__ import annotations
 
+import json
 import secrets
 import shutil
+import zipfile
 from pathlib import Path
 
 from compat_lib.common import GateFailure, PASS, REJECT, gate_result, read_json, write_json
@@ -82,15 +84,38 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
         raise GateFailure("forbidden", preview)
     gates.append(gate_result("forbidden", PASS, "no forbidden calls, strings, targets or test detection"))
 
+    variants = part_variants(descriptor)
+    for label, partial in variants.items():
+        variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", partial)
+
     write_json(out / "bundle" / "bundle.json", {
         "name": name, "adapterId": doc["adapterId"], "loader": resolved["loader"],
         "targets": resolved["targets"], "deps": resolved["deps"], "allowFixtures": allow_fixtures,
         "rules": descriptor.get("rules", []), "mixins": mixin_configs,
-        "entrypoints": descriptor.get("entrypoints", []),
+        "entrypoints": descriptor.get("entrypoints", []), "variants": list(variants),
     })
     write_json(out / "bundle" / "spec.json", spec)
     write_json(out / "bundle" / "script.json", docs["script"])
 
 
-def load_check(check_dir: Path) -> dict:
-    return read_json(check_dir / "check.json")
+def part_variants(descriptor: dict) -> dict[str, dict]:
+    """The adapter with one part removed: each data rule, and all code together. The script must fail
+    against every variant, so nothing rides along that the script does not need (D11)."""
+    rules = descriptor.get("rules", [])
+    code = bool(descriptor.get("mixins") or descriptor.get("entrypoints"))
+    if len(rules) + code < 2:
+        return {}  # removing the only part is the same as removing the adapter
+    variants = {f"rule{i}": {**descriptor, "rules": rules[:i] + rules[i + 1:]} for i in range(len(rules))}
+    if code:
+        variants["code"] = {**descriptor, "mixins": [], "entrypoints": []}
+    return variants
+
+
+def variant_jar(source: Path, dest: Path, descriptor: dict) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(source) as zin, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zout:
+        for info in zin.infolist():
+            data = zin.read(info)
+            if info.filename == "META-INF/artynis-compat.json":
+                data = json.dumps(descriptor, indent=2).encode("utf-8")
+            zout.writestr(info, data)
