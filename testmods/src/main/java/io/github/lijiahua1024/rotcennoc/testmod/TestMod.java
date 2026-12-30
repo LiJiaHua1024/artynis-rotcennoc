@@ -6,6 +6,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -82,6 +83,8 @@ public final class TestMod {
             () -> new TestFuelRemainderItem(new Item.Properties()));
     public static final RegistryObject<TestAttrToolItem> TEST_ATTR_TOOL = ITEMS.register("test_attr_tool",
             () -> new TestAttrToolItem(new Item.Properties().stacksTo(1)));
+    public static final RegistryObject<BowItem> TEST_BOW = ITEMS.register("test_bow",
+            () -> new BowItem(new Item.Properties()));
 
     public static final RegistryObject<FluidType> TEST_CUSTOM_FLUID_TYPE = FLUID_TYPES.register("test_custom_fluid",
             () -> new FluidType(FluidType.Properties.create()

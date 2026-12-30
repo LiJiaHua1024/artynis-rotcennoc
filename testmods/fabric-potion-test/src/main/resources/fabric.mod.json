@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_potion",
+  "version": "${version}",
+  "name": "artynis_fabric_potion",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.potion.FabricPotionTestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_potion.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "1.20.1"
+  }
+}

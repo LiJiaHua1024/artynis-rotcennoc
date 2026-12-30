@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_misc2",
+  "version": "${version}",
+  "name": "artynis_fabric_misc2",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.misc2.FabricMisc2TestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_misc2.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "1.20.1"
+  }
+}

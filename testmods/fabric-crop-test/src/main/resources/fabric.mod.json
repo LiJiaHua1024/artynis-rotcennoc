@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_crop",
+  "version": "${version}",
+  "name": "artynis_fabric_crop",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.crop.FabricCropTestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_crop.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "1.20.1"
+  }
+}

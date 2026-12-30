@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.rangedbow.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "RangedBowProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

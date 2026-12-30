@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness;
 
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Multimap;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
@@ -28,6 +29,8 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestItemHandlerBlockEntity;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.testmod.TestNetwork;
 import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -37,9 +40,14 @@ import net.minecraft.core.Registry;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.RegistryCodecs;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.IntTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.network.Connection;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
@@ -50,14 +58,19 @@ import net.minecraft.network.protocol.game.ServerboundCustomPayloadPacket;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.DistanceManager;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.level.TicketType;
+import net.minecraft.stats.Stats;
 import net.minecraft.server.packs.AbstractPackResources;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.resources.CloseableResourceManager;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagEntry;
 import net.minecraft.tags.TagFile;
 import net.minecraft.tags.TagLoader;
@@ -66,25 +79,44 @@ import net.minecraft.util.Unit;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.Container;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.ExperienceOrb;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.Brain;
+import net.minecraft.world.entity.ai.goal.RangedBowAttackGoal;
+import net.minecraft.world.entity.ai.behavior.StartAttacking;
+import net.minecraft.world.entity.ai.behavior.declarative.MemoryAccessor;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.animal.Cat;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.animal.Sheep;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.entity.monster.Skeleton;
+import net.minecraft.world.entity.monster.Phantom;
+import net.minecraft.world.entity.npc.CatSpawner;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.AbstractArrow;
+import net.minecraft.world.entity.projectile.SmallFireball;
+import net.minecraft.world.entity.projectile.Snowball;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
+import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.EnchantedBookItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -94,26 +126,52 @@ import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.enchantment.EnchantmentInstance;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.alchemy.Potion;
+import net.minecraft.world.item.alchemy.PotionBrewing;
+import net.minecraft.world.item.alchemy.PotionUtils;
+import net.minecraft.world.item.alchemy.Potions;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.level.BaseSpawner;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.biome.Biomes;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructurePlaceSettings;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessor;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureProcessorType;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.Explosion;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.BedBlock;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.CropBlock;
 import net.minecraft.world.level.block.FarmBlock;
+import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlastFurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
 import net.minecraft.world.level.block.entity.FurnaceBlockEntity;
 import net.minecraft.world.level.block.entity.HopperBlockEntity;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
+import net.minecraft.world.level.levelgen.PhantomSpawner;
 import net.minecraft.world.level.storage.loot.Deserializers;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootParams;
@@ -121,30 +179,57 @@ import net.minecraft.world.level.storage.loot.LootPool;
 import net.minecraft.world.level.storage.loot.LootTable;
 import net.minecraft.world.level.storage.loot.ValidationContext;
 import net.minecraft.world.level.storage.loot.entries.LootItem;
+import net.minecraft.world.level.storage.loot.functions.LootItemFunction;
+import net.minecraft.world.level.storage.loot.functions.LootingEnchantFunction;
 import net.minecraft.world.level.storage.loot.entries.LootTableReference;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
+import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
+import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
+import net.minecraft.world.level.storage.loot.predicates.LootItemRandomChanceWithLootingCondition;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
+import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.CapabilityProvider;
 import net.minecraftforge.event.AnvilUpdateEvent;
 import net.minecraftforge.event.CommandEvent;
 import net.minecraftforge.event.ItemAttributeModifierEvent;
+import net.minecraftforge.event.OnDatapackSyncEvent;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.brewing.PotionBrewEvent;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
+import net.minecraftforge.event.entity.EntityMobGriefingEvent;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
+import net.minecraftforge.event.entity.ProjectileImpactEvent;
+import net.minecraftforge.event.entity.living.BabyEntitySpawnEvent;
 import net.minecraftforge.event.entity.living.LivingDamageEvent;
+import net.minecraftforge.event.entity.living.LivingDropsEvent;
+import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
+import net.minecraftforge.event.entity.living.LivingFallEvent;
+import net.minecraftforge.event.entity.living.LivingBreatheEvent;
+import net.minecraftforge.event.entity.living.LivingChangeTargetEvent;
+import net.minecraftforge.event.entity.living.LivingDrownEvent;
+import net.minecraftforge.event.entity.living.LivingGetProjectileEvent;
+import net.minecraftforge.event.entity.living.MobEffectEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LootingLevelEvent;
+import net.minecraftforge.event.entity.living.MobSpawnEvent;
+import net.minecraftforge.event.entity.player.ArrowLooseEvent;
+import net.minecraftforge.event.entity.player.EntityItemPickupEvent;
 import net.minecraftforge.event.entity.player.PlayerDestroyItemEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.entity.player.PlayerSleepInBedEvent;
+import net.minecraftforge.event.entity.player.PlayerSpawnPhantomsEvent;
 import net.minecraftforge.event.entity.player.SleepingTimeCheckEvent;
 import net.minecraftforge.event.furnace.FurnaceFuelBurnTimeEvent;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ChunkDataEvent;
 import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -152,10 +237,13 @@ import net.minecraftforge.registries.IForgeRegistry;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
@@ -165,9 +253,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -204,7 +295,39 @@ public final class Scenarios {
             "s14_entities_sleep_dimension",
             "s15_items_recipes_chunk",
             "s15b_structures_fix",
-            "s16_reach_server"
+            "s16_reach_server",
+            "s17_looting_modifier",
+            "s18_projectile_impact",
+            "s19_animal_breeding",
+            "s20_persistent_entity_add",
+            "s21_player_break_speed",
+            "s22_bow_release",
+            "s23_item_pickup",
+            "s24_explosion_detonate",
+            "s25_crop_growth_speed",
+            "s26_living_drops",
+            "s27_living_fall",
+            "s28_mob_effect_added",
+            "s29_item_use_finish",
+            "s30_player_projectile",
+            "s31_level_explode",
+            "s32_distance_forced_ticket",
+            "s33_cat_spawner",
+            "s34_phantom_spawner",
+            "s35_start_attacking",
+            "s36_chunk_save_event",
+            "s37_player_login",
+            "s38_living_breathe",
+            "s39_ranged_bow",
+            "s40_entity_fluid",
+            "s41_chest_set_state",
+            "s42_potion_brewing",
+            "s43_blocks_rails",
+            "s44_level_get_chunk",
+        "s45_base_spawner",
+        "s46_level_set_block",
+        "s47_natural_spawner",
+        "s48_structure_template"
     );
 
     public static final BlockPos S09_BE_POS = new BlockPos(900, 100, 900);
@@ -288,6 +411,38 @@ public final class Scenarios {
             case "s15_items_recipes_chunk" -> runS15ItemsRecipesChunk(level, ctx);
             case "s15b_structures_fix" -> runS15bStructuresFix(ctx);
             case "s16_reach_server" -> runS16ReachServer(server, level, ctx);
+            case "s17_looting_modifier" -> runS17LootingModifier(level, ctx);
+            case "s18_projectile_impact" -> runS18ProjectileImpact(level, ctx);
+            case "s19_animal_breeding" -> runS19AnimalBreeding(level, ctx);
+            case "s20_persistent_entity_add" -> runS20PersistentEntityAdd(level, ctx);
+            case "s21_player_break_speed" -> runS21PlayerBreakSpeed(server, level, ctx);
+            case "s22_bow_release" -> runS22BowRelease(server, level, ctx);
+            case "s23_item_pickup" -> runS23ItemPickup(server, level, ctx);
+            case "s24_explosion_detonate" -> runS24ExplosionDetonate(server, level, ctx);
+            case "s25_crop_growth_speed" -> runS25CropGrowthSpeed(level, ctx);
+            case "s26_living_drops" -> runS26LivingDrops(server, level, ctx);
+            case "s27_living_fall" -> runS27LivingFall(server, level, ctx);
+            case "s28_mob_effect_added" -> runS28MobEffectAdded(level, ctx);
+            case "s29_item_use_finish" -> runS29ItemUseFinish(server, level, ctx);
+            case "s30_player_projectile" -> runS30PlayerProjectile(server, level, ctx);
+            case "s31_level_explode" -> runS31LevelExplode(level, ctx);
+            case "s32_distance_forced_ticket" -> runS32DistanceForcedTicket(level, ctx);
+            case "s33_cat_spawner" -> runS33CatSpawner(level, ctx);
+            case "s34_phantom_spawner" -> runS34PhantomSpawner(server, level, ctx);
+            case "s35_start_attacking" -> runS35StartAttacking(server, level, ctx);
+            case "s36_chunk_save_event" -> runS36ChunkSaveEvent(level, ctx);
+            case "s37_player_login" -> runS37PlayerLogin(server, level, ctx);
+            case "s38_living_breathe" -> runS38LivingBreathe(level, ctx);
+            case "s39_ranged_bow" -> runS39RangedBow(level, ctx);
+            case "s40_entity_fluid" -> runS40EntityFluid(level, ctx);
+            case "s41_chest_set_state" -> runS41ChestSetState(level, ctx);
+            case "s42_potion_brewing" -> runS42PotionBrewing(ctx);
+            case "s43_blocks_rails" -> runS43BlocksRails(ctx);
+            case "s44_level_get_chunk" -> runS44LevelGetChunk(level, ctx);
+        case "s45_base_spawner" -> runS45BaseSpawner(server, level, ctx);
+        case "s46_level_set_block" -> runS46LevelSetBlock(level, ctx);
+        case "s47_natural_spawner" -> runS47NaturalSpawner(level, ctx);
+        case "s48_structure_template" -> runS48StructureTemplate(level, ctx);
             default -> throw new IllegalArgumentException("Unknown scenario: " + name);
         }
     }
@@ -2677,6 +2832,2998 @@ public final class Scenarios {
 
     private static String describeHit(BlockHitResult hit, BlockPos expectedPos) {
         return hit.getType().name() + "|" + hit.getBlockPos().toShortString() + "|" + (hit.getBlockPos().equals(expectedPos));
+    }
+
+    // -------------------------------------------------------------------------
+    // S17: LootingEnchantFunction#m_7372_ (run) & LootItemRandomChanceWithLootingCondition#test
+    //      (Task 23 looting group: Forge LootContext#getLootingModifier replacement)
+    // -------------------------------------------------------------------------
+    private static void runS17LootingModifier(ServerLevel level, ScenarioContext ctx) {
+        Sheep target = EntityType.SHEEP.create(level);
+        Sheep killer = EntityType.SHEEP.create(level);
+        if (target == null || killer == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        target.setPos(1400.5, 100.0, 1400.5);
+        killer.setPos(1401.5, 100.0, 1400.5);
+        target.setNoAi(true);
+        killer.setNoAi(true);
+        level.addFreshEntity(target);
+        level.addFreshEntity(killer);
+        UUID targetId = target.getUUID();
+
+        final boolean[] boost = new boolean[1];
+        final int[] events = new int[1];
+        final int[] lastOriginal = new int[1];
+        Consumer<LootingLevelEvent> listener = event -> {
+            if (!targetId.equals(event.getEntity().getUUID())) {
+                return;
+            }
+            events[0]++;
+            lastOriginal[0] = event.getLootingLevel();
+            if (boost[0]) {
+                event.setLootingLevel(3);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            DamageSource source = level.damageSources().mobAttack(killer);
+            LootParams withKillerParams = new LootParams.Builder(level)
+                    .withParameter(LootContextParams.THIS_ENTITY, target)
+                    .withParameter(LootContextParams.ORIGIN, target.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                    .withOptionalParameter(LootContextParams.KILLER_ENTITY, killer)
+                    .create(LootContextParamSets.ENTITY);
+            LootContext withKiller = new LootContext.Builder(withKillerParams)
+                    .withOptionalRandomSeed(20261226L).create(null);
+            LootParams noKillerParams = new LootParams.Builder(level)
+                    .withParameter(LootContextParams.THIS_ENTITY, target)
+                    .withParameter(LootContextParams.ORIGIN, target.position())
+                    .withParameter(LootContextParams.DAMAGE_SOURCE, source)
+                    .create(LootContextParamSets.ENTITY);
+            LootContext noKiller = new LootContext.Builder(noKillerParams)
+                    .withOptionalRandomSeed(20261226L).create(null);
+
+            LootItemFunction lootingFn = LootingEnchantFunction
+                    .lootingMultiplier(ConstantValue.exactly(1.0F)).setLimit(10).build();
+            LootItemCondition chanceCondition = LootItemRandomChanceWithLootingCondition
+                    .randomChanceAndLootingBoost(0.0F, 1.0F).build();
+
+            // Case 1: no listener boost, living killer (looting 0) -> unchanged in Forge and vanilla
+            boost[0] = false;
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack plainStack = lootingFn.apply(new ItemStack(Items.DIAMOND), withKiller);
+            int plainEventsAfterFn = events[0];
+            int plainOriginalAfterFn = lastOriginal[0];
+            boolean plainChance = chanceCondition.test(withKiller);
+            JsonObject plainRes = new JsonObject();
+            plainRes.addProperty("count", plainStack.getCount());
+            plainRes.addProperty("eventsAfterFunction", plainEventsAfterFn);
+            plainRes.addProperty("eventOriginalAfterFunction", plainOriginalAfterFn);
+            plainRes.addProperty("chance", plainChance);
+            plainRes.addProperty("eventsAfterCondition", events[0]);
+            plainRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.no_boost", plainRes);
+
+            // Case 2: listener boosts looting to 3, living killer
+            boost[0] = true;
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack boostedStack = lootingFn.apply(new ItemStack(Items.DIAMOND), withKiller);
+            int boostedEventsAfterFn = events[0];
+            int boostedOriginalAfterFn = lastOriginal[0];
+            boolean boostedChance = chanceCondition.test(withKiller);
+            JsonObject boostedRes = new JsonObject();
+            boostedRes.addProperty("count", boostedStack.getCount());
+            boostedRes.addProperty("eventsAfterFunction", boostedEventsAfterFn);
+            boostedRes.addProperty("eventOriginalAfterFunction", boostedOriginalAfterFn);
+            boostedRes.addProperty("chance", boostedChance);
+            boostedRes.addProperty("eventsAfterCondition", events[0]);
+            boostedRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.boosted_with_killer", boostedRes);
+
+            // Case 3: listener boosts looting to 3, no KILLER_ENTITY parameter
+            events[0] = 0;
+            lastOriginal[0] = -1;
+            ItemStack noKillerStack = lootingFn.apply(new ItemStack(Items.DIAMOND), noKiller);
+            int noKillerEventsAfterFn = events[0];
+            int noKillerOriginalAfterFn = lastOriginal[0];
+            boolean noKillerChance = chanceCondition.test(noKiller);
+            JsonObject noKillerRes = new JsonObject();
+            noKillerRes.addProperty("count", noKillerStack.getCount());
+            noKillerRes.addProperty("eventsAfterFunction", noKillerEventsAfterFn);
+            noKillerRes.addProperty("eventOriginalAfterFunction", noKillerOriginalAfterFn);
+            noKillerRes.addProperty("chance", noKillerChance);
+            noKillerRes.addProperty("eventsAfterCondition", events[0]);
+            noKillerRes.addProperty("eventOriginalAfterCondition", lastOriginal[0]);
+            ctx.recordReturn("S17.looting.boosted_no_killer", noKillerRes);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            target.discard();
+            killer.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S18: AbstractHurtingProjectile#m_8119_ (tick) & ThrowableProjectile#m_8119_ (tick)
+    //      (Task 23 projectile group: Forge ForgeEventFactory.onProjectileImpact gate)
+    // -------------------------------------------------------------------------
+    private static void runS18ProjectileImpact(ServerLevel level, ScenarioContext ctx) {
+        BlockPos wallPos = new BlockPos(1400, 100, 1402);
+        BlockPos firePos = new BlockPos(1400, 100, 1401);
+        level.setBlock(wallPos, Blocks.STONE.defaultBlockState(), 3);
+        level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+
+        final boolean[] active = new boolean[1];
+        final boolean[] cancel = new boolean[1];
+        final int[] events = new int[1];
+        final String[] lastRay = new String[1];
+        Consumer<ProjectileImpactEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastRay[0] = event.getRayTraceResult().getType().name();
+            if (cancel[0]) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            // Case 1: snowball, event allowed -> onHit runs and discards the snowball
+            Snowball snowball = EntityType.SNOWBALL.create(level);
+            if (snowball == null) {
+                throw new IllegalStateException("failed to create snowball");
+            }
+            snowball.setPos(1400.5, 100.5, 1400.5);
+            snowball.setNoGravity(true);
+            snowball.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(snowball);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !snowball.isRemoved(); i++) {
+                snowball.tick();
+            }
+            JsonObject sbAllow = new JsonObject();
+            sbAllow.addProperty("removed", snowball.isRemoved());
+            sbAllow.addProperty("events", events[0]);
+            sbAllow.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.snowball.allow", sbAllow);
+            active[0] = false;
+            if (!snowball.isRemoved()) {
+                snowball.discard();
+            }
+
+            // Case 2: snowball, event canceled -> onHit skipped, snowball survives
+            Snowball snowball2 = EntityType.SNOWBALL.create(level);
+            if (snowball2 == null) {
+                throw new IllegalStateException("failed to create snowball");
+            }
+            snowball2.setPos(1400.5, 100.5, 1400.5);
+            snowball2.setNoGravity(true);
+            snowball2.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(snowball2);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !snowball2.isRemoved(); i++) {
+                snowball2.tick();
+            }
+            JsonObject sbCancel = new JsonObject();
+            sbCancel.addProperty("removed", snowball2.isRemoved());
+            sbCancel.addProperty("events", events[0]);
+            sbCancel.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.snowball.cancel", sbCancel);
+            active[0] = false;
+            if (!snowball2.isRemoved()) {
+                snowball2.discard();
+            }
+
+            // Case 3: small fireball, event allowed -> onHit runs and discards the fireball
+            SmallFireball fireball = EntityType.SMALL_FIREBALL.create(level);
+            if (fireball == null) {
+                throw new IllegalStateException("failed to create small fireball");
+            }
+            fireball.setPos(1400.5, 100.5, 1400.5);
+            fireball.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(fireball);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !fireball.isRemoved(); i++) {
+                fireball.tick();
+            }
+            JsonObject fbAllow = new JsonObject();
+            fbAllow.addProperty("removed", fireball.isRemoved());
+            fbAllow.addProperty("events", events[0]);
+            fbAllow.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.small_fireball.allow", fbAllow);
+            active[0] = false;
+            if (!fireball.isRemoved()) {
+                fireball.discard();
+            }
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+
+            // Case 4: small fireball, event canceled -> onHit skipped, fireball survives
+            SmallFireball fireball2 = EntityType.SMALL_FIREBALL.create(level);
+            if (fireball2 == null) {
+                throw new IllegalStateException("failed to create small fireball");
+            }
+            fireball2.setPos(1400.5, 100.5, 1400.5);
+            fireball2.setDeltaMovement(0.0, 0.0, 0.6);
+            level.addFreshEntity(fireball2);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastRay[0] = "NONE";
+            for (int i = 0; i < 10 && !fireball2.isRemoved(); i++) {
+                fireball2.tick();
+            }
+            JsonObject fbCancel = new JsonObject();
+            fbCancel.addProperty("removed", fireball2.isRemoved());
+            fbCancel.addProperty("events", events[0]);
+            fbCancel.addProperty("lastRay", lastRay[0]);
+            ctx.recordReturn("S18.small_fireball.cancel", fbCancel);
+            active[0] = false;
+            if (!fireball2.isRemoved()) {
+                fireball2.discard();
+            }
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            level.setBlock(firePos, Blocks.AIR.defaultBlockState(), 3);
+            level.setBlock(wallPos, Blocks.AIR.defaultBlockState(), 3);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S19: Animal#m_27563_ (spawnChildFromBreeding) (Task 23 animal group:
+    //      Forge BabyEntitySpawnEvent insertion)
+    // -------------------------------------------------------------------------
+    private static void runS19AnimalBreeding(ServerLevel level, ScenarioContext ctx) {
+        BlockPos base = new BlockPos(1400, 100, 1400);
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+
+        final boolean[] active = new boolean[1];
+        final String[] mode = new String[1];
+        final int[] events = new int[1];
+        final String[] lastChild = new String[1];
+        Consumer<BabyEntitySpawnEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            AgeableMob proposed = event.getChild();
+            lastChild[0] = proposed == null
+                    ? "null"
+                    : BuiltInRegistries.ENTITY_TYPE.getKey(proposed.getType()).toString();
+            if ("cancel".equals(mode[0])) {
+                event.setCanceled(true);
+            } else if ("null_child".equals(mode[0])) {
+                event.setChild(null);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "allow", "S19.breeding.allow");
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "cancel", "S19.breeding.cancel");
+            runAnimalBreedingCase(level, ctx, base, box, active, mode, events, lastChild,
+                    "null_child", "S19.breeding.null_child");
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    private static void runAnimalBreedingCase(ServerLevel level, ScenarioContext ctx, BlockPos base, AABB box,
+                                              boolean[] active, String[] mode, int[] events, String[] lastChild,
+                                              String caseMode, String recordName) {
+        cleanupBreedingArea(level, box);
+        Sheep parent = EntityType.SHEEP.create(level);
+        Sheep partner = EntityType.SHEEP.create(level);
+        if (parent == null || partner == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        parent.setPos(base.getX() + 0.5, base.getY(), base.getZ() + 0.5);
+        partner.setPos(base.getX() + 1.5, base.getY(), base.getZ() + 0.5);
+        parent.setNoAi(true);
+        partner.setNoAi(true);
+        parent.setInLove(null);
+        partner.setInLove(null);
+        level.addFreshEntity(parent);
+        level.addFreshEntity(partner);
+        active[0] = true;
+        mode[0] = caseMode;
+        events[0] = 0;
+        lastChild[0] = "NONE";
+        try {
+            parent.spawnChildFromBreeding(level, partner);
+            int babies = 0;
+            for (Sheep sheep : level.getEntitiesOfClass(Sheep.class, box, e -> e != parent && e != partner)) {
+                if (sheep.isBaby()) {
+                    babies++;
+                }
+            }
+            JsonObject data = new JsonObject();
+            data.addProperty("babies", babies);
+            data.addProperty("parentAge", parent.getAge());
+            data.addProperty("partnerAge", partner.getAge());
+            data.addProperty("parentInLove", parent.isInLove());
+            data.addProperty("partnerInLove", partner.isInLove());
+            data.addProperty("events", events[0]);
+            data.addProperty("lastChild", lastChild[0]);
+            ctx.recordReturn(recordName, data);
+        } finally {
+            active[0] = false;
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    private static void cleanupBreedingArea(ServerLevel level, AABB box) {
+        for (Entity e : level.getEntities((Entity) null, box, ent -> ent instanceof Sheep || ent instanceof ExperienceOrb)) {
+            e.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S20: PersistentEntitySectionManager#m_157538_ (addEntity)
+    //      (Task 23 persistent_entity group: Forge EntityJoinLevelEvent gate)
+    // -------------------------------------------------------------------------
+    private static void runS20PersistentEntityAdd(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final boolean[] cancel = new boolean[1];
+        final int[] events = new int[1];
+        final String[] lastType = new String[1];
+        Consumer<EntityJoinLevelEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastType[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            if (cancel[0]) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            // Case 1: event allowed -> entity is added
+            Sheep sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            active[0] = true;
+            cancel[0] = false;
+            events[0] = 0;
+            lastType[0] = "NONE";
+            boolean added = level.addFreshEntity(sheep);
+            JsonObject allow = new JsonObject();
+            allow.addProperty("added", added);
+            allow.addProperty("events", events[0]);
+            allow.addProperty("lastType", lastType[0]);
+            ctx.recordReturn("S20.entity_add.allow", allow);
+            active[0] = false;
+            if (!sheep.isRemoved()) {
+                sheep.discard();
+            }
+
+            // Case 2: event canceled -> entity is not added
+            Sheep sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.5, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            active[0] = true;
+            cancel[0] = true;
+            events[0] = 0;
+            lastType[0] = "NONE";
+            boolean added2 = level.addFreshEntity(sheep2);
+            JsonObject cancelRes = new JsonObject();
+            cancelRes.addProperty("added", added2);
+            cancelRes.addProperty("events", events[0]);
+            cancelRes.addProperty("lastType", lastType[0]);
+            ctx.recordReturn("S20.entity_add.cancel", cancelRes);
+            active[0] = false;
+            if (!sheep2.isRemoved()) {
+                sheep2.discard();
+            }
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            cleanupBreedingArea(level, box);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S21: Player#m_36281_ (getDestroySpeed)
+    //      (Task 23 player_speed group: Forge BreakSpeed event on return)
+    // -------------------------------------------------------------------------
+    private static void runS21PlayerBreakSpeed(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000021"), "VerifierPlayer21"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+        player.setOnGround(true);
+
+        final boolean[] active = new boolean[1];
+        final boolean[] setSpeed = new boolean[1];
+        final int[] events = new int[1];
+        final float[] lastOriginal = new float[1];
+        Consumer<PlayerEvent.BreakSpeed> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastOriginal[0] = event.getOriginalSpeed();
+            if (setSpeed[0]) {
+                event.setNewSpeed(7.5F);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            BlockState stone = Blocks.STONE.defaultBlockState();
+            // Case 1: listener observes only
+            active[0] = true;
+            setSpeed[0] = false;
+            events[0] = 0;
+            lastOriginal[0] = -1.0F;
+            float speedAllow = player.getDestroySpeed(stone);
+            JsonObject allow = new JsonObject();
+            allow.addProperty("speed", NbtJson.f(speedAllow));
+            allow.addProperty("events", events[0]);
+            allow.addProperty("eventOriginal", NbtJson.f(lastOriginal[0]));
+            ctx.recordReturn("S21.break_speed.allow", allow);
+
+            // Case 2: listener overrides speed
+            setSpeed[0] = true;
+            events[0] = 0;
+            lastOriginal[0] = -1.0F;
+            float speedSet = player.getDestroySpeed(stone);
+            JsonObject set = new JsonObject();
+            set.addProperty("speed", NbtJson.f(speedSet));
+            set.addProperty("events", events[0]);
+            set.addProperty("eventOriginal", NbtJson.f(lastOriginal[0]));
+            ctx.recordReturn("S21.break_speed.set", set);
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S22: BowItem#m_5551_ (releaseUsing)
+    //      (Task 23 bow group: Forge ArrowLooseEvent, flag1 isInfinite, customArrow)
+    // -------------------------------------------------------------------------
+    private static void runS22BowRelease(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000022"), "VerifierPlayer22"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] lastCharge = new int[1];
+        final boolean[] lastAmmo = new boolean[1];
+        Consumer<ArrowLooseEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastCharge[0] = event.getCharge();
+            lastAmmo[0] = event.hasAmmo();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setCharge(20);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            BowItem bowItem = (BowItem) Items.BOW;
+
+            // Case 1: full charge, one arrow, observe only
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            active[0] = true;
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.observe", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 2: listener cancels
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 1;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.cancel", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 3: charge too low (2) but listener sets charge 20
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 2;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 2);
+            ctx.recordReturn("S22.bow.charge_override", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 4: no ammo, survival
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.no_ammo", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+
+            // Case 5: infinity bow, no arrows in inventory
+            clearArrows(level, box);
+            player.getInventory().clearContent();
+            ItemStack infinityBow = new ItemStack(Items.BOW);
+            infinityBow.enchant(Enchantments.INFINITY_ARROWS, 1);
+            player.setItemInHand(InteractionHand.MAIN_HAND, infinityBow);
+            mode[0] = 0;
+            events[0] = 0;
+            lastCharge[0] = -99;
+            lastAmmo[0] = false;
+            bowItem.releaseUsing(player.getItemInHand(InteractionHand.MAIN_HAND), level, player, 72000 - 20);
+            ctx.recordReturn("S22.bow.infinity", describeBow(level, box, player, events[0], lastCharge[0], lastAmmo[0]));
+            active[0] = false;
+            clearArrows(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearArrows(level, box);
+        }
+    }
+
+    private static JsonObject describeBow(ServerLevel level, AABB box, ServerPlayer player, int events, int lastCharge, boolean lastAmmo) {
+        List<AbstractArrow> arrows = new ArrayList<>(level.getEntitiesOfClass(AbstractArrow.class, box));
+        arrows.sort(Comparator.<AbstractArrow>comparingDouble(Entity::getX).thenComparingDouble(Entity::getZ));
+        JsonObject obj = new JsonObject();
+        obj.addProperty("arrows", arrows.size());
+        if (!arrows.isEmpty()) {
+            AbstractArrow arrow = arrows.get(0);
+            obj.addProperty("crit", arrow.isCritArrow());
+            obj.addProperty("pickup", arrow.pickup.name());
+        } else {
+            obj.addProperty("crit", false);
+            obj.addProperty("pickup", "NONE");
+        }
+        obj.addProperty("arrowsLeft", countItem(player, Items.ARROW));
+        obj.addProperty("events", events);
+        obj.addProperty("lastCharge", lastCharge);
+        obj.addProperty("lastAmmo", lastAmmo);
+        return obj;
+    }
+
+    private static int countItem(ServerPlayer player, Item item) {
+        int total = 0;
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            ItemStack stack = player.getInventory().getItem(i);
+            if (stack.is(item)) {
+                total += stack.getCount();
+            }
+        }
+        return total;
+    }
+
+    private static void clearArrows(ServerLevel level, AABB box) {
+        for (AbstractArrow arrow : level.getEntitiesOfClass(AbstractArrow.class, box)) {
+            arrow.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S23: ItemEntity#m_6123_ (playerTouch)
+    //      (Task 23 pickup group: Forge EntityItemPickupEvent and ItemPickupEvent)
+    // -------------------------------------------------------------------------
+    private static void runS23ItemPickup(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000023"), "VerifierPlayer23"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] pickupEvents = new int[1];
+        final int[] itemPickupEvents = new int[1];
+        final int[] lastCopyCount = new int[1];
+        Consumer<EntityItemPickupEvent> pickupListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            pickupEvents[0]++;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.ALLOW);
+            }
+        };
+        Consumer<PlayerEvent.ItemPickupEvent> itemListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            itemPickupEvents[0]++;
+            lastCopyCount[0] = event.getStack().getCount();
+        };
+        MinecraftForge.EVENT_BUS.addListener(pickupListener);
+        MinecraftForge.EVENT_BUS.addListener(itemListener);
+        try {
+            // Case 1: observe
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            active[0] = true;
+            mode[0] = 0;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 3));
+            item.setPickUpDelay(0);
+            item.playerTouch(player);
+            ctx.recordReturn("S23.pickup.observe", describePickup(player, item, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item.discard();
+
+            // Case 2: listener cancels pickup
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 1;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item2 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item2.setPickUpDelay(0);
+            item2.playerTouch(player);
+            ctx.recordReturn("S23.pickup.cancel", describePickup(player, item2, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item2.discard();
+
+            // Case 3: listener sets result ALLOW
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 2;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item3 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item3.setPickUpDelay(0);
+            item3.playerTouch(player);
+            ctx.recordReturn("S23.pickup.allow", describePickup(player, item3, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item3.discard();
+
+            // Case 4: pickup delay blocks pickup
+            clearRegionEntities(level, box);
+            player.getInventory().clearContent();
+            mode[0] = 0;
+            pickupEvents[0] = 0;
+            itemPickupEvents[0] = 0;
+            lastCopyCount[0] = -1;
+            ItemEntity item4 = new ItemEntity(level, 1400.5, 100.0, 1400.5, new ItemStack(Items.DIAMOND, 2));
+            item4.setPickUpDelay(20);
+            item4.playerTouch(player);
+            ctx.recordReturn("S23.pickup.delay", describePickup(player, item4, pickupEvents[0], itemPickupEvents[0], lastCopyCount[0]));
+            item4.discard();
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(pickupListener);
+            MinecraftForge.EVENT_BUS.unregister(itemListener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject describePickup(ServerPlayer player, ItemEntity item, int pickupEvents, int itemPickupEvents, int lastCopyCount) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("invDiamonds", countItem(player, Items.DIAMOND));
+        obj.addProperty("removed", item.isRemoved());
+        obj.addProperty("pickupEvents", pickupEvents);
+        obj.addProperty("itemPickupEvents", itemPickupEvents);
+        obj.addProperty("copyCount", lastCopyCount);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S24: Explosion#m_46061_ (explode)
+    //      (Task 23 explosion group: Forge ExplosionEvent.Detonate)
+    // -------------------------------------------------------------------------
+    private static void runS24ExplosionDetonate(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final boolean[] clearEntities = new boolean[1];
+        final int[] events = new int[1];
+        final int[] lastEntities = new int[1];
+        final int[] lastBlocks = new int[1];
+        Consumer<ExplosionEvent.Detonate> listener = event -> {
+            if (!active[0] || event.getLevel() != level) {
+                return;
+            }
+            events[0]++;
+            lastEntities[0] = event.getAffectedEntities().size();
+            lastBlocks[0] = event.getAffectedBlocks().size();
+            if (clearEntities[0]) {
+                event.getAffectedEntities().clear();
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        Sheep sheep = null;
+        Sheep sheep2 = null;
+        try {
+            clearRegionEntities(level, box);
+            // Case 1: observe
+            sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.9, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+            active[0] = true;
+            clearEntities[0] = false;
+            events[0] = 0;
+            lastEntities[0] = -1;
+            lastBlocks[0] = -1;
+            float healthBefore = sheep.getHealth();
+            Explosion explosion = level.explode(null, 1400.5, 100.0, 1400.5, 1.0F, false, Level.ExplosionInteraction.NONE);
+            JsonObject observe = new JsonObject();
+            observe.addProperty("events", events[0]);
+            observe.addProperty("entities", lastEntities[0]);
+            observe.addProperty("explosionPresent", explosion != null);
+            observe.addProperty("sheepDamaged", sheep.getHealth() < healthBefore);
+            ctx.recordReturn("S24.explosion.observe", observe);
+            sheep.discard();
+            clearRegionEntities(level, box);
+
+            // Case 2: listener clears affected entities
+            sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.9, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            level.addFreshEntity(sheep2);
+            clearEntities[0] = true;
+            events[0] = 0;
+            lastEntities[0] = -1;
+            lastBlocks[0] = -1;
+            float health2Before = sheep2.getHealth();
+            level.explode(null, 1400.5, 100.0, 1400.5, 1.0F, false, Level.ExplosionInteraction.NONE);
+            JsonObject cleared = new JsonObject();
+            cleared.addProperty("events", events[0]);
+            cleared.addProperty("entities", lastEntities[0]);
+            cleared.addProperty("sheepDamaged", sheep2.getHealth() < health2Before);
+            ctx.recordReturn("S24.explosion.clear_entities", cleared);
+            active[0] = false;
+            sheep2.discard();
+            clearRegionEntities(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (sheep != null) {
+                sheep.discard();
+            }
+            if (sheep2 != null) {
+                sheep2.discard();
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S25: CropBlock#m_52272_ (getGrowthSpeed)
+    //      (Task 23 crop group: Forge canSustainPlant / isFertile)
+    // -------------------------------------------------------------------------
+    private static void runS25CropGrowthSpeed(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 101, 1400);
+        BlockPos below = pos.below();
+        BlockState dirt = Blocks.DIRT.defaultBlockState();
+        BlockState dry = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 0);
+        BlockState wet = Blocks.FARMLAND.defaultBlockState().setValue(FarmBlock.MOISTURE, 7);
+        BlockState stone = Blocks.STONE.defaultBlockState();
+        // Poppy is a BushBlock (IPlantable); Forge's canSustainPlant accepts dirt via BushBlock#mayPlaceOn
+        // while vanilla's is(Blocks.FARMLAND) check does not.
+        ctx.recordReturn("S25.crop.poppy_dirt", cropSpeedRecord(pos, below, dirt, dirt, Blocks.POPPY));
+        ctx.recordReturn("S25.crop.wheat_dirt", cropSpeedRecord(pos, below, dirt, dirt, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.farmland_dry", cropSpeedRecord(pos, below, dry, dry, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.farmland_wet", cropSpeedRecord(pos, below, wet, wet, Blocks.WHEAT));
+        ctx.recordReturn("S25.crop.stone", cropSpeedRecord(pos, below, stone, stone, Blocks.WHEAT));
+    }
+
+    private static JsonObject cropSpeedRecord(BlockPos pos, BlockPos below, BlockState center, BlockState surround, Block cropBlock) {
+        float speed = CropAccess.growth(cropBlock, new FixedBlockGetter(below, center, surround), pos);
+        JsonObject obj = new JsonObject();
+        obj.addProperty("speed", NbtJson.f(speed));
+        return obj;
+    }
+
+    private static final class CropAccess extends CropBlock {
+        private CropAccess(BlockBehaviour.Properties properties) {
+            super(properties);
+        }
+
+        static float growth(Block block, BlockGetter getter, BlockPos pos) {
+            return getGrowthSpeed(block, getter, pos);
+        }
+    }
+
+    private static final class FixedBlockGetter implements BlockGetter {
+        private final BlockPos below;
+        private final BlockState center;
+        private final BlockState surround;
+
+        private FixedBlockGetter(BlockPos below, BlockState center, BlockState surround) {
+            this.below = below;
+            this.center = center;
+            this.surround = surround;
+        }
+
+        @Override
+        public BlockEntity getBlockEntity(BlockPos pos) {
+            return null;
+        }
+
+        @Override
+        public BlockState getBlockState(BlockPos pos) {
+            if (pos.getY() == below.getY()) {
+                return pos.equals(below) ? center : surround;
+            }
+            return Blocks.AIR.defaultBlockState();
+        }
+
+        @Override
+        public FluidState getFluidState(BlockPos pos) {
+            return Fluids.EMPTY.defaultFluidState();
+        }
+
+        @Override
+        public int getHeight() {
+            return 384;
+        }
+
+        @Override
+        public int getMinBuildHeight() {
+            return -64;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S26: LivingEntity#m_6668_ (dropAllDeathLoot)
+    //      (Task 23 die group: Forge LootingLevelEvent, captureDrops, LivingDropsEvent)
+    // -------------------------------------------------------------------------
+    private static void runS26LivingDrops(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000026"), "VerifierPlayer26"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] lootingEvents = new int[1];
+        final int[] lastOriginal = new int[1];
+        final int[] dropEvents = new int[1];
+        final int[] lastDropSize = new int[1];
+        final int[] lastLootingLevel = new int[1];
+        final boolean[] lastRecentlyHit = new boolean[1];
+        Consumer<LootingLevelEvent> lootingListener = event -> {
+            if (!active[0] || event.getEntity() == player) {
+                return;
+            }
+            lootingEvents[0]++;
+            lastOriginal[0] = event.getLootingLevel();
+            if (mode[0] == 1) {
+                event.setLootingLevel(2);
+            }
+        };
+        Consumer<LivingDropsEvent> dropsListener = event -> {
+            if (!active[0] || event.getEntity() == player) {
+                return;
+            }
+            dropEvents[0]++;
+            lastDropSize[0] = event.getDrops().size();
+            lastLootingLevel[0] = event.getLootingLevel();
+            lastRecentlyHit[0] = event.isRecentlyHit();
+            if (mode[0] == 2) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(lootingListener);
+        MinecraftForge.EVENT_BUS.addListener(dropsListener);
+        try {
+            // Case 1: observe
+            clearRegionEntities(level, box);
+            active[0] = true;
+            mode[0] = 0;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+            sheep.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep.isRemoved()) {
+                sheep.discard();
+            }
+            ctx.recordReturn("S26.drops.observe", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            clearRegionEntities(level, box);
+
+            // Case 2: LootingLevelEvent boosts looting level
+            mode[0] = 1;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep2 = EntityType.SHEEP.create(level);
+            if (sheep2 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep2.setPos(1400.5, 100.0, 1400.5);
+            sheep2.setNoAi(true);
+            level.addFreshEntity(sheep2);
+            sheep2.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep2.isRemoved()) {
+                sheep2.discard();
+            }
+            ctx.recordReturn("S26.drops.looting_boost", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            clearRegionEntities(level, box);
+
+            // Case 3: LivingDropsEvent canceled -> no drops spawned
+            mode[0] = 2;
+            lootingEvents[0] = 0;
+            lastOriginal[0] = -1;
+            dropEvents[0] = 0;
+            lastDropSize[0] = -1;
+            lastLootingLevel[0] = -1;
+            lastRecentlyHit[0] = false;
+            Sheep sheep3 = EntityType.SHEEP.create(level);
+            if (sheep3 == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep3.setPos(1400.5, 100.0, 1400.5);
+            sheep3.setNoAi(true);
+            level.addFreshEntity(sheep3);
+            sheep3.hurt(level.damageSources().playerAttack(player), 1000.0F);
+            if (!sheep3.isRemoved()) {
+                sheep3.discard();
+            }
+            ctx.recordReturn("S26.drops.cancel", describeDrops(level, box, lootingEvents[0], lastOriginal[0],
+                    dropEvents[0], lastDropSize[0], lastLootingLevel[0], lastRecentlyHit[0]));
+            active[0] = false;
+            clearRegionEntities(level, box);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(lootingListener);
+            MinecraftForge.EVENT_BUS.unregister(dropsListener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject describeDrops(ServerLevel level, AABB box, int lootingEvents, int lastOriginal,
+                                            int dropEvents, int lastDropSize, int lastLootingLevel, boolean lastRecentlyHit) {
+        int itemEntities = 0;
+        boolean wool = false;
+        for (ItemEntity item : level.getEntitiesOfClass(ItemEntity.class, box)) {
+            itemEntities++;
+            if (item.getItem().is(Items.WHITE_WOOL)) {
+                wool = true;
+            }
+        }
+        JsonObject obj = new JsonObject();
+        obj.addProperty("lootingEvents", lootingEvents);
+        obj.addProperty("lastOriginal", lastOriginal);
+        obj.addProperty("dropEvents", dropEvents);
+        obj.addProperty("dropSize", lastDropSize);
+        obj.addProperty("lootingLevel", lastLootingLevel);
+        obj.addProperty("recentlyHit", lastRecentlyHit);
+        obj.addProperty("itemEntities", itemEntities);
+        obj.addProperty("wool", wool);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S27: LivingEntity#m_142535_ (causeFallDamage)
+    //      (Task 23 living2 group: Forge LivingFallEvent)
+    // -------------------------------------------------------------------------
+    private static void runS27LivingFall(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final float[] lastDistance = new float[1];
+        final float[] lastMultiplier = new float[1];
+        Consumer<LivingFallEvent> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            lastDistance[0] = event.getDistance();
+            lastMultiplier[0] = event.getDamageMultiplier();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setDistance(5.0F);
+                event.setDamageMultiplier(2.0F);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            // Case 1: observe only
+            mode[0] = 0;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.observe", runFallCase(level, box, events, lastDistance, lastMultiplier));
+
+            // Case 2: listener cancels
+            mode[0] = 1;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.cancel", runFallCase(level, box, events, lastDistance, lastMultiplier));
+
+            // Case 3: listener overrides distance and multiplier
+            mode[0] = 2;
+            events[0] = 0;
+            lastDistance[0] = -1.0F;
+            lastMultiplier[0] = -1.0F;
+            ctx.recordReturn("S27.fall.modify", runFallCase(level, box, events, lastDistance, lastMultiplier));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject runFallCase(ServerLevel level, AABB box, int[] events, float[] lastDistance, float[] lastMultiplier) {
+        Sheep sheep = EntityType.SHEEP.create(level);
+        if (sheep == null) {
+            throw new IllegalStateException("failed to create sheep");
+        }
+        sheep.setPos(1400.5, 100.0, 1400.5);
+        sheep.setNoAi(true);
+        level.addFreshEntity(sheep);
+        float before = sheep.getHealth();
+        boolean returned = sheep.causeFallDamage(10.0F, 1.0F, level.damageSources().fall());
+        float after = sheep.getHealth();
+        JsonObject obj = new JsonObject();
+        obj.addProperty("events", events[0]);
+        obj.addProperty("eventDistance", NbtJson.f(lastDistance[0]));
+        obj.addProperty("eventMultiplier", NbtJson.f(lastMultiplier[0]));
+        obj.addProperty("returned", returned);
+        obj.addProperty("healthDelta", NbtJson.f(before - after));
+        sheep.discard();
+        clearRegionEntities(level, box);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S28: LivingEntity#m_147207_ (addEffect)
+    //      (Task 23 living2 group: Forge MobEffectEvent.Added)
+    // -------------------------------------------------------------------------
+    private static void runS28MobEffectAdded(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        final boolean[] active = new boolean[1];
+        final int[] events = new int[1];
+        final boolean[] lastOldPresent = new boolean[1];
+        final int[] lastOldAmplifier = new int[1];
+        final int[] lastNewAmplifier = new int[1];
+        final boolean[] lastSourceNull = new boolean[1];
+        Consumer<MobEffectEvent.Added> listener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            events[0]++;
+            MobEffectInstance old = event.getOldEffectInstance();
+            lastOldPresent[0] = old != null;
+            lastOldAmplifier[0] = old != null ? old.getAmplifier() : -1;
+            lastNewAmplifier[0] = event.getEffectInstance().getAmplifier();
+            lastSourceNull[0] = event.getEffectSource() == null;
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        Sheep sheep = null;
+        try {
+            active[0] = true;
+            sheep = EntityType.SHEEP.create(level);
+            if (sheep == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            sheep.setPos(1400.5, 100.0, 1400.5);
+            sheep.setNoAi(true);
+            level.addFreshEntity(sheep);
+
+            // Case 1: first application
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r1 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0), null);
+            ctx.recordReturn("S28.effect.first", effectRecord(r1, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+
+            // Case 2: upgrade with higher amplifier
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r2 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 400, 1), null);
+            ctx.recordReturn("S28.effect.upgrade", effectRecord(r2, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+
+            // Case 3: weaker application while stronger active
+            events[0] = 0;
+            lastOldPresent[0] = false;
+            lastOldAmplifier[0] = -1;
+            lastNewAmplifier[0] = -1;
+            lastSourceNull[0] = false;
+            boolean r3 = sheep.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, 0), null);
+            ctx.recordReturn("S28.effect.weaker", effectRecord(r3, events, lastOldPresent, lastOldAmplifier, lastNewAmplifier, lastSourceNull));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (sheep != null) {
+                sheep.discard();
+            }
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject effectRecord(boolean result, int[] events, boolean[] lastOldPresent,
+                                           int[] lastOldAmplifier, int[] lastNewAmplifier, boolean[] lastSourceNull) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("result", result);
+        obj.addProperty("events", events[0]);
+        obj.addProperty("oldPresent", lastOldPresent[0]);
+        obj.addProperty("oldAmplifier", lastOldAmplifier[0]);
+        obj.addProperty("newAmplifier", lastNewAmplifier[0]);
+        obj.addProperty("sourceNull", lastSourceNull[0]);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S29: LivingEntity#m_8095_ (completeUsingItem)
+    //      (Task 23 living2 group: Forge LivingEntityUseItemEvent.Finish)
+    // -------------------------------------------------------------------------
+    private static void runS29ItemUseFinish(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000029"), "VerifierPlayer29"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] lastDuration = new int[1];
+        final String[] lastResultItem = new String[1];
+        final int[] lastResultCount = new int[1];
+        final String[] lastEventItem = new String[1];
+        Consumer<LivingEntityUseItemEvent.Finish> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            lastDuration[0] = event.getDuration();
+            lastResultItem[0] = event.getResultStack().isEmpty() ? "EMPTY"
+                    : BuiltInRegistries.ITEM.getKey(event.getResultStack().getItem()).toString();
+            lastResultCount[0] = event.getResultStack().getCount();
+            lastEventItem[0] = BuiltInRegistries.ITEM.getKey(event.getItem().getItem()).toString();
+            if (mode[0] == 1) {
+                event.setResultStack(new ItemStack(Items.EMERALD, 2));
+            } else if (mode[0] == 2) {
+                event.setResultStack(ItemStack.EMPTY);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            // Case 1: observe
+            mode[0] = 0;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.observe",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+
+            // Case 2: listener replaces result with 2 emeralds
+            mode[0] = 1;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.replace",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+
+            // Case 3: listener empties result
+            mode[0] = 2;
+            events[0] = 0;
+            lastDuration[0] = -1;
+            lastResultItem[0] = "NONE";
+            lastResultCount[0] = -1;
+            lastEventItem[0] = "NONE";
+            startDrinking(player);
+            player.handleEntityEvent((byte) 9);
+            ctx.recordReturn("S29.use_finish.empty",
+                    useFinishRecord(player, events, lastDuration, lastResultItem, lastResultCount, lastEventItem));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static void startDrinking(ServerPlayer player) {
+        player.stopUsingItem();
+        player.getInventory().clearContent();
+        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.POTION));
+        player.startUsingItem(InteractionHand.MAIN_HAND);
+    }
+
+    private static JsonObject useFinishRecord(ServerPlayer player, int[] events, int[] lastDuration,
+                                              String[] lastResultItem, int[] lastResultCount, String[] lastEventItem) {
+        ItemStack hand = player.getItemInHand(InteractionHand.MAIN_HAND);
+        JsonObject obj = new JsonObject();
+        obj.addProperty("events", events[0]);
+        obj.addProperty("duration", lastDuration[0]);
+        obj.addProperty("eventItem", lastEventItem[0]);
+        obj.addProperty("resultItem", lastResultItem[0]);
+        obj.addProperty("resultCount", lastResultCount[0]);
+        obj.addProperty("handItem", hand.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(hand.getItem()).toString());
+        obj.addProperty("handCount", hand.getCount());
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S30: Player#m_6298_ (getProjectile)
+    //      (Task 23 misc2 group: Forge LivingGetProjectileEvent)
+    // -------------------------------------------------------------------------
+    private static void runS30PlayerProjectile(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000030"), "VerifierPlayer30"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final String[] lastWeaponItem = new String[1];
+        final String[] lastAmmoItem = new String[1];
+        final int[] lastAmmoCount = new int[1];
+        Consumer<LivingGetProjectileEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            events[0]++;
+            ItemStack weapon = event.getProjectileWeaponItemStack();
+            lastWeaponItem[0] = weapon.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(weapon.getItem()).toString();
+            ItemStack ammo = event.getProjectileItemStack();
+            lastAmmoItem[0] = ammo.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(ammo.getItem()).toString();
+            lastAmmoCount[0] = ammo.getCount();
+            if (mode[0] == 1) {
+                event.setProjectileItemStack(new ItemStack(Items.SPECTRAL_ARROW, 1));
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            ItemStack bow = new ItemStack(Items.BOW);
+
+            // Case 1: arrow in inventory, observe
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res1 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.observe",
+                    projectileRecord(res1, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 2: no arrows
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res2 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.empty",
+                    projectileRecord(res2, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 3: listener replaces projectile
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getInventory().add(new ItemStack(Items.ARROW, 1));
+            mode[0] = 1;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res3 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.replace",
+                    projectileRecord(res3, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+
+            // Case 4: creative fallback with no arrows
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
+            player.getAbilities().instabuild = true;
+            mode[0] = 0;
+            events[0] = 0;
+            lastWeaponItem[0] = "NONE";
+            lastAmmoItem[0] = "NONE";
+            lastAmmoCount[0] = -1;
+            ItemStack res4 = player.getProjectile(bow);
+            ctx.recordReturn("S30.projectile.creative",
+                    projectileRecord(res4, events, lastWeaponItem, lastAmmoItem, lastAmmoCount));
+            player.getAbilities().instabuild = false;
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            player.discard();
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject projectileRecord(ItemStack result, int[] events, String[] lastWeaponItem,
+                                               String[] lastAmmoItem, int[] lastAmmoCount) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("resultItem", result.isEmpty() ? "EMPTY" : BuiltInRegistries.ITEM.getKey(result.getItem()).toString());
+        obj.addProperty("resultCount", result.getCount());
+        obj.addProperty("events", events[0]);
+        obj.addProperty("weaponItem", lastWeaponItem[0]);
+        obj.addProperty("ammoItem", lastAmmoItem[0]);
+        obj.addProperty("ammoCount", lastAmmoCount[0]);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S31: Level#m_255278_ (explode)
+    //      (Task 23 misc2 group: Forge EntityMobGriefingEvent and ExplosionEvent.Start)
+    // -------------------------------------------------------------------------
+    private static void runS31LevelExplode(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1399.0, 99.0, 1399.0, 1403.0, 104.0, 1403.0);
+        BlockPos centerBlock = new BlockPos(1400, 100, 1400);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] startEvents = new int[1];
+        final int[] griefEvents = new int[1];
+        final boolean[] lastStartPresent = new boolean[1];
+        Consumer<ExplosionEvent.Start> startListener = event -> {
+            if (!active[0] || event.getLevel() != level) {
+                return;
+            }
+            startEvents[0]++;
+            lastStartPresent[0] = event.getExplosion() != null;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            }
+        };
+        Consumer<EntityMobGriefingEvent> griefListener = event -> {
+            if (!active[0] || event.getEntity() != null && event.getEntity().getType() != EntityType.SHEEP) {
+                return;
+            }
+            griefEvents[0]++;
+            if (mode[0] == 2) {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(startListener);
+        MinecraftForge.EVENT_BUS.addListener(griefListener);
+        Sheep source = null;
+        try {
+            active[0] = true;
+            source = EntityType.SHEEP.create(level);
+            if (source == null) {
+                throw new IllegalStateException("failed to create sheep");
+            }
+            source.setPos(1402.5, 100.0, 1402.5);
+            source.setNoAi(true);
+            level.addFreshEntity(source);
+
+            // Case 1: observe
+            mode[0] = 0;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.observe", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+
+            // Case 2: ExplosionEvent.Start canceled
+            mode[0] = 1;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.start_cancel", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+
+            // Case 3: EntityMobGriefingEvent denied
+            mode[0] = 2;
+            startEvents[0] = 0;
+            griefEvents[0] = 0;
+            lastStartPresent[0] = false;
+            ctx.recordReturn("S31.level_explode.grief_deny", runLevelExplode(level, source, centerBlock, box,
+                    startEvents, griefEvents, lastStartPresent));
+            active[0] = false;
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(startListener);
+            MinecraftForge.EVENT_BUS.unregister(griefListener);
+            if (source != null) {
+                source.discard();
+            }
+            level.setBlock(centerBlock, Blocks.AIR.defaultBlockState(), 3);
+            clearRegionEntities(level, box);
+        }
+    }
+
+    private static JsonObject runLevelExplode(ServerLevel level, Sheep source, BlockPos centerBlock, AABB box,
+                                              int[] startEvents, int[] griefEvents, boolean[] lastStartPresent) {
+        level.setBlock(centerBlock, Blocks.DIRT.defaultBlockState(), 3);
+        Explosion explosion = level.explode(source, centerBlock.getX() + 0.5, centerBlock.getY(),
+                centerBlock.getZ() + 0.5, 1.5F, false, Level.ExplosionInteraction.MOB);
+        boolean dirtRemains = !level.getBlockState(centerBlock).isAir();
+        JsonObject obj = new JsonObject();
+        obj.addProperty("explosionPresent", explosion != null);
+        obj.addProperty("startEvents", startEvents[0]);
+        obj.addProperty("startExplosionPresent", lastStartPresent[0]);
+        obj.addProperty("griefEvents", griefEvents[0]);
+        obj.addProperty("dirtRemains", dirtRemains);
+        level.setBlock(centerBlock, Blocks.AIR.defaultBlockState(), 3);
+        clearRegionEntities(level, box);
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S32: DistanceManager#m_140784_ (addTicket) forced ticket registration
+    //      (Task 23 distticket group: Forge forcedTickets map / shouldForceTicks)
+    // -------------------------------------------------------------------------
+    private static void runS32DistanceForcedTicket(ServerLevel level, ScenarioContext ctx) {
+        DistanceManager dm = getDistanceManager(level);
+        ChunkPos forcedPos = new ChunkPos(90, 90);
+        ChunkPos plainPos = new ChunkPos(91, 91);
+        ChunkPos removedPos = new ChunkPos(92, 92);
+        JsonObject added = new JsonObject();
+        added.addProperty("initialForced", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
+        added.addProperty("afterAddForced", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
+        added.addProperty("afterAddPlain", dm.shouldForceTicks(plainPos.toLong()));
+        dm.addRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
+        added.addProperty("afterAddRemoved", dm.shouldForceTicks(removedPos.toLong()));
+        ctx.recordReturn("S32.distance.forced_ticket.add", added);
+        JsonObject removed = new JsonObject();
+        dm.removeRegionTicket(TicketType.FORCED, removedPos, 3, removedPos, true);
+        removed.addProperty("afterRemoveForced", dm.shouldForceTicks(removedPos.toLong()));
+        dm.removeRegionTicket(TicketType.FORCED, forcedPos, 3, forcedPos, true);
+        removed.addProperty("afterRemoveForced2", dm.shouldForceTicks(forcedPos.toLong()));
+        dm.removeRegionTicket(TicketType.FORCED, plainPos, 3, plainPos, false);
+        removed.addProperty("afterRemovePlain", dm.shouldForceTicks(plainPos.toLong()));
+        ctx.recordReturn("S32.distance.forced_ticket.remove", removed);
+    }
+
+    private static DistanceManager getDistanceManager(ServerLevel level) {
+        Object source = level.getChunkSource();
+        try {
+            for (Field f : source.getClass().getDeclaredFields()) {
+                if (f.getType() == DistanceManager.class) {
+                    f.setAccessible(true);
+                    return (DistanceManager) f.get(source);
+                }
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to read DistanceManager field", e);
+        }
+        throw new IllegalStateException("DistanceManager field not found in " + source.getClass().getName());
+    }
+
+    // -------------------------------------------------------------------------
+    // S33: CatSpawner#m_35333_ (spawnCat)
+    //      (Task 23 catspawn group: Forge moveTo order + MobSpawnEvent.FinalizeSpawn)
+    // -------------------------------------------------------------------------
+    private static void runS33CatSpawner(ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1395.0, 95.0, 1395.0, 1405.0, 110.0, 1405.0);
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        CatSpawner spawner = new CatSpawner();
+        Method spawnCat = findMethodByParams(CatSpawner.class, int.class, BlockPos.class, ServerLevel.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final double[] eventX = new double[1];
+        final double[] eventY = new double[1];
+        final double[] eventZ = new double[1];
+        final String[] eventSpawnType = new String[1];
+        final String[] eventEntity = new String[1];
+        Consumer<MobSpawnEvent.FinalizeSpawn> listener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Cat)) {
+                return;
+            }
+            events[0]++;
+            eventX[0] = event.getX();
+            eventY[0] = event.getY();
+            eventZ[0] = event.getZ();
+            eventSpawnType[0] = event.getSpawnType().name();
+            eventEntity[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            active[0] = true;
+            clearEntitiesOfType(level, box, Cat.class);
+
+            // Case 1: observe
+            mode[0] = 0;
+            events[0] = 0;
+            eventX[0] = -1.0;
+            eventY[0] = -1.0;
+            eventZ[0] = -1.0;
+            eventSpawnType[0] = null;
+            eventEntity[0] = null;
+            int ret1 = invokeSpawnCat(spawnCat, spawner, pos, level);
+            ctx.recordReturn("S33.cat.observe", describeCatSpawn(level, box, ret1, events[0], eventX[0], eventY[0],
+                    eventZ[0], eventSpawnType[0], eventEntity[0]));
+            clearEntitiesOfType(level, box, Cat.class);
+
+            // Case 2: FinalizeSpawn event cancelled
+            mode[0] = 1;
+            events[0] = 0;
+            eventX[0] = -1.0;
+            eventY[0] = -1.0;
+            eventZ[0] = -1.0;
+            eventSpawnType[0] = null;
+            eventEntity[0] = null;
+            int ret2 = invokeSpawnCat(spawnCat, spawner, pos, level);
+            ctx.recordReturn("S33.cat.event_cancel", describeCatSpawn(level, box, ret2, events[0], eventX[0], eventY[0],
+                    eventZ[0], eventSpawnType[0], eventEntity[0]));
+            active[0] = false;
+            clearEntitiesOfType(level, box, Cat.class);
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            clearEntitiesOfType(level, box, Cat.class);
+        }
+    }
+
+    private static int invokeSpawnCat(Method spawnCat, CatSpawner spawner, BlockPos pos, ServerLevel level) {
+        try {
+            return (int) spawnCat.invoke(spawner, pos, level);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke CatSpawner#spawnCat", e);
+        }
+    }
+
+    private static JsonObject describeCatSpawn(ServerLevel level, AABB box, int returned, int events,
+                                               double eventX, double eventY, double eventZ,
+                                               String spawnType, String entity) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("events", events);
+        obj.addProperty("eventX", eventX);
+        obj.addProperty("eventY", eventY);
+        obj.addProperty("eventZ", eventZ);
+        obj.addProperty("eventSpawnType", spawnType == null ? "NONE" : spawnType);
+        obj.addProperty("eventEntity", entity == null ? "NONE" : entity);
+        List<Cat> cats = level.getEntitiesOfClass(Cat.class, box);
+        obj.addProperty("cats", cats.size());
+        if (!cats.isEmpty()) {
+            Cat cat = cats.get(0);
+            BlockPos cp = cat.blockPosition();
+            obj.addProperty("catX", cp.getX());
+            obj.addProperty("catY", cp.getY());
+            obj.addProperty("catZ", cp.getZ());
+            obj.addProperty("catAlive", cat.isAlive());
+        } else {
+            obj.addProperty("catX", -1);
+            obj.addProperty("catY", -1);
+            obj.addProperty("catZ", -1);
+            obj.addProperty("catAlive", false);
+        }
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S34: PhantomSpawner#m_7995_ (tick)
+    //      (Task 23 phantom group: Forge PlayerSpawnPhantomsEvent and finalizeSpawn redirect)
+    // -------------------------------------------------------------------------
+    private static void runS34PhantomSpawner(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        AABB box = new AABB(1380.0, 100.0, 1380.0, 1420.0, 150.0, 1420.0);
+        long savedDayTime = level.getDayTime();
+        Difficulty savedDifficulty = level.getDifficulty();
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000034"), "VerifierPlayer34"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1400.5);
+        player.getStats().setValue(player, Stats.CUSTOM.get(Stats.TIME_SINCE_REST), Integer.MAX_VALUE);
+        PhantomSpawner spawner = new PhantomSpawner();
+        Field nextTickField = findFieldByType(PhantomSpawner.class, int.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] phantomEvents = new int[1];
+        final int[] finalizeEvents = new int[1];
+        final int[] joinEvents = new int[1];
+        final String[] finalizeEntity = new String[1];
+        final String[] finalizeSpawnType = new String[1];
+        Consumer<PlayerSpawnPhantomsEvent> phantomListener = event -> {
+            if (!active[0] || event.getEntity() != player) {
+                return;
+            }
+            phantomEvents[0]++;
+            if (mode[0] == 0) {
+                event.setResult(Event.Result.ALLOW);
+                event.setPhantomsToSpawn(2);
+            } else {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finalizeListener = event -> {
+            if (!active[0] || !(event.getEntity() instanceof Phantom)) {
+                return;
+            }
+            finalizeEvents[0]++;
+            finalizeEntity[0] = BuiltInRegistries.ENTITY_TYPE.getKey(event.getEntity().getType()).toString();
+            finalizeSpawnType[0] = event.getSpawnType().name();
+        };
+        Consumer<EntityJoinLevelEvent> joinListener = event -> {
+            if (active[0] && event.getEntity() instanceof Phantom) {
+                joinEvents[0]++;
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(phantomListener);
+        MinecraftForge.EVENT_BUS.addListener(finalizeListener);
+        MinecraftForge.EVENT_BUS.addListener(joinListener);
+        try {
+            server.setDifficulty(Difficulty.HARD, true);
+            level.setDayTime(18000L);
+            level.updateSkyBrightness();
+            level.getChunk(87, 87).setInhabitedTime(3600000L);
+            for (int cx = 85; cx <= 89; ++cx) {
+                for (int cz = 85; cz <= 89; ++cz) {
+                    level.getChunk(cx, cz);
+                }
+            }
+            clearEntitiesOfType(level, box, Phantom.class);
+            level.players().add(player);
+            active[0] = true;
+
+            // Case 1: ALLOW with phantomsToSpawn=2
+            mode[0] = 0;
+            phantomEvents[0] = 0;
+            finalizeEvents[0] = 0;
+            joinEvents[0] = 0;
+            finalizeEntity[0] = null;
+            finalizeSpawnType[0] = null;
+            setIntField(nextTickField, spawner, 0);
+            level.getRandom().setSeed(0x5A17L);
+            int retAllow = spawner.tick(level, true, true);
+            ctx.recordReturn("S34.phantom.allow", describePhantom(retAllow, phantomEvents[0],
+                    finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            clearEntitiesOfType(level, box, Phantom.class);
+
+            // Case 2: DENY
+            mode[0] = 1;
+            phantomEvents[0] = 0;
+            finalizeEvents[0] = 0;
+            joinEvents[0] = 0;
+            finalizeEntity[0] = null;
+            finalizeSpawnType[0] = null;
+            setIntField(nextTickField, spawner, 0);
+            level.getRandom().setSeed(0x5A17L);
+            int retDeny = spawner.tick(level, true, true);
+            ctx.recordReturn("S34.phantom.deny", describePhantom(retDeny, phantomEvents[0],
+                    finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
+            active[0] = false;
+            clearEntitiesOfType(level, box, Phantom.class);
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(phantomListener);
+            MinecraftForge.EVENT_BUS.unregister(finalizeListener);
+            MinecraftForge.EVENT_BUS.unregister(joinListener);
+            level.players().remove(player);
+            player.discard();
+            clearEntitiesOfType(level, box, Phantom.class);
+            level.setDayTime(savedDayTime);
+            level.updateSkyBrightness();
+            server.setDifficulty(savedDifficulty, true);
+        }
+    }
+
+    private static JsonObject describePhantom(int returned, int phantomEvents, int finalizeEvents,
+                                               int joinEvents, String entity, String spawnType) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("phantomEvents", phantomEvents);
+        obj.addProperty("finalizeEvents", finalizeEvents);
+        obj.addProperty("joinEvents", joinEvents);
+        obj.addProperty("finalizeEntity", entity == null ? "NONE" : entity);
+        obj.addProperty("finalizeSpawnType", spawnType == null ? "NONE" : spawnType);
+        return obj;
+    }
+
+    private static void clearEntitiesOfType(ServerLevel level, AABB box, Class<? extends Entity> type) {
+        for (Entity e : level.getEntitiesOfClass(type, box)) {
+            e.discard();
+        }
+    }
+
+    private static Method findMethodByParams(Class<?> cls, Class<?> returnType, Class<?>... params) {
+        for (Method m : cls.getDeclaredMethods()) {
+            if (m.getReturnType() != returnType) {
+                continue;
+            }
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length != params.length) {
+                continue;
+            }
+            boolean match = true;
+            for (int i = 0; i < p.length; i++) {
+                if (p[i] != params[i]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("Method not found on " + cls.getName());
+    }
+
+    private static Field findFieldByType(Class<?> cls, Class<?> type) {
+        for (Field f : cls.getDeclaredFields()) {
+            if (f.getType() == type) {
+                f.setAccessible(true);
+                return f;
+            }
+        }
+        throw new IllegalStateException("Field of type " + type.getName() + " not found on " + cls.getName());
+    }
+
+    private static void setIntField(Field field, Object target, int value) {
+        try {
+            field.setInt(target, value);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to set int field " + field.getName(), e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S35: StartAttacking#m_257271_ (lambda$create$1)
+    //      (Task 23 startattack group: Forge LivingChangeTargetEvent BEHAVIOR_TARGET)
+    // -------------------------------------------------------------------------
+    private static void runS35StartAttacking(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        Mob zombie = EntityType.ZOMBIE.create(level);
+        if (zombie == null) {
+            throw new IllegalStateException("failed to create zombie");
+        }
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000035"), "VerifierPlayer35"));
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        player.setPos(1400.5, 100.0, 1402.5);
+        ServerPlayer other = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000036"), "VerifierPlayer36"));
+        RecordingPacketListener.attach(server, other, ctx, false);
+        other.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
+        other.setPos(1400.5, 100.0, 1403.5);
+        Method lambda = findMethodByParams(StartAttacking.class, boolean.class, Predicate.class, Function.class,
+                MemoryAccessor.class, MemoryAccessor.class, ServerLevel.class, Mob.class, long.class);
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final boolean[] eventEntityOk = new boolean[1];
+        final boolean[] eventOriginalOk = new boolean[1];
+        final String[] eventType = new String[1];
+        final boolean[] eventNewTargetIsPlayer = new boolean[1];
+        Consumer<LivingChangeTargetEvent> listener = event -> {
+            if (!active[0] || event.getEntity() != zombie) {
+                return;
+            }
+            events[0]++;
+            eventEntityOk[0] = event.getEntity() == zombie;
+            eventOriginalOk[0] = event.getOriginalTarget() == player;
+            eventType[0] = String.valueOf(event.getTargetType());
+            eventNewTargetIsPlayer[0] = event.getNewTarget() == player;
+            if (mode[0] == 1) {
+                event.setCanceled(true);
+            } else if (mode[0] == 2) {
+                event.setNewTarget(other);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        Difficulty savedDifficulty = level.getDifficulty();
+        try {
+            server.setDifficulty(Difficulty.HARD, true);
+            zombie.setPos(1400.5, 100.0, 1400.5);
+            zombie.setNoAi(true);
+            level.addFreshEntity(zombie);
+            Brain<LivingEntity> brain = new Brain<>(List.of(MemoryModuleType.ATTACK_TARGET, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE), List.of(), ImmutableList.of(), () -> null);
+            MemoryAccessor attack = new MemoryAccessor(brain, MemoryModuleType.ATTACK_TARGET, null);
+            MemoryAccessor cantReach = new MemoryAccessor(brain, MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, null);
+            active[0] = true;
+
+            // Case 1: observe
+            mode[0] = 0;
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret1 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.observe", describeStartAttacking(ret1, brain, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], player));
+
+            // Case 2: cancel event
+            mode[0] = 1;
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret2 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.cancel", describeStartAttacking(ret2, brain, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], null));
+
+            // Case 3: replace target
+            mode[0] = 2;
+            resetStartAttackingCase(brain, events, eventEntityOk, eventOriginalOk, eventType, eventNewTargetIsPlayer);
+            boolean ret3 = invokeStartAttackingLambda(lambda, zombie, player, attack, cantReach, level);
+            ctx.recordReturn("S35.start_attacking.replace", describeStartAttacking(ret3, brain, events[0],
+                    eventEntityOk[0], eventOriginalOk[0], eventType[0], eventNewTargetIsPlayer[0], other));
+            active[0] = false;
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            zombie.discard();
+            player.discard();
+            other.discard();
+            server.setDifficulty(savedDifficulty, true);
+        }
+    }
+
+    private static void resetStartAttackingCase(Brain<LivingEntity> brain, int[] events, boolean[] eventEntityOk,
+                                                boolean[] eventOriginalOk, String[] eventType,
+                                                boolean[] eventNewTargetIsPlayer) {
+        events[0] = 0;
+        eventEntityOk[0] = false;
+        eventOriginalOk[0] = false;
+        eventType[0] = null;
+        eventNewTargetIsPlayer[0] = false;
+        brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+        brain.setMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE, Optional.of(123L));
+    }
+
+    private static boolean invokeStartAttackingLambda(Method lambda, Mob mob, LivingEntity target,
+                                                      MemoryAccessor attack, MemoryAccessor cantReach,
+                                                      ServerLevel level) {
+        try {
+            Predicate<Mob> predicate = m -> true;
+            Function<Mob, Optional<? extends LivingEntity>> function = m -> Optional.of(target);
+            return (boolean) lambda.invoke(null, predicate, function, attack, cantReach, level, mob, 0L);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke StartAttacking lambda", e);
+        }
+    }
+
+    private static JsonObject describeStartAttacking(boolean returned, Brain<LivingEntity> brain, int events,
+                                                     boolean eventEntityOk, boolean eventOriginalOk,
+                                                     String eventType, boolean eventNewTargetIsPlayer,
+                                                     LivingEntity expectedTarget) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("returned", returned);
+        obj.addProperty("events", events);
+        obj.addProperty("eventEntityOk", eventEntityOk);
+        obj.addProperty("eventOriginalOk", eventOriginalOk);
+        obj.addProperty("eventType", eventType == null ? "NONE" : eventType);
+        obj.addProperty("eventNewTargetIsPlayer", eventNewTargetIsPlayer);
+        Optional<LivingEntity> memory = brain.getMemory(MemoryModuleType.ATTACK_TARGET);
+        obj.addProperty("targetPresent", memory.isPresent());
+        obj.addProperty("targetIsExpected", expectedTarget != null && memory.isPresent() && memory.get() == expectedTarget);
+        obj.addProperty("cantReachPresent", brain.getMemory(MemoryModuleType.CANT_REACH_WALK_TARGET_SINCE).isPresent());
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S36: ChunkMap#m_140258_ (save)
+    //      (Task 23 chunkmap group: Forge ChunkDataEvent.Save)
+    // -------------------------------------------------------------------------
+    private static void runS36ChunkSaveEvent(ServerLevel level, ScenarioContext ctx) {
+        ChunkPos cp = new ChunkPos(87, 87);
+        LevelChunk chunk = level.getChunk(87, 87);
+        ChunkSaveListener listener = new ChunkSaveListener(chunk, cp);
+        MinecraftForge.EVENT_BUS.addListener(listener);
+        try {
+            listener.active = true;
+            chunk.setUnsaved(true);
+            Object source = level.getChunkSource();
+            Field chunkMapField = findFieldByType(source.getClass(), ChunkMap.class);
+            ChunkMap chunkMap = (ChunkMap) getFieldValue(chunkMapField, source);
+            Method save = findChunkMapSave();
+            boolean saved = (boolean) save.invoke(chunkMap, chunk);
+            JsonObject out = new JsonObject();
+            out.addProperty("saved", saved);
+            out.addProperty("events", listener.events);
+            out.addProperty("chunkX", listener.lastX);
+            out.addProperty("chunkZ", listener.lastZ);
+            out.addProperty("dimension", listener.lastDim == null ? "NONE" : listener.lastDim);
+            out.addProperty("dataNonNull", listener.lastDataNonNull);
+            out.addProperty("chunkMatches", listener.lastChunkMatches);
+            ctx.recordReturn("S36.chunk.save_event", out);
+            chunk.setUnsaved(true);
+            boolean saved2 = (boolean) save.invoke(chunkMap, chunk);
+            JsonObject out2 = new JsonObject();
+            out2.addProperty("saved", saved2);
+            out2.addProperty("events", listener.events);
+            out2.addProperty("chunkX", listener.lastX);
+            out2.addProperty("chunkZ", listener.lastZ);
+            out2.addProperty("dimension", listener.lastDim == null ? "NONE" : listener.lastDim);
+            out2.addProperty("dataNonNull", listener.lastDataNonNull);
+            out2.addProperty("chunkMatches", listener.lastChunkMatches);
+            ctx.recordReturn("S36.chunk.save_event_second", out2);
+            listener.active = false;
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke ChunkMap#save", e);
+        } finally {
+            listener.active = false;
+            MinecraftForge.EVENT_BUS.unregister(listener);
+            if (chunk.isUnsaved()) {
+                chunk.setUnsaved(false);
+            }
+        }
+    }
+
+    private static Method findChunkMapSave() {
+        for (Method m : ChunkMap.class.getDeclaredMethods()) {
+            if (m.isSynthetic() || Modifier.isStatic(m.getModifiers())) {
+                continue;
+            }
+            Class<?>[] p = m.getParameterTypes();
+            if (p.length == 1 && p[0] == ChunkAccess.class && m.getReturnType() == boolean.class) {
+                m.setAccessible(true);
+                return m;
+            }
+        }
+        throw new IllegalStateException("ChunkMap.save(ChunkAccess) not found");
+    }
+
+    private static final class ChunkSaveListener implements Consumer<ChunkDataEvent.Save> {
+        private final LevelChunk chunk;
+        private final ChunkPos expected;
+        private boolean active;
+        private int events;
+        private int lastX;
+        private int lastZ;
+        private String lastDim;
+        private boolean lastDataNonNull;
+        private boolean lastChunkMatches;
+
+        private ChunkSaveListener(LevelChunk chunk, ChunkPos expected) {
+            this.chunk = chunk;
+            this.expected = expected;
+        }
+
+        @Override
+        public void accept(ChunkDataEvent.Save event) {
+            if (!active || event.getChunk() == null) {
+                return;
+            }
+            ChunkPos pos = event.getChunk().getPos();
+            if (pos.x != expected.x || pos.z != expected.z) {
+                return;
+            }
+            events++;
+            lastX = pos.x;
+            lastZ = pos.z;
+            lastDim = event.getLevel() instanceof Level lvl ? lvl.dimension().location().toString() : "UNKNOWN";
+            lastDataNonNull = event.getData() != null;
+            lastChunkMatches = event.getChunk() == chunk;
+            if (event.getData() != null) {
+                event.getData().putBoolean("artynis_marker", true);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S37: PlayerList#m_11261_ (placeNewPlayer)
+    //      (Task 23 playerlist group: Forge address string, registry sync, datapack sync, login event)
+    // -------------------------------------------------------------------------
+    private static void runS37PlayerLogin(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        final ServerPlayer[] created = new ServerPlayer[1];
+        final int[] datapackSync = new int[1];
+        final boolean[] datapackPlayer = new boolean[1];
+        final boolean[] datapackList = new boolean[1];
+        final int[] loggedIn = new int[1];
+        final boolean[] loggedInPlayer = new boolean[1];
+        Consumer<OnDatapackSyncEvent> syncListener = event -> {
+            if (created[0] == null || event.getPlayer() != created[0]) {
+                return;
+            }
+            datapackSync[0]++;
+            datapackPlayer[0] = event.getPlayer() == created[0];
+            datapackList[0] = event.getPlayerList() == server.getPlayerList();
+        };
+        Consumer<PlayerEvent.PlayerLoggedInEvent> loginListener = event -> {
+            if (created[0] == null || event.getEntity() != created[0]) {
+                return;
+            }
+            loggedIn[0]++;
+            loggedInPlayer[0] = event.getEntity() == created[0];
+        };
+        MinecraftForge.EVENT_BUS.addListener(syncListener);
+        MinecraftForge.EVENT_BUS.addListener(loginListener);
+        ServerPlayer player = null;
+        try {
+            player = new ServerPlayer(server, level, new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000037"), "VerifierPlayer37"));
+            created[0] = player;
+            player.setPos(1400.5, 100.0, 1400.5);
+            RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
+            attachEmbeddedChannel(conn);
+            server.getPlayerList().placeNewPlayer(conn, player);
+            JsonObject out = new JsonObject();
+            out.addProperty("datapackSyncEvents", datapackSync[0]);
+            out.addProperty("datapackPlayerMatches", datapackPlayer[0]);
+            out.addProperty("datapackListMatches", datapackList[0]);
+            out.addProperty("loggedInEvents", loggedIn[0]);
+            out.addProperty("loggedInPlayerMatches", loggedInPlayer[0]);
+            out.addProperty("playerListed", server.getPlayerList().getPlayers().contains(player));
+            ctx.recordReturn("S37.player_login", out);
+        } finally {
+            created[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(syncListener);
+            MinecraftForge.EVENT_BUS.unregister(loginListener);
+            if (player != null && server.getPlayerList().getPlayers().contains(player)) {
+                server.getPlayerList().remove(player);
+            }
+        }
+    }
+
+    private static void attachEmbeddedChannel(Connection connection) {
+        Field channelField = findFieldByType(Connection.class, Channel.class);
+        try {
+            channelField.set(connection, new EmbeddedChannel());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to set Connection channel", e);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S38: LivingEntity#m_6075_ (baseTick)
+    //      (Task 23 breathe group: Forge LivingBreatheEvent / LivingDrownEvent)
+    // -------------------------------------------------------------------------
+    private static final class BreatheCapture {
+        int breatheEvents;
+        int drownEvents;
+        boolean canBreathe;
+        boolean canRefill;
+        int consume;
+        int refill;
+        boolean drowning;
+        float damage;
+        int bubbles;
+        boolean canceled;
+
+        void reset() {
+            breatheEvents = 0;
+            drownEvents = 0;
+            canBreathe = false;
+            canRefill = false;
+            consume = 0;
+            refill = 0;
+            drowning = false;
+            damage = 0.0F;
+            bubbles = 0;
+            canceled = false;
+        }
+
+        JsonObject describe(Pig pig) {
+            JsonObject obj = new JsonObject();
+            obj.addProperty("air", pig.getAirSupply());
+            obj.addProperty("health", pig.getHealth());
+            obj.addProperty("breatheEvents", breatheEvents);
+            obj.addProperty("drownEvents", drownEvents);
+            obj.addProperty("canBreathe", canBreathe);
+            obj.addProperty("canRefill", canRefill);
+            obj.addProperty("consume", consume);
+            obj.addProperty("refill", refill);
+            obj.addProperty("drowning", drowning);
+            obj.addProperty("damage", damage);
+            obj.addProperty("bubbles", bubbles);
+            obj.addProperty("canceled", canceled);
+            return obj;
+        }
+    }
+
+    private static void runS38LivingBreathe(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        final LivingEntity[] current = new LivingEntity[1];
+        final int[] mode = new int[1];
+        final BreatheCapture cap = new BreatheCapture();
+        Consumer<LivingBreatheEvent> breatheListener = event -> {
+            if (current[0] == null || event.getEntity() != current[0]) {
+                return;
+            }
+            cap.breatheEvents++;
+            if (mode[0] == 1) {
+                event.setRefillAirAmount(7);
+            } else if (mode[0] == 2) {
+                event.setCanRefillAir(false);
+            } else if (mode[0] == 3) {
+                event.setCanBreathe(false);
+                event.setConsumeAirAmount(3);
+            }
+            cap.canBreathe = event.canBreathe();
+            cap.canRefill = event.canRefillAir();
+            cap.consume = event.getConsumeAirAmount();
+            cap.refill = event.getRefillAirAmount();
+        };
+        Consumer<LivingDrownEvent> drownListener = event -> {
+            if (current[0] == null || event.getEntity() != current[0]) {
+                return;
+            }
+            cap.drownEvents++;
+            if (mode[0] == 4) {
+                event.setCanceled(true);
+            } else if (mode[0] == 5) {
+                event.setDamageAmount(1.5F);
+                event.setBubbleCount(3);
+            }
+            cap.drowning = event.isDrowning();
+            cap.damage = event.getDamageAmount();
+            cap.bubbles = event.getBubbleCount();
+            cap.canceled = event.isCanceled();
+        };
+        MinecraftForge.EVENT_BUS.addListener(breatheListener);
+        MinecraftForge.EVENT_BUS.addListener(drownListener);
+        List<Pig> pigs = new ArrayList<>();
+        try {
+            // Case 1: observe underwater drowning
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            Pig pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 0;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.observe", cap.describe(pig));
+
+            // Case 2: modify refill amount out of water
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(100);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 1;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.refill_modify", cap.describe(pig));
+
+            // Case 3: canRefillAir false out of water
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(100);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 2;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.no_refill", cap.describe(pig));
+
+            // Case 4: modify consume amount underwater
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(50);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 3;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.consume_modify", cap.describe(pig));
+
+            // Case 5: cancel drown event
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 4;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.drown_cancel", cap.describe(pig));
+
+            // Case 6: modify drown damage and bubble count
+            pig = createBreathePig(level, pos);
+            pigs.add(pig);
+            pig.setAirSupply(-19);
+            pig.setHealth(10.0F);
+            current[0] = pig;
+            mode[0] = 5;
+            cap.reset();
+            pig.baseTick();
+            ctx.recordReturn("S38.breathe.drown_modify", cap.describe(pig));
+        } finally {
+            current[0] = null;
+            MinecraftForge.EVENT_BUS.unregister(breatheListener);
+            MinecraftForge.EVENT_BUS.unregister(drownListener);
+            for (Pig p : pigs) {
+                p.discard();
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    private static Pig createBreathePig(ServerLevel level, BlockPos pos) {
+        Pig pig = EntityType.PIG.create(level);
+        if (pig == null) {
+            throw new IllegalStateException("failed to create pig");
+        }
+        pig.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        pig.setNoAi(true);
+        return pig;
+    }
+
+    // -------------------------------------------------------------------------
+    // S39: RangedBowAttackGoal (Task 23 rangedbow group: BowItem predicate)
+    // -------------------------------------------------------------------------
+    private static void runS39RangedBow(ServerLevel level, ScenarioContext ctx) {
+        Skeleton skeleton = EntityType.SKELETON.create(level);
+        Pig target = EntityType.PIG.create(level);
+        if (skeleton == null || target == null) {
+            throw new IllegalStateException("failed to create skeleton/pig");
+        }
+        skeleton.setPos(1400.5, 100.0, 1400.5);
+        target.setPos(1403.5, 100.0, 1400.5);
+        skeleton.setNoAi(true);
+        target.setNoAi(true);
+        level.addFreshEntity(skeleton);
+        level.addFreshEntity(target);
+        try {
+            skeleton.setTarget(target);
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(TestMod.TEST_BOW.get()));
+            RangedBowAttackGoal<Skeleton> customGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject custom = new JsonObject();
+            custom.addProperty("canUse", customGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.custom_bow_can_use", custom);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.BOW));
+            RangedBowAttackGoal<Skeleton> vanillaGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject vanilla = new JsonObject();
+            vanilla.addProperty("canUse", vanillaGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.vanilla_bow_can_use", vanilla);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+            RangedBowAttackGoal<Skeleton> noneGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            JsonObject none = new JsonObject();
+            none.addProperty("canUse", noneGoal.canUse());
+            ctx.recordReturn("S39.rangedbow.no_bow_can_use", none);
+
+            skeleton.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(TestMod.TEST_BOW.get()));
+            skeleton.setItemSlot(EquipmentSlot.OFFHAND, new ItemStack(Items.BOW));
+            skeleton.stopUsingItem();
+            RangedBowAttackGoal<Skeleton> tickGoal = new RangedBowAttackGoal<>(skeleton, 1.0D, 20, 15.0F);
+            tickGoal.tick();
+            JsonObject hand = new JsonObject();
+            hand.addProperty("usedHand", String.valueOf(skeleton.getUsedItemHand()));
+            ctx.recordReturn("S39.rangedbow.tick_hand", hand);
+        } finally {
+            skeleton.discard();
+            target.discard();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S40: Entity#m_204031_ (updateFluidHeightAndDoFluidPushing)
+    //      (Task 23 entityfluid group: Forge per-fluid-type height tracking)
+    // -------------------------------------------------------------------------
+    private static void runS40EntityFluid(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        Pig waterPig = null;
+        Pig lavaPig = null;
+        Pig airPig = null;
+        try {
+            level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
+            waterPig = createBreathePig(level, pos);
+            boolean waterRet = waterPig.updateFluidHeightAndDoFluidPushing(FluidTags.WATER, 0.014D);
+            JsonObject water = new JsonObject();
+            water.addProperty("returned", waterRet);
+            water.addProperty("waterTypeHeight", waterPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            water.addProperty("lavaTypeHeight", waterPig.getFluidTypeHeight(ForgeMod.LAVA_TYPE.get()));
+            water.addProperty("inWaterType", waterPig.isInFluidType(ForgeMod.WATER_TYPE.get()));
+            water.addProperty("waterTagHeight", waterPig.getFluidHeight(FluidTags.WATER));
+            ctx.recordReturn("S40.entity_fluid.water", water);
+
+            level.setBlock(pos, Blocks.LAVA.defaultBlockState(), 2);
+            lavaPig = createBreathePig(level, pos);
+            boolean lavaRet = lavaPig.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.0023333333333333335D);
+            JsonObject lava = new JsonObject();
+            lava.addProperty("returned", lavaRet);
+            lava.addProperty("waterTypeHeight", lavaPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            lava.addProperty("lavaTypeHeight", lavaPig.getFluidTypeHeight(ForgeMod.LAVA_TYPE.get()));
+            lava.addProperty("inLavaType", lavaPig.isInFluidType(ForgeMod.LAVA_TYPE.get()));
+            lava.addProperty("lavaTagHeight", lavaPig.getFluidHeight(FluidTags.LAVA));
+            ctx.recordReturn("S40.entity_fluid.lava", lava);
+
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            airPig = createBreathePig(level, pos);
+            boolean airRet = airPig.updateFluidHeightAndDoFluidPushing(FluidTags.WATER, 0.014D);
+            JsonObject air = new JsonObject();
+            air.addProperty("returned", airRet);
+            air.addProperty("waterTypeHeight", airPig.getFluidTypeHeight(ForgeMod.WATER_TYPE.get()));
+            air.addProperty("inWaterType", airPig.isInFluidType(ForgeMod.WATER_TYPE.get()));
+            air.addProperty("waterTagHeight", airPig.getFluidHeight(FluidTags.WATER));
+            ctx.recordReturn("S40.entity_fluid.air", air);
+        } finally {
+            if (waterPig != null) {
+                waterPig.discard();
+            }
+            if (lavaPig != null) {
+                lavaPig.discard();
+            }
+            if (airPig != null) {
+                airPig.discard();
+            }
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S41: ChestBlockEntity#m_155250_ (setBlockState)
+    //      (Task 23 chest group: Forge chest capability invalidation on setBlockState)
+    // -------------------------------------------------------------------------
+    private static void runS41ChestSetState(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 100, 1400);
+        level.setBlock(pos, Blocks.CHEST.defaultBlockState(), 2);
+        BlockEntity be = level.getBlockEntity(pos);
+        if (!(be instanceof ChestBlockEntity chest)) {
+            throw new IllegalStateException("ChestBlockEntity not found at " + pos);
+        }
+        try {
+            LazyOptional<?> opt1 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            boolean present1 = opt1.isPresent();
+            Object handler1 = opt1.orElse(null);
+            BlockState newState = Blocks.CHEST.defaultBlockState().setValue(ChestBlock.FACING, Direction.EAST);
+            chest.setBlockState(newState);
+            boolean presentAfter = opt1.isPresent();
+            LazyOptional<?> opt2 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            boolean present2 = opt2.isPresent();
+            boolean handlerChanged = opt2.orElse(null) != handler1;
+            JsonObject out = new JsonObject();
+            out.addProperty("presentBefore", present1);
+            out.addProperty("presentAfterInvalidate", presentAfter);
+            out.addProperty("presentNew", present2);
+            out.addProperty("handlerChanged", handlerChanged);
+            ctx.recordReturn("S41.chest.set_state", out);
+
+            Object handler2 = opt2.orElse(null);
+            BlockState newState2 = newState.setValue(ChestBlock.FACING, Direction.SOUTH);
+            chest.setBlockState(newState2);
+            boolean presentAfter2 = opt2.isPresent();
+            LazyOptional<?> opt3 = chest.getCapability(ForgeCapabilities.ITEM_HANDLER, Direction.UP);
+            JsonObject out2 = new JsonObject();
+            out2.addProperty("presentAfterInvalidate", presentAfter2);
+            out2.addProperty("presentNew", opt3.isPresent());
+            out2.addProperty("handlerChanged", opt3.orElse(null) != handler2);
+            ctx.recordReturn("S41.chest.set_state_second", out2);
+        } finally {
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S42: PotionBrewing#m_43502_/m_43511_/m_43513_/m_43519_/m_43524_/m_43529_
+    //      (Task 23 potion group: Forge Holder-based PotionBrewing.Mix fields)
+    // -------------------------------------------------------------------------
+    private static void runS42PotionBrewing(ScenarioContext ctx) {
+        ItemStack water = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.WATER);
+        ItemStack awkward = PotionUtils.setPotion(new ItemStack(Items.POTION), Potions.AWKWARD);
+        ItemStack netherWart = new ItemStack(Items.NETHER_WART);
+        ItemStack gunpowder = new ItemStack(Items.GUNPOWDER);
+        try {
+            Method isBrewable = findMethodByParams(PotionBrewing.class, boolean.class, Potion.class);
+            JsonObject brew = new JsonObject();
+            brew.addProperty("water", (boolean) isBrewable.invoke(null, Potions.WATER));
+            brew.addProperty("awkward", (boolean) isBrewable.invoke(null, Potions.AWKWARD));
+            ctx.recordReturn("S42.potion.is_brewable", brew);
+
+            List<Method> boolMethods = new ArrayList<>();
+            for (Method m : PotionBrewing.class.getDeclaredMethods()) {
+                if (m.getReturnType() == boolean.class && !Modifier.isStatic(m.getModifiers())) {
+                    continue;
+                }
+                if (m.getReturnType() == boolean.class && Arrays.equals(m.getParameterTypes(),
+                        new Class<?>[]{ItemStack.class, ItemStack.class})) {
+                    m.setAccessible(true);
+                    boolMethods.add(m);
+                }
+            }
+            JsonObject bools = new JsonObject();
+            bools.addProperty("count", boolMethods.size());
+            bools.addProperty("water_wart", countTrueMethods(boolMethods, water, netherWart));
+            bools.addProperty("awkward_gunpowder", countTrueMethods(boolMethods, awkward, gunpowder));
+            bools.addProperty("water_gunpowder", countTrueMethods(boolMethods, water, gunpowder));
+            ctx.recordReturn("S42.potion.has_mix", bools);
+
+            Method mix = findMethodByParams(PotionBrewing.class, ItemStack.class, ItemStack.class, ItemStack.class);
+            ctx.recordReturn("S42.potion.mix_wart", potionStackRecord((ItemStack) mix.invoke(null, netherWart, water)));
+            ctx.recordReturn("S42.potion.mix_gunpowder", potionStackRecord((ItemStack) mix.invoke(null, gunpowder, awkward)));
+            ctx.recordReturn("S42.potion.mix_invalid", potionStackRecord((ItemStack) mix.invoke(null, gunpowder, water)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to invoke PotionBrewing methods", e);
+        }
+    }
+
+    private static int countTrueMethods(List<Method> methods, ItemStack first, ItemStack second) throws Exception {
+        int count = 0;
+        for (Method m : methods) {
+            if ((boolean) m.invoke(null, first, second)) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    private static JsonObject potionStackRecord(ItemStack stack) {
+        JsonObject obj = new JsonObject();
+        obj.addProperty("item", BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        obj.addProperty("count", stack.getCount());
+        Potion potion = PotionUtils.getPotion(stack);
+        obj.addProperty("potion", BuiltInRegistries.POTION.getKey(potion).toString());
+        return obj;
+    }
+
+    // -------------------------------------------------------------------------
+    // S43: Blocks#<clinit> (Task 23 blocks group: PoweredRailBlock isActivator flag)
+    // -------------------------------------------------------------------------
+    private static void runS43BlocksRails(ScenarioContext ctx) {
+        PoweredRailBlock powered = (PoweredRailBlock) Blocks.POWERED_RAIL;
+        PoweredRailBlock activator = (PoweredRailBlock) Blocks.ACTIVATOR_RAIL;
+        JsonObject rails = new JsonObject();
+        rails.addProperty("powered_is_activator", powered.isActivatorRail());
+        rails.addProperty("activator_is_activator", activator.isActivatorRail());
+        ctx.recordReturn("S43.blocks.rails", rails);
+        JsonObject states = new JsonObject();
+        states.addProperty("powered_states", powered.getStateDefinition().getPossibleStates().size());
+        states.addProperty("activator_states", activator.getStateDefinition().getPossibleStates().size());
+        ctx.recordReturn("S43.blocks.states", states);
+    }
+
+    // -------------------------------------------------------------------------
+    // S44: Level#m_6325_ (getChunk) - Forge does not change this method; lithium @Overwrite anchor
+    // -------------------------------------------------------------------------
+    private static void runS44LevelGetChunk(ServerLevel level, ScenarioContext ctx) {
+        ChunkAccess chunk = level.getChunk(87, 87);
+        JsonObject first = new JsonObject();
+        first.addProperty("x", chunk.getPos().x);
+        first.addProperty("z", chunk.getPos().z);
+        first.addProperty("isLevelChunk", chunk instanceof LevelChunk);
+        ctx.recordReturn("S44.level.get_chunk", first);
+        ChunkAccess chunk2 = level.getChunk(88, 88);
+        JsonObject second = new JsonObject();
+        second.addProperty("x", chunk2.getPos().x);
+        second.addProperty("z", chunk2.getPos().z);
+        second.addProperty("isLevelChunk", chunk2 instanceof LevelChunk);
+        ctx.recordReturn("S44.level.get_chunk_second", second);
+    }
+
+    // -------------------------------------------------------------------------
+    // S45: BaseSpawner#m_151311_ (serverTick)
+    //      (Task 23 basespawner group: Forge checkSpawnPositionSpawner and onFinalizeSpawnSpawner)
+    // -------------------------------------------------------------------------
+    private static BaseSpawner newProbeSpawner() {
+        return new BaseSpawner() {
+            @Override
+            public void broadcastEvent(Level pLevel, BlockPos pPos, int pId) {
+            }
+        };
+    }
+
+    private static BaseSpawner loadProbeSpawner(ServerLevel level, BlockPos pos) {
+        BaseSpawner spawner = newProbeSpawner();
+        CompoundTag spawnData = new CompoundTag();
+        spawnData.putString("id", "minecraft:pig");
+        ListTag posList = new ListTag();
+        posList.add(DoubleTag.valueOf(pos.getX() + 0.5D));
+        posList.add(DoubleTag.valueOf(pos.getY()));
+        posList.add(DoubleTag.valueOf(pos.getZ() + 0.5D));
+        spawnData.put("Pos", posList);
+        CompoundTag wrapped = new CompoundTag();
+        wrapped.put("entity", spawnData);
+        CompoundTag nbt = new CompoundTag();
+        nbt.putShort("Delay", (short) 0);
+        nbt.putShort("MinSpawnDelay", (short) 0);
+        nbt.putShort("MaxSpawnDelay", (short) 0);
+        nbt.putShort("SpawnCount", (short) 1);
+        nbt.putShort("MaxNearbyEntities", (short) 10);
+        nbt.putShort("RequiredPlayerRange", (short) 16);
+        nbt.putShort("SpawnRange", (short) 0);
+        nbt.put("SpawnData", wrapped);
+        spawner.load(level, pos, nbt);
+        return spawner;
+    }
+
+    private static void runS45BaseSpawner(MinecraftServer server, ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 120, 1400);
+        AABB box = new AABB(1390.0, 110.0, 1390.0, 1410.0, 135.0, 1410.0);
+        final ServerPlayer[] playerRef = new ServerPlayer[1];
+        final BaseSpawner[] spawnerRef = new BaseSpawner[1];
+        final int[] mode = new int[1];
+        final int[] posEvents = new int[1];
+        final int[] finEvents = new int[1];
+        final boolean[] posSpawnerNull = new boolean[1];
+        final String[] posSpawnType = new String[1];
+        final boolean[] finSpawnerMatches = new boolean[1];
+        final boolean[] finTagPresent = new boolean[1];
+        final boolean[] finCanceled = new boolean[1];
+        final String[] finSpawnType = new String[1];
+
+        Consumer<MobSpawnEvent.PositionCheck> posListener = event -> {
+            if (playerRef[0] == null || !(event.getEntity() instanceof Pig)
+                    || event.getEntity().distanceToSqr(playerRef[0]) > 400.0D) {
+                return;
+            }
+            posEvents[0]++;
+            posSpawnerNull[0] = event.getSpawner() == null;
+            posSpawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 1) {
+                event.setResult(Event.Result.ALLOW);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.DENY);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finListener = event -> {
+            if (playerRef[0] == null || !(event.getEntity() instanceof Pig)
+                    || event.getEntity().distanceToSqr(playerRef[0]) > 400.0D) {
+                return;
+            }
+            finEvents[0]++;
+            finSpawnerMatches[0] = event.getSpawner() == spawnerRef[0];
+            finTagPresent[0] = event.getSpawnTag() != null && !event.getSpawnTag().isEmpty();
+            finSpawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 3) {
+                event.setCanceled(true);
+            }
+        };
+        MinecraftForge.EVENT_BUS.addListener(posListener);
+        MinecraftForge.EVENT_BUS.addListener(finListener);
+        ServerPlayer player = null;
+        boolean savedDoMobSpawning = level.getGameRules().getBoolean(GameRules.RULE_DOMOBSPAWNING);
+        try {
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true, server);
+            clearEntitiesOfType(level, box, Pig.class);
+            level.setBlock(pos.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
+            player = new ServerPlayer(server, level,
+                    new GameProfile(UUID.fromString("00000000-0000-4000-8000-000000000045"), "VerifierSpawner45"));
+            player.setPos(1402.5, 120.0, 1400.5);
+            playerRef[0] = player;
+            RecordingPacketListener.RecordingConnection conn = new RecordingPacketListener.RecordingConnection(ctx, false);
+            attachEmbeddedChannel(conn);
+            server.getPlayerList().placeNewPlayer(conn, player);
+            player.setPos(1402.5, 120.0, 1400.5);
+            if (!level.players().contains(player)) {
+                level.players().add(player);
+            }
+
+            String[] names = {"default", "allow", "deny", "cancel_finalize"};
+            for (int c = 0; c < names.length; c++) {
+                clearEntitiesOfType(level, box, Pig.class);
+                mode[0] = c;
+                posEvents[0] = 0;
+                finEvents[0] = 0;
+                posSpawnerNull[0] = false;
+                posSpawnType[0] = null;
+                finSpawnerMatches[0] = false;
+                finTagPresent[0] = false;
+                finCanceled[0] = false;
+                finSpawnType[0] = null;
+                BaseSpawner spawner = loadProbeSpawner(level, pos);
+                spawnerRef[0] = spawner;
+                spawner.serverTick(level, pos);
+                JsonObject obj = new JsonObject();
+                obj.addProperty("posEvents", posEvents[0]);
+                obj.addProperty("posSpawnerNull", posSpawnerNull[0]);
+                obj.addProperty("posSpawnType", posSpawnType[0] == null ? "NONE" : posSpawnType[0]);
+                obj.addProperty("finEvents", finEvents[0]);
+                obj.addProperty("finSpawnerMatches", finSpawnerMatches[0]);
+                obj.addProperty("finTagPresent", finTagPresent[0]);
+                obj.addProperty("finCanceled", finCanceled[0]);
+                obj.addProperty("finSpawnType", finSpawnType[0] == null ? "NONE" : finSpawnType[0]);
+                obj.addProperty("pigs", level.getEntitiesOfClass(Pig.class, box).size());
+                ctx.recordReturn("S45.base_spawner." + names[c], obj);
+            }
+        } finally {
+            playerRef[0] = null;
+            level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(savedDoMobSpawning, server);
+            if (player != null) {
+                level.players().remove(player);
+                if (server.getPlayerList().getPlayers().contains(player)) {
+                    server.getPlayerList().remove(player);
+                }
+            }
+            MinecraftForge.EVENT_BUS.unregister(posListener);
+            MinecraftForge.EVENT_BUS.unregister(finListener);
+            clearEntitiesOfType(level, box, Pig.class);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S46: Level#m_6933_ (setBlock)
+    //      (Task 23 levelsetblock group: captureBlockSnapshots, immutable pos and onBlockStateChange hook)
+    // -------------------------------------------------------------------------
+    private static void runS46LevelSetBlock(ServerLevel level, ScenarioContext ctx) {
+        BlockPos pos = new BlockPos(1400, 120, 1400);
+        BlockPos torchPos = pos.east();
+        boolean savedCapture = level.captureBlockSnapshots;
+        try {
+            level.captureBlockSnapshots = false;
+            level.capturedBlockSnapshots.clear();
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.AIR.defaultBlockState(), 2);
+
+            // Case 1: normal setBlock sends neighbor updates
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.REDSTONE_TORCH.defaultBlockState(), 2);
+            boolean torchLitBefore = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            boolean ret1 = level.setBlock(pos, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            boolean torchLitAfter = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            JsonObject normal = new JsonObject();
+            normal.addProperty("returned", ret1);
+            normal.addProperty("stateIsRedstoneBlock", level.getBlockState(pos).is(Blocks.REDSTONE_BLOCK));
+            normal.addProperty("torchLitBefore", torchLitBefore);
+            normal.addProperty("torchLitAfter", torchLitAfter);
+            ctx.recordReturn("S46.set_block.normal", normal);
+
+            // Case 2: captureBlockSnapshots skips notifications and records snapshot
+            level.setBlock(pos, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.REDSTONE_TORCH.defaultBlockState(), 2);
+            boolean torchLitBefore2 = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            int snapshotsBefore = level.capturedBlockSnapshots.size();
+            boolean ret2;
+            level.captureBlockSnapshots = true;
+            try {
+                ret2 = level.setBlock(pos, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            } finally {
+                level.captureBlockSnapshots = false;
+            }
+            int snapshotDelta = level.capturedBlockSnapshots.size() - snapshotsBefore;
+            boolean torchLitAfter2 = level.getBlockState(torchPos)
+                    .getValue(net.minecraft.world.level.block.RedstoneTorchBlock.LIT);
+            JsonObject capture = new JsonObject();
+            capture.addProperty("returned", ret2);
+            capture.addProperty("stateIsRedstoneBlock", level.getBlockState(pos).is(Blocks.REDSTONE_BLOCK));
+            capture.addProperty("torchLitBefore", torchLitBefore2);
+            capture.addProperty("torchLitAfter", torchLitAfter2);
+            capture.addProperty("snapshotDelta", snapshotDelta);
+            ctx.recordReturn("S46.set_block.capture", capture);
+            level.capturedBlockSnapshots.clear();
+
+            // Case 3: Forge onBlockStateChange hook on new state and immutable pos
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            TestBedBlock.STATE_CHANGE_CALLS = 0;
+            TestBedBlock.STATE_CHANGE_POS_MUTABLE = false;
+            BlockPos.MutableBlockPos mutable = pos.mutable();
+            boolean ret3 = level.setBlock(mutable, TestMod.TEST_BED_BLOCK.get().defaultBlockState(), 3);
+            int callsAfterBed = TestBedBlock.STATE_CHANGE_CALLS;
+            boolean posMutableAfterBed = TestBedBlock.STATE_CHANGE_POS_MUTABLE;
+            boolean ret4 = level.setBlock(pos, Blocks.STONE.defaultBlockState(), 3);
+            int callsAfterStone = TestBedBlock.STATE_CHANGE_CALLS;
+            JsonObject hook = new JsonObject();
+            hook.addProperty("returnedBed", ret3);
+            hook.addProperty("callsAfterBed", callsAfterBed);
+            hook.addProperty("posMutableAfterBed", posMutableAfterBed);
+            hook.addProperty("returnedStone", ret4);
+            hook.addProperty("callsAfterStone", callsAfterStone);
+            hook.addProperty("stateIsStone", level.getBlockState(pos).is(Blocks.STONE));
+            ctx.recordReturn("S46.set_block.state_change_hook", hook);
+        } finally {
+            level.captureBlockSnapshots = savedCapture;
+            level.capturedBlockSnapshots.clear();
+            level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(torchPos, Blocks.AIR.defaultBlockState(), 2);
+            TestBedBlock.STATE_CHANGE_CALLS = 0;
+            TestBedBlock.STATE_CHANGE_POS_MUTABLE = false;
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S47: NaturalSpawner#m_220450_ (spawnMobsForChunkGeneration)
+    //      (Task 23 natural group: Forge PositionCheck/FinalizeSpawn events at chunk generation)
+    // -------------------------------------------------------------------------
+    private static void runS47NaturalSpawner(ServerLevel level, ScenarioContext ctx) {
+        ChunkPos cp = new ChunkPos(87, 87);
+        AABB box = new AABB(cp.getMinBlockX(), level.getMinBuildHeight(), cp.getMinBlockZ(),
+                cp.getMaxBlockX() + 1, level.getMaxBuildHeight(), cp.getMaxBlockZ() + 1);
+        long savedDayTime = level.getDayTime();
+        final boolean[] active = new boolean[1];
+        final int[] mode = new int[1];
+        final int[] events = new int[1];
+        final int[] finalizeEvents = new int[1];
+        final String[] spawnType = new String[1];
+        Consumer<MobSpawnEvent.PositionCheck> posListener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            Mob mob = event.getEntity();
+            if (mob == null || !box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+                return;
+            }
+            events[0]++;
+            spawnType[0] = event.getSpawnType().name();
+            if (mode[0] == 1) {
+                event.setResult(Event.Result.DENY);
+            } else if (mode[0] == 2) {
+                event.setResult(Event.Result.ALLOW);
+            }
+        };
+        Consumer<MobSpawnEvent.FinalizeSpawn> finListener = event -> {
+            if (!active[0]) {
+                return;
+            }
+            Mob mob = event.getEntity();
+            if (mob == null || !box.contains(mob.getX(), mob.getY(), mob.getZ())) {
+                return;
+            }
+            finalizeEvents[0]++;
+        };
+        MinecraftForge.EVENT_BUS.addListener(posListener);
+        MinecraftForge.EVENT_BUS.addListener(finListener);
+        BlockState[] savedStates = new BlockState[16 * 16 * 6];
+        try {
+            level.setDayTime(6000L);
+            level.updateSkyBrightness();
+            LevelChunk chunk = level.getChunk(cp.x, cp.z);
+            BlockState grass = Blocks.GRASS_BLOCK.defaultBlockState();
+            BlockState air = Blocks.AIR.defaultBlockState();
+            int idx = 0;
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    for (int y = 100; y <= 105; y++) {
+                        BlockPos p = new BlockPos(x, y, z);
+                        savedStates[idx++] = level.getBlockState(p);
+                    }
+                    level.setBlock(new BlockPos(x, 100, z), grass, 2);
+                    for (int y = 101; y <= 105; y++) {
+                        level.setBlock(new BlockPos(x, y, z), air, 2);
+                    }
+                }
+            }
+            Heightmap hm = chunk.getOrCreateHeightmapUnprimed(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES);
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    hm.update(x & 15, 100, z & 15, grass);
+                }
+            }
+            Holder<Biome> plains = level.registryAccess().registryOrThrow(Registries.BIOME)
+                    .getHolderOrThrow(Biomes.PLAINS);
+            active[0] = true;
+            for (int m = 0; m <= 2; m++) {
+                for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
+                    mob.discard();
+                }
+                mode[0] = m;
+                events[0] = 0;
+                finalizeEvents[0] = 0;
+                spawnType[0] = null;
+                for (int seed : new int[]{132, 133, 134, 135, 136, 149, 150, 151, 152, 153}) {
+                    NaturalSpawner.spawnMobsForChunkGeneration(level, plains, cp,
+                            RandomSource.create(seed * 31L + 7L));
+                }
+                String modeName = m == 0 ? "default" : (m == 1 ? "deny" : "allow");
+                JsonObject obj = new JsonObject();
+                obj.addProperty("mode", modeName);
+                obj.addProperty("hasPositionCheck", events[0] > 0);
+                obj.addProperty("hasFinalize", finalizeEvents[0] > 0);
+                obj.addProperty("spawnType", spawnType[0] == null ? "NONE" : spawnType[0]);
+                int total = level.getEntitiesOfClass(Mob.class, box).size();
+                obj.addProperty("hasMobs", total > 0);
+                ctx.recordReturn("S47.natural." + modeName, obj);
+            }
+            active[0] = false;
+        } finally {
+            active[0] = false;
+            MinecraftForge.EVENT_BUS.unregister(posListener);
+            MinecraftForge.EVENT_BUS.unregister(finListener);
+            for (Mob mob : level.getEntitiesOfClass(Mob.class, box)) {
+                mob.discard();
+            }
+            int idx = 0;
+            for (int x = cp.getMinBlockX(); x <= cp.getMaxBlockX(); x++) {
+                for (int z = cp.getMinBlockZ(); z <= cp.getMaxBlockZ(); z++) {
+                    for (int y = 100; y <= 105; y++) {
+                        level.setBlock(new BlockPos(x, y, z), savedStates[idx++], 2);
+                    }
+                }
+            }
+            level.setDayTime(savedDayTime);
+            level.updateSkyBrightness();
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // S48: StructureTemplate#m_230328_ (placeInWorld)
+    //      (Task 23 structure group: Forge processBlockInfos/processEntityInfos hooks)
+    // -------------------------------------------------------------------------
+    private static final class S48Processor extends StructureProcessor {
+        @Override
+        public StructureTemplate.StructureBlockInfo processBlock(LevelReader level, BlockPos origin, BlockPos pivot,
+                StructureTemplate.StructureBlockInfo original, StructureTemplate.StructureBlockInfo current,
+                StructurePlaceSettings settings) {
+            return current;
+        }
+
+        @Override
+        public StructureTemplate.StructureBlockInfo process(LevelReader level, BlockPos origin, BlockPos pivot,
+                StructureTemplate.StructureBlockInfo original, StructureTemplate.StructureBlockInfo current,
+                StructurePlaceSettings settings, StructureTemplate template) {
+            if (template != null && current.state().is(Blocks.GOLD_BLOCK)) {
+                return new StructureTemplate.StructureBlockInfo(current.pos(),
+                        Blocks.DIAMOND_BLOCK.defaultBlockState(), current.nbt());
+            }
+            return current;
+        }
+
+        @Override
+        public StructureTemplate.StructureEntityInfo processEntity(LevelReader world, BlockPos seedPos,
+                StructureTemplate.StructureEntityInfo rawEntityInfo, StructureTemplate.StructureEntityInfo entityInfo,
+                StructurePlaceSettings placementSettings, StructureTemplate template) {
+            CompoundTag nbt = entityInfo.nbt.copy();
+            nbt.putBoolean("NoAI", true);
+            nbt.putString("CustomName", "\"s48\"");
+            return new StructureTemplate.StructureEntityInfo(entityInfo.pos, entityInfo.blockPos, nbt);
+        }
+
+        @Override
+        protected StructureProcessorType<?> getType() {
+            return StructureProcessorType.NOP;
+        }
+    }
+
+    private static ListTag s48IntList(int... values) {
+        ListTag tag = new ListTag();
+        for (int v : values) {
+            tag.add(IntTag.valueOf(v));
+        }
+        return tag;
+    }
+
+    private static ListTag s48DoubleList(double... values) {
+        ListTag tag = new ListTag();
+        for (double v : values) {
+            tag.add(DoubleTag.valueOf(v));
+        }
+        return tag;
+    }
+
+    private static StructureTemplate buildS48Template(ServerLevel level) {
+        CompoundTag tag = new CompoundTag();
+        tag.put("size", s48IntList(1, 1, 1));
+        CompoundTag paletteEntry = new CompoundTag();
+        paletteEntry.putString("Name", "minecraft:gold_block");
+        ListTag palette = new ListTag();
+        palette.add(paletteEntry);
+        tag.put("palette", palette);
+        CompoundTag block = new CompoundTag();
+        block.put("pos", s48IntList(0, 0, 0));
+        block.putInt("state", 0);
+        block.put("nbt", new CompoundTag());
+        ListTag blocks = new ListTag();
+        blocks.add(block);
+        tag.put("blocks", blocks);
+        CompoundTag entity = new CompoundTag();
+        entity.put("pos", s48DoubleList(0.5D, 0.0D, 0.5D));
+        entity.put("blockPos", s48IntList(0, 0, 0));
+        CompoundTag entityNbt = new CompoundTag();
+        entityNbt.putString("id", "minecraft:pig");
+        entityNbt.putBoolean("NoAI", false);
+        entity.put("nbt", entityNbt);
+        ListTag entities = new ListTag();
+        entities.add(entity);
+        tag.put("entities", entities);
+        StructureTemplate template = new StructureTemplate();
+        template.load(level.registryAccess().lookupOrThrow(Registries.BLOCK), tag);
+        return template;
+    }
+
+    private static void runS48StructureTemplate(ServerLevel level, ScenarioContext ctx) {
+        BlockPos target = new BlockPos(1300, 120, 1310);
+        AABB box = new AABB(1299.0, 119.0, 1309.0, 1302.0, 123.0, 1312.0);
+        StructureTemplate template = buildS48Template(level);
+        try {
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
+            StructurePlaceSettings settings1 = new StructurePlaceSettings();
+            settings1.addProcessor(new S48Processor());
+            boolean placed1 = template.placeInWorld(level, target, target, settings1, RandomSource.create(1L), 2);
+            JsonObject blockObj = new JsonObject();
+            blockObj.addProperty("placed", placed1);
+            blockObj.addProperty("state", BuiltInRegistries.BLOCK.getKey(level.getBlockState(target).getBlock()).toString());
+            ctx.recordReturn("S48.structure.block_processor", blockObj);
+
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
+            StructurePlaceSettings settings2 = new StructurePlaceSettings();
+            settings2.addProcessor(new S48Processor());
+            boolean placed2 = template.placeInWorld(level, target, target, settings2, RandomSource.create(2L), 2);
+            List<Pig> pigs = level.getEntitiesOfClass(Pig.class, box);
+            JsonObject entityObj = new JsonObject();
+            entityObj.addProperty("placed", placed2);
+            entityObj.addProperty("entities", pigs.size());
+            if (!pigs.isEmpty()) {
+                Pig pig = pigs.get(0);
+                entityObj.addProperty("noAi", pig.isNoAi());
+                entityObj.addProperty("customName",
+                        pig.getCustomName() == null ? "NONE" : pig.getCustomName().getString());
+            }
+            ctx.recordReturn("S48.structure.entity_processor", entityObj);
+        } finally {
+            for (Entity e : level.getEntitiesOfClass(Entity.class, box)) {
+                e.discard();
+            }
+            level.setBlock(target, Blocks.AIR.defaultBlockState(), 2);
+        }
+    }
+
+    private static Object getFieldValue(Field field, Object target) {
+        try {
+            return field.get(target);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException("Failed to read field " + field.getName(), e);
+        }
     }
 
     // -------------------------------------------------------------------------

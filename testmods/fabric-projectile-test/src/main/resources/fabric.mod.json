@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_projectile",
+  "version": "${version}",
+  "name": "Artynis Fabric Projectile Conflict Test",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.testmods.projectile.FabricProjectileTestMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_projectile.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.15.0",
+    "fabric-api": "*",
+    "minecraft": "1.20.1"
+  }
+}

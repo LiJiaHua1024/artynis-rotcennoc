@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.living2.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "FallProbeMixin",
+    "MobEffectProbeMixin",
+    "CompleteUsingProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

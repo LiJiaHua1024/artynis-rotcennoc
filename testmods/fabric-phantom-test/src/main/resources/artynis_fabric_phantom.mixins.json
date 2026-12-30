@@ -1,0 +1,11 @@
+{
+  "required": true,
+  "package": "io.github.lijiahua1024.rotcennoc.testmods.phantom.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "PhantomSpawnProbeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

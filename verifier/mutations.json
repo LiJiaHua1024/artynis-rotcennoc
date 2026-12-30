@@ -1543,5 +1543,865 @@
       "replaceWith": ""
     }
   ]
-}
+},
+{
+  "id": "P78_s17_looting_enchant_modifier",
+  "scenario": "s17_looting_modifier",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/storage/loot/functions/LootingEnchantFunction",
+  "description": "Revert LootContext.getLootingModifier back to EnchantmentHelper.getMobLooting in LootingEnchantFunction.m_7372_ (run)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P79_s17_random_chance_looting_modifier",
+  "scenario": "s17_looting_modifier",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/storage/loot/predicates/LootItemRandomChanceWithLootingCondition",
+  "description": "Revert LootContext.getLootingModifier replacement in LootItemRandomChanceWithLootingCondition.test",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P80_s18_abstract_hurting_projectile_impact",
+  "scenario": "s18_projectile_impact",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/projectile/AbstractHurtingProjectile",
+  "description": "Revert ForgeEventFactory.onProjectileImpact gate in AbstractHurtingProjectile.m_8119_ (tick)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P81_s18_throwable_projectile_impact",
+  "scenario": "s18_projectile_impact",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/projectile/ThrowableProjectile",
+  "description": "Revert ForgeEventFactory.onProjectileImpact gate in ThrowableProjectile.m_8119_ (tick)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P82_s19_animal_baby_entity_spawn",
+  "scenario": "s19_animal_breeding",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/animal/Animal",
+  "description": "Revert BabyEntitySpawnEvent insertion in Animal.m_27563_ (spawnChildFromBreeding)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P83_s20_persistent_entity_join_event",
+  "scenario": "s20_persistent_entity_add",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/level/entity/PersistentEntitySectionManager",
+  "description": "Revert EntityJoinLevelEvent gate in PersistentEntitySectionManager.m_157538_ (addEntity)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "revertPatchHunk",
+      "hunkIndex": 1
+    }
+  ]
+},
+{
+  "id": "P84_s21_player_break_speed",
+  "scenario": "s21_player_break_speed",
+  "category": "patch_revert",
+  "targetJar": "server",
+  "className": "net/minecraft/world/entity/player/Player",
+  "description": "Revert ForgeEventFactory.getBreakSpeed call in Player.getDigSpeed (m_36281_)",
+  "expectedCatchable": true,
+  "unobservableReason": null,
+  "edits": [
+    {
+      "type": "replace",
+      "find": "      f = net.minecraftforge.event.ForgeEventFactory.getBreakSpeed(this, p_36282_, f, pos);\n",
+      "replaceWith": ""
+    }
+  ]
+},
+  {
+    "id": "P85_s22_bow_release",
+    "scenario": "s22_bow_release",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/BowItem",
+    "description": "Revert Forge ArrowLooseEvent / flag1 / customArrow changes in BowItem.m_5551_ (releaseUsing)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P86_s23_item_pickup",
+    "scenario": "s23_item_pickup",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/item/ItemEntity",
+    "description": "Revert Forge EntityItemPickupEvent / ItemPickupEvent changes in ItemEntity.m_6123_ (playerTouch)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 12
+      }
+    ]
+  },
+  {
+    "id": "P87_s24_explosion_detonate",
+    "scenario": "s24_explosion_detonate",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Explosion",
+    "description": "Revert ExplosionEvent.Detonate call in Explosion.m_46061_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P88_s25_crop_growth_speed",
+    "scenario": "s25_crop_growth_speed",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/CropBlock",
+    "description": "Revert canSustainPlant / isFertile replacement in CropBlock.m_52272_ (getGrowthSpeed)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P89_s26_living_drops_looting",
+    "scenario": "s26_living_drops",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert getLootingLevel / captureDrops insertion in LivingEntity.m_6668_ (dropAllDeathLoot)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 26
+      }
+    ]
+  },
+  {
+    "id": "P90_s26_living_drops_event",
+    "scenario": "s26_living_drops",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert captureDrops(null) / onLivingDrops event in LivingEntity.m_6668_ (dropAllDeathLoot)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 27
+      }
+    ]
+  },
+  {
+    "id": "P91_s27_living_fall",
+    "scenario": "s27_living_fall",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert LivingFallEvent call in LivingEntity.m_142535_ (causeFallDamage)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 31
+      }
+    ]
+  },
+  {
+    "id": "P92_s28_mob_effect_added",
+    "scenario": "s28_mob_effect_added",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert MobEffectEvent.Added post in LivingEntity.m_147207_ (addEffect)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 13
+      }
+    ]
+  },
+  {
+    "id": "P93_s29_item_use_finish",
+    "scenario": "s29_item_use_finish",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert onItemUseFinish call in LivingEntity.m_8095_ (completeUsingItem)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 54
+      }
+    ]
+  },
+  {
+    "id": "P94_s30_player_projectile",
+    "scenario": "s30_player_projectile",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/player/Player",
+    "description": "Revert ForgeHooks.getProjectile call in Player.m_6298_ (getProjectile)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 38
+      }
+    ]
+  },
+  {
+    "id": "P95_s31_level_explode_grief",
+    "scenario": "s31_level_explode",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Level",
+    "description": "Revert getMobGriefingEvent replacement in Level.m_255278_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 8
+      }
+    ]
+  },
+  {
+    "id": "P96_s31_level_explode_start",
+    "scenario": "s31_level_explode",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/Level",
+    "description": "Revert onExplosionStart check in Level.m_255278_ (explode)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 9
+      }
+    ]
+  },
+  {
+    "id": "P97_s32_distance_forced_ticket",
+    "scenario": "s32_distance_forced_ticket",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/DistanceManager",
+    "description": "Revert forcedTickets registration in DistanceManager.m_140784_ (addTicket)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P98_s33_cat_spawner",
+    "scenario": "s33_cat_spawner",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/npc/CatSpawner",
+    "description": "Revert moveTo-before-finalizeSpawn fix in CatSpawner.m_35333_ (spawnCat)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P99_s34_phantom_spawner",
+    "scenario": "s34_phantom_spawner",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/levelgen/PhantomSpawner",
+    "description": "Revert PlayerSpawnPhantomsEvent and finalizeSpawn changes in PhantomSpawner.m_7995_ (tick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P100_s35_start_attacking",
+    "scenario": "s35_start_attacking",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/behavior/StartAttacking",
+    "description": "Revert LivingChangeTargetEvent insertion in StartAttacking.m_257271_ (lambda$create$1)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P101_s36_chunk_save_event",
+    "scenario": "s36_chunk_save_event",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/level/ChunkMap",
+    "description": "Revert ChunkDataEvent.Save insertion in ChunkMap.m_140258_ (save)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P102_s37_player_login_registry",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert DualStackUtils address and NetworkHooks.sendMCRegistryPackets in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P103_s37_player_login_datapack_sync",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert OnDatapackSyncEvent post in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P104_s37_player_login_event",
+    "scenario": "s37_player_login",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/server/players/PlayerList",
+    "description": "Revert ForgeEventFactory.firePlayerLoggedIn in PlayerList.m_11261_ (placeNewPlayer)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P105_s38_living_breathe",
+    "scenario": "s38_living_breathe",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert ForgeHooks.onLivingBreathe and disabled vanilla breathing block in LivingEntity.m_6075_ (baseTick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 6
+      }
+    ]
+  },
+  {
+    "id": "P106_s38_living_extinguish_fluid",
+    "scenario": "s38_living_breathe",
+    "category": "unobservable",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/LivingEntity",
+    "description": "Revert isInFluidType(canFluidExtinguish) term in LivingEntity.m_6075_ (baseTick) extinguish condition",
+    "expectedCatchable": false,
+    "unobservableReason": "Vanilla water already satisfies isInWaterRainOrBubble; observing the added isInFluidType(canFluidExtinguish) branch needs a custom FluidType with canFluidExtinguish=true that the harness does not register.",
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 7
+      }
+    ]
+  },
+  {
+    "id": "P107_s39_ranged_bow_holding",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert BowItem predicate isHoldingBow in RangedBowAttackGoal.m_25803_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 3
+      }
+    ]
+  },
+  {
+    "id": "P108_s39_ranged_bow_hand",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert getWeaponHoldingHand BowItem predicate in RangedBowAttackGoal.m_8037_ (tick)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
+      }
+    ]
+  },
+  {
+    "id": "P109_s39_ranged_bow_constructor",
+    "scenario": "s39_ranged_bow",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/ai/goal/RangedBowAttackGoal",
+    "description": "Revert added Monster constructor in RangedBowAttackGoal",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P110_s40_entity_fluid_return",
+    "scenario": "s40_entity_fluid",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/Entity",
+    "description": "Revert Forge m_204031_ tag result logic in Entity",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.updateFluidHeightAndDoFluidPushing();\n      if(p_204032_ == FluidTags.f_13131_) return this.isInFluidType(net.minecraftforge.common.ForgeMod.WATER_TYPE.get());\n      else if (p_204032_ == FluidTags.f_13132_) return this.isInFluidType(net.minecraftforge.common.ForgeMod.LAVA_TYPE.get());\n      else return false;",
+        "replaceWith": "      return false;"
+      }
+    ]
+  },
+  {
+    "id": "P111_s40_entity_fluid_update",
+    "scenario": "s40_entity_fluid",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/entity/Entity",
+    "description": "Revert updateFluidHeightAndDoFluidPushing call in Entity.m_204031_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "   public boolean m_204031_(TagKey<Fluid> p_204032_, double p_204033_) {\n      this.updateFluidHeightAndDoFluidPushing();",
+        "replaceWith": "   public boolean m_204031_(TagKey<Fluid> p_204032_, double p_204033_) {"
+      }
+    ]
+  },
+  {
+    "id": "P112_s41_chest_set_state",
+    "scenario": "s41_chest_set_state",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/entity/ChestBlockEntity",
+    "description": "Revert Forge chestHandler setBlockState override in ChestBlockEntity.m_155250_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P113_s42_potion_is_brewable",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get output comparison in PotionBrewing.m_43511_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if ((f_43494_.get(i)).f_43534_.get() == p_43512_) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P114_s42_potion_has_container_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get input comparison in PotionBrewing.m_43519_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == item && mix.f_43533_.test(p_43521_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P115_s42_potion_has_potion_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get potion comparison in PotionBrewing.m_43524_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == potion && mix.f_43533_.test(p_43526_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P116_s42_potion_mix_container",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get container mix branch in PotionBrewing.m_43529_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix.f_43532_.get() == item && mix.f_43533_.test(p_43530_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P117_s42_potion_mix_potion",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Revert Holder.get potion mix branch in PotionBrewing.m_43529_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "if (mix1.f_43532_.get() == potion && mix1.f_43533_.test(p_43530_)) {",
+        "replaceWith": "if (false) {"
+      }
+    ]
+  },
+  {
+    "id": "P118_s42_potion_add_container_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Remove container mix registration in PotionBrewing.m_43502_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "f_43495_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.ITEMS, p_43503_, Ingredient.m_43929_(p_43504_), p_43505_));",
+        "replaceWith": ""
+      },
+      {
+        "type": "replace",
+        "find": "   private static void m_43502_(Item p_43503_, Item p_43504_, Item p_43505_) {",
+        "replaceWith": "   public static void m_43502_(Item p_43503_, Item p_43504_, Item p_43505_) {"
+      }
+    ]
+  },
+  {
+    "id": "P119_s42_potion_add_potion_mix",
+    "scenario": "s42_potion_brewing",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/item/alchemy/PotionBrewing",
+    "description": "Remove potion mix registration in PotionBrewing.m_43513_",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "f_43494_.add(new PotionBrewing.Mix<>(net.minecraftforge.registries.ForgeRegistries.POTIONS, p_43514_, Ingredient.m_43929_(p_43515_), p_43516_));",
+        "replaceWith": ""
+      },
+      {
+        "type": "replace",
+        "find": "   private static void m_43513_(Potion p_43514_, Item p_43515_, Potion p_43516_) {",
+        "replaceWith": "   public static void m_43513_(Potion p_43514_, Item p_43515_, Potion p_43516_) {"
+      }
+    ]
+  },
+  {
+    "id": "P120_s43_blocks_powered_rail",
+    "scenario": "s43_blocks_rails",
+    "category": "patch_revert",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/Blocks",
+    "description": "Revert PoweredRailBlock(Properties, true) in Blocks.<clinit>",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 1
+      }
+    ]
+  },
+  {
+    "id": "P121_s43_blocks_static_cache",
+    "scenario": "s43_blocks_rails",
+    "category": "unobservable",
+    "targetJar": "server",
+    "className": "net/minecraft/world/level/block/Blocks",
+    "description": "Revert removal of the Blocks static block state registry/cache loop",
+    "expectedCatchable": false,
+    "unobservableReason": "Restoring the static block on real Forge still starts and records identical S43 rail flags and state counts because GameData's BlockState id map tolerates the repeated vanilla state additions; modernfix's @Redirect(require=0) behavior is covered by the Fabric probe instead.",
+    "edits": [
+      {
+        "type": "revertPatchHunk",
+        "hunkIndex": 2
+      }
+    ]
+  },
+  {
+    "id": "P122_s45_base_spawner_position",
+      "scenario": "s45_base_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/BaseSpawner",
+      "description": "Revert ForgeEventFactory.checkSpawnPositionSpawner in BaseSpawner.m_151311_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                     if (!net.minecraftforge.event.ForgeEventFactory.checkSpawnPositionSpawner(mob, p_151312_, MobSpawnType.SPAWNER, spawndata, this)) {",
+          "replaceWith": "                     if (spawndata.m_186574_().isEmpty() && !mob.m_5545_(p_151312_, MobSpawnType.SPAWNER) || !mob.m_6914_(p_151312_)) {"
+        }
+      ]
+    },
+    {
+      "id": "P123_s45_base_spawner_finalize",
+      "scenario": "s45_base_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/BaseSpawner",
+      "description": "Revert ForgeEventFactory.onFinalizeSpawnSpawner block in BaseSpawner.m_151311_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                     // Forge: Patch in FinalizeSpawn for spawners so it may be fired unconditionally, instead of only when vanilla normally would trigger it.\n                     var event = net.minecraftforge.event.ForgeEventFactory.onFinalizeSpawnSpawner(mob, p_151312_, p_151312_.m_6436_(entity.m_20183_()), null, compoundtag, this);\n                     if (event != null && spawndata.m_186567_().m_128440_() == 1 && spawndata.m_186567_().m_128425_(\"id\", 8)) {\n                        ((Mob)entity).m_6518_(p_151312_, event.getDifficulty(), event.getSpawnType(), event.getSpawnData(), event.getSpawnTag());\n                     }",
+          "replaceWith": "                     if (spawndata.m_186567_().m_128440_() == 1 && spawndata.m_186567_().m_128425_(\"id\", 8)) {\n                        ((Mob)entity).m_6518_(p_151312_, p_151312_.m_6436_(entity.m_20183_()), MobSpawnType.SPAWNER, (SpawnGroupData)null, (CompoundTag)null);\n                     }"
+        }
+      ]
+    },
+    {
+      "id": "P124_s46_level_set_block_capture",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Disable Forge captureBlockSnapshots branch in Level.m_6933_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "         if (this.captureBlockSnapshots && !this.f_46443_) {",
+          "replaceWith": "         if (false) {"
+        }
+      ]
+    },
+    {
+      "id": "P125_s46_level_set_block_state_change",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Remove Forge onBlockStateChange hook call in Level.markAndNotifyBlock",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "               p_46606_.onBlockStateChange(this, p_46605_, blockstate);\n",
+          "replaceWith": ""
+        }
+      ]
+    },
+    {
+      "id": "P126_s46_level_set_block_immutable_pos",
+      "scenario": "s46_level_set_block",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/Level",
+      "description": "Remove Forge immutable BlockPos copy in Level.m_6933_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "         p_46605_ = p_46605_.m_7949_(); // Forge - prevent mutable BlockPos leaks\n",
+          "replaceWith": ""
+        }
+      ]
+    },
+    {
+      "id": "P127_s47_natural_spawner_position",
+      "scenario": "s47_natural_spawner",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/NaturalSpawner",
+      "description": "Revert ForgeEventFactory.checkSpawnPosition in NaturalSpawner.m_220450_ (spawnMobsForChunkGeneration)",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "                           if (net.minecraftforge.event.ForgeEventFactory.checkSpawnPosition(mob, p_220451_, MobSpawnType.CHUNK_GENERATION)) {",
+          "replaceWith": "                           if (mob.m_5545_(p_220451_, MobSpawnType.CHUNK_GENERATION) && mob.m_6914_(p_220451_)) {"
+        }
+      ]
+    },
+    {
+      "id": "P128_s48_structure_block_processors",
+      "scenario": "s48_structure_template",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate",
+      "description": "Revert processBlockInfos call to vanilla m_74517_ in StructureTemplate.m_230328_",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "            for(StructureTemplate.StructureBlockInfo structuretemplate$structureblockinfo : processBlockInfos(p_230329_, p_230330_, p_230331_, p_230332_, list, this)) {",
+          "replaceWith": "            for(StructureTemplate.StructureBlockInfo structuretemplate$structureblockinfo : m_74517_(p_230329_, p_230330_, p_230331_, p_230332_, list)) {"
+        }
+      ]
+    },
+    {
+      "id": "P129_s48_structure_entity_processors",
+      "scenario": "s48_structure_template",
+      "category": "patch_revert",
+      "targetJar": "server",
+      "className": "net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate",
+      "description": "Skip processEntityInfos in StructureTemplate.addEntitiesToWorld",
+      "expectedCatchable": true,
+      "unobservableReason": null,
+      "edits": [
+        {
+          "type": "replace",
+          "find": "      for(StructureTemplate.StructureEntityInfo structuretemplate$structureentityinfo : processEntityInfos(this, p_74524_, p_74525_, placementIn, this.f_74483_)) {",
+          "replaceWith": "      for(StructureTemplate.StructureEntityInfo structuretemplate$structureentityinfo : this.f_74483_) {"
+        }
+      ]
+    }
 ]
