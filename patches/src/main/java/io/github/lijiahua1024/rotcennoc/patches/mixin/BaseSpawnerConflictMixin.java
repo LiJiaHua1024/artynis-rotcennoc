@@ -2,7 +2,6 @@ package io.github.lijiahua1024.rotcennoc.patches.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.BaseSpawnerBridge;
 import net.minecraft.core.BlockPos;
@@ -18,6 +17,7 @@ import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ServerLevelAccessor;
 import net.minecraft.world.level.SpawnData;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -30,6 +30,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = BaseSpawner.class, priority = 1500)
 public abstract class BaseSpawnerConflictMixin {
+    @Shadow
+    private SpawnData nextSpawnData;
+
     @WrapOperation(
             method = "serverTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
             at = @At(
@@ -40,13 +43,12 @@ public abstract class BaseSpawnerConflictMixin {
             require = 0
     )
     private boolean artynis$checkSpawnPosition(Mob mob, LevelAccessor level, MobSpawnType type,
-                                               Operation<Boolean> original,
-                                               @Local SpawnData spawnData) {
+                                               Operation<Boolean> original) {
         if (!KernelConfig.isEnabled()) {
             return original.call(mob, level, type);
         }
-        return BaseSpawnerBridge.checkSpawnPosition(mob, level, type, spawnData, (BaseSpawner) (Object) this,
-                () -> original.call(mob, level, type));
+        return BaseSpawnerBridge.checkSpawnPosition(mob, level, type, this.nextSpawnData,
+                (BaseSpawner) (Object) this, () -> original.call(mob, level, type));
     }
 
     @WrapOperation(
@@ -63,24 +65,6 @@ public abstract class BaseSpawnerConflictMixin {
             return original.call(mob, levelReader);
         }
         return BaseSpawnerBridge.takeObstructionResult(() -> original.call(mob, levelReader));
-    }
-
-    @WrapOperation(
-            method = "serverTick(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/core/BlockPos;)V",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/world/level/SpawnData;getEntityToSpawn()Lnet/minecraft/nbt/CompoundTag;",
-                    ordinal = 1
-            )
-    )
-    private CompoundTag artynis$fireFinalizeSpawn(SpawnData spawnData, Operation<CompoundTag> original,
-                                                  @Local Mob mob,
-                                                  @Local(argsOnly = true) ServerLevel level) {
-        CompoundTag tag = original.call(spawnData);
-        if (!KernelConfig.isEnabled()) {
-            return tag;
-        }
-        return BaseSpawnerBridge.fireFinalizeSpawn(mob, level, spawnData, (BaseSpawner) (Object) this, tag);
     }
 
     @WrapOperation(

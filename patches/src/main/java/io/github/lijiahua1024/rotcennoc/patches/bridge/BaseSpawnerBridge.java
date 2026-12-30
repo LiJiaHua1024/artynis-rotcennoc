@@ -22,7 +22,8 @@ import java.util.function.BooleanSupplier;
  */
 public final class BaseSpawnerBridge {
     private static final ThreadLocal<Boolean> OBSTRUCTION_RESULT = new ThreadLocal<>();
-    private static final ThreadLocal<Object> FINALIZE_EVENT = new ThreadLocal<>();
+    private static final ThreadLocal<CheckContext> CONTEXT = new ThreadLocal<>();
+    private static final ThreadLocal<FinalizeState> FINALIZE = new ThreadLocal<>();
 
     private static volatile Constructor<?> positionCheckCtor;
     private static volatile Object eventBus;
@@ -35,6 +36,30 @@ public final class BaseSpawnerBridge {
     private static volatile Method getSpawnTag;
 
     private BaseSpawnerBridge() {
+    }
+
+    private static final class CheckContext {
+        final Mob mob;
+        final ServerLevelAccessor level;
+        final SpawnData spawnData;
+        final BaseSpawner spawner;
+
+        CheckContext(Mob mob, ServerLevelAccessor level, SpawnData spawnData, BaseSpawner spawner) {
+            this.mob = mob;
+            this.level = level;
+            this.spawnData = spawnData;
+            this.spawner = spawner;
+        }
+    }
+
+    private static final class FinalizeState {
+        final boolean fired;
+        final Object event;
+
+        FinalizeState(boolean fired, Object event) {
+            this.fired = fired;
+            this.event = event;
+        }
     }
 
     public static boolean checkSpawnPosition(Mob mob, LevelAccessor level, MobSpawnType type, SpawnData spawnData,
@@ -63,6 +88,7 @@ public final class BaseSpawnerBridge {
                         && mob.checkSpawnObstruction((LevelReader) level);
             }
             OBSTRUCTION_RESULT.set(ok);
+            CONTEXT.set(new CheckContext(mob, (ServerLevelAccessor) level, spawnData, spawner));
             return true;
         } catch (Throwable t) {
             throw unwrap("Failed to fire MobSpawnEvent.PositionCheck", t);
@@ -72,35 +98,31 @@ public final class BaseSpawnerBridge {
     public static boolean takeObstructionResult(BooleanSupplier fallback) {
         Boolean stored = OBSTRUCTION_RESULT.get();
         OBSTRUCTION_RESULT.remove();
-        return stored != null ? stored : fallback.getAsBoolean();
+        CheckContext ctx = CONTEXT.get();
+        CONTEXT.remove();
+        if (stored == null) {
+            return fallback.getAsBoolean();
+        }
+        if (stored && ctx != null) {
+            try {
+                Object event = fireFinalizeEvent(ctx.mob, ctx.level, ctx.spawnData, ctx.spawner);
+                FINALIZE.set(new FinalizeState(true, event));
+            } catch (Throwable t) {
+                throw unwrap("Failed to fire MobSpawnEvent.FinalizeSpawn for spawner", t);
+            }
+        }
+        return stored;
     }
 
-    public static CompoundTag fireFinalizeSpawn(Mob mob, ServerLevel level, SpawnData spawnData, BaseSpawner spawner,
-                                                CompoundTag tag) {
-        try {
-            if (onFinalizeSpawnSpawner == null) {
-                Class<?> factory = Class.forName("net.minecraftforge.event.ForgeEventFactory");
-                onFinalizeSpawnSpawner = factory.getMethod("onFinalizeSpawnSpawner", Mob.class, ServerLevelAccessor.class,
-                        DifficultyInstance.class, SpawnGroupData.class, CompoundTag.class, BaseSpawner.class);
-            }
-            Object event = onFinalizeSpawnSpawner.invoke(null, mob, level,
-                    level.getCurrentDifficultyAt(mob.blockPosition()), null, tag, spawner);
-            if (event == null) {
-                FINALIZE_EVENT.remove();
-                return new CompoundTag();
-            }
-            if (getDifficulty == null) {
-                Class<?> ev = event.getClass();
-                getDifficulty = ev.getMethod("getDifficulty");
-                getSpawnType = ev.getMethod("getSpawnType");
-                getSpawnData = ev.getMethod("getSpawnData");
-                getSpawnTag = ev.getMethod("getSpawnTag");
-            }
-            FINALIZE_EVENT.set(event);
-            return tag;
-        } catch (Throwable t) {
-            throw unwrap("Failed to fire MobSpawnEvent.FinalizeSpawn for spawner", t);
+    private static Object fireFinalizeEvent(Mob mob, ServerLevelAccessor level, SpawnData spawnData,
+                                            BaseSpawner spawner) throws Exception {
+        if (onFinalizeSpawnSpawner == null) {
+            Class<?> factory = Class.forName("net.minecraftforge.event.ForgeEventFactory");
+            onFinalizeSpawnSpawner = factory.getMethod("onFinalizeSpawnSpawner", Mob.class, ServerLevelAccessor.class,
+                    DifficultyInstance.class, SpawnGroupData.class, CompoundTag.class, BaseSpawner.class);
         }
+        return onFinalizeSpawnSpawner.invoke(null, mob, level,
+                level.getCurrentDifficultyAt(mob.blockPosition()), null, spawnData.getEntityToSpawn(), spawner);
     }
 
     public interface FinalizeCaller {
@@ -110,10 +132,14 @@ public final class BaseSpawnerBridge {
     public static SpawnGroupData applyFinalizeSpawn(Mob mob, ServerLevelAccessor level, DifficultyInstance difficulty,
                                                     MobSpawnType spawnType, SpawnGroupData spawnData, CompoundTag spawnTag,
                                                     FinalizeCaller caller) {
-        Object event = FINALIZE_EVENT.get();
-        FINALIZE_EVENT.remove();
-        if (event == null) {
+        FinalizeState state = FINALIZE.get();
+        FINALIZE.remove();
+        if (state == null || !state.fired) {
             return caller.call(difficulty, spawnType, spawnData, spawnTag);
+        }
+        Object event = state.event;
+        if (event == null) {
+            return spawnData;
         }
         try {
             if (getDifficulty == null) {
@@ -135,7 +161,8 @@ public final class BaseSpawnerBridge {
 
     public static void clear() {
         OBSTRUCTION_RESULT.remove();
-        FINALIZE_EVENT.remove();
+        CONTEXT.remove();
+        FINALIZE.remove();
     }
 
     private static RuntimeException unwrap(String message, Throwable t) {
