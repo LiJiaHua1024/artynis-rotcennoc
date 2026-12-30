@@ -254,6 +254,14 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
          "output": "empty", "event": "none"},
         {"kind": "furnace", "input": "minecraft:air", "inputCount": 1, "fuel": "minecraft:coal", "cook": "zero",
          "lit": True, "output": "empty", "event": "none"},
+        # Task 27: smelting recipe whose assembled result is empty (air).
+        {"kind": "furnace", "input": "rotcennoc_testmod:test_t27_empty_input", "inputCount": 1,
+         "fuel": "minecraft:coal", "fuelCount": 1, "lit": False, "output": "empty", "cook": "zero",
+         "event": "none", "ticks": 2},
+        # Task 27: output maxStackSize 16 < result maxStackSize 32 with combined count 17 <= maxStackSize 64.
+        {"kind": "furnace", "input": "rotcennoc_testmod:test_t27_stack_input", "inputCount": 1,
+         "fuel": "minecraft:coal", "fuelCount": 1, "lit": True, "output": "t27SmallMax", "cook": "mid",
+         "event": "none", "ticks": 2},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -274,7 +282,9 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         result = _SMELT_RESULTS.get(source)
         mode = s.get("output") or rng.choices(["empty", "partial", "nearFull", "full", "other"], [5, 1, 1, 1, 1])[0]
         output = None
-        if mode == "other" or (result is None and mode != "empty"):
+        if mode == "t27SmallMax":
+            output = {"item": "rotcennoc_testmod:test_t27_stack_item", "count": 16}
+        elif mode == "other" or (result is None and mode != "empty"):
             output = {"item": "minecraft:stick", "count": rng.randint(1, 64)}
         elif mode == "partial":
             output = {"item": result, "count": rng.randint(1, 61)}
@@ -296,7 +306,7 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
             "litTime": rng.randint(1, 200) if lit else 0,
             "cook": s.get("cook") or rng.choices(["zero", "last", "mid"], [3, 3, 1])[0],
             "fuelEvent": event,
-            "ticks": rng.randint(1, 3),
+            "ticks": s["ticks"] if "ticks" in s else rng.randint(1, 3),
         })
     return cases
 
@@ -1056,6 +1066,11 @@ def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"cancel": False, "entity": "minecraft:cow", "source": "overworld", "dest": "end", "removed": True},
         {"cancel": False, "entity": "minecraft:sheep", "source": "end", "dest": "overworld", "removed": False},
         {"cancel": True, "entity": "minecraft:pig", "source": "end", "dest": "overworld", "removed": False},
+        # Task 27: custom ITeleporter passing isVanilla=false into the vanilla reposition lambda.
+        {"teleporter": "t27_custom_false", "cancel": False, "entity": "minecraft:pig",
+         "source": "overworld", "dest": "end", "removed": False},
+        {"teleporter": "t27_custom_false", "cancel": False, "entity": "minecraft:cow",
+         "source": "overworld", "dest": "end", "removed": False},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -1074,6 +1089,7 @@ def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
             "source": s.get("source", "overworld"),
             "dest": s.get("dest", "end"),
             "removed": bool(s.get("removed", False)),
+            "teleporter": s.get("teleporter") or "vanilla",
         })
     return cases
 
@@ -1150,14 +1166,14 @@ def player_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
 def bucket_sound(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [
         {"kind": kind, "player": has_player}
-        for kind in ("custom", "water", "lava", "empty")
+        for kind in ("custom", "water", "lava", "empty", "t27_lava_no_sound")
         for has_player in (False, True)
     ]
     cases = []
     for s in stratified(rng, count, strata):
         if not s:
             s = {
-                "kind": rng.choice(("custom", "custom", "water", "lava", "empty")),
+                "kind": rng.choice(("custom", "custom", "water", "lava", "empty", "t27_lava_no_sound")),
                 "player": rng.random() < 0.5,
             }
         cases.append({

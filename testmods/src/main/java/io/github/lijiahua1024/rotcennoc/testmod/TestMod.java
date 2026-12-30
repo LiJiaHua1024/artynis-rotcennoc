@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.testmod;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import net.minecraft.commands.Commands;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.datafix.fixes.StructuresBecomeConfiguredFix;
 import net.minecraft.world.item.BlockItem;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.SoundAction;
 import net.minecraftforge.common.SoundActions;
 import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
@@ -93,9 +95,35 @@ public final class TestMod {
     public static final RegistryObject<TestCustomBucketItem> TEST_CUSTOM_BUCKET = ITEMS.register("test_custom_bucket",
             () -> new TestCustomBucketItem(TEST_CUSTOM_FLUID, new Item.Properties().stacksTo(1)));
 
+    public static final RegistryObject<FluidType> TEST_T27_LAVA_FLUID_TYPE = FLUID_TYPES.register("test_t27_lava_fluid",
+            () -> new FluidType(FluidType.Properties.create()) {
+                @Override
+                public SoundEvent getSound(SoundAction action) {
+                    return null;
+                }
+            });
+    public static final RegistryObject<FlowingFluid> TEST_T27_LAVA_FLUID = FLUIDS.register("test_t27_lava_fluid",
+            () -> new ForgeFlowingFluid.Source(t27LavaFluidProps()));
+    public static final RegistryObject<FlowingFluid> TEST_T27_LAVA_FLUID_FLOWING = FLUIDS.register("test_t27_lava_fluid_flowing",
+            () -> new ForgeFlowingFluid.Flowing(t27LavaFluidProps()));
+    public static final RegistryObject<TestCustomBucketItem> TEST_T27_LAVA_BUCKET = ITEMS.register("test_t27_lava_bucket",
+            () -> new TestCustomBucketItem(TEST_T27_LAVA_FLUID, new Item.Properties().stacksTo(1)));
+
+    public static final RegistryObject<Item> TEST_T27_EMPTY_INPUT = ITEMS.register("test_t27_empty_input",
+            () -> new Item(new Item.Properties()));
+    public static final RegistryObject<Item> TEST_T27_STACK_INPUT = ITEMS.register("test_t27_stack_input",
+            () -> new Item(new Item.Properties()));
+    public static final RegistryObject<TestStackSizeItem> TEST_T27_STACK_ITEM = ITEMS.register("test_t27_stack_item",
+            () -> new TestStackSizeItem(new Item.Properties().stacksTo(32)));
+
     private static ForgeFlowingFluid.Properties testFluidProps() {
         return new ForgeFlowingFluid.Properties(TEST_CUSTOM_FLUID_TYPE, TEST_CUSTOM_FLUID, TEST_CUSTOM_FLUID_FLOWING)
                 .bucket(TEST_CUSTOM_BUCKET);
+    }
+
+    private static ForgeFlowingFluid.Properties t27LavaFluidProps() {
+        return new ForgeFlowingFluid.Properties(TEST_T27_LAVA_FLUID_TYPE, TEST_T27_LAVA_FLUID, TEST_T27_LAVA_FLUID_FLOWING)
+                .bucket(TEST_T27_LAVA_BUCKET);
     }
 
     public static final RegistryObject<BlockEntityType<TestBlockEntity>> TEST_BLOCK_ENTITY =

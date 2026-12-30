@@ -8,14 +8,32 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.portal.PortalInfo;
 import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.ITeleporter;
 import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /** Entity#changeDimension (m_5489_) to the End with random entity and travel event decision. */
 final class EntityDimensionCases implements RandomCases.CaseExecutor {
+    /** Custom ITeleporter whose placeEntity runs vanilla reposition logic with isVanilla=false. */
+    private static final ITeleporter T27_CUSTOM_FALSE_TELEPORTER = new ITeleporter() {
+        @Override
+        public PortalInfo getPortalInfo(Entity entity, ServerLevel destWorld,
+                                        Function<ServerLevel, PortalInfo> defaultPortalInfo) {
+            return defaultPortalInfo.apply(destWorld);
+        }
+
+        @Override
+        public Entity placeEntity(Entity entity, ServerLevel currentWorld, ServerLevel destWorld, float yaw,
+                                  Function<Boolean, Entity> repositionEntity) {
+            return repositionEntity.apply(Boolean.FALSE);
+        }
+    };
+
     private final MinecraftServer server;
     private final ServerLevel level;
     private final CaseRecorder rec;
@@ -95,7 +113,12 @@ final class EntityDimensionCases implements RandomCases.CaseExecutor {
         watchingTravel = true;
         Entity[] returned = new Entity[1];
         JsonObject out = new JsonObject();
-        out.addProperty("outcome", CaseRecorder.outcome(() -> returned[0] = entity.changeDimension(dest)));
+        String teleporterKind = c.has("teleporter") ? c.get("teleporter").getAsString() : "vanilla";
+        out.addProperty("outcome", CaseRecorder.outcome(() -> returned[0] = switch (teleporterKind) {
+            case "vanilla" -> entity.changeDimension(dest);
+            case "t27_custom_false" -> entity.changeDimension(dest, T27_CUSTOM_FALSE_TELEPORTER);
+            default -> throw new IllegalArgumentException("Unknown teleporter: " + teleporterKind);
+        }));
         watchingTravel = false;
         activeUuid = null;
         activeSpec = null;

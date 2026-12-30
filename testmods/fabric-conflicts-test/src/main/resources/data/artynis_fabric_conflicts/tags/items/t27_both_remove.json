@@ -1,0 +1,14 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:stone",
+    "minecraft:dirt",
+    "minecraft:gold_ingot"
+  ],
+  "remove": [
+    "minecraft:stone"
+  ],
+  "fabric:remove": [
+    "minecraft:dirt"
+  ]
+}
