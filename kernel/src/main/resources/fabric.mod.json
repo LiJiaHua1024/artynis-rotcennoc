@@ -10,6 +10,9 @@
   "mixins": [
     "artynis_rotcennoc.mixins.json"
   ],
+  "languageAdapters": {
+    "artynis_rotcennoc_bootstrap": "io.github.lijiahua1024.rotcennoc.kernel.ArtynisBootstrapLanguageAdapter"
+  },
   "entrypoints": {
     "preLaunch": [
       "io.github.lijiahua1024.rotcennoc.kernel.ArtynisPreLaunch"

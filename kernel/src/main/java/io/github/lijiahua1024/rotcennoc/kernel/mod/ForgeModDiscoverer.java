@@ -136,6 +136,24 @@ public final class ForgeModDiscoverer {
             LanguageLoadingProvider languageProvider,
             Consumer<Path> addLanguageJarToClasspath
     ) throws IOException {
+        return discoverWithLanguageInstaller(
+                gameDir,
+                dist,
+                mcModFile,
+                forgeModFile,
+                languageProvider,
+                entry -> addLanguageJarToClasspath.accept(entry.originalJarPath())
+        );
+    }
+
+    public static DiscoveryResult discoverWithLanguageInstaller(
+            Path gameDir,
+            Dist dist,
+            ModFile mcModFile,
+            ModFile forgeModFile,
+            LanguageLoadingProvider languageProvider,
+            Consumer<ExternalModEntry> installLanguageProviderEntry
+    ) throws IOException {
         List<Path> scanJars = collectCandidateJarPaths(gameDir);
         List<String> skippedFabricOrDual = new ArrayList<>();
         List<String> skippedClientOnly = new ArrayList<>();
@@ -189,7 +207,6 @@ public final class ForgeModDiscoverer {
                     ExternalModEntry entry = buildNonModEntry(info, type, false);
                     if (type == IModFile.Type.LANGPROVIDER) {
                         langProviderEntries.add(entry);
-                        addLanguageJarToClasspath.accept(jarPath);
                     } else {
                         gameLibraryEntries.add(entry);
                     }
@@ -227,7 +244,6 @@ public final class ForgeModDiscoverer {
                     ExternalModEntry entry = buildNonModEntry(info, type, true);
                     if (type == IModFile.Type.LANGPROVIDER) {
                         langProviderEntries.add(entry);
-                        addLanguageJarToClasspath.accept(jijPath);
                     } else {
                         gameLibraryEntries.add(entry);
                     }
@@ -235,6 +251,9 @@ public final class ForgeModDiscoverer {
             }
 
             if (!langProviderEntries.isEmpty()) {
+                for (ExternalModEntry lpEntry : langProviderEntries) {
+                    installLanguageProviderEntry.accept(lpEntry);
+                }
                 languageProvider.addAdditionalLanguages(List.of(forgeModFile));
                 LOGGER.info("Reloaded FML LanguageLoadingProvider after adding {} external LANGPROVIDER jar(s)",
                         langProviderEntries.size());
