@@ -717,7 +717,7 @@ public final class T26InitClientKeyHelper {
     }
 
     public static String currentKeyModifierName() {
-        return TEST_KEY != null ? TEST_KEY.getKeyModifier().name() : "UNREGISTERED";
+        return TEST_KEY != null ? ((net.minecraftforge.client.extensions.IForgeKeyMapping) TEST_KEY).getKeyModifier().name() : "UNREGISTERED";
     }
 }
 """,
@@ -815,7 +815,7 @@ public final class T26InitForgeMod {{
 
     private void onProcessImc(InterModProcessEvent event) {{
         STAGES.add("PROCESS_IMC");
-        List<Object> msgs = event.getIMCStream().map(m -> m.messageSupplier().get()).toList();
+        List<?> msgs = event.getIMCStream().map(m -> m.messageSupplier().get()).toList();
         REPORT.put("c5_imc_received", msgs);
         flushReport();
     }}
@@ -861,7 +861,8 @@ public final class T26InitForgeMod {{
     forge_uni = CACHE / "downloads/forge-1.20.1-47.4.32-universal.jar"
     forge_lib_jars = [str(p) for p in sorted((CACHE / "forge-client/libraries").rglob("*.jar"))]
     mc_lib_jars = [str(p) for p in sorted((CACHE / "mc-client-libs").rglob("*.jar"))]
-    fg_cp = os.pathsep.join([str(forge_uni), str(srg_client), *forge_lib_jars, *mc_lib_jars])
+    forge_client_patched = CACHE / "forge-client/libraries/net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-client.jar"
+    fg_cp = os.pathsep.join([*( [str(forge_client_patched)] if forge_client_patched.is_file() else [] ), str(forge_uni), str(srg_client), *forge_lib_jars, *mc_lib_jars])
     fg_java_files = [str(p) for p in sorted(fg_src.rglob("*.java"))]
     run_subprocess(
         [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-cp", fg_cp, "-d", str(fg_cls), *fg_java_files],
