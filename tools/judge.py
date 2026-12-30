@@ -42,7 +42,7 @@ from judge_lib.common import (
 )
 from judge_lib.compose import compose, remove_worktree
 from judge_lib.gates.fabric_parity import unique_fabric_groups
-from judge_lib.gates.fixed_scenario import unique_fixed_scenarios
+from judge_lib.gates.fixed_scenario import comparable_fixed_scenarios
 from judge_lib.launch import (
     PATCHES_JAR,
     build_composed,
@@ -64,15 +64,20 @@ def _jvm_args(gates: list, attribute: str, ctx: JudgeContext) -> list[str]:
     return [arg for gate in gates if hasattr(gate, attribute) for arg in getattr(gate, attribute)(ctx)]
 
 
-def plan(questions_spec: str, seed: int | None, out: Path, requested_spec: str | None = None) -> Path:
+def plan(questions_spec: str, seed: int | None, out: Path, requested_spec: str | None = None,
+         *, explicit_request: bool | None = None) -> Path:
     questions = load_questions(questions_spec)
     requested = load_questions(requested_spec) if requested_spec else questions
     seed = new_seed() if seed is None else seed
-    write_json(out / "cases.json", build_cases(questions, seed, requested_questions=requested))
+    if explicit_request is None:
+        explicit_request = (requested_spec if requested_spec is not None else questions_spec).strip() != "all"
+    write_json(out / "cases.json", build_cases(questions, seed, requested_questions=requested,
+                                               explicit_request=explicit_request))
     write_json(out / "seed.json", {
         "seed": seed,
         "questions": [q["id"] for q in questions],
         "requestedQuestions": [q["id"] for q in requested],
+        "explicitRequest": explicit_request,
     })
     print(f"[judge] planned {len(questions)} question(s) -> {out}")
     return out
@@ -84,7 +89,9 @@ def _context(plan_dir: Path, out: Path, submission: Submission) -> JudgeContext:
     req_ids = cases.get("requestedQuestions") or [q["id"] for q in questions]
     requested = load_questions(",".join(req_ids))
     return JudgeContext(out=out, questions=questions, cases=cases, submission=submission,
-                        requested_questions=requested, actual_dir=out / "actual", forge_dir=out / "forge",
+                        requested_questions=requested,
+                        explicit_request=bool(cases.get("explicitRequest", True)),
+                        actual_dir=out / "actual", forge_dir=out / "forge",
                         fixed_actual_dir=out / "fixed-actual", fixed_forge_dir=out / "fixed-forge",
                         fabric_actual_dir=out / "fabric-actual", fabric_pure_dir=out / "fabric-pure")
 
@@ -124,14 +131,15 @@ def actual(plan_dir: Path, out: Path, submission: Submission, isolate: str) -> N
     if _all_pass(results):
         run = run_actual(out / "server-actual", patches_jar, ctx.cases, ctx.actual_dir,
                          _jvm_args(gates, "actual_jvm_args", ctx), isolate)
-        fixed_scenarios = unique_fixed_scenarios(ctx.questions)
+        fixed_scenarios = comparable_fixed_scenarios(ctx.questions)
         if run.get("reachedHarness") and fixed_scenarios:
             fixed_run = run_fixed_actual(out / "server-fixed-actual", patches_jar, fixed_scenarios,
                                          ctx.fixed_actual_dir, isolate)
         fabric_groups = unique_fabric_groups(ctx.questions)
         if run.get("reachedHarness") and fabric_groups:
             fabric_run = run_fabric_actual(out / "server-fabric-actual", patches_jar, fabric_groups,
-                                           ctx.fabric_actual_dir, isolate)
+                                           ctx.fabric_actual_dir,
+                                           _jvm_args(gates, "fabric_actual_jvm_args", ctx), isolate)
     timings["totalS"] = round(time.monotonic() - started, 1)
     write_json(out / "status.json", {"base": ctx.base, "submission": submission.describe(), "gates": results,
                                      "run": run, "fixedRun": fixed_run, "fabricRun": fabric_run,
@@ -162,9 +170,10 @@ def judge(plan_dir: Path, actual_work: Path, out: Path) -> str:
         if _all_pass(results):
             prepare(with_patches=False)
             isolate = status.get("isolation", "none")
+            ctx.isolation = isolate
             forge = run_forge(out / "server-forge", ctx.cases, ctx.forge_dir,
                               _jvm_args(gates, "forge_jvm_args", ctx), isolate=isolate)
-            fixed_scenarios = unique_fixed_scenarios(ctx.questions)
+            fixed_scenarios = comparable_fixed_scenarios(ctx.questions)
             if forge["reachedHarness"] and fixed_scenarios:
                 fixed_forge = run_fixed_forge(out / "server-fixed-forge", fixed_scenarios,
                                               ctx.fixed_forge_dir, isolate=isolate)
@@ -268,7 +277,8 @@ def main(argv: list[str] | None = None) -> int:
             expanded = sorted(set(seed_doc["questions"]) | set(missing_rejudge))
             print(f"[judge] sharedFiles changed; expanding judged questions to {', '.join(expanded)}")
             plan_dir = plan(",".join(expanded), seed_doc["seed"], out / "plan",
-                            requested_spec=",".join(seed_doc["requestedQuestions"]))
+                            requested_spec=",".join(seed_doc["requestedQuestions"]),
+                            explicit_request=bool(seed_doc.get("explicitRequest", True)))
             actual(plan_dir, out / "work", submission, args.isolate)
         return EXIT_CODES[judge(plan_dir, out / "work", out)]
     except Exception:  # the judge itself failed: report it, never turn it into a verdict on the submission

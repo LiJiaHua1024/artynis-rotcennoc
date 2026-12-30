@@ -1,7 +1,7 @@
 {
   "summary": {
-    "total_entries": 150,
-    "active_conflicts": 137,
+    "total_entries": 151,
+    "active_conflicts": 138,
     "render_only_conflicts": 13
   },
   "conflicts": [
@@ -137,7 +137,7 @@
           "reason": "unknown: Target not matched in vanilla: FIELD net/minecraft/client/option/GameOptions.debugEnabled : Z"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_310#<init>(Lnet/minecraft/class_542;)V",
@@ -208,7 +208,7 @@
           "reason": "overwrite: Method overwritten by mixin"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_310#method_1507(Lnet/minecraft/class_437;)V",
@@ -235,7 +235,7 @@
           "reason": "broken: Match count changed: 4->3 for FIELD Lnet/minecraft/class_310;field_1755:Lnet/minecraft/class_437;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_310#method_1583()V",
@@ -271,7 +271,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILHARD): [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraft/class_1799;] -> [[Lnet/minecraft/class_1268;, I, I, Lnet/minecraft/class_1268;, Lnet/minecraftforge/client/event/InputEvent$InteractionKeyMappingTriggered;]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_324#<init>()V",
@@ -522,7 +522,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, I, I, I, Lorg/joml/Vector2ic;] -> [Lnet/minecraftforge/client/event/RenderTooltipEvent$Pre;, I, I, I, I, Lorg/joml/Vector2ic;]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_332#method_51430(Lnet/minecraft/class_327;Lnet/minecraft/class_5481;IIIZ)I",
@@ -576,7 +576,7 @@
           "reason": "broken: @ModifyVariable ordinal=0 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_442#method_25394(Lnet/minecraft/class_332;IIF)V",
@@ -612,7 +612,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_25303(Lnet/minecraft/class_327;Ljava/lang/String;III)I"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_6599#method_38532(Lnet/minecraft/class_4185;)V",
@@ -639,7 +639,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_304;method_1422(Lnet/minecraft/class_3675$class_306;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_465#method_2380(Lnet/minecraft/class_332;II)V",
@@ -675,7 +675,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_332;method_51437(Lnet/minecraft/class_327;Ljava/util/List;Ljava/util/Optional;II)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_465#method_25402(DDI)Z",
@@ -711,7 +711,7 @@
           "reason": "broken: LocalCapture LVT changed (CAPTURE_FAILSOFT): [I, Lnet/minecraft/class_1735;] -> [Lnet/minecraft/class_3675$class_306;, I]"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_485#method_2477(Lnet/minecraft/class_332;II)V",
@@ -747,7 +747,7 @@
           "reason": "broken: @ModifyVariable ordinal=2 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_8002#method_47946(Lnet/minecraft/class_332;IIIII)V",
@@ -818,7 +818,7 @@
           "reason": "broken: Target disappeared in Forge: STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_634#method_38542(Lnet/minecraft/class_2622;Lnet/minecraft/class_2586;)V",
@@ -853,7 +853,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2586;method_11014(Lnet/minecraft/class_2487;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_702#<init>(Lnet/minecraft/class_638;Lnet/minecraft/class_1060;)V",
@@ -1033,7 +1033,7 @@
       "inter_method": "method_6007",
       "desc_moj": "()V",
       "desc_inter": "()V",
-      "active": true,
+      "active": false,
       "render_only": false,
       "has_render_conflict": false,
       "mods": [
@@ -1077,7 +1077,7 @@
           "reason": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_280#method_16036(Lnet/minecraft/class_3300;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_5937;",
@@ -1104,7 +1104,7 @@
           "reason": "broken: Target disappeared in Forge: NEW (Ljava/lang/String;)Lnet/minecraft/class_2960;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_757#method_3192(FJZ)V",
@@ -1191,7 +1191,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_437;method_47413(Lnet/minecraft/class_332;IIF)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_761#method_23793(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
@@ -1201,7 +1201,7 @@
       "inter_method": "method_23793",
       "desc_moj": "(Lnet/minecraft/world/level/BlockAndTintGetter;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/core/BlockPos;)I",
       "desc_inter": "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
-      "active": true,
+      "active": false,
       "render_only": false,
       "has_render_conflict": false,
       "mods": [
@@ -1288,7 +1288,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_702;method_3049(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597$class_4598;Lnet/minecraft/class_765;Lnet/minecraft/class_4184;F)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_761#method_3251(Lnet/minecraft/class_1921;Lnet/minecraft/class_4587;DDDLorg/joml/Matrix4f;)V",
@@ -1369,7 +1369,7 @@
           "reason": "Runtime audit: @ModifyVariable(at=@At(\"STORE\")) implicit BlockState discriminator found 0 candidates after Forge changed local to Pair<BlockState, BlockPos>"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944#<init>(Lnet/minecraft/class_5912;Ljava/lang/String;Lnet/minecraft/class_293;)V",
@@ -1413,7 +1413,7 @@
           "reason": "Runtime audit: Forge delegated constructor via this(...), causing non-static @ModifyArg modifyProgramId to fall before this() invocation"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944#method_34579(Lnet/minecraft/class_5912;Lnet/minecraft/class_281$class_282;Ljava/lang/String;)Lnet/minecraft/class_281;",
@@ -1440,7 +1440,7 @@
           "reason": "broken: Match count changed: 9->11 for STORE null"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_5944$1#<init>(Ljava/lang/String;Lnet/minecraft/class_5912;)V",
@@ -1494,7 +1494,7 @@
           "reason": "Runtime audit: @ModifyVariable modifyImportId failed injection check (0/1) on anonymous class ShaderInstance$1 (missed by static analyzer)"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_775#method_3347(Lnet/minecraft/class_1920;Lnet/minecraft/class_2338;Lnet/minecraft/class_4588;Lnet/minecraft/class_2680;Lnet/minecraft/class_3610;)V",
@@ -1537,7 +1537,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_2680;method_26204()Lnet/minecraft/class_2248;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_793#method_3446(Lnet/minecraft/class_7775;Lnet/minecraft/class_793;Ljava/util/function/Function;Lnet/minecraft/class_3665;Lnet/minecraft/class_2960;Z)Lnet/minecraft/class_1087;",
@@ -1635,7 +1635,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_776;method_3355(Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;Lnet/minecraft/class_1920;Lnet/minecraft/class_4587;Lnet/minecraft/class_4588;ZLnet/minecraft/class_5819;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_901#method_3965(Lnet/minecraft/class_1540;FFLnet/minecraft/class_4587;Lnet/minecraft/class_4597;I)V",
@@ -1697,7 +1697,7 @@
           "reason": "broken: @ModifyVariable ordinal=2 OOB"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_918#method_23179(Lnet/minecraft/class_1799;Lnet/minecraft/class_811;ZLnet/minecraft/class_4587;Lnet/minecraft/class_4597;IILnet/minecraft/class_1087;)V",
@@ -1741,7 +1741,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_809;method_3503(Lnet/minecraft/class_811;)Lnet/minecraft/class_804;"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_970#method_4169(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;Lnet/minecraft/class_1309;Lnet/minecraft/class_1304;ILnet/minecraft/class_572;)V",
@@ -1777,7 +1777,7 @@
           "reason": "broken: Target disappeared in Forge: INVOKE Lnet/minecraft/class_970;method_23192(Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_1738;Lnet/minecraft/class_572;ZFFFLjava/lang/String;)V"
         }
       ],
-      "handwritten": false
+      "handwritten": true
     },
     {
       "method_inter": "net/minecraft/class_970#method_48482(Lnet/minecraft/class_1741;Lnet/minecraft/class_4587;Lnet/minecraft/class_4597;ILnet/minecraft/class_8053;Lnet/minecraft/class_572;Z)V",
@@ -4659,6 +4659,33 @@
           "annotation": "PatchEngine",
           "injection_point": "handwritten_conflict",
           "reason": "Keep vanilla createDefault so fabric-api RETURN injectors still bind; reinsert ForgeHooksClient.onItemColorsInit via ItemColorsConflictMixin."
+        }
+      ]
+    },
+    {
+      "method_inter": "net/minecraft/class_1263#method_49106(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;I)Z",
+      "moj_class": "net/minecraft/world/Container",
+      "inter_class": "net/minecraft/class_1263",
+      "srg_method": "m_271806_",
+      "inter_method": "method_49106",
+      "desc_moj": "(Lnet/minecraft/world/level/block/entity/BlockEntity;Lnet/minecraft/world/entity/player/Player;I)Z",
+      "desc_inter": "(Lnet/minecraft/class_2586;Lnet/minecraft/class_1657;I)Z",
+      "active": true,
+      "render_only": false,
+      "has_render_conflict": false,
+      "handwritten": false,
+      "mods": [
+        "reach-entity-attributes"
+      ],
+      "reason_summary": "Forge turns the 3-arg int overload into a thin delegate to the added double overload, breaking reach-entity-attributes InventoryValidationMixin BlockPos.getX() local capture; keeping the vanilla body is behaviorally identical for int distances while ContainerReachMixin applies Forge BLOCK_REACH on the 2-arg overload.",
+      "details": [
+        {
+          "mod": "reach-entity-attributes",
+          "render_mod": false,
+          "source": "static_analysis",
+          "annotation": "@Inject",
+          "injection_point": "INVOKE Lnet/minecraft/class_2338;method_10263()I | locals=CAPTURE_FAILHARD",
+          "reason": "broken: Target disappeared in Forge (delegated to double overload); keeping vanilla body preserves identical int-distance semantics and avoids PRE_MIXIN fallback."
         }
       ]
     }

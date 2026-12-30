@@ -116,6 +116,7 @@ def destroy_block(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"gameType": "adventure", "canDestroy": False, "break": "uncancel"},
         {"block": "GAME_MASTER", "tool": "minecraft:stick", **survival},
         {"block": "GAME_MASTER", "tool": "minecraft:stick", "gameType": "creative"},
+        {"block": "GAME_MASTER", "tool": "minecraft:stick", "gameType": "creative", "op": True},
         {"block": TEST_BLOCK, "tool": TEST_TOOL, "break": "cancel", **survival},
         {"block": TEST_BLOCK, "tool": TEST_TOOL, "startBreakCancel": True, "break": "none", **survival},
         {"block": TEST_BLOCK, "canHarvest": False, "break": "none", **survival},
@@ -164,6 +165,7 @@ def destroy_block(rng: random.Random, count: int, arena: dict) -> list[dict]:
             "pos": rand_pos(rng, arena),
             "block": block,
             "gameType": game,
+            "op": choose(s, "op", False, lambda: rng.random() < 0.1 if game == "creative" else False),
             "player": rand_player(rng),
             "tool": tool,
             "breakEvent": event,
@@ -213,7 +215,7 @@ _FUELS = (
     "minecraft:blaze_rod", "minecraft:dried_kelp_block", "minecraft:bamboo", "minecraft:feather",
     "minecraft:bucket", TEST_FUEL,
 )
-_FUEL_MAX = {"minecraft:lava_bucket": 1, "minecraft:bucket": 16}
+_FUEL_MAX = {"minecraft:lava_bucket": 1, "minecraft:bucket": 16, "minecraft:air": 1}
 
 
 def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
@@ -238,6 +240,10 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"event": "set", "lit": False, "output": "empty", "kind": "furnace", "input": "minecraft:raw_iron"},
         {"kind": "furnace", "input": "minecraft:wet_sponge", "fuel": "minecraft:bucket", "lit": True,
          "cook": "last", "output": "empty"},
+        {"kind": "furnace", "input": "minecraft:wet_sponge", "fuel": "minecraft:air", "lit": True,
+         "cook": "last", "output": "empty", "event": "none"},
+        {"kind": "furnace", "input": "minecraft:wet_sponge", "fuel": "minecraft:coal", "lit": True,
+         "cook": "last", "output": "empty", "event": "none"},
         {"kind": "furnace", "input": "minecraft:raw_iron", "output": "nearFull", "cook": "last", "lit": True},
         {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "output": "full",
          "cook": "last", "lit": False, "event": "none"},
@@ -246,6 +252,8 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"input": "minecraft:dirt", "kind": "furnace", "fuel": "minecraft:coal", "lit": False, "event": "none"},
         {"kind": "furnace", "input": "minecraft:raw_iron", "fuel": "minecraft:coal", "cook": "last", "lit": False,
          "output": "empty", "event": "none"},
+        {"kind": "furnace", "input": "minecraft:air", "inputCount": 1, "fuel": "minecraft:coal", "cook": "zero",
+         "lit": True, "output": "empty", "event": "none"},
     ]
     cases = []
     for s in stratified(rng, count, strata):
@@ -282,7 +290,7 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
         cases.append({
             "pos": rand_pos(rng, arena),
             "kind": kind,
-            "input": {"item": source, "count": rng.randint(1, 4)},
+            "input": {"item": source, "count": s.get("inputCount") or rng.randint(1, 4)},
             "fuel": fuel_stack,
             "output": output,
             "litTime": rng.randint(1, 200) if lit else 0,
@@ -298,7 +306,7 @@ def furnace_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
 # ---------------------------------------------------------------------------
 def tag_load(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [{"readd": True}, {"replaceLater": True}, {"removeTagRef": True}, {"removeMissing": True},
-              {"optionalMissing": True}]
+              {"optionalMissing": True}, {"requiredMissingWithRemove": True}]
     cases = []
     for s in stratified(rng, count, strata):
         namespace = rand_word(rng, 6, 12)
@@ -366,8 +374,15 @@ def tag_load(rng: random.Random, count: int, arena: dict) -> list[dict]:
             file_of(pack_count - 1, tags[0]).setdefault("remove", []).append(rng.choice(missing))
         if s.get("optionalMissing"):
             file_of(0, tags[0])["values"].append({"id": rng.choice(missing), "required": False})
+        if s.get("requiredMissingWithRemove"):
+            for pack in packs:
+                if tags[0] in pack["files"]:
+                    pack["files"][tags[0]].pop("replace", None)
+            file_of(0, tags[0])["values"].append(rng.choice(missing))
+            file_of(pack_count - 1, tags[0]).setdefault("remove", []).append(rng.choice(elements))
         cases.append({"namespace": namespace, "directory": "tags/" + rand_word(rng, 4, 10), "packs": packs,
-                      "missingPrefix": missing_prefix})
+                      "missingPrefix": missing_prefix,
+                      "directBuild": bool(s.get("requiredMissingWithRemove"))})
     return cases
 
 
@@ -396,6 +411,7 @@ def attr_modifiers(rng: random.Random, count: int, arena: dict) -> list[dict]:
         {"item": TEST_ATTR_TOOL, "boost": True, "eventOps": ["add"], "nbt": False},
         {"item": TEST_ATTR_TOOL, "boost": False, "eventOps": [], "nbt": False},
         {"item": "minecraft:iron_sword", "eventOps": ["removeAttribute"], "nbt": False},
+        {"item": "minecraft:stick", "eventOps": ["add"], "nbt": False, "boost": False, "noTag": True},
         {"item": "minecraft:diamond_chestplate", "eventOps": ["clear", "add"], "nbt": False},
         {"item": "minecraft:diamond_axe", "eventOps": ["removeModifier"], "nbt": False},
         {"item": "minecraft:stick", "eventOps": ["add", "add"], "nbt": True},
@@ -435,9 +451,15 @@ def attr_modifiers(rng: random.Random, count: int, arena: dict) -> list[dict]:
                 ops.append({"type": "removeModifier", "index": rng.randrange(16)})
             else:
                 ops.append({"type": "clear"})
+        boost = s["boost"] if "boost" in s else rng.random() < 0.5
+        if "noTag" in s:
+            no_tag = bool(s["noTag"])
+        else:
+            no_tag = (not has_nbt) and (not boost) and rng.random() < 0.25
         cases.append({
             "item": item,
-            "boost": s["boost"] if "boost" in s else rng.random() < 0.5,
+            "boost": False if no_tag else boost,
+            "noTag": no_tag,
             "markerKey": rand_word(rng),
             "marker": rand_word(rng),
             "nbtModifiers": nbt,
@@ -1024,18 +1046,35 @@ _ENTITY_KINDS = ("minecraft:pig", "minecraft:cow", "minecraft:sheep", "minecraft
 
 def entity_dimension(rng: random.Random, count: int, arena: dict) -> list[dict]:
     strata = [
-        {"cancel": True, "entity": "minecraft:pig"},
-        {"cancel": False, "entity": "minecraft:pig"},
-        {"cancel": True, "entity": "minecraft:cow"},
-        {"cancel": False, "entity": "minecraft:sheep"},
-        {"cancel": False, "entity": "minecraft:chicken"},
-        {"cancel": True, "entity": "minecraft:sheep"},
+        {"cancel": True, "entity": "minecraft:pig", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:pig", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": True, "entity": "minecraft:cow", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:sheep", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:chicken", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": True, "entity": "minecraft:sheep", "source": "overworld", "dest": "end", "removed": False},
+        {"cancel": False, "entity": "minecraft:pig", "source": "overworld", "dest": "overworld", "removed": False},
+        {"cancel": False, "entity": "minecraft:cow", "source": "overworld", "dest": "end", "removed": True},
+        {"cancel": False, "entity": "minecraft:sheep", "source": "end", "dest": "overworld", "removed": False},
+        {"cancel": True, "entity": "minecraft:pig", "source": "end", "dest": "overworld", "removed": False},
     ]
     cases = []
     for s in stratified(rng, count, strata):
         if not s:
-            s = {"cancel": rng.random() < 0.4, "entity": rng.choice(_ENTITY_KINDS)}
-        cases.append({"pos": rand_pos(rng, arena), "entity": s["entity"], "cancel": s["cancel"]})
+            s = {
+                "cancel": rng.random() < 0.4,
+                "entity": rng.choice(_ENTITY_KINDS),
+                "source": "overworld",
+                "dest": rng.choice(["end", "end", "overworld"]),
+                "removed": rng.random() < 0.1,
+            }
+        cases.append({
+            "pos": rand_pos(rng, arena),
+            "entity": s["entity"],
+            "cancel": s["cancel"],
+            "source": s.get("source", "overworld"),
+            "dest": s.get("dest", "end"),
+            "removed": bool(s.get("removed", False)),
+        })
     return cases
 
 
@@ -1109,12 +1148,23 @@ def player_tick(rng: random.Random, count: int, arena: dict) -> list[dict]:
 
 
 def bucket_sound(rng: random.Random, count: int, arena: dict) -> list[dict]:
-    strata = [{"player": False}, {"player": True}]
+    strata = [
+        {"kind": kind, "player": has_player}
+        for kind in ("custom", "water", "lava", "empty")
+        for has_player in (False, True)
+    ]
     cases = []
     for s in stratified(rng, count, strata):
         if not s:
-            s = {"player": rng.random() < 0.5}
-        cases.append({"pos": rand_pos(rng, arena), "player": rand_player(rng) if s["player"] else None})
+            s = {
+                "kind": rng.choice(("custom", "custom", "water", "lava", "empty")),
+                "player": rng.random() < 0.5,
+            }
+        cases.append({
+            "pos": rand_pos(rng, arena),
+            "kind": s["kind"],
+            "player": rand_player(rng) if s["player"] else None,
+        })
     return cases
 
 

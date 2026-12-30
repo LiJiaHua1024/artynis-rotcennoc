@@ -18,5 +18,9 @@
   "random": {
     "generator": "entity_dimension",
     "cases": 24
-  }
+  },
+  "uncovered": [
+    {"method": "net/minecraft/world/entity/Entity#changeDimension(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraftforge/common/util/ITeleporter;)Lnet/minecraft/world/entity/Entity;", "index": 1, "reason": "服务端实体所在世界一定是 ServerLevel"},
+    {"method": "net/minecraft/world/entity/Entity#lambda$changeDimension$16(Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/level/portal/PortalInfo;Ljava/lang/Boolean;)Lnet/minecraft/world/entity/Entity;", "index": 0, "reason": "EntityType.create 只对 PLAYER 返回 null，ServerPlayer 覆写了本方法"}
+  ]
 }

@@ -68,6 +68,20 @@ def load_questions(spec: str, directory: Path = QUESTIONS_DIR) -> list[dict]:
             raise ValueError(f"{available[qid]}: id does not match the file name")
         if question["random"]["generator"] not in case_generators.GENERATORS:
             raise ValueError(f"{qid}: unknown generator {question['random']['generator']}")
+        if question.get("regressionOnly"):
+            if question.get("files") or question.get("sharedFiles") or question.get("mutations"):
+                raise ValueError(f"{qid}: regressionOnly question must have empty files, sharedFiles, and mutations")
+        d31 = question.get("d31")
+        if d31 is not None:
+            if not isinstance(d31, dict):
+                raise ValueError(f"{qid}: d31 must be a JSON object")
+            d31_fixed = d31.get("fabricPriorityFixedScenarios") or []
+            fixed_set = set(question.get("fixedScenarios") or [])
+            unknown_d31 = [s for s in d31_fixed if s not in fixed_set]
+            if unknown_d31:
+                raise ValueError(f"{qid}: d31.fabricPriorityFixedScenarios not in fixedScenarios: {unknown_d31}")
+            if fixed_set and fixed_set.issubset(set(d31_fixed)) and not question.get("fabricGroup"):
+                raise ValueError(f"{qid}: all fixedScenarios are D31-exempt so fabricGroup is required")
         questions.append(question)
     return questions
 
@@ -80,7 +94,13 @@ def _digest(text: str) -> int:
     return int.from_bytes(hashlib.sha256(text.encode("utf-8")).digest(), "big")
 
 
-def build_cases(questions: list[dict], seed: int, requested_questions: list[dict] | None = None) -> dict:
+def build_cases(
+    questions: list[dict],
+    seed: int,
+    requested_questions: list[dict] | None = None,
+    *,
+    explicit_request: bool = True,
+) -> dict:
     """The document handed to the game processes. It must never contain the seed."""
     scenarios = []
     for question in questions:
@@ -98,7 +118,13 @@ def build_cases(questions: list[dict], seed: int, requested_questions: list[dict
         scenarios.append(scenario)
     server = case_generators.server_settings(random.Random(_digest(f"{seed}/server")))
     req = requested_questions if requested_questions is not None else questions
-    return {"format": 1, "requestedQuestions": [q["id"] for q in req], "server": server, "scenarios": scenarios}
+    return {
+        "format": 1,
+        "requestedQuestions": [q["id"] for q in req],
+        "explicitRequest": explicit_request,
+        "server": server,
+        "scenarios": scenarios,
+    }
 
 
 @dataclass
@@ -117,6 +143,8 @@ class JudgeContext:
     cases: dict
     submission: Submission = field(default_factory=Submission)
     requested_questions: list[dict] | None = None
+    explicit_request: bool = True
+    isolation: str = "none"
     base: str = ""
     compose: dict | None = None
     build: dict | None = None

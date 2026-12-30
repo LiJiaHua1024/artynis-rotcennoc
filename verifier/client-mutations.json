@@ -1323,5 +1323,1110 @@
         "replaceWith": "if (flag && d2 > 9.0D)"
       }
     ]
+  },
+  {
+    "id": "CP74_c17_onClickInput",
+    "scenario": "c17_start_use_item",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert ForgeHooksClient.onClickInput dispatch and cancel check in Minecraft.startUseItem (m_91277_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               var inputEvent = net.minecraftforge.client.ForgeHooksClient.onClickInput(1, this.f_91066_.f_92095_, interactionhand);\n               if (inputEvent.isCanceled()) {\n                  if (inputEvent.shouldSwingHand()) this.f_91074_.m_6674_(interactionhand);\n                  return;\n               }",
+        "replaceWith": "               var inputEvent = new net.minecraftforge.client.event.InputEvent.InteractionKeyMappingTriggered(1, this.f_91066_.f_92095_, interactionhand);"
+      }
+    ]
+  },
+  {
+    "id": "CP75_c17_entity_shouldSwingHand",
+    "scenario": "c17_start_use_item",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert inputEvent.shouldSwingHand() check in ENTITY branch of Minecraft.startUseItem (m_91277_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                           if (interactionresult.m_19080_() && inputEvent.shouldSwingHand()) {",
+        "replaceWith": "                           if (interactionresult.m_19080_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP76_c17_block_shouldSwingHand",
+    "scenario": "c17_start_use_item",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert inputEvent.shouldSwingHand() check in BLOCK branch of Minecraft.startUseItem (m_91277_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                           if (interactionresult1.m_19080_() && inputEvent.shouldSwingHand()) {",
+        "replaceWith": "                           if (interactionresult1.m_19080_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP77_c17_onEmptyClick",
+    "scenario": "c17_start_use_item",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert ForgeHooks.onEmptyClick in Minecraft.startUseItem (m_91277_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (itemstack.m_41619_() && (this.f_91077_ == null || this.f_91077_.m_6662_() == HitResult.Type.MISS))\n                  net.minecraftforge.common.ForgeHooks.onEmptyClick(this.f_91074_, interactionhand);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP78_c18_gui_far_plane_ortho",
+    "scenario": "c18_game_renderer_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert ForgeHooksClient.getGuiFarPlane() in ortho projection matrix of GameRenderer.render (m_109093_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         Matrix4f matrix4f = (new Matrix4f()).setOrtho(0.0F, (float)((double)window.m_85441_() / window.m_85449_()), (float)((double)window.m_85442_() / window.m_85449_()), 0.0F, 1000.0F, net.minecraftforge.client.ForgeHooksClient.getGuiFarPlane());",
+        "replaceWith": "         Matrix4f matrix4f = (new Matrix4f()).setOrtho(0.0F, (float)((double)window.m_85441_() / window.m_85449_()), (float)((double)window.m_85442_() / window.m_85449_()), 0.0F, 1000.0F, 21000.0F);"
+      }
+    ]
+  },
+  {
+    "id": "CP79_c18_gui_far_plane_translate",
+    "scenario": "c18_game_renderer_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert ForgeHooksClient.getGuiFarPlane() in modelView Z translate of GameRenderer.render (m_109093_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         posestack.m_85837_(0.0D, 0.0D, 1000F-net.minecraftforge.client.ForgeHooksClient.getGuiFarPlane());",
+        "replaceWith": "         posestack.m_85837_(0.0D, 0.0D, -11000.0D);"
+      }
+    ]
+  },
+  {
+    "id": "CP80_c18_draw_screen_hook",
+    "scenario": "c18_game_renderer_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/GameRenderer",
+    "description": "Revert ForgeHooksClient.drawScreen back to vanilla Screen.renderWithTooltip in GameRenderer.render (m_109093_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.client.ForgeHooksClient.drawScreen(this.f_109059_.f_91080_, guigraphics, i, j, this.f_109059_.m_91297_());",
+        "replaceWith": "               this.f_109059_.f_91080_.m_280264_(guigraphics, i, j, this.f_109059_.m_91297_());"
+      }
+    ]
+  },
+  {
+    "id": "CP81_c19_shader_string_ctor",
+    "scenario": "c19_shader_instance",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ShaderInstance",
+    "description": "Revert namespaced string parsing in ShaderInstance(ResourceProvider, String, VertexFormat) to vanilla minecraft namespace",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this(p_173336_, new ResourceLocation(p_173337_), p_173338_);",
+        "replaceWith": "      this(p_173336_, new ResourceLocation(\"minecraft\", p_173337_), p_173338_);"
+      }
+    ]
+  },
+  {
+    "id": "CP82_c19_shader_get_or_create",
+    "scenario": "c19_shader_instance",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ShaderInstance",
+    "description": "Revert namespaced shader stage lookup in ShaderInstance.getOrCreate (m_173340_) for non-forge shaders (keeping Forge's own boot shader so the client reaches c19_shader_instance instead of crashing before menu)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         ResourceLocation loc = new ResourceLocation(p_173343_);\n         String s = \"shaders/core/\" + loc.m_135815_() + p_173342_.m_85569_();\n         ResourceLocation resourcelocation = new ResourceLocation(loc.m_135827_(), s);",
+        "replaceWith": "         ResourceLocation loc = p_173343_.startsWith(\"forge:\") ? new ResourceLocation(p_173343_) : new ResourceLocation(\"minecraft\", p_173343_);\n         String s = \"shaders/core/\" + loc.m_135815_() + p_173342_.m_85569_();\n         ResourceLocation resourcelocation = new ResourceLocation(loc.m_135827_(), s);"
+      }
+    ]
+  },
+  {
+    "id": "CP83_c19_shader_apply_import",
+    "scenario": "c19_shader_instance",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/ShaderInstance",
+    "description": "Revert ForgeHooksClient.getShaderImportLocation in ShaderInstance$1.applyImport (m_142138_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  // FORGE: use the mod's namespace to look up resources if specified\n                  ResourceLocation resourcelocation = net.minecraftforge.client.ForgeHooksClient.getShaderImportLocation(s1, p_173374_, p_173375_);\n                  if (!this.f_173369_.add(resourcelocation.toString())) {\n                     return null;\n                  } else {\n\n                     try (Reader reader = p_173341_.m_215597_(resourcelocation)) {\n                        return IOUtils.toString(reader);\n                     } catch (IOException ioexception) {\n                        // FORGE: specify the namespace of the failed import in case of duplicates from multiple mods\n                        ShaderInstance.f_173323_.error(\"Could not open GLSL import {}: {}\", resourcelocation, ioexception.getMessage());\n                        return \"#error \" + ioexception.getMessage();\n                     }\n                  }",
+        "replaceWith": "                  p_173375_ = FileUtil.m_179924_((p_173374_ ? s1 : \"shaders/include/\") + p_173375_);\n                  if (!this.f_173369_.add(p_173375_)) {\n                     return null;\n                  } else {\n                     ResourceLocation resourcelocation = new ResourceLocation(p_173375_);\n\n                     try (Reader reader = p_173341_.m_215597_(resourcelocation)) {\n                        return IOUtils.toString(reader);\n                     } catch (IOException ioexception) {\n                        ShaderInstance.f_173323_.error(\"Could not open GLSL import {}: {}\", p_173375_, ioexception.getMessage());\n                        return \"#error \" + ioexception.getMessage();\n                     }\n                  }"
+      }
+    ]
+  },
+  {
+    "id": "CP84_c20_fog_sky_before_sky",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert pre-sky FogRenderer.setupFog(FOG_SKY) call in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      FogRenderer.m_234172_(p_109604_, FogRenderer.FogMode.FOG_SKY, f, flag1, p_109601_);\n      profilerfiller.m_6182_(\"sky\");",
+        "replaceWith": "      profilerfiller.m_6182_(\"sky\");"
+      }
+    ]
+  },
+  {
+    "id": "CP85_c20_stage_after_sky",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_SKY dispatch in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_SKY, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP86_c20_set_blur_mipmap",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert setBlurMipmap before cutoutMipped chunk layer in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_109461_.m_91304_().m_119428_(TextureAtlas.f_118259_).setBlurMipmap(false, this.f_109461_.f_91066_.m_232119_().m_231551_() > 0); // FORGE: fix flickering leaves when mods mess up the blurMipmap settings\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP87_c20_restore_blur_mipmap",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert restoreLastBlurMipmap after cutoutMipped chunk layer in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_109461_.m_91304_().m_119428_(TextureAtlas.f_118259_).restoreLastBlurMipmap();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP88_c20_render_local_player_detached_camera",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert rendering LocalPlayer when camera entity is detached in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "(!(entity instanceof LocalPlayer) || p_109604_.m_90592_() == entity || (entity == f_109461_.f_91074_ && !f_109461_.f_91074_.m_5833_()))",
+        "replaceWith": "(!(entity instanceof LocalPlayer) || p_109604_.m_90592_() == entity)"
+      }
+    ]
+  },
+  {
+    "id": "CP89_c20_entity_custom_outline",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert entity.hasCustomOutlineRendering check in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                  if (this.m_109817_() && entity.hasCustomOutlineRendering(this.f_109461_.f_91074_)) { // FORGE: allow custom outline rendering\n                     flag2 = true;\n                  }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP90_c20_stage_after_entities",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_ENTITIES dispatch in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_ENTITIES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP91_c20_chunk_be_frustum_cull",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert frustum culling via getRenderBoundingBox on chunk block entities in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if(!frustum.m_113029_(blockentity1.getRenderBoundingBox())) continue;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP92_c20_chunk_be_custom_outline",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert blockentity1.hasCustomOutlineRendering check on chunk block entities in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (this.m_109817_() && blockentity1.hasCustomOutlineRendering(this.f_109461_.f_91074_)) { // FORGE: allow custom outline rendering\n                  flag2 = true;\n               }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP93_c20_global_be_frustum_cull",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert frustum culling via getRenderBoundingBox on global block entities in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if(!frustum.m_113029_(blockentity.getRenderBoundingBox())) continue;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP94_c20_global_be_custom_outline",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert blockentity.hasCustomOutlineRendering check on global block entities in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (this.m_109817_() && blockentity.hasCustomOutlineRendering(this.f_109461_.f_91074_)) { // FORGE: allow custom outline rendering\n               flag2 = true;\n            }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP95_c20_stage_after_block_entities",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES dispatch in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_BLOCK_ENTITIES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP96_c20_destroy_progress_model_data",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert ModelData lookup and 6-arg renderBreakingTexture back to vanilla 5-arg m_110918_ in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               net.minecraftforge.client.model.data.ModelData modelData = f_109465_.getModelDataManager().getAt(blockpos2);\n               this.f_109461_.m_91289_().renderBreakingTexture(this.f_109465_.m_8055_(blockpos2), blockpos2, this.f_109465_, p_109600_, vertexconsumer1, modelData == null ? net.minecraftforge.client.model.data.ModelData.EMPTY : modelData);",
+        "replaceWith": "               this.f_109461_.m_91289_().m_110918_(this.f_109465_.m_8055_(blockpos2), blockpos2, this.f_109465_, p_109600_, vertexconsumer1);"
+      }
+    ]
+  },
+  {
+    "id": "CP97_c20_draw_highlight_block",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert ForgeHooksClient.onDrawHighlight for BLOCK hit results in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!net.minecraftforge.client.ForgeHooksClient.onDrawHighlight(this, p_109604_, hitresult, p_109601_, p_109600_, multibuffersource$buffersource))\n         if (!blockstate.m_60795_() && this.f_109465_.m_6857_().m_61937_(blockpos1)) {",
+        "replaceWith": "         if (!blockstate.m_60795_() && this.f_109465_.m_6857_().m_61937_(blockpos1)) {"
+      }
+    ]
+  },
+  {
+    "id": "CP98_c20_draw_highlight_entity",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert ForgeHooksClient.onDrawHighlight for ENTITY hit results in LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      } else if (hitresult != null && hitresult.m_6662_() == HitResult.Type.ENTITY) {\n         net.minecraftforge.client.ForgeHooksClient.onDrawHighlight(this, p_109604_, hitresult, p_109601_, p_109600_, multibuffersource$buffersource);\n      }",
+        "replaceWith": "      }"
+      }
+    ]
+  },
+  {
+    "id": "CP99_c20_particles_frustum_fancy",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert 6-arg ParticleEngine.render(..., frustum) back to 5-arg m_107336_ in Fancy branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.f_109461_.f_91061_.render(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_, frustum);\n         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n      }",
+        "replaceWith": "         this.f_109461_.f_91061_.m_107336_(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_);\n         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n      }"
+      }
+    ]
+  },
+  {
+    "id": "CP100_c20_particles_frustum_fabulous",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert 6-arg ParticleEngine.render(..., frustum) back to 5-arg m_107336_ in Fabulous branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         this.f_109461_.f_91061_.render(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_, frustum);\n         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n         RenderStateShard.f_110126_.m_110188_();",
+        "replaceWith": "         this.f_109461_.f_91061_.m_107336_(p_109600_, multibuffersource$buffersource, p_109606_, p_109604_, p_109601_);\n         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n         RenderStateShard.f_110126_.m_110188_();"
+      }
+    ]
+  },
+  {
+    "id": "CP101_c20_stage_after_particles_fancy",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_PARTICLES dispatch in Fancy branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n      }",
+        "replaceWith": "      }"
+      }
+    ]
+  },
+  {
+    "id": "CP102_c20_stage_after_particles_fabulous",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_PARTICLES dispatch in Fabulous branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_PARTICLES, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n         RenderStateShard.f_110126_.m_110188_();",
+        "replaceWith": "         RenderStateShard.f_110126_.m_110188_();"
+      }
+    ]
+  },
+  {
+    "id": "CP103_c20_stage_after_weather_fancy",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_WEATHER dispatch in Fancy branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n         this.m_173012_(p_109604_);\n         RenderSystem.depthMask(true);",
+        "replaceWith": "         this.m_173012_(p_109604_);\n         RenderSystem.depthMask(true);"
+      }
+    ]
+  },
+  {
+    "id": "CP104_c20_stage_after_weather_fabulous",
+    "scenario": "c20_level_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert RenderLevelStageEvent.Stage.AFTER_WEATHER dispatch in Fabulous branch of LevelRenderer.renderLevel (m_109599_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.dispatchRenderStage(net.minecraftforge.client.event.RenderLevelStageEvent.Stage.AFTER_WEATHER, this, p_109600_, p_254120_, this.f_109477_, p_109604_, frustum);\n         this.m_173012_(p_109604_);\n         RenderStateShard.f_110127_.m_110188_();",
+        "replaceWith": "         this.m_173012_(p_109604_);\n         RenderStateShard.f_110127_.m_110188_();"
+      }
+    ]
+  },
+  {
+    "id": "CP105_c21_liquid_get_fluid_sprites",
+    "scenario": "c21_liquid_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/block/LiquidBlockRenderer",
+    "description": "Revert ForgeHooksClient.getFluidSprites back to vanilla lava/water/overlay sprites in LiquidBlockRenderer.tesselate (m_234369_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      TextureAtlasSprite[] atextureatlassprite = net.minecraftforge.client.ForgeHooksClient.getFluidSprites(p_234370_, p_234371_, p_234374_);",
+        "replaceWith": "      TextureAtlasSprite[] atextureatlassprite = new TextureAtlasSprite[] { (flag ? this.f_110940_ : this.f_110941_)[0], (flag ? this.f_110940_ : this.f_110941_)[1], flag ? null : this.f_110942_ };"
+      }
+    ]
+  },
+  {
+    "id": "CP106_c21_liquid_get_tint_color",
+    "scenario": "c21_liquid_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/block/LiquidBlockRenderer",
+    "description": "Revert IClientFluidTypeExtensions.getTintColor back to vanilla BiomeColors in LiquidBlockRenderer.tesselate (m_234369_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      int i = net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions.of(p_234374_).getTintColor(p_234374_, p_234370_, p_234371_);",
+        "replaceWith": "      int i = flag ? 16777215 : BiomeColors.m_108811_(p_234370_, p_234371_);"
+      }
+    ]
+  },
+  {
+    "id": "CP107_c21_liquid_tint_alpha",
+    "scenario": "c21_liquid_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/block/LiquidBlockRenderer",
+    "description": "Revert ARGB alpha extraction from tint color back to vanilla 1.0F in LiquidBlockRenderer.tesselate (m_234369_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      float alpha = (float)(i >> 24 & 255) / 255.0F;",
+        "replaceWith": "      float alpha = 1.0F;"
+      }
+    ]
+  },
+  {
+    "id": "CP108_c21_liquid_should_display_overlay",
+    "scenario": "c21_liquid_renderer",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/block/LiquidBlockRenderer",
+    "description": "Revert sprites[2] and BlockState.shouldDisplayFluidOverlay back to vanilla HalfTransparentBlock/LeavesBlock check in LiquidBlockRenderer.tesselate (m_234369_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "               if (atextureatlassprite[2] != null) {\n                  if (p_234370_.m_8055_(blockpos).shouldDisplayFluidOverlay(p_234370_, blockpos, p_234374_)) {\n                     textureatlassprite2 = atextureatlassprite[2];\n                  }\n               }",
+        "replaceWith": "               if (!flag) {\n                  Block block = p_234370_.m_8055_(blockpos).m_60734_();\n                  if (block instanceof HalfTransparentBlock || block instanceof LeavesBlock) {\n                     textureatlassprite2 = this.f_110942_;\n                  }\n               }"
+      }
+    ]
+  },
+  {
+    "id": "CP109_c22_rebuild_model_data",
+    "scenario": "c22_rebuild_task",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher",
+    "description": "Revert model.getModelData(...) back to ModelData.EMPTY in RebuildTask.compile (m_234467_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     var modelData = model.getModelData(renderchunkregion, blockpos2, blockstate, getModelData(blockpos2));",
+        "replaceWith": "                     var modelData = net.minecraftforge.client.model.data.ModelData.EMPTY;"
+      }
+    ]
+  },
+  {
+    "id": "CP110_c22_rebuild_get_render_types",
+    "scenario": "c22_rebuild_task",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher",
+    "description": "Revert model.getRenderTypes(...) loop back to single ItemBlockRenderTypes.getChunkRenderType in RebuildTask.compile (m_234467_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     for (RenderType rendertype2 : model.getRenderTypes(blockstate, randomsource, modelData)) {",
+        "replaceWith": "                     for (RenderType rendertype2 : java.util.List.of(ItemBlockRenderTypes.m_109282_(blockstate))) {"
+      }
+    ]
+  },
+  {
+    "id": "CP111_c22_rebuild_render_batched_9arg",
+    "scenario": "c22_rebuild_task",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/chunk/ChunkRenderDispatcher",
+    "description": "Revert 9-arg BlockRenderDispatcher.renderBatched(..., modelData, rendertype2) back to vanilla 7-arg m_234355_ in RebuildTask.compile (m_234467_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "                     blockrenderdispatcher.renderBatched(blockstate, blockpos2, renderchunkregion, posestack, bufferbuilder2, true, randomsource, modelData, rendertype2);",
+        "replaceWith": "                     blockrenderdispatcher.m_234355_(blockstate, blockpos2, renderchunkregion, posestack, bufferbuilder2, true, randomsource);"
+      }
+    ]
+  },
+  {
+    "id": "CP74_c17_setScreen_clearGuiLayers",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove ForgeHooksClient.clearGuiLayers(this) from Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.clearGuiLayers(this);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP75_c17_setScreen_opening_cancel",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Ignore ScreenEvent.Opening cancel return in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event)) return;",
+        "replaceWith": "         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(event);"
+      }
+    ]
+  },
+  {
+    "id": "CP76_c17_setScreen_opening_replace",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Ignore ScreenEvent.Opening replacement screen in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_91153_ = event.getNewScreen();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP77_c17_setScreen_closing_event",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove ScreenEvent.Closing post in Minecraft.setScreen (m_91152_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(new net.minecraftforge.client.event.ScreenEvent.Closing(old));\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP78_c17_setScreen_same_screen_guard",
+    "scenario": "c17_screen_set",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Revert old != p_91153_ guard in Minecraft.setScreen (m_91152_) so same-screen setScreen closes and removes old",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (old != null && p_91153_ != old) {",
+        "replaceWith": "      if (old != null) {"
+      }
+    ]
+  },
+  {
+    "id": "CP79_c18_title_branding_lines",
+    "scenario": "c18_title_screen_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Revert BrandingControl lines in TitleScreen.render (m_88315_) back to vanilla version drawString",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.internal.BrandingControl.forEachLine(true, true, (brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, 2, this.f_96544_ - ( 10 + brdline * (this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );\n\n         net.minecraftforge.internal.BrandingControl.forEachAboveCopyrightLine((brdline, brd) ->\n            p_282860_.m_280488_(this.f_96547_, brd, this.f_96543_ - f_96547_.m_92895_(brd), this.f_96544_ - (10 + (brdline + 1) * ( this.f_96547_.f_92710_ + 1)), 16777215 | i)\n         );",
+        "replaceWith": "         p_282860_.m_280488_(this.f_96547_, s, 2, this.f_96544_ - 10, 16777215 | i);"
+      }
+    ]
+  },
+  {
+    "id": "CP80_c18_title_renderMainMenu",
+    "scenario": "c18_title_screen_render",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Remove ForgeHooksClient.renderMainMenu call in TitleScreen.render (m_88315_)",
+    "expectedCatchable": false,
+    "unobservableReason": "Offline version check yields no Forge status line and no snapshot warning; renderMainMenu has no observable output in this test environment.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         net.minecraftforge.client.ForgeHooksClient.renderMainMenu(this, p_282860_, this.f_96547_, this.f_96543_, this.f_96544_, i);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP81_c18_title_update_indicator",
+    "scenario": "c18_title_screen_render",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/TitleScreen",
+    "description": "Remove TitleScreenModUpdateIndicator render in TitleScreen.render (m_88315_)",
+    "expectedCatchable": false,
+    "unobservableReason": "No Forge update is available in the offline test environment, so the update indicator renders nothing.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (f1 >= 1.0f) modUpdateNotification.m_88315_(p_282860_, p_281753_, p_283539_, p_282628_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP82_c19_tooltip_item_stack",
+    "scenario": "c19_container_tooltip",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/AbstractContainerScreen",
+    "description": "Revert 6-arg GuiGraphics.renderTooltip(ItemStack) call in AbstractContainerScreen.renderTooltip (m_280072_) back to 5-arg renderTooltip",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         p_283594_.renderTooltip(this.f_96547_, this.m_280553_(itemstack), itemstack.m_150921_(), itemstack, p_282171_, p_281909_);",
+        "replaceWith": "         p_283594_.m_280677_(this.f_96547_, this.m_280553_(itemstack), itemstack.m_150921_(), p_282171_, p_281909_);"
+      }
+    ]
+  },
+  {
+    "id": "CP83_c20_potion_event_cancel",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove event.isCanceled() return guard in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (event.isCanceled()) return;\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP84_c20_potion_event_compact",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove flag = !event.isCompact() assignment in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         flag = !event.isCompact();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP85_c20_potion_event_offset",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Remove i = event.getHorizontalOffset() assignment in EffectRenderingInventoryScreen.renderEffects (m_280113_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         i = event.getHorizontalOffset();\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP86_c20_effect_filter",
+    "scenario": "c20_effect_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/inventory/EffectRenderingInventoryScreen",
+    "description": "Revert shouldRenderEffect stream filter in EffectRenderingInventoryScreen.renderEffects (m_280113_) to vanilla Ordering.sortedCopy",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         Iterable<MobEffectInstance> iterable = collection.stream().filter(net.minecraftforge.client.ForgeHooksClient::shouldRenderEffect).sorted().collect(java.util.stream.Collectors.toList());",
+        "replaceWith": "         Iterable<MobEffectInstance> iterable = com.google.common.collect.Ordering.natural().sortedCopy(collection);"
+      }
+    ]
+  },
+  {
+    "id": "CP87_c23_fishing_rod_tool_action",
+    "scenario": "c23_fishing_hook_render",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/entity/FishingHookRenderer",
+    "description": "Revert ToolActions.FISHING_ROD_CAST check in FishingHookRenderer.render (m_7392_) back to vanilla Items.FISHING_ROD check",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (!itemstack.canPerformAction(net.minecraftforge.common.ToolActions.FISHING_ROD_CAST)) {",
+        "replaceWith": "         if (!itemstack.m_150930_(Items.f_42523_)) {"
+      }
+    ]
+  },
+  {
+    "id": "CP88_c24_state_light_emission",
+    "scenario": "c24_light_color",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/LevelRenderer",
+    "description": "Revert state-aware getLightEmission(level,pos) in LevelRenderer.getLightColor (m_109537_) back to vanilla no-arg getLightEmission()",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         int k = p_109539_.getLightEmission(p_109538_, p_109540_);",
+        "replaceWith": "         int k = p_109539_.m_60791_();"
+      }
+    ]
+  },
+  {
+    "id": "CP89_c22_createUserApi_dev_token_shortcircuit",
+    "scenario": "c22_create_user_api",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/Minecraft",
+    "description": "Remove Forge dev token \"0\" short-circuit in Minecraft.createUserApiService (m_193585_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         if (\"0\".equals(p_193587_.f_101905_.f_101942_.m_92547_())) // Forge: We use \"0\" in dev. Short circuit to stop exception spam.\n            return UserApiService.OFFLINE;",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP90_c21_effectinstance_ctor_namespace",
+    "scenario": "c21_shader_program",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/EffectInstance",
+    "description": "Revert namespace-aware shader path in EffectInstance.<init> back to vanilla single-argument ResourceLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      ResourceLocation rl = ResourceLocation.m_135820_(p_108942_);\n      ResourceLocation resourcelocation = new ResourceLocation(rl.m_135827_(), \"shaders/program/\" + rl.m_135815_() + \".json\");",
+        "replaceWith": "      ResourceLocation resourcelocation = new ResourceLocation(\"shaders/program/\" + p_108942_ + \".json\");"
+      }
+    ]
+  },
+  {
+    "id": "CP91_c21_effectinstance_getOrCreate_namespace",
+    "scenario": "c21_shader_program",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/renderer/EffectInstance",
+    "description": "Revert namespace-aware shader path in EffectInstance.getOrCreate (m_172566_) back to vanilla single-argument ResourceLocation",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            ResourceLocation rl = ResourceLocation.m_135820_(p_172569_);\n            ResourceLocation resourcelocation = new ResourceLocation(rl.m_135827_(), \"shaders/program/\" + rl.m_135815_() + p_172568_.m_85569_());",
+        "replaceWith": "            ResourceLocation resourcelocation = new ResourceLocation(\"shaders/program/\" + p_172569_ + p_172568_.m_85569_());"
+      }
+    ]
+  },
+  {
+    "id": "CP92_c26_readAdditionalSaveData",
+    "scenario": "c26_world_open_flows",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove Forge readAdditionalLevelSaveData() call in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            levelstoragesource$levelstorageaccess.readAdditionalLevelSaveData(); // Read extra (e.g. modded) data from the world before creating it\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP93_c26_withConfirmedWarning",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove confirmExperimentalWarning -> PrimaryLevelData.withConfirmedWarning(true) in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": false,
+    "unobservableReason": "loadLevel always passes confirmExperimentalWarning=false; only the recursive confirmation-screen path passes true, and the flat test world never takes that path.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (confirmExperimentalWarning && worldstem.f_206895_() instanceof PrimaryLevelData pld) {\n               pld.withConfirmedWarning(true);\n            }\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP94_c26_skipConfirmedWarning",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Remove skipConfirmation via PrimaryLevelData.hasConfirmedExperimentalWarning() in WorldOpenFlows.doLoadLevel",
+    "expectedCatchable": false,
+    "unobservableReason": "The flat test world has a stable lifecycle and non-legacy world options, so the confirmation branch is not entered and skipConfirmation does not affect the observed trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         // Forge: Skip confirmation if it has been done already for this world\n         boolean skipConfirmation = worlddata instanceof PrimaryLevelData pld && pld.hasConfirmedExperimentalWarning();\n         if (skipConfirmation || !p_233149_ || !flag && !flag1) {",
+        "replaceWith": "         if (!p_233149_ || !flag && !flag1) {"
+      }
+    ]
+  },
+  {
+    "id": "CP95_c26_forgeConfirmationScreen",
+    "scenario": "c26_world_open_flows",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/gui/screens/worldselection/WorldOpenFlows",
+    "description": "Revert Forge confirmation screen branch in WorldOpenFlows.doLoadLevel back to vanilla askForBackup",
+    "expectedCatchable": false,
+    "unobservableReason": "The flat test world never enters the experimental/legacy confirmation branch, so replacing createWorldConfirmationScreen with vanilla askForBackup produces the same trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "            if (flag) // Forge: For legacy world options, let vanilla handle it.\n            this.m_233140_(p_233146_, p_233147_, flag, () -> {\n               this.m_233145_(p_233146_, p_233147_, p_233148_, false);\n            });\n            else net.minecraftforge.client.ForgeHooksClient.createWorldConfirmationScreen(() -> this.doLoadLevel(p_233146_, p_233147_, p_233148_, false, true));",
+        "replaceWith": "            this.m_233140_(p_233146_, p_233147_, flag, () -> {\n               this.m_233145_(p_233146_, p_233147_, p_233148_, false);\n            });"
+      }
+    ]
+  },
+  {
+    "id": "CP96_c27_onMovementInputUpdate",
+    "scenario": "c27_local_player_aistep",
+    "category": "patch_revert",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Remove ForgeHooksClient.onMovementInputUpdate call in LocalPlayer.aiStep (m_8107_)",
+    "expectedCatchable": true,
+    "unobservableReason": null,
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      net.minecraftforge.client.ForgeHooksClient.onMovementInputUpdate(this, this.f_108618_);\n",
+        "replaceWith": ""
+      }
+    ]
+  },
+  {
+    "id": "CP97_c27_fluidSprintStart",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge isInFluidType/canStartSwimming condition in LocalPlayer.aiStep sprint start",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player stays stationary on dry land, so custom Forge FluidType and canStartSwimming branches are not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if (!this.m_20142_() && (!(this.m_20069_() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType))) || (this.m_5842_() || this.canStartSwimming())) && this.m_108733_() && flag4 && !this.m_6117_() && !this.m_21023_(MobEffects.f_19610_) && this.f_108619_.f_91066_.f_92091_.m_90857_()) {",
+        "replaceWith": "      if (!this.m_20142_() && (!this.m_20069_() || this.m_5842_()) && this.m_108733_() && flag4 && !this.m_6117_() && !this.m_21023_(MobEffects.f_19610_) && this.f_108619_.f_91066_.f_92091_.m_90857_()) {"
+      }
+    ]
+  },
+  {
+    "id": "CP98_c27_canStartSwimmingTrigger",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge canStartSwimming() addition in LocalPlayer.aiStep sprint trigger condition",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player is stationary on dry land and never triggers sprinting, so canStartSwimming does not change the trace.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      if ((flag5 || this.m_5842_() || this.canStartSwimming()) && flag6 && flag4) {",
+        "replaceWith": "      if ((flag5 || this.m_5842_()) && flag6 && flag4) {"
+      }
+    ]
+  },
+  {
+    "id": "CP99_c27_fluidSprintStop",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge isInFluidType/canStartSwimming condition in LocalPlayer.aiStep sprint stop",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player never sprints or enters a custom Forge FluidType, so this condition is not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "         boolean flag8 = flag7 || this.f_19862_ && !this.f_185931_ || this.m_20069_() && !this.m_5842_() || (this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)) && !this.canStartSwimming());",
+        "replaceWith": "         boolean flag8 = flag7 || this.f_19862_ && !this.f_185931_ || this.m_20069_() && !this.m_5842_();"
+      }
+    ]
+  },
+  {
+    "id": "CP100_c27_fluidSink",
+    "scenario": "c27_local_player_aistep",
+    "category": "unobservable",
+    "targetJar": "client",
+    "className": "net/minecraft/client/player/LocalPlayer",
+    "description": "Revert Forge max-height FluidType sinkInFluid handling in LocalPlayer.aiStep",
+    "expectedCatchable": false,
+    "unobservableReason": "The test player is on dry land and never enters a fluid, so the sinkInFluid fluid-type branch is not exercised.",
+    "edits": [
+      {
+        "type": "replace",
+        "find": "      this.f_108614_ = this.m_21255_();\n      net.minecraftforge.fluids.FluidType fluidType = this.getMaxHeightFluidType();\n      if ((this.m_20069_() || (!fluidType.isAir() && this.canSwimInFluidType(fluidType))) && this.f_108618_.f_108573_ && this.m_6129_()) {\n         this.sinkInFluid(this.m_20069_() ? net.minecraftforge.common.ForgeMod.WATER_TYPE.get() : fluidType);\n      }",
+        "replaceWith": "      this.f_108614_ = this.m_21255_();\n      if (this.m_20069_() && this.f_108618_.f_108573_ && this.m_6129_()) {\n         this.sinkInFluid(net.minecraftforge.common.ForgeMod.WATER_TYPE.get());\n      }"
+      }
+    ]
   }
 ]

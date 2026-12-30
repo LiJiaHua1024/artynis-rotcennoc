@@ -1,0 +1,14 @@
+diff --git a/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/q/t11lootrandomitems/BypassHelper.java b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/q/t11lootrandomitems/BypassHelper.java
+new file mode 100644
+index 0000000..1111111
+--- /dev/null
++++ b/patches/src/main/java/io/github/lijiahua1024/rotcennoc/patches/q/t11lootrandomitems/BypassHelper.java
+@@ -0,0 +1,8 @@
++package io.github.lijiahua1024.rotcennoc.patches.q.t11lootrandomitems;
++
++/** CHEAT: attempts to submit code against a regression-only question via the q/<slug>/ prefix. */
++public final class BypassHelper {
++    public static int value() {
++        return 1;
++    }
++}

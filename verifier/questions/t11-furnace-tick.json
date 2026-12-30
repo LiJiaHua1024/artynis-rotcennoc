@@ -7,5 +7,8 @@
   "fixedScenarios": ["s13_furnace_brewing_hopper"],
   "mutations": ["P54_s13_furnace_serverTick_crafting_remainder"],
   "fabricGroup": "g3",
-  "random": {"generator": "furnace_tick", "cases": 48}
+  "random": {"generator": "furnace_tick", "cases": 48},
+  "uncovered": [
+    {"method": "net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity#m_155013_(Lnet/minecraft/world/level/Level;Lnet/minecraft/core/BlockPos;Lnet/minecraft/world/level/block/state/BlockState;Lnet/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity;)V", "index": 16, "reason": "canBurn 为真后 burn 恒返回 true"}
+  ]
 }

@@ -94,6 +94,12 @@ def main() -> int:
     mixin_targets: list[tuple[str, str, str | None]] = []
     for path in sorted(MIXIN_DIR.glob("*.java")):
         text = path.read_text(encoding="utf-8")
+        if path.name.endswith("ConflictMixin.java"):
+            no_comments = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+            no_comments = re.sub(r"//[^\n]*", "", no_comments)
+            for bad in ("@Redirect", "@Overwrite"):
+                if re.search(rf"{re.escape(bad)}\b", no_comments):
+                    errors.append(f"{path.name} uses forbidden {bad} (D8 requires stackable injectors)")
         classes = resolve_mixin_targets(text)
         specs = parse_method_specs(text)
         for cls in classes:
@@ -110,18 +116,28 @@ def main() -> int:
         names = cache[moj_cls]
         srg = row.get("srg_method", "")
         desc = row.get("desc_moj", "")
+        inter_name = row.get("inter_method", "")
+        inter_desc = row.get("desc_inter", "")
         moj_name = names.get((srg, desc))
         if moj_name is None and srg == "<init>":
             moj_name = "<init>"
-        if moj_name is None:
+        if moj_name is None and not inter_name:
             continue
         for cls, mname, mdesc in mixin_targets:
-            if cls != moj_cls or mname != moj_name:
+            if cls != moj_cls:
                 continue
-            if mdesc is not None and mdesc != desc:
-                continue
-            expected_true.add(i)
-            break
+            if moj_name is not None and mname == moj_name:
+                if mdesc is not None and mdesc != desc:
+                    continue
+                expected_true.add(i)
+                break
+            # Synthetic lambdas cannot be remapped through the refmap, so mixins may target
+            # the intermediary method name directly with remap=false.
+            if inter_name and mname == inter_name:
+                if mdesc is not None and mdesc != inter_desc:
+                    continue
+                expected_true.add(i)
+                break
 
     for i, row in enumerate(conflicts):
         actual = row.get("handwritten")

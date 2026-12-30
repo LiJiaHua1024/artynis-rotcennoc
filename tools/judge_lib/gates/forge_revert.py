@@ -8,6 +8,7 @@ too narrow -> INVALID (never blamed on the submission).
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from env_utils import gradlew_cmd, jdk17_env
 
 from judge_lib.common import INVALID, PASS, ROOT, JudgeContext, gate_result, read_json, write_json
 from judge_lib.gates.fixed_scenario import unique_fixed_scenarios
+from judge_lib.launch import run_fixed_forge
 
 NAME = "forge-revert"
 ORDER = 40
@@ -36,7 +38,16 @@ def evaluate_report(questions: list[dict], report: dict | None, missing_ids_by_q
         mids = list(q.get("mutations") or [])
         missing_defs = missing_ids_by_q.get(qid) or []
         if not mids:
-            results[qid] = {"status": INVALID, "cause": "NO_MUTATIONS", "detail": "question declares no Forge mutations"}
+            if q.get("regressionOnly") is True:
+                results[qid] = {
+                    "status": PASS,
+                    "cause": "REGRESSION_ONLY",
+                    "caught": 0,
+                    "expected": 0,
+                    "detail": "",
+                }
+            else:
+                results[qid] = {"status": INVALID, "cause": "NO_MUTATIONS", "detail": "question declares no Forge mutations"}
             continue
         if missing_defs:
             results[qid] = {
@@ -117,11 +128,24 @@ def evaluate(ctx: JudgeContext) -> dict:
     work.mkdir(parents=True, exist_ok=True)
     report_file = ctx.out / "forge-reverts.json"
 
-    if not subset_specs or ctx.fixed_forge_dir is None or not ctx.fixed_forge_dir.is_dir():
+    if not subset_specs:
         evaluated = evaluate_report(ctx.questions, None, missing_ids_by_q)
         return gate_result(NAME, evaluated["status"], evaluated["summary"], questions=evaluated["questions"])
 
     scenarios = unique_fixed_scenarios(ctx.questions)
+    baseline_dir = work / "baseline"
+    if baseline_dir.exists():
+        shutil.rmtree(baseline_dir)
+    baseline_dir.mkdir(parents=True)
+    if ctx.fixed_forge_dir is not None and ctx.fixed_forge_dir.is_dir():
+        for name in scenarios:
+            src = ctx.fixed_forge_dir / f"{name}.jsonl"
+            if src.is_file():
+                shutil.copyfile(src, baseline_dir / src.name)
+    missing_baselines = [name for name in scenarios if not (baseline_dir / f"{name}.jsonl").is_file()]
+    if missing_baselines:
+        run_fixed_forge(work / "server-baseline-forge", missing_baselines, baseline_dir, isolate=ctx.isolation)
+
     scen_file = work / "scenarios.txt"
     scen_file.write_text("\n".join(scenarios) + "\n", encoding="utf-8", newline="\n")
     catalog_file = work / "mutations-subset.json"
@@ -130,7 +154,7 @@ def evaluate(ctx: JudgeContext) -> dict:
     log_file = work / "forge-revert.log"
     verifier_args = (
         f"fast-catalog patch-reverts --catalog {catalog_file} --scenarios-file {scen_file} "
-        f"--no-coverage --mode auto --baseline-dir {ctx.fixed_forge_dir} --out {report_file}"
+        f"--no-coverage --mode auto --baseline-dir {baseline_dir} --out {report_file}"
     )
     proc = subprocess.run(
         [*gradlew_cmd(ROOT), "--no-daemon", ":verifier:verifierRun", f"-PverifierArgs={verifier_args}"],
