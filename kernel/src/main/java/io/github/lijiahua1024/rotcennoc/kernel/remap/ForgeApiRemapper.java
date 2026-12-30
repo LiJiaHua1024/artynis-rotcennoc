@@ -5,7 +5,6 @@ import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
-import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
@@ -133,7 +132,7 @@ public final class ForgeApiRemapper {
         Path stampFile = outDir.resolve("eventbus.stamp");
         Set<String> replaced = REPLACED_CLASSES_BY_JAR.get("eventbus-6.2.33.jar");
         String expectedStamp = apiStampBase()
-                + "|src=" + ForgeModDiscoverer.sha256File(srcJar)
+                + "|src=" + CacheStamp.sha256File(srcJar)
                 + "|replaced=" + digestStringSet(replaced);
 
         if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
@@ -232,7 +231,7 @@ public final class ForgeApiRemapper {
         Path outJar = outDir.resolve(baseName + "-artynis.jar");
         Path stampFile = outDir.resolve(baseName + ".stamp");
         String expectedStamp = apiStampBase()
-                + "|src=" + ForgeModDiscoverer.sha256File(srcJar)
+                + "|src=" + CacheStamp.sha256File(srcJar)
                 + "|replaced=" + digestStringSet(replacedClasses);
 
         if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
@@ -291,8 +290,8 @@ public final class ForgeApiRemapper {
         Path forgeClientSrc = KernelConfig.forgeClientJar();
         boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(hierarchyLoader, isDedicatedServerEnv());
         String expectedStamp = apiStampBase()
-                + "|univ=" + ForgeModDiscoverer.sha256File(universalSrc)
-                + "|client=" + ForgeModDiscoverer.sha256File(forgeClientSrc)
+                + "|univ=" + CacheStamp.sha256File(universalSrc)
+                + "|client=" + CacheStamp.sha256File(forgeClientSrc)
                 + "|added=" + digestAddedAndServerExtraClasses(manifest.addedClasses(), SERVER_EXTRA_MC_MOJ_CLASSES)
                 + "|frapi=" + frapiAvailable;
 
@@ -542,14 +541,14 @@ public final class ForgeApiRemapper {
     }
 
     private static String apiStampBase() {
-        return STAMP_VERSION + "|kernel=" + ForgeModRemapper.kernelFingerprint();
+        return CacheStamp.kernelFingerprint(STAMP_VERSION);
     }
 
     private static String digestStringSet(Set<String> items) {
         if (items == null || items.isEmpty()) return "none";
         List<String> sorted = new ArrayList<>(items);
         Collections.sort(sorted);
-        return ForgeModDiscoverer.sha256Bytes(String.join("\n", sorted).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        return CacheStamp.sha256Bytes(String.join("\n", sorted).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
     }
 
     private static String digestAddedAndServerExtraClasses(
@@ -568,7 +567,7 @@ public final class ForgeApiRemapper {
                 sb.append("extra:").append(s).append('\n');
             }
         }
-        return ForgeModDiscoverer.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        return CacheStamp.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
     }
 
     private static boolean isReplacedClassEntry(String entryName, Set<String> replacedInternalNames) {

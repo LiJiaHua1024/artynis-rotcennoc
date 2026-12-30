@@ -2,26 +2,34 @@ package io.github.lijiahua1024.rotcennoc.kernel.cache;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.CodeSource;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.stream.Stream;
 
 /**
- * Stamp format and atomic file replacement helpers for kernel-generated cache jars:
- * source fingerprint prefix plus the size and SHA-256 of every output jar, so truncated
- * or modified cached jars are detected and regenerated cleanly.
+ * Pure-JDK stamp format, SHA-256 hashing, kernel CodeSource fingerprinting, and atomic file
+ * replacement helpers for kernel-generated cache jars. Keeps zero Forge/FML dependencies so
+ * early bootstrap steps can verify stamps before Forge runtime libraries enter KnotClassLoader.
  */
 public final class CacheStamp {
+    private static volatile String cachedCodeSourceDigest;
+
     private CacheStamp() {}
 
     public static String stampFor(String prefix, Path... outputs) throws IOException {
         StringBuilder sb = new StringBuilder(prefix);
         for (Path p : outputs) {
-            sb.append("|out=").append(Files.size(p)).append(':').append(sha256(p));
+            sb.append("|out=").append(Files.size(p)).append(':').append(sha256File(p));
         }
         return sb.toString();
     }
@@ -43,6 +51,54 @@ public final class CacheStamp {
         }
         String expected = stampFor(expectedPrefix, outputs);
         return expected.equals(actual);
+    }
+
+    public static String kernelFingerprint(String schemaVersion) {
+        String digest = codeSourceDigest();
+        return digest.isEmpty() ? schemaVersion : (schemaVersion + "|" + digest);
+    }
+
+    private static String codeSourceDigest() {
+        String existing = cachedCodeSourceDigest;
+        if (existing != null) {
+            return existing;
+        }
+        String computed = "";
+        try {
+            CodeSource cs = CacheStamp.class.getProtectionDomain() != null
+                    ? CacheStamp.class.getProtectionDomain().getCodeSource() : null;
+            URL loc = cs != null ? cs.getLocation() : null;
+            if (loc != null) {
+                URI uri = loc.toURI();
+                if ("file".equalsIgnoreCase(uri.getScheme())) {
+                    Path p = Path.of(uri);
+                    if (Files.isRegularFile(p)) {
+                        computed = sha256File(p).substring(0, 16);
+                    } else if (Files.isDirectory(p)) {
+                        List<Path> classFiles;
+                        try (Stream<Path> walk = Files.walk(p)) {
+                            classFiles = walk.filter(f -> Files.isRegularFile(f) && f.getFileName().toString().endsWith(".class"))
+                                    .sorted(Comparator.comparing(f -> p.relativize(f).toString().replace('\\', '/')))
+                                    .toList();
+                        }
+                        if (!classFiles.isEmpty()) {
+                            StringBuilder dirAcc = new StringBuilder();
+                            for (Path cf : classFiles) {
+                                dirAcc.append(p.relativize(cf).toString().replace('\\', '/'))
+                                        .append(':')
+                                        .append(sha256File(cf))
+                                        .append('\n');
+                            }
+                            computed = "dir-" + sha256Bytes(dirAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            computed = "";
+        }
+        cachedCodeSourceDigest = computed;
+        return computed;
     }
 
     public static Path createTempSibling(Path target, String suffix) throws IOException {
@@ -77,7 +133,7 @@ public final class CacheStamp {
         }
     }
 
-    private static String sha256(Path file) throws IOException {
+    public static String sha256File(Path file) throws IOException {
         MessageDigest md;
         try {
             md = MessageDigest.getInstance("SHA-256");
@@ -91,7 +147,20 @@ public final class CacheStamp {
                 md.update(buf, 0, n);
             }
         }
-        byte[] digest = md.digest();
+        return toHex(md.digest());
+    }
+
+    public static String sha256Bytes(byte[] bytes) {
+        MessageDigest md;
+        try {
+            md = MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+        return toHex(md.digest(bytes));
+    }
+
+    private static String toHex(byte[] digest) {
         StringBuilder sb = new StringBuilder(digest.length * 2);
         for (byte b : digest) {
             sb.append(Character.forDigit((b >> 4) & 0xF, 16));

@@ -6,7 +6,6 @@ import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
-import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
@@ -138,41 +137,7 @@ public final class ForgeModRemapper {
     public static String kernelFingerprint() {
         String existing = cachedKernelFingerprint;
         if (existing != null) return existing;
-        String fp = MOD_REMAP_SCHEMA_VERSION;
-        try {
-            CodeSource cs = ForgeModRemapper.class.getProtectionDomain() != null
-                    ? ForgeModRemapper.class.getProtectionDomain().getCodeSource() : null;
-            URL loc = cs != null ? cs.getLocation() : null;
-            if (loc != null) {
-                URI uri = loc.toURI();
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    Path p = Path.of(uri);
-                    if (Files.isRegularFile(p)) {
-                        fp = MOD_REMAP_SCHEMA_VERSION + "|" + ForgeModDiscoverer.sha256File(p).substring(0, 16);
-                    } else if (Files.isDirectory(p)) {
-                        List<Path> classFiles;
-                        try (java.util.stream.Stream<Path> walk = Files.walk(p)) {
-                            classFiles = walk.filter(f -> Files.isRegularFile(f) && f.getFileName().toString().endsWith(".class"))
-                                    .sorted(java.util.Comparator.comparing(f -> p.relativize(f).toString().replace('\\', '/')))
-                                    .toList();
-                        }
-                        if (!classFiles.isEmpty()) {
-                            StringBuilder dirAcc = new StringBuilder();
-                            for (Path cf : classFiles) {
-                                dirAcc.append(p.relativize(cf).toString().replace('\\', '/'))
-                                        .append(':')
-                                        .append(ForgeModDiscoverer.sha256File(cf))
-                                        .append('\n');
-                            }
-                            fp = MOD_REMAP_SCHEMA_VERSION + "|dir-"
-                                    + ForgeModDiscoverer.sha256Bytes(dirAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
-                        }
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            LOGGER.warn("Could not hash kernel CodeSource for mod cache key; using schema version only: {}", t.toString());
-        }
+        String fp = CacheStamp.kernelFingerprint(MOD_REMAP_SCHEMA_VERSION);
         cachedKernelFingerprint = fp;
         return fp;
     }
@@ -820,7 +785,7 @@ public final class ForgeModRemapper {
                 }
             }
         }
-        return ForgeModDiscoverer.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+        return CacheStamp.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
     }
 
     private static String formatModStampContent(
