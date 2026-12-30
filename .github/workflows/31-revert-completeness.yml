@@ -1,0 +1,119 @@
+name: Task 31 Revert Completeness
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'split | analyze | unit | judge-selftest | question-10 | breathe'
+        required: true
+        default: 'split'
+      group:
+        description: 'Task 23 group for breathe mode'
+        required: false
+        default: 'breathe'
+      phase:
+        description: 'Task 23 phase for breathe mode'
+        required: false
+        default: 'tests'
+  push:
+    branches:
+      - task/31
+    paths:
+      - 'tools/java/QuestionSplitter.java'
+      - 'tools/verify_question_split.py'
+      - 'tools/split_questions.py'
+      - 'verifier/split/**'
+      - 'tools/analyze_task31_mapping.py'
+      - 'tools/test_judge.py'
+      - 'tools/judge_lib/gates/forge_revert.py'
+      - 'tools/judge_lib/common.py'
+      - 'tools/judge.py'
+      - 'verifier/questions/**'
+      - 'verifier/mutations.json'
+      - 'testmods/fabric-breathe-test/**'
+      - 'verifier/harness/**'
+      - 'tools/verify_task23_conflicts.py'
+      - '.github/workflows/31-revert-completeness.yml'
+
+concurrency:
+  group: task31-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  split:
+    if: github.event_name == 'push' || inputs.mode == 'split'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Cache Minecraft, Forge, and Fabric downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+          key: fast-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare Forge and Vanilla cache
+        run: uv run --project tools python tools/setup_cache.py --skip-mods
+      - name: Run question splitter twice and verify byte-for-byte identity
+        run: |
+          rm -rf .cache/split-run1 .cache/split-run2
+          uv run --project tools python tools/split_questions.py --out-dir .cache/split-run1
+          uv run --project tools python tools/split_questions.py --out-dir .cache/split-run2
+          sha256sum .cache/split-run1/questions.json .cache/split-run2/questions.json
+          cmp -s .cache/split-run1/questions.json .cache/split-run2/questions.json
+          echo "[PASS] two consecutive runs are byte-for-byte identical."
+          if [ -f verifier/split/questions.json ]; then
+            sha256sum verifier/split/questions.json
+            if cmp -s verifier/split/questions.json .cache/split-run1/questions.json; then
+              echo "[PASS] committed verifier/split/questions.json matches fresh generation."
+            else
+              echo "[INFO] committed verifier/split/questions.json differs from fresh generation; download artifact and update."
+            fi
+          fi
+      - name: Run standalone independent verification script
+        run: |
+          uv run --project tools python tools/verify_question_split.py \
+            --split-file .cache/split-run1/questions.json \
+            --summary-out .cache/split-verify-summary.json \
+            --samples-seed 28
+      - name: Print summary and largest questions
+        run: |
+          python3 - <<'PY'
+          import json
+          doc = json.load(open(".cache/split-run1/questions.json"))
+          print("SUMMARY", json.dumps(doc["summary"], ensure_ascii=False, sort_keys=True))
+          qs = sorted(doc["questions"], key=lambda q: (-len(q["methods"]), q["id"]))[:12]
+          for q in qs:
+              print("LARGEST", q["id"], len(q["methods"]), q["primary_class"] if "primary_class" in q else q["moj_class"], q["landing"], q["difficulty"], len(q["changes"]), q["added_symbols"]["merge_symbols"][:6])
+          print("OVER8", json.dumps(doc.get("over_8_method_questions", []), ensure_ascii=False))
+          PY
+      - name: Run Python tools unit tests
+        run: uv run --project tools python -m unittest discover -s tools -v
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task31-split-outputs
+          path: |
+            .cache/split-run1/questions.json
+            .cache/split-verify-summary.json
+          if-no-files-found: warn
+          retention-days: 14

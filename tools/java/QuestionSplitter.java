@@ -32,7 +32,7 @@ import java.util.zip.*;
  * cross-checks against Vanilla & Forge 1.20.1 bytecode jars and D17 launch transforms,
  * collapses lambdas and anonymous/local/synthetic inner classes into their outer vanilla methods,
  * applies D7 Supp 2 & D17 (added symbols, ATs, coremods do not form standalone questions),
- * merges questions sharing Forge-added fields, methods, or superclasses per D7,
+ * merges questions whose methods write and read the same Forge-added field per revised D7 (2026-12-30),
  * computes acyclic question dependencies, landing mode (from patches/conflicts.json), and 3-tier difficulty,
  * and writes deterministic JSON output to verifier/split/questions.json.
  */
@@ -2053,39 +2053,10 @@ public final class QuestionSplitter {
             }
         }
 
-        // 6. D7 Merging
+        // 6. D7 Merging (revised 2026-12-30): merge ONLY when methods write and read the SAME Forge-added field.
         List<BaseMethodData> baseList = new ArrayList<>(baseMethods.values());
         int nBase = baseList.size();
 
-        UnionFind d7Uf = new UnionFind(nBase);
-        Map<String, List<Integer>> symbolUsers = new TreeMap<>();
-
-        for (int i = 0; i < nBase; i++) {
-            BaseMethodData bmd = baseList.get(i);
-            Set<String> allFields = new TreeSet<>(bmd.addedFieldsRead);
-            allFields.addAll(bmd.addedFieldsWritten);
-            for (String f : allFields) {
-                symbolUsers.computeIfAbsent("added_field:" + f, k -> new ArrayList<>()).add(i);
-            }
-            for (String m : bmd.addedMethodsCalled) {
-                symbolUsers.computeIfAbsent("added_method:" + m, k -> new ArrayList<>()).add(i);
-            }
-            for (String sc : bmd.superChanges) {
-                symbolUsers.computeIfAbsent("super_change:" + sc, k -> new ArrayList<>()).add(i);
-            }
-        }
-
-        for (Map.Entry<String, List<Integer>> e : symbolUsers.entrySet()) {
-            List<Integer> users = e.getValue();
-            if (users.size() >= 2) {
-                int first = users.get(0);
-                for (int k = 1; k < users.size(); k++) {
-                    d7Uf.union(first, users.get(k));
-                }
-            }
-        }
-
-        // Alternative Diagnostic: Merge ONLY when writing and reading the SAME Forge-added field
         UnionFind fieldRwUf = new UnionFind(nBase);
         Map<String, List<Integer>> writersByField = new TreeMap<>();
         Map<String, List<Integer>> readersByField = new TreeMap<>();
@@ -2169,7 +2140,7 @@ public final class QuestionSplitter {
         // 7. Assemble Merged Questions, Sort Canonically & Assign Deterministic IDs Q0001..QNNNN
         Map<Integer, List<Integer>> compMembers = new TreeMap<>();
         for (int i = 0; i < nBase; i++) {
-            compMembers.computeIfAbsent(d7Uf.find(i), k -> new ArrayList<>()).add(i);
+            compMembers.computeIfAbsent(fieldRwUf.find(i), k -> new ArrayList<>()).add(i);
         }
 
         static_checkPartition(nBase, compMembers);
@@ -2310,7 +2281,9 @@ public final class QuestionSplitter {
             TreeSet<String> qD17 = new TreeSet<>();
             TreeSet<String> qCalledForge = new TreeSet<>();
 
-            Map<String, Integer> internalSymbolCounts = new TreeMap<>();
+            Map<String, Integer> fieldTouchingMethods = new TreeMap<>();
+            TreeSet<String> fieldWriters = new TreeSet<>();
+            TreeSet<String> fieldReaders = new TreeSet<>();
             for (BaseMethodData bmd : ms) {
                 if (bmd.clientOnly) anyClient = true;
                 else allClient = false;
@@ -2325,14 +2298,12 @@ public final class QuestionSplitter {
                 Set<String> mFields = new TreeSet<>(bmd.addedFieldsRead);
                 mFields.addAll(bmd.addedFieldsWritten);
                 qAddedFields.addAll(mFields);
-                for (String f : mFields) internalSymbolCounts.merge("added_field:" + f, 1, Integer::sum);
+                for (String f : mFields) fieldTouchingMethods.merge(f, 1, Integer::sum);
+                fieldWriters.addAll(bmd.addedFieldsWritten);
+                fieldReaders.addAll(bmd.addedFieldsRead);
 
                 qAddedMethods.addAll(bmd.addedMethodsCalled);
-                for (String m : bmd.addedMethodsCalled) internalSymbolCounts.merge("added_method:" + m, 1, Integer::sum);
-
                 qSuperChanges.addAll(bmd.superChanges);
-                for (String sc : bmd.superChanges) internalSymbolCounts.merge("super_change:" + sc, 1, Integer::sum);
-
                 qAddedIfaces.addAll(bmd.addedInterfacesOnClass);
                 qAddedClasses.addAll(bmd.addedClassesReferenced);
                 qChangedFields.addAll(bmd.changedFieldsAccessed);
@@ -2343,8 +2314,10 @@ public final class QuestionSplitter {
 
             TreeSet<String> mergeSymbols = new TreeSet<>();
             if (ms.size() >= 2) {
-                for (Map.Entry<String, Integer> ise : internalSymbolCounts.entrySet()) {
-                    if (ise.getValue() >= 2) mergeSymbols.add(ise.getKey());
+                for (Map.Entry<String, Integer> fe : fieldTouchingMethods.entrySet()) {
+                    if (fe.getValue() >= 2 && fieldWriters.contains(fe.getKey()) && fieldReaders.contains(fe.getKey())) {
+                        mergeSymbols.add("added_field:" + fe.getKey());
+                    }
                 }
             }
 
@@ -2528,6 +2501,7 @@ public final class QuestionSplitter {
         for (Map.Entry<Integer, Integer> me : methodCountDist.entrySet()) distObj.addProperty(String.valueOf(me.getKey()), me.getValue());
         summary.add("method_count_distribution", distObj);
 
+        summary.addProperty("merge_rule", "field_rw_only");
         summary.addProperty("questions_over_8_methods", over8Arr.size());
         summary.addProperty("field_rw_only_question_count", fieldRwOnlyQuestionCount);
         summary.addProperty("field_rw_1hop_question_count", fieldRw1HopQuestionCount);

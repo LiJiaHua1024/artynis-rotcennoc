@@ -9,8 +9,8 @@ to independently verify that:
   3. Every Forge-modified outer vanilla method belongs to EXACTLY ONE question; lambdas and anonymous/local
      inner classes are collapsed into their outer method; no Forge-added method/field/interface/superclass/AT
      or pure D17 coremod forms a standalone question.
-  4. D7 merging holds: no two distinct questions share any Forge-added field, method, or superclass, and
-     every multi-method question is genuinely connected by its shared D7 symbols.
+  4. Revised D7 merging holds (2026-12-30): every question is exactly one connected component of the
+     "write and read the same Forge-added field" relation, and no component spans two questions.
   5. The dependency graph across all questions is a valid DAG with ZERO cycles.
   6. Landing modes match patches/conflicts.json (covering 100% of active conflicts) and 3-tier difficulty
      assignments match the documented rules.
@@ -780,13 +780,14 @@ def main() -> None:
         return None
 
     # 4a. Verify every method in every question is a genuine outer vanilla method (no lambdas, no anonymous classes, no Forge-added methods, no pure coremods)
-    d7_symbol_to_questions: dict[str, set[str]] = collections.defaultdict(set)
+    # Revised D7 (2026-12-30): methods merge ONLY when writing and reading the same Forge-added field.
     ind_writers_by_field: dict[str, set[str]] = collections.defaultdict(set)
     ind_readers_by_field: dict[str, set[str]] = collections.defaultdict(set)
+    question_methods: dict[str, set[str]] = {}
 
     for q in questions:
         qid = q["id"]
-        per_method_d7: list[set[str]] = []
+        question_methods[qid] = set()
 
         for m in q["methods"]:
             mc = m["moj_class"]
@@ -808,11 +809,8 @@ def main() -> None:
             if vmb is None and mkey not in ind_vanilla_to_superseded and not is_inherited_vanilla_method(mc, msrg, mdesc, vanilla_cls):
                 errors.append(f"Question {qid} contains Forge-added non-vanilla method {mkey}")
 
-            # Scan bytecode of this method + its collapsed members to independently verify D7 symbols
-            m_syms: set[str] = set()
-            if mc in ind_super_changes:
-                sym = f"super_change:{mc}->{ind_super_changes[mc]}"
-                m_syms.add(sym)
+            # Scan bytecode of this method + its collapsed members for added-field reads/writes
+            question_methods[qid].add(mkey)
 
             body_keys = [ind_vanilla_to_superseded.get(mkey, mkey)] + list(m.get("collapsed_members", []))
             for bk in body_keys:
@@ -824,62 +822,14 @@ def main() -> None:
                 for f_own, f_nm, f_ds in bmb.field_reads:
                     af = resolve_added_field(f_own, f_nm, f_ds)
                     if af:
-                        m_syms.add(f"added_field:{af}")
                         ind_readers_by_field[af].add(mkey)
                 for f_own, f_nm, f_ds in bmb.field_writes:
                     af = resolve_added_field(f_own, f_nm, f_ds)
                     if af:
-                        m_syms.add(f"added_field:{af}")
                         ind_writers_by_field[af].add(mkey)
-                for _op, m_own, m_nm, m_ds in bmb.method_calls:
-                    am = resolve_added_method(m_own, m_nm, m_ds)
-                    if am:
-                        m_syms.add(f"added_method:{am}")
-                for m_own, m_nm, m_ds in bmb.indy_handles:
-                    am = resolve_added_method(m_own, m_nm, m_ds)
-                    if am:
-                        m_syms.add(f"added_method:{am}")
 
-            # Include class-attached conflicting added methods (LootTable#{addPool,freeze,getPool,removePool}, TagFile#remove, RangedBowAttackGoal#<init>)
-            for am_decl in q["added_symbols"].get("added_methods", []):
-                if am_decl.startswith(mc + "#") and am_decl in q.get("conflict_methods", []):
-                    if m == q["methods"][0]:
-                        m_syms.add(f"added_method:{am_decl}")
-
-            for sym in m_syms:
-                d7_symbol_to_questions[sym].add(qid)
-            per_method_d7.append(m_syms)
-
-        # If multi-method question, independently check internal D7 connectivity across its methods
-        if len(per_method_d7) >= 2:
-            adj_m: dict[int, set[int]] = collections.defaultdict(set)
-            sym_to_midx: dict[str, list[int]] = collections.defaultdict(list)
-            for mi_idx, sset in enumerate(per_method_d7):
-                for s in sset:
-                    sym_to_midx[s].append(mi_idx)
-            for idxs in sym_to_midx.values():
-                if len(idxs) >= 2:
-                    for k in range(1, len(idxs)):
-                        adj_m[idxs[0]].add(idxs[k])
-                        adj_m[idxs[k]].add(idxs[0])
-            comp = {0}
-            dq = collections.deque([0])
-            while dq:
-                cur = dq.popleft()
-                for nxt in adj_m[cur]:
-                    if nxt not in comp:
-                        comp.add(nxt)
-                        dq.append(nxt)
-            if len(comp) != len(per_method_d7):
-                errors.append(f"Question {qid} merges {len(per_method_d7)} methods that are NOT connected by D7 symbols (reached {len(comp)})")
-
-    # Verify NO D7 symbol is shared across >= 2 distinct questions!
-    unmerged_shared_symbols = {sym: sorted(qs) for sym, qs in d7_symbol_to_questions.items() if len(qs) > 1}
-    if unmerged_shared_symbols:
-        sample = list(unmerged_shared_symbols.items())[:5]
-        errors.append(f"D7 violation: {len(unmerged_shared_symbols)} added symbols shared across multiple questions: {sample}")
-
-    # Independently verify field_rw_only_question_count
+    # Independently verify the revised D7 partition: every question is exactly one connected component
+    # of the "write and read the same Forge-added field" relation, and no component spans two questions.
     all_base_mkeys = sorted(method_owner_q.keys())
     mkey_to_idx = {mk: i for i, mk in enumerate(all_base_mkeys)}
     parent_rw = list(range(len(all_base_mkeys)))
@@ -893,6 +843,10 @@ def main() -> None:
     for fk in sorted(ind_added_fields):
         ws = ind_writers_by_field.get(fk, set())
         rs = ind_readers_by_field.get(fk, set())
+        unknown = (ws | rs) - set(all_base_mkeys)
+        if unknown:
+            errors.append(f"Field {fk} read/written by methods not in any question: {sorted(unknown)[:5]}")
+            continue
         if ws and rs:
             union_set = sorted(ws | rs)
             if len(union_set) >= 2:
@@ -902,11 +856,39 @@ def main() -> None:
                     if r0 != ri:
                         parent_rw[ri] = r0
 
+    comp_to_qids: dict[int, set[str]] = collections.defaultdict(set)
+    for qid, mkeys in question_methods.items():
+        for mk in mkeys:
+            if mk in mkey_to_idx:
+                comp_to_qids[find_rw(mkey_to_idx[mk])].add(qid)
+    cross_q_components = {root: sorted(qs) for root, qs in comp_to_qids.items() if len(qs) > 1}
+    if cross_q_components:
+        sample = list(cross_q_components.items())[:5]
+        errors.append(f"D7 violation: {len(cross_q_components)} field-RW components span multiple questions: {sample}")
+    for qid, mkeys in question_methods.items():
+        roots = {find_rw(mkey_to_idx[mk]) for mk in mkeys if mk in mkey_to_idx}
+        if len(roots) > 1:
+            errors.append(f"Question {qid} merges {len(mkeys)} methods NOT connected by field-RW links ({len(roots)} components)")
+        # Verify reported merge_symbols are exactly the added fields shared across >=2 methods with both a writer and a reader.
+        expected_merge = set()
+        for fk in sorted(ind_added_fields):
+            ws = ind_writers_by_field.get(fk, set()) & mkeys
+            rs = ind_readers_by_field.get(fk, set()) & mkeys
+            if ws and rs and len(ws | rs) >= 2:
+                expected_merge.add("added_field:" + fk)
+        reported_merge = set(q.get("added_symbols", {}).get("merge_symbols", []))
+        if reported_merge != expected_merge:
+            errors.append(f"Question {qid} merge_symbols mismatch: reported={sorted(reported_merge)[:5]} expected={sorted(expected_merge)[:5]}")
+
     ind_field_rw_count = len({find_rw(i) for i in range(len(all_base_mkeys))})
+    if len(questions) != ind_field_rw_count:
+        errors.append(f"Revised D7 question count mismatch: questions={len(questions)} field-RW components={ind_field_rw_count}")
     if summary.get("field_rw_only_question_count") != ind_field_rw_count:
         errors.append(
             f"field_rw_only_question_count mismatch: summary={summary.get('field_rw_only_question_count')} independent={ind_field_rw_count}"
         )
+    if summary.get("merge_rule") != "field_rw_only":
+        errors.append(f"summary.merge_rule is not field_rw_only: {summary.get('merge_rule')!r}")
 
     # 5. Cross-check patches/conflicts.json landing modes & active conflict coverage
     conflicts_data = json.loads(CONFLICTS_PATH.read_text(encoding="utf-8"))
