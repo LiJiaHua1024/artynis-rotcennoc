@@ -5,8 +5,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from compat_lib.common import (CACHE, GATE_ORDER, INVALID, PASS, REJECT, gate_result, overall, read_json,
-                               write_json)
+from compat_lib.common import GATE_ORDER, INVALID, PASS, REJECT, gate_result, overall, read_json, write_json
 from compat_lib.traces import completed, differences, load_trace
 
 
@@ -187,7 +186,8 @@ def existing_gate(truth: Path, actual: Path, work: Path) -> dict:
         if new:
             return gate_result("existing", REJECT, "verifier scenarios that only fail with the adapter: "
                                + ", ".join(new))
-        return gate_result("existing", PASS, f"{len(failing)} failing scenario(s), all also failing without it")
+        return gate_result("existing", PASS, f"{len(failing)} of {len(scenarios)} verifier scenarios differ from "
+                           f"real Forge, all also without the adapter: {', '.join(sorted(failing))}")
     return gate_result("existing", PASS, f"{len(scenarios)} verifier scenarios match real Forge with the adapter")
 
 
@@ -210,7 +210,7 @@ def judge(check_dir: Path, truth: Path | None, actual: Path | None, out: Path) -
 
         prepare_static()
         info = read_json(check_dir / "bundle" / "bundle.json")
-        work = CACHE / "compat" / "verdict-work"
+        work = out / "existing"
         work.mkdir(parents=True, exist_ok=True)
         gates += [truth_gate(truth), sensitivity_gate(truth), parity_gate(truth, actual, info),
                   needed_gate(truth, actual), mismatch_gate(actual, info), generated_gate(actual),

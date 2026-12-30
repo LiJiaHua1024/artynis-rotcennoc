@@ -1,4 +1,4 @@
 {
   "static": true,
-  "runtime": ["sample-data"]
+  "runtime": "all"
 }
