@@ -229,7 +229,7 @@ jobs:
             uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
               --shard "${{ matrix.shard }}/5" \
               --ticks 1200 \
-              --out ".cache/analysis/task07_c5_shard_${{ matrix.shard }}.json"
+              --out ".cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json"
       - name: Upload C5 shard ${{ matrix.shard }} report
         if: always()
         uses: actions/upload-artifact@v4
@@ -237,7 +237,7 @@ jobs:
           name: t26-init-c5-shard-${{ matrix.shard }}
           include-hidden-files: true
           path: |
-            .cache/analysis/task07_c5_shard_${{ matrix.shard }}.json
+            .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
             .cache/logs/task07-c5/*.log
           if-no-files-found: warn
           retention-days: 7
@@ -256,11 +256,11 @@ jobs:
         with:
           pattern: t26-init-c5-shard-*
           path: collected-c5
-          merge-multiple: false
+          merge-multiple: true
       - name: Merge 5 Criterion 5 shards
         run: |
           mkdir -p collected-c5/shards
-          find collected-c5 -name 'task07_c5_shard_*.json' -exec cp {} collected-c5/shards/ \;
+          find collected-c5 -name 'shard-*-of-5.json' -exec cp {} collected-c5/shards/ \;
           uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
             --merge-dir collected-c5/shards \
             --expected-shards 5 \
