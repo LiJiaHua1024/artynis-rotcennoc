@@ -1,0 +1,83 @@
+name: Task 26 Loading Kernel Review
+
+on:
+  push:
+    branches:
+      - task/26-loading
+  workflow_dispatch:
+
+concurrency:
+  group: task26-loading-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  loading-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC, Forge, and Fabric cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+          key: fast-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Prepare runtime cache and assemble kernel + patches
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:assemble :kernel:testClasses :patches:assemble
+
+      - name: Run Task 26 loading unit and runtime KnotServer reproductions
+        id: run_checks
+        run: |
+          set +e
+          ./gradlew --no-daemon :kernel:test --tests "*KernelLoadingOrderTest*" --rerun-tasks
+          unit_rc=$?
+          uv run --project tools python tools/verify_task26_loading.py
+          runtime_rc=$?
+          set -e
+          echo "unit_rc=$unit_rc runtime_rc=$runtime_rc"
+          if [ "$unit_rc" -ne 0 ] || [ "$runtime_rc" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Upload Task 26 loading test reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task26-loading-outputs
+          path: |
+            kernel/build/test-results/test/TEST-*KernelLoadingOrderTest*.xml
+            .cache/analysis/task26_loading.json
+            .cache/analysis/t26_loading_*.json
+            .cache/logs/task26-loading/*.log
+          if-no-files-found: warn
+          retention-days: 14
