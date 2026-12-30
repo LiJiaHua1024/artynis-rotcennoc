@@ -76,7 +76,7 @@ public final class LivingBreatheBridge {
         Method getDamage = drownCls.getMethod("getDamageAmount");
         Method getBubbles = drownCls.getMethod("getBubbleCount");
         Method getEye = Entity.class.getMethod("getEyeInFluidType");
-        Method canDrown = Entity.class.getMethod("canDrownInFluidType", fluidTypeClass);
+        Method canDrown = LivingEntity.class.getMethod("canDrownInFluidType", fluidTypeClass);
         Method isAir = fluidTypeClass.getMethod("isAir");
         Method canBeRidden = Entity.class.getMethod("canBeRiddenUnderFluidType", fluidTypeClass, Entity.class);
         Method isIn = Entity.class.getMethod("isInFluidType", BiPredicate.class);
