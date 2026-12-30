@@ -97,6 +97,39 @@ class KernelLoadingOrderTest {
             setProps.setAccessible(true);
             setProps.invoke(null, new HashMap<String, Object>());
         }
+        Method getLauncher = flb.getDeclaredMethod("getLauncher");
+        if (getLauncher.invoke(null) == null) {
+            Class<?> flItf = Class.forName("net.fabricmc.loader.impl.launch.FabricLauncher");
+            ClassLoader cl = KernelLoadingOrderTest.class.getClassLoader();
+            Object proxyLauncher = Proxy.newProxyInstance(cl, new Class<?>[]{flItf}, (proxy, method, args) -> {
+                String mname = method.getName();
+                if ("getEnvironmentType".equals(mname)) {
+                    return net.fabricmc.api.EnvType.CLIENT;
+                }
+                if ("getTargetClassLoader".equals(mname)) {
+                    return cl;
+                }
+                if ("getClassByteArray".equals(mname) && args != null && args.length >= 1 && args[0] instanceof String cname) {
+                    String res = cname.replace('.', '/') + ".class";
+                    try (InputStream is = cl.getResourceAsStream(res)) {
+                        return is != null ? is.readAllBytes() : null;
+                    }
+                }
+                if ("getClassPath".equals(mname)) {
+                    return List.of();
+                }
+                if (method.getReturnType() == boolean.class) {
+                    return false;
+                }
+                if (method.getReturnType() == int.class) {
+                    return 0;
+                }
+                return null;
+            });
+            Method setLauncher = flb.getDeclaredMethod("setLauncher", flItf);
+            setLauncher.setAccessible(true);
+            setLauncher.invoke(null, proxyLauncher);
+        }
         org.spongepowered.asm.launch.MixinBootstrap.init();
     }
 

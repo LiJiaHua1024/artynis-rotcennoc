@@ -593,6 +593,7 @@ import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.function.Consumer;
 
 @Mod("t26_loading_mr_mod")
 public final class T26LoadingMrMod {
@@ -604,7 +605,8 @@ public final class T26LoadingMrMod {
         int rel = MrVersionedSubscriber.activeRelease();
         boolean fired = MrVersionedSubscriber.subscriberFired();
         boolean srgOk = MrVersionedSubscriber.srgRemappedOk();
-        MinecraftForge.EVENT_BUS.addListener((MrConcreteEvent ev) -> ev.increment());
+        Consumer<MrConcreteEvent> listener = MrConcreteEvent::increment;
+        MinecraftForge.EVENT_BUS.addListener(listener);
         MrConcreteEvent ev = new MrConcreteEvent();
         MinecraftForge.EVENT_BUS.post(ev);
         boolean eventOk = (ev.count() == 1);
@@ -614,11 +616,11 @@ public final class T26LoadingMrMod {
             try {
                 Path p = Path.of(out);
                 if (p.getParent() != null) Files.createDirectories(p.getParent());
-                String json = "{\"passed\":" + ok
-                        + ",\"active_release\":" + rel
-                        + ",\"subscriber_fired\":" + fired
-                        + ",\"srg_remapped\":" + srgOk
-                        + ",\"mr_event_posted\":" + eventOk + "}\n";
+                String json = "{\\"passed\\":" + ok
+                        + ",\\"active_release\\":" + rel
+                        + ",\\"subscriber_fired\\":" + fired
+                        + ",\\"srg_remapped\\":" + srgOk
+                        + ",\\"mr_event_posted\\":" + eventOk + "}\\n";
                 Files.writeString(p, json, StandardCharsets.UTF_8);
             } catch (Exception e) {
                 throw new RuntimeException(e);
