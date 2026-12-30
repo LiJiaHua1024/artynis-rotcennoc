@@ -208,6 +208,7 @@ def resolve_intermediary_symbols() -> dict[str, str]:
         "Minecraft_getInstance": inter_method("net/minecraft/client/Minecraft", "getInstance", ()),
         "Minecraft_options": inter_field("net/minecraft/client/Minecraft", "options"),
         "Options_save": inter_method("net/minecraft/client/Options", "save", ()),
+        "MouseHandler": inter_cls("net/minecraft/client/MouseHandler"),
         "BoneMealItem": inter_cls("net/minecraft/world/item/BoneMealItem"),
         "BoneMealItem_useOn": inter_method(
             "net/minecraft/world/item/Item",
@@ -437,13 +438,21 @@ public final class T26InitFabricMod implements ModInitializer {{
             Class<?> frCls = Class.forName("net.minecraftforge.registries.ForgeRegistries", true, cl);
             Class<?> ifrCls = Class.forName("net.minecraftforge.registries.IForgeRegistry", true, cl);
             Object dispReg = frCls.getField("DISPLAY_CONTEXTS").get(null);
-            Collection<?> dispVals = (Collection<?>) ifrCls.getMethod("getValues").invoke(dispReg);
+            if (dispReg instanceof java.util.function.Supplier<?> dispSup) dispReg = dispSup.get();
+            Collection<?> dispVals = dispReg != null
+                    ? (Collection<?>) ifrCls.getMethod("getValues").invoke(dispReg)
+                    : java.util.List.of();
 
             Object attrReg = frCls.getField("ATTRIBUTES").get(null);
-            Object reachVal = ifrCls.getMethod("getValue", {dot(syms['ResourceLocation'])}.class)
-                    .invoke(attrReg, new {dot(syms['ResourceLocation'])}("forge", "reach_distance"));
-            Object attackVal = ifrCls.getMethod("getValue", {dot(syms['ResourceLocation'])}.class)
-                    .invoke(attrReg, new {dot(syms['ResourceLocation'])}("forge", "attack_range"));
+            if (attrReg instanceof java.util.function.Supplier<?> attrSup) attrReg = attrSup.get();
+            Object reachVal = attrReg != null
+                    ? ifrCls.getMethod("getValue", {dot(syms['ResourceLocation'])}.class)
+                            .invoke(attrReg, new {dot(syms['ResourceLocation'])}("forge", "reach_distance"))
+                    : null;
+            Object attackVal = attrReg != null
+                    ? ifrCls.getMethod("getValue", {dot(syms['ResourceLocation'])}.class)
+                            .invoke(attrReg, new {dot(syms['ResourceLocation'])}("forge", "attack_range"))
+                    : null;
 
             boolean sawBiomeMod = false;
             boolean sawStructMod = false;
@@ -519,8 +528,6 @@ public final class T26InitFabricClientMod implements ClientModInitializer {{
                     T26InitFabricClientMod.class.getClassLoader());
             boolean isLoading = (boolean) cml.getMethod("isLoading").invoke(null);
             T26InitFabricMod.REPORT.put("init6_client_mod_loader_is_loading_during_fabric_client_init", isLoading);
-            {dot(syms['Minecraft'])}.{syms['Minecraft_getInstance']}().{syms['Minecraft_options']}.{syms['Options_save']}();
-            T26InitFabricMod.REPORT.put("init6_early_options_save_invoked", true);
         }} catch (Throwable t) {{
             T26InitFabricMod.REPORT.put("init6_client_err", t.toString());
         }}
@@ -587,6 +594,36 @@ public abstract class T26InitDynBoneMealMixin {{
         encoding="utf-8",
     )
 
+    (fab_src / "t26/init/fab/mixin/T26InitEarlyOptionsSaveMixin.java").write_text(
+        f"""package t26.init.fab.mixin;
+
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import t26.init.fab.T26InitFabricMod;
+
+@Mixin(value = {dot(syms['MouseHandler'])}.class, remap = false)
+public abstract class T26InitEarlyOptionsSaveMixin {{
+    @Inject(
+            method = "<init>(L{syms['Minecraft']};)V",
+            at = @At("RETURN"),
+            remap = false
+    )
+    private void t26Init$earlyOptionsSave({dot(syms['Minecraft'])} mc, CallbackInfo ci) {{
+        try {{
+            mc.{syms['Minecraft_options']}.{syms['Options_save']}();
+            T26InitFabricMod.REPORT.put("init6_early_options_save_invoked", true);
+        }} catch (Throwable t) {{
+            T26InitFabricMod.REPORT.put("init6_early_options_save_err", t.toString());
+        }}
+        T26InitFabricMod.flushReport();
+    }}
+}}
+""",
+        encoding="utf-8",
+    )
+
     fab_cp = os.pathsep.join([*cp_client_inter, *(str(j) for j in fapi_jars)])
     fab_java_files = [str(p) for p in sorted(fab_src.rglob("*.java"))]
     run_subprocess(
@@ -622,6 +659,7 @@ public abstract class T26InitDynBoneMealMixin {{
                 "compatibilityLevel": "JAVA_17",
                 "plugin": "t26.init.fab.T26InitDynMixinPlugin",
                 "mixins": [],
+                "client": ["T26InitEarlyOptionsSaveMixin"],
                 "injectors": {"defaultRequire": 1},
             },
             indent=2,
@@ -889,7 +927,12 @@ license="LGPL-2.1-only"
 modId="t26_init_forge"
 version="0.1.0"
 displayName="T26 Init Forge Probe"
+description="T26 Init Forge Probe"
 """,
+        encoding="utf-8",
+    )
+    (fg_cls / "pack.mcmeta").write_text(
+        json.dumps({"pack": {"description": "T26 Init Forge Probe", "pack_format": 15}}, indent=2) + "\n",
         encoding="utf-8",
     )
     (fg_cls / "t26_init_forge.mixins.json").write_text(
@@ -1071,7 +1114,7 @@ def run_process(
                 lf.flush()
                 line = raw.rstrip("\r\n")
                 lines.append(line)
-                if stop_on_server_done and (not sent_stop) and "): For help, type " in line and "Done (" in line:
+                if stop_on_server_done and (not sent_stop) and (")! For help, type " in line or "): For help, type " in line) and "Done (" in line:
                     sent_stop = True
                     try:
                         assert proc.stdin is not None
@@ -1320,10 +1363,12 @@ def evaluate(srv: dict, cli: dict, syms: dict[str, str]) -> dict:
         "INIT-6_client_mod_loader_is_loading_protects_forge_keybindings": {
             "passed": bool(
                 cf.get("init6_client_mod_loader_is_loading_during_fabric_client_init") is True
+                and cf.get("init6_early_options_save_invoked") is True
                 and cli["options_preserved_forge_keybind"] is True
                 and cg.get("init6_key_modifier_after_load_complete") == "ALT"
             ),
             "is_loading_during_fabric_client_init": cf.get("init6_client_mod_loader_is_loading_during_fabric_client_init"),
+            "early_options_save_invoked": cf.get("init6_early_options_save_invoked"),
             "options_txt_preserved": cli["options_preserved_forge_keybind"],
             "key_modifier_after_load_complete": cg.get("init6_key_modifier_after_load_complete"),
         },
