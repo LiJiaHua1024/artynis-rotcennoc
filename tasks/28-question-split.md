@@ -2,18 +2,19 @@
 
 阶段 3 的第一步，只出清单，不写题目测试和实现。
 
-先读 `AGENTS.md`，`docs/DECISIONS.md` 的 D8、D11、D29、D31，`docs/ROADMAP.md` 阶段 3。
+先读 `AGENTS.md`，`docs/DECISIONS.md` 的 D7、D8、D11、D17、D29、D31，`docs/ROADMAP.md` 阶段 3。
 
 ## 拆法
 
 - 以 Forge 源码补丁为准列出改动，再用字节码比较交叉检查。
 - 每个被 Forge 改动的原版方法一道题。lambda 和匿名内部类归外层方法。
-- Forge 新增的方法、字段归到调用它的改动方法那道题；多道题用到的归编号最小的，其余题依赖它。没有改动方法用到的，按类合成一道。
+- 按 D7 补充二，Forge 新增的方法、字段、接口、父类和 Access Transformer 不单独成题，记在引用它们的题的「新增符号」里。coremod 按 D17 同样处理。
+- 按 D7，几道题共用 Forge 新加的字段、方法或父类时合成一道。报告给出合并后每道题含几个方法的分布。有题超过 8 个方法时，清单仍按 D7 生成，另在报告里列出这些题是被哪个符号连起来的，以及只按「写入和读取同一个新增字段」合并时的题数，交审阅者决定要不要改 D7。
 - 每道题记：编号、类、方法、相关改动、新增符号、调用的 Forge 方法、是否客户端、依赖、落地方式（按 `patches/conflicts.json`）、难度（易、中、难三档，规则写进报告）。
 
 ## 边界
 
-代码写在 `tools/`，清单生成到 `verifier/split/`。不改 `verifier/questions/`、`kernel/`、`patches/`。
+代码写在 `tools/`，清单生成到 `verifier/split/`。不改 `verifier/questions/`、`kernel/`、`patches/`、`docs/DECISIONS.md`。
 
 ## 过关条件
 

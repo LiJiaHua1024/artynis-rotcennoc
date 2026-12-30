@@ -5,7 +5,7 @@
 - 阶段 0 试路：过关
 - 阶段 1 微内核：进行中。30 个下载量最高的真实 Forge 模组里 29 个能启动并进入世界（功能没测）
 - 阶段 2 验证器：服务端、快速模式、客户端通过
-- 最近一次审阅：`reports/20-24-review.md`。任务 20、21、22 已合并，24 退回返工
+- 最近一次审阅：`reports/20-24-review.md`。任务 20、21、22 通过并合入 `main`，24 退回返工
 - 执行者：按任务分派，见 D14
 - 仓库：https://github.com/LiJiaHua1024/artynis-rotcennoc ，公开
 
@@ -13,10 +13,11 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | 进行中 |
+| `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | 进行中，做完先合并 `main` |
 | `tasks/24-render-kernel.md` 末节（返工：物品渲染） | `task/24` | 可开，给强模型 |
 | `tasks/27-reachable-branches.md`（门槛剩下的 10 条分支） | `task/27` | 可开，有机器对照 |
-| `tasks/28-question-split.md`（拆题脚本和清单） | `task/28` | 可开 |
+| `tasks/28-question-split.md`（拆题脚本和清单） | `task/28` | 可开，给中上模型 |
+| `tasks/29-compat-judge.md`（单模组适配的判分和自动合并） | `task/29` | 可开，给最强模型 |
 | `tasks/25-freeze-sabotage.md`（冻结审查：查全和弄坏） | `task/25` | 等 24 合并，给强模型 |
 | `tasks/26-freeze-review.md`（冻结审查：6 个方向） | `task/26-*` | 等 24 合并，给强模型 |
 
@@ -29,7 +30,7 @@
 
 ## 已知的坑
 
-- 合并门槛还不能用于自动合并：10 条分支没跑到（任务 27）；`compat/` 的判分和 PR 自动合并没有任务书
+- 合并门槛还不能用于自动合并：10 条分支没跑到（任务 27）；`compat/` 的判分和 PR 自动合并还没做（任务 29）
 - 装 Sodium 或 Embeddium 仍然启动不了（任务 24 合并前）；Forge 版 Embeddium 和 Oculus 装不了
 - 考试半 25 条没解决的注入里 8 条丢功能，其中 `zume` 的 5 条要靠 `compat/` 适配
 - 玩家电脑上生成 Forge 类在 `main` 上只验过 Linux
