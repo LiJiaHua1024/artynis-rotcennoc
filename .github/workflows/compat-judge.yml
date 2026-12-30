@@ -1,0 +1,182 @@
+name: Compat Judge
+
+# Judges one compat/ adapter submission (tools/compat_judge.py, task 29).
+# trusted_ref supplies the judge, the runner and the workflow files; the submission is only fetched as git
+# objects. Only the "actual" job runs submission code: read-only token, no secrets, the game in a container
+# without network. Real loaders run on a different machine.
+
+on:
+  workflow_call:
+    inputs:
+      trusted_ref:
+        type: string
+        required: true
+      head_sha:
+        type: string
+        required: true
+      head_repo:
+        type: string
+        required: true
+      allow_fixtures:
+        description: 'Rehearsals only: accept the fixture mods of verifier/compat-fixtures as targets'
+        type: boolean
+        default: false
+    outputs:
+      result:
+        value: ${{ jobs.verdict.outputs.result }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      passed: ${{ steps.check.outputs.passed }}
+      seed: ${{ steps.check.outputs.seed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.trusted_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/compat-setup
+      - name: Fetch the submission as data
+        env:
+          HEAD_REPO: ${{ inputs.head_repo }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+        run: git fetch --no-tags "https://github.com/${HEAD_REPO}.git" "$HEAD_SHA"
+      - name: Static gates
+        id: check
+        env:
+          BASE_SHA: ${{ inputs.trusted_ref }}
+          HEAD_SHA: ${{ inputs.head_sha }}
+          ALLOW_FIXTURES: ${{ inputs.allow_fixtures }}
+        run: |
+          args=(check --base "$BASE_SHA" --head "$HEAD_SHA" --out .cache/compat/check)
+          if [ "$ALLOW_FIXTURES" = "true" ]; then args+=(--allow-fixtures); fi
+          uv run --project tools python tools/compat_judge.py "${args[@]}"
+          python3 -c 'import json; d = json.load(open(".cache/compat/check/check.json")); print("passed=%s" % str(d["passed"]).lower()); print("seed=%d" % d["seed"])' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compat-check
+          path: |
+            .cache/compat/check/check.json
+            .cache/compat/check/compile.log
+            .cache/compat/check/scan/forbidden.json
+            .cache/compat/check/bundle/adapter.jar
+            .cache/compat/check/bundle/*.json
+          include-hidden-files: true
+          retention-days: 14
+
+  # The mods' own loader (pure Fabric or real Forge). No submission code.
+  truth:
+    needs: check
+    if: needs.check.outputs.passed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.trusted_ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/compat-setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: compat-check
+          path: .cache/compat/check
+      - name: Run the script on the mods' own loader
+        env:
+          SEED: ${{ needs.check.outputs.seed }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/compat_judge.py truth --bundle .cache/compat/check/bundle \
+            --seed "$SEED" --out .cache/compat/truth --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-truth
+          path: .cache/compat/truth
+          include-hidden-files: true
+          retention-days: 14
+
+  # Fabric + Artynis, with and without the adapter. The only job that runs submission code.
+  actual:
+    needs: check
+    if: needs.check.outputs.passed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.trusted_ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/compat-setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: compat-check
+          path: .cache/compat/check
+      - name: Run the script on Fabric + Artynis
+        env:
+          SEED: ${{ needs.check.outputs.seed }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/compat_judge.py actual --bundle .cache/compat/check/bundle \
+            --seed "$SEED" --out .cache/compat/actual --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-actual
+          path: .cache/compat/actual
+          include-hidden-files: true
+          retention-days: 14
+
+  verdict:
+    needs: [check, truth, actual]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      result: ${{ steps.verdict.outputs.result }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.trusted_ref }}
+          persist-credentials: false
+      - uses: ./.github/actions/compat-setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: compat-check
+          path: .cache/compat/check
+      - uses: actions/download-artifact@v4
+        if: needs.truth.result == 'success'
+        with:
+          name: compat-truth
+          path: .cache/compat/truth
+      - uses: actions/download-artifact@v4
+        if: needs.actual.result == 'success'
+        with:
+          name: compat-actual
+          path: .cache/compat/actual
+      - name: Compare and decide
+        id: verdict
+        run: |
+          args=(verdict --check .cache/compat/check --out .cache/compat/verdict)
+          if [ -d .cache/compat/truth ] && [ -d .cache/compat/actual ]; then
+            args+=(--truth .cache/compat/truth --actual .cache/compat/actual)
+          fi
+          code=0
+          uv run --project tools python tools/compat_judge.py "${args[@]}" || code=$?
+          cat .cache/compat/verdict/summary.md >> "$GITHUB_STEP_SUMMARY"
+          python3 -c 'import json; print("result=" + json.load(open(".cache/compat/verdict/verdict.json"))["result"])' >> "$GITHUB_OUTPUT"
+          exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-verdict
+          path: .cache/compat/verdict
+          include-hidden-files: true
+          retention-days: 14

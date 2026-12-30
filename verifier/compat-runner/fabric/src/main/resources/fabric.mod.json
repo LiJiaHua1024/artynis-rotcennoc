@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_compat_runner",
+  "version": "0.1.0",
+  "name": "Artynis Compat Runner",
+  "license": "LGPL-2.1-only",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "io.github.lijiahua1024.rotcennoc.compatrunner.fabric.FabricRunnerMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.14.0",
+    "fabric-api": "*"
+  }
+}

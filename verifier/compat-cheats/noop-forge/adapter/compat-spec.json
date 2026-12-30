@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "targets": [
+    {
+      "mod_id": "compat_fixture_forgeprobe",
+      "loader": "forge",
+      "version": "0.1.0",
+      "source": {
+        "type": "fixture",
+        "name": "forge-probe",
+        "tree": "d8c9fe8542f2ba765bfab6188aed688d9455139c"
+      }
+    }
+  ]
+}

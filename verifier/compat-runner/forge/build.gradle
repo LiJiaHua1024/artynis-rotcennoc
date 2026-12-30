@@ -1,0 +1,86 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '[7.0,8)'
+    id 'net.minecraftforge.renamer' version '1.1.8+'
+}
+
+version = mod_version
+group = mod_group_id
+base.archivesName = 'artynis-compat-runner-forge'
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+sourceSets {
+    main {
+        java {
+            srcDir '../common/src/main/java'
+        }
+    }
+    // The Forge fixture mod lives under verifier/compat-fixtures/ and is built as a second jar.
+    probe {
+        java {
+            srcDirs = ['../../compat-fixtures/forge-probe/src/main/java']
+        }
+        resources {
+            srcDirs = ['../../compat-fixtures/forge-probe/src/main/resources']
+        }
+        compileClasspath += sourceSets.main.compileClasspath
+    }
+}
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+}
+
+repositories {
+    minecraft.mavenizer(it)
+    maven fg.forgeMaven
+    maven fg.minecraftLibsMaven
+}
+
+dependencies {
+    implementation minecraft.dependency("net.minecraftforge:forge:${minecraft_version}-${forge_version}")
+}
+
+tasks.named('jar', Jar) {
+    manifest {
+        attributes(['Implementation-Title': 'artynis-compat-runner', 'Implementation-Version': project.version])
+    }
+    archiveClassifier = 'unobfuscated'
+}
+
+renamer.mappings.from minecraft.dependency.toSrgFile
+
+renamer.classes(tasks.named('jar', Jar)) {
+    archiveClassifier = ''
+    javaLauncher.set(javaToolchains.launcherFor { spec ->
+        spec.languageVersion.set(JavaLanguageVersion.of(17))
+    })
+}
+
+def probeJar = tasks.register('probeJar', Jar) {
+    dependsOn tasks.named('compileProbeJava')
+    archiveBaseName = 'compat-fixture-forge-probe'
+    archiveVersion = '0.1.0'
+    archiveClassifier = 'unobfuscated'
+    from sourceSets.probe.output
+    manifest {
+        attributes(['Implementation-Title': 'compat-fixture-forge-probe', 'Implementation-Version': '0.1.0'])
+    }
+}
+
+def probeRenamed = renamer.classes(probeJar) {
+    archiveClassifier = ''
+    javaLauncher.set(javaToolchains.launcherFor { spec ->
+        spec.languageVersion.set(JavaLanguageVersion.of(17))
+    })
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('renameJar'), probeRenamed
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}

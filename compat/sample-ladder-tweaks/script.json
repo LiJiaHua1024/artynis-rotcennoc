@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "description": "Pigs standing in open trapdoors, without and with a ladder below.",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
+    {"op": "command", "cmd": "setblock ~0 ~1 ~0 minecraft:oak_trapdoor[open=true,facing=north,half=bottom]"},
+    {"op": "command", "cmd": "setblock ~4 ~0 ~0 minecraft:stone"},
+    {"op": "command", "cmd": "setblock ~4 ~0 ~1 minecraft:stone"},
+    {"op": "command", "cmd": "setblock ~4 ~1 ~1 minecraft:stone"},
+    {"op": "command", "cmd": "setblock ~4 ~1 ~0 minecraft:ladder[facing=north]"},
+    {"op": "command", "cmd": "setblock ~4 ~2 ~0 minecraft:oak_trapdoor[open=true,facing=north,half=bottom]"},
+    {"op": "summon", "ref": "lone", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "summon", "ref": "laddered", "type": "minecraft:pig", "pos": [4.5, 2, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "summon", "ref": "airborne", "type": "minecraft:pig", "pos": [6.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "tick", "count": 5},
+    {"op": "read_entity", "label": "lone", "ref": "lone"},
+    {"op": "read_entity", "label": "laddered", "ref": "laddered"},
+    {"op": "read_entity", "label": "airborne", "ref": "airborne"},
+    {"op": "read_block", "label": "trapdoor", "pos": [0, 1, 0]}
+  ]
+}

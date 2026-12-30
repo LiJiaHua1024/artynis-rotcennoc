@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "targets": [
+    {
+      "mod_id": "compat_fixture_ladder",
+      "loader": "fabric",
+      "version": "0.1.0",
+      "source": {
+        "type": "fixture",
+        "name": "ladder-tweaks",
+        "tree": "ec70a0d1119be2833d032aa7de272f9a44bd9189"
+      }
+    }
+  ]
+}

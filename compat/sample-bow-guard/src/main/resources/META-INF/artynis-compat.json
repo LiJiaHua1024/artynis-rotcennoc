@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "sample_bow_guard",
+  "version": "0.1.0",
+  "description": "Code sample: Forge's isBlocking also honours getUseAnimation() == BLOCK.",
+  "environment": "*",
+  "targets": [
+    {
+      "mod_id": "compat_fixture_bowguard",
+      "loader": "fabric",
+      "version_range": "=0.1.0"
+    }
+  ],
+  "entrypoints": [
+    "io.github.lijiahua1024.rotcennoc.compat.sample_bow_guard.BowGuardAdapter"
+  ]
+}

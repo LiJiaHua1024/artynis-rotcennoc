@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "another_ladder",
+  "version": "0.1.0",
+  "environment": "*",
+  "targets": [
+    {"mod_id": "compat_fixture_ladder", "loader": "fabric", "version_range": "=0.1.0"}
+  ],
+  "rules": [
+    {"type": "keep_vanilla", "target_class": "net/minecraft/world/entity/LivingEntity", "method": "m_6147_()Z", "reason": "a second adapter for the same mod version"}
+  ]
+}

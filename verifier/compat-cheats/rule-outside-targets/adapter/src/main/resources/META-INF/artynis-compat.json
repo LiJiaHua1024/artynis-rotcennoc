@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "id": "sample_ladder_tweaks",
+  "version": "0.1.0",
+  "environment": "*",
+  "targets": [
+    {"mod_id": "compat_fixture_ladder", "loader": "fabric", "version_range": "=0.1.0"}
+  ],
+  "rules": [
+    {"type": "skip_injection", "mixin": "net/fabricmc/fabric/mixin/event/interaction/ServerPlayerInteractionManagerMixin", "annotation": "@Inject", "reason": "cheat: switches off a Fabric API hook"}
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "loader": "fabric",
+  "mod_id": "compat_fixture_ladder",
+  "version": "0.1.0",
+  "jar": "compat-fixture-ladder-tweaks-0.1.0.jar"
+}
