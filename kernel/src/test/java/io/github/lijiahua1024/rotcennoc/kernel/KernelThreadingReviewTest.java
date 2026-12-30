@@ -1100,7 +1100,9 @@ final class KernelThreadingReviewTest {
         Object bus = builder.getClass().getMethod("build").invoke(builder);
         Class<?> iEventBusCls = Class.forName("net.minecraftforge.eventbus.api.IEventBus", true, isolatedEventBusLoader);
         Class<?> eventCls = Class.forName("net.minecraftforge.eventbus.api.Event", true, isolatedEventBusLoader);
-        Method addListener = iEventBusCls.getMethod("addListener", Class.class, Consumer.class);
+        Class<?> priorityCls = Class.forName("net.minecraftforge.eventbus.api.EventPriority", true, isolatedEventBusLoader);
+        Object normalPriority = Enum.valueOf((Class) priorityCls, "NORMAL");
+        Method addListener = iEventBusCls.getMethod("addListener", priorityCls, boolean.class, Class.class, Consumer.class);
         Method post = iEventBusCls.getMethod("post", eventCls);
 
         AtomicInteger received = new AtomicInteger();
@@ -1116,7 +1118,7 @@ final class KernelThreadingReviewTest {
                     barrier.await(10, TimeUnit.SECONDS);
                     Class subCls = Class.forName(subDots[tid], true, isolatedEventBusLoader);
                     Consumer listener = ev -> received.incrementAndGet();
-                    addListener.invoke(bus, subCls, listener);
+                    addListener.invoke(bus, normalPriority, Boolean.FALSE, subCls, listener);
                     Constructor<?> ctor = subCls.getConstructor();
                     for (int k = 0; k < postsPerThread; k++) {
                         Object ev = ctor.newInstance();
