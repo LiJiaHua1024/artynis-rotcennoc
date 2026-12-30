@@ -1359,12 +1359,12 @@
   {
     "id": "CP76_c17_localplayer_sprint_start_condition",
     "scenario": "c17_localplayer_ai_step",
-    "category": "patch_revert",
+    "category": "unobservable",
     "targetJar": "client",
     "className": "net/minecraft/client/player/LocalPlayer",
     "description": "Revert Forge sprint start condition in LocalPlayer.aiStep to the vanilla water/flag4 check",
-    "expectedCatchable": true,
-    "unobservableReason": null,
+    "expectedCatchable": false,
+    "unobservableReason": "For vanilla water, every Forge-added term in this condition is already implied by canStartSprinting() (impulse, food, isUsingItem, blindness) or coincides with vanilla isInWater/isUnderWater; observing the added fluid-type branch needs a custom FluidType with canSwim=true that the client harness does not register.",
     "edits": [
       {
         "type": "revertPatchHunk",
