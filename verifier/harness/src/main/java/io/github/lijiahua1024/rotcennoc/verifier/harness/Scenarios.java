@@ -4547,7 +4547,7 @@ public final class Scenarios {
             setIntField(nextTickField, spawner, 0);
             level.getRandom().setSeed(0x5A17L);
             int retAllow = spawner.tick(level, true, true);
-            ctx.recordReturn("S34.phantom.allow", describePhantom(level, retAllow, phantomEvents[0],
+            ctx.recordReturn("S34.phantom.allow", describePhantom(retAllow, phantomEvents[0],
                     finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
             clearEntitiesOfType(level, box, Phantom.class);
 
@@ -4561,7 +4561,7 @@ public final class Scenarios {
             setIntField(nextTickField, spawner, 0);
             level.getRandom().setSeed(0x5A17L);
             int retDeny = spawner.tick(level, true, true);
-            ctx.recordReturn("S34.phantom.deny", describePhantom(level, retDeny, phantomEvents[0],
+            ctx.recordReturn("S34.phantom.deny", describePhantom(retDeny, phantomEvents[0],
                     finalizeEvents[0], joinEvents[0], finalizeEntity[0], finalizeSpawnType[0]));
             active[0] = false;
             clearEntitiesOfType(level, box, Phantom.class);
