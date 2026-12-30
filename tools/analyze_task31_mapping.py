@@ -41,6 +41,26 @@ def parse_patch_hunks(text: str) -> dict[int, str]:
     return hunks
 
 
+def print_forge_api():
+    import subprocess
+    javap = "javap"
+    cache = ROOT / ".cache" / "forge-server" / "libraries"
+    jar = None
+    for cand in cache.rglob("forge-1.20.1-47.4.32-server.jar"):
+        jar = cand
+        break
+    if jar is None:
+        print("[javap] forge server jar not found")
+        return
+    for cls in ("net.minecraft.world.level.block.LiquidBlock",
+                "net.minecraftforge.fluids.ForgeFlowingFluid$Properties",
+                "net.minecraftforge.fluids.FluidType$Properties",
+                "net.minecraft.world.entity.Entity"):
+        out = subprocess.run([javap, "-classpath", str(jar), cls], capture_output=True, text=True)
+        print("=== JAVAP", cls, "===")
+        print(out.stdout[:6000])
+
+
 def main() -> int:
     split = json.loads(SPLIT.read_text(encoding="utf-8"))
     mutations = json.loads(MUTATIONS.read_text(encoding="utf-8"))
@@ -148,6 +168,10 @@ def main() -> int:
                 else:
                     ed.append("R:" + (e.get("find") or "").replace("\n", "\\n")[:80])
             print("  MUT", q["id"], m["id"], m["category"], "catch=" + str(m["expectedCatchable"]), "|", " ; ".join(ed))
+    hunk = patch_hunks.get("patches/net/minecraft/world/entity/LivingEntity.java.patch", {}).get(7)
+    print("=== LIVINGENTITY PATCH HUNK 7 ===")
+    print(hunk)
+    print_forge_api()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
