@@ -387,13 +387,8 @@ public final class ArtynisForgeBootstrap {
 
         ResourceLocation condRecipeId = new ResourceLocation("forge", "conditional");
         if (!BuiltInRegistries.RECIPE_SERIALIZER.containsKey(condRecipeId)) {
-            Class<?> condRecipeCls = Class.forName("net.minecraftforge.common.crafting.ConditionalRecipe", true, cl);
-            Object condSerializer;
-            try {
-                condSerializer = condRecipeCls.getField("SERIALZIER").get(null);
-            } catch (NoSuchFieldException nsfe) {
-                condSerializer = condRecipeCls.getField("SERIALIZER").get(null);
-            }
+            Class<?> condSerCls = Class.forName("net.minecraftforge.common.crafting.ConditionalRecipe$Serializer", true, cl);
+            Object condSerializer = condSerCls.getDeclaredConstructor().newInstance();
             Object recipeSerReg = forgeRegistriesCls.getField("RECIPE_SERIALIZERS").get(null);
             if (frCls.isInstance(recipeSerReg)) {
                 boolean wasLocked = (boolean) isLockedMethod.invoke(recipeSerReg);
