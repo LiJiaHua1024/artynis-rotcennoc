@@ -5,6 +5,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
+import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
@@ -130,13 +131,14 @@ public final class ForgeApiRemapper {
         }
         Path outJar = outDir.resolve("eventbus-6.2.33-artynis.jar");
         Path stampFile = outDir.resolve("eventbus.stamp");
-        String expectedStamp = STAMP_VERSION + "|" + Files.size(srcJar);
+        Set<String> replaced = REPLACED_CLASSES_BY_JAR.get("eventbus-6.2.33.jar");
+        String expectedStamp = apiStampBase()
+                + "|src=" + ForgeModDiscoverer.sha256File(srcJar)
+                + "|replaced=" + digestStringSet(replaced);
 
         if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
             return outJar;
         }
-
-        Set<String> replaced = REPLACED_CLASSES_BY_JAR.get("eventbus-6.2.33.jar");
         long t0 = System.currentTimeMillis();
         Map<String, SafeClassWriter.Meta> metas = new HashMap<>();
         Map<String, String> eventBusSuperMap = new HashMap<>();
@@ -168,7 +170,7 @@ public final class ForgeApiRemapper {
         }
 
         SafeClassWriter.MetaSource metaSource = SafeClassWriter.fromMetaMapAndClassLoader(metas, hierarchyLoader);
-        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(outJar, ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             for (Map.Entry<String, byte[]> e : entries.entrySet()) {
                 String name = e.getKey();
@@ -192,8 +194,8 @@ public final class ForgeApiRemapper {
                 jos.closeEntry();
             }
         }
-        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
+        CacheStamp.moveAtomically(tmp, outJar);
+        CacheStamp.writeAtomically(stampFile, CacheStamp.stampFor(expectedStamp, outJar));
         LOGGER.info("Prepared transformed EventBus jar {} in {}ms", outJar.getFileName(), System.currentTimeMillis() - t0);
         return outJar;
     }
@@ -229,14 +231,16 @@ public final class ForgeApiRemapper {
         String baseName = fileName.endsWith(".jar") ? fileName.substring(0, fileName.length() - 4) : fileName;
         Path outJar = outDir.resolve(baseName + "-artynis.jar");
         Path stampFile = outDir.resolve(baseName + ".stamp");
-        String expectedStamp = STAMP_VERSION + "|" + Files.size(srcJar);
+        String expectedStamp = apiStampBase()
+                + "|src=" + ForgeModDiscoverer.sha256File(srcJar)
+                + "|replaced=" + digestStringSet(replacedClasses);
 
         if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
             return outJar;
         }
 
         int stripped = 0;
-        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(outJar, ".tmp");
         try (ZipFile zf = new ZipFile(srcJar.toFile());
              JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             Enumeration<? extends ZipEntry> en = zf.entries();
@@ -261,8 +265,8 @@ public final class ForgeApiRemapper {
                 jos.closeEntry();
             }
         }
-        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
+        CacheStamp.moveAtomically(tmp, outJar);
+        CacheStamp.writeAtomically(stampFile, CacheStamp.stampFor(expectedStamp, outJar));
         LOGGER.info("Prepared stripped runtime jar {} (removed {} class entries)", outJar.getFileName(), stripped);
         return outJar;
     }
@@ -286,8 +290,11 @@ public final class ForgeApiRemapper {
         Path universalSrc = KernelConfig.forgeUniversalJar();
         Path forgeClientSrc = KernelConfig.forgeClientJar();
         boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(hierarchyLoader, isDedicatedServerEnv());
-        String expectedStamp = STAMP_VERSION + "|" + Files.size(universalSrc) + "|" + Files.size(forgeClientSrc)
-                + "|" + manifest.addedClasses().size() + "|frapi=" + frapiAvailable;
+        String expectedStamp = apiStampBase()
+                + "|univ=" + ForgeModDiscoverer.sha256File(universalSrc)
+                + "|client=" + ForgeModDiscoverer.sha256File(forgeClientSrc)
+                + "|added=" + digestAddedAndServerExtraClasses(manifest.addedClasses(), SERVER_EXTRA_MC_MOJ_CLASSES)
+                + "|frapi=" + frapiAvailable;
 
         boolean upToDate = CacheStamp.matches(stampFile, expectedStamp, universalOut, addedMcOut, serverExtraMcOut);
 
@@ -297,7 +304,7 @@ public final class ForgeApiRemapper {
             int uClasses = remapAndTransformUniversalJar(universalSrc, universalOut, mapper, remapper, fml, hierarchyLoader, frapiAvailable);
             int aClasses = remapSelectedClasses(forgeClientSrc, addedMcOut, manifest.addedClasses(), mapper, remapper);
             int sClasses = remapNamedMojClasses(forgeClientSrc, serverExtraMcOut, SERVER_EXTRA_MC_MOJ_CLASSES, mapper, remapper);
-            Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, universalOut, addedMcOut, serverExtraMcOut), StandardCharsets.UTF_8);
+            CacheStamp.writeAtomically(stampFile, CacheStamp.stampFor(expectedStamp, universalOut, addedMcOut, serverExtraMcOut));
             LOGGER.info("Remapped & D17-transformed Forge universal ({} classes), Forge-added MC ({} classes), and server-extra MC ({} classes) in {}ms",
                     uClasses, aClasses, sClasses, System.currentTimeMillis() - t0);
         }
@@ -355,7 +362,7 @@ public final class ForgeApiRemapper {
         int capTokens = 0, objHolders = 0, eventAts = 0, eventSubclasses = 0, remappedClassStrings = 0;
         Set<String> remappedStringOwners = new TreeSet<>();
 
-        Path tmp = dstJar.resolveSibling(dstJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(dstJar, ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             for (ClassEntry ce : classEntries) {
                 ClassNode cn = ce.node();
@@ -401,7 +408,7 @@ public final class ForgeApiRemapper {
                 jos.closeEntry();
             }
         }
-        Files.move(tmp, dstJar, StandardCopyOption.REPLACE_EXISTING);
+        CacheStamp.moveAtomically(tmp, dstJar);
         LOGGER.info("Applied D17 transforms to forge-universal: CapabilityToken={}, ObjectHolder={}, EventAT={}, EventSubclass={}, remappedClassStrings={} (in {})",
                 capTokens, objHolders, eventAts, eventSubclasses, remappedClassStrings, remappedStringOwners);
         return classEntries.size();
@@ -478,11 +485,14 @@ public final class ForgeApiRemapper {
             Path forgeClientJar, Path dstJar, List<PatchManifest.AddedClassEntry> addedClasses,
             SrgToIntermediaryMapper mapper, Remapper remapper
     ) throws IOException {
-        Path tmp = dstJar.resolveSibling(dstJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(dstJar, ".tmp");
         int count = 0;
         try (ZipFile zf = new ZipFile(forgeClientJar.toFile());
              JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             for (PatchManifest.AddedClassEntry ac : addedClasses) {
+                if (ac.action() != null && !"add".equals(ac.action())) {
+                    continue;
+                }
                 ZipEntry ze = zf.getEntry(ac.moj() + ".class");
                 if (ze == null) {
                     throw new IllegalStateException("Missing Forge-added class in forge-client jar: " + ac.moj());
@@ -498,7 +508,7 @@ public final class ForgeApiRemapper {
                 count++;
             }
         }
-        Files.move(tmp, dstJar, StandardCopyOption.REPLACE_EXISTING);
+        CacheStamp.moveAtomically(tmp, dstJar);
         return count;
     }
 
@@ -506,7 +516,7 @@ public final class ForgeApiRemapper {
             Path forgeClientJar, Path dstJar, List<String> mojClasses,
             SrgToIntermediaryMapper mapper, Remapper remapper
     ) throws IOException {
-        Path tmp = dstJar.resolveSibling(dstJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(dstJar, ".tmp");
         int count = 0;
         try (ZipFile zf = new ZipFile(forgeClientJar.toFile());
              JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
@@ -527,8 +537,38 @@ public final class ForgeApiRemapper {
                 count++;
             }
         }
-        Files.move(tmp, dstJar, StandardCopyOption.REPLACE_EXISTING);
+        CacheStamp.moveAtomically(tmp, dstJar);
         return count;
+    }
+
+    private static String apiStampBase() {
+        return STAMP_VERSION + "|kernel=" + ForgeModRemapper.kernelFingerprint();
+    }
+
+    private static String digestStringSet(Set<String> items) {
+        if (items == null || items.isEmpty()) return "none";
+        List<String> sorted = new ArrayList<>(items);
+        Collections.sort(sorted);
+        return ForgeModDiscoverer.sha256Bytes(String.join("\n", sorted).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    private static String digestAddedAndServerExtraClasses(
+            List<PatchManifest.AddedClassEntry> addedClasses,
+            List<String> serverExtraMoj
+    ) {
+        StringBuilder sb = new StringBuilder();
+        if (addedClasses != null) {
+            for (PatchManifest.AddedClassEntry ac : addedClasses) {
+                sb.append("add:").append(ac.moj()).append("->").append(ac.inter())
+                        .append(':').append(ac.action()).append('\n');
+            }
+        }
+        if (serverExtraMoj != null) {
+            for (String s : serverExtraMoj) {
+                sb.append("extra:").append(s).append('\n');
+            }
+        }
+        return ForgeModDiscoverer.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
     }
 
     private static boolean isReplacedClassEntry(String entryName, Set<String> replacedInternalNames) {
@@ -602,7 +642,9 @@ public final class ForgeApiRemapper {
             if (loader != null) {
                 return loader.getEnvironmentType() == EnvType.SERVER;
             }
-        } catch (Throwable ignored) {}
+        } catch (Throwable t) {
+            LOGGER.debug("FabricLoader environment unavailable while checking dedicated server side: {}", t.toString());
+        }
         return false;
     }
 }

@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.fml.ZipSecureJar;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.loading.EarlyLoadingException;
@@ -687,12 +688,14 @@ public final class ForgeModDiscoverer {
                 : cand.entryPath();
         String safeLeaf = leaf.replaceAll("[^a-zA-Z0-9._-]", "_");
         Path dst = jijCacheDir.resolve(cand.sha256().substring(0, 16) + "-" + safeLeaf);
-        if (Files.isRegularFile(dst) && Files.size(dst) == cand.jarBytes().length) {
+        if (Files.isRegularFile(dst)
+                && Files.size(dst) == cand.jarBytes().length
+                && cand.sha256().equals(sha256File(dst))) {
             return dst;
         }
-        Path tmp = dst.resolveSibling(dst.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(dst, ".tmp");
         Files.write(tmp, cand.jarBytes());
-        Files.move(tmp, dst, StandardCopyOption.REPLACE_EXISTING);
+        CacheStamp.moveAtomically(tmp, dst);
         return dst;
     }
 
