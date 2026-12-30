@@ -222,12 +222,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: task25-exhaustive-non-parity
-          path: .
+          path: .cache/analysis
       - name: Download exhaustive registry artifacts
         uses: actions/download-artifact@v4
         with:
           name: task25-exhaustive-registries
-          path: .
+          path: .cache
       - name: Aggregate Task 25 Criterion 1 exhaustive summary
         run: |
           uv run --project tools python tools/verify_task25_exhaustive.py aggregate \

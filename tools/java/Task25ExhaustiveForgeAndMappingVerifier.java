@@ -454,7 +454,10 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
                 }
                 if (rmn.access != amn.access) {
                     boolean subMethod = hasAnnotation(rmn, SUBSCRIBE_EVENT_DESC) && (amn.access & Opcodes.ACC_PUBLIC) != 0;
-                    if (!subMethod) {
+                    boolean capTokenDefinalize = CAP_TOKEN_INTERNAL.equals(clsName)
+                            && "getType()Ljava/lang/String;".equals(sig)
+                            && amn.access == (rmn.access & ~Opcodes.ACC_FINAL);
+                    if (!subMethod && !capTokenDefinalize) {
                         univFailures.add(clsName + "#" + sig + ": method access mismatch expected=0x"
                                 + Integer.toHexString(rmn.access) + " actual=0x" + Integer.toHexString(amn.access));
                     }
@@ -463,9 +466,6 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
                         || ("getListenerList()" + LISTENER_LIST_DESC).equals(sig)
                         || "isCancelable()Z".equals(sig)
                         || "hasResult()Z".equals(sig))) {
-                    continue;
-                }
-                if (isCapToken && "getToken()Ljava/lang/String;".equals(sig)) {
                     continue;
                 }
                 if ("net/minecraftforge/resource/PathPackResources".equals(clsName) && "method_14408".equals(rmn.name)) {
@@ -486,7 +486,7 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
                         || ("getListenerList()" + LISTENER_LIST_DESC).equals(sig)
                         || "isCancelable()Z".equals(sig)
                         || "hasResult()Z".equals(sig));
-                boolean allowedCap = isCapToken && "getToken()Ljava/lang/String;".equals(sig);
+                boolean allowedCap = CAP_TOKEN_INTERNAL.equals(actCn.superName) && "getType()Ljava/lang/String;".equals(sig) && isValidCapTokenGetType(extraMe.getValue());
                 boolean allowedFrapi = ("isVanillaAdapter" + ForgeModelFrapiSynthesizer.IS_VANILLA_ADAPTER_DESC).equals(sig)
                         || ("emitBlockQuads" + ForgeModelFrapiSynthesizer.EMIT_BLOCK_QUADS_DESC).equals(sig)
                         || ("emitItemQuads" + ForgeModelFrapiSynthesizer.EMIT_ITEM_QUADS_DESC).equals(sig);
@@ -655,6 +655,20 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
             }
         }
         return false;
+    }
+
+    private static boolean isValidCapTokenGetType(MethodNode mn) {
+        if (mn == null || mn.instructions == null) return false;
+        boolean sawNonEmptyLdc = false;
+        boolean sawAreturn = false;
+        for (AbstractInsnNode n = mn.instructions.getFirst(); n != null; n = n.getNext()) {
+            if (n instanceof LdcInsnNode ldc && ldc.cst instanceof String s && !s.isEmpty()) {
+                sawNonEmptyLdc = true;
+            } else if (n.getOpcode() == Opcodes.ARETURN) {
+                sawAreturn = true;
+            }
+        }
+        return sawNonEmptyLdc && sawAreturn;
     }
 
     private static boolean isEventSubclass(String superName, Map<String, String> superMap) {
