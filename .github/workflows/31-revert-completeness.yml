@@ -111,9 +111,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: task31-split-outputs
-          path: |
-            .cache/split-run1/questions.json
-            .cache/split-verify-summary.json
+          name: task31-split-questions
+          path: .cache/split-run1/questions.json
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task31-split-verify
+          path: .cache/split-verify-summary.json
           if-no-files-found: warn
           retention-days: 14

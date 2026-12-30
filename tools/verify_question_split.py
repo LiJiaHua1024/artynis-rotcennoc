@@ -865,6 +865,7 @@ def main() -> None:
     if cross_q_components:
         sample = list(cross_q_components.items())[:5]
         errors.append(f"D7 violation: {len(cross_q_components)} field-RW components span multiple questions: {sample}")
+    questions_by_id = {q["id"]: q for q in questions}
     for qid, mkeys in question_methods.items():
         roots = {find_rw(mkey_to_idx[mk]) for mk in mkeys if mk in mkey_to_idx}
         if len(roots) > 1:
@@ -876,7 +877,7 @@ def main() -> None:
             rs = ind_readers_by_field.get(fk, set()) & mkeys
             if ws and rs and len(ws | rs) >= 2:
                 expected_merge.add("added_field:" + fk)
-        reported_merge = set(q.get("added_symbols", {}).get("merge_symbols", []))
+        reported_merge = set(questions_by_id[qid].get("added_symbols", {}).get("merge_symbols", []))
         if reported_merge != expected_merge:
             errors.append(f"Question {qid} merge_symbols mismatch: reported={sorted(reported_merge)[:5]} expected={sorted(expected_merge)[:5]}")
 
