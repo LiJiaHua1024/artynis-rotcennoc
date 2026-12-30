@@ -1,12 +1,4 @@
 {
   "static": true,
-  "runtime": [
-    "sample-data",
-    "sample-code",
-    "t30-missing-checkpoint",
-    "t30-complete-checkpoints",
-    "t30-undocumented-cost",
-    "t30-supersede-better",
-    "t30-supersede-not-better"
-  ]
+  "runtime": "all"
 }

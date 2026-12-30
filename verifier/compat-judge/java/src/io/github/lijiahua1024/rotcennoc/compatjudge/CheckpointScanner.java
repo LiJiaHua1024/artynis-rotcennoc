@@ -11,17 +11,8 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.FieldInsnNode;
-import org.objectweb.asm.tree.IincInsnNode;
-import org.objectweb.asm.tree.IntInsnNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
-import org.objectweb.asm.tree.JumpInsnNode;
-import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
-import org.objectweb.asm.tree.MultiANewArrayInsnNode;
-import org.objectweb.asm.tree.TypeInsnNode;
-import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -51,8 +42,8 @@ import java.util.zip.ZipInputStream;
  * <p>Scans every target mod jar and lists every server-applicable Mixin injection/overwrite that
  * targets either:
  * <ol>
- *   <li>a Minecraft method modified by Forge (manifest replace/conflict/superseded or bytecode diff
- *       between vanilla and Forge), or</li>
+ *   <li>a Minecraft method modified by Forge (manifest replace/conflict/superseded, including D17
+ *       coremods), or</li>
  *   <li>a Minecraft method whose call site was removed by Forge inside a Forge-modified method
  *       (matched polymorphically across the Minecraft class hierarchy for virtual/interface calls).</li>
  * </ol>
@@ -202,12 +193,10 @@ public final class CheckpointScanner {
                 clsInterMethods.add(interSig);
 
                 String interKey = interCls + "#" + interSig;
-                MethodNode fmn = forgeBySig.get(vmn.name + vmn.desc);
-                boolean modified = forgeModifiedMethods.contains(interKey) || fmn == null || !insnsEqual(vmn, fmn);
-                if (!modified) {
+                if (!forgeModifiedMethods.contains(interKey)) {
                     continue;
                 }
-                forgeModifiedMethods.add(interKey);
+                MethodNode fmn = forgeBySig.get(vmn.name + vmn.desc);
 
                 Map<String, Integer> vCalls = countMcCalls(vmn, mappings);
                 Map<String, Integer> fCalls = fmn != null ? countMcCalls(fmn, mappings) : Map.of();
@@ -831,73 +820,5 @@ public final class CheckpointScanner {
             }
         }
         return null;
-    }
-
-    private static boolean insnsEqual(MethodNode a, MethodNode b) {
-        List<AbstractInsnNode> ia = realInsns(a);
-        List<AbstractInsnNode> ib = realInsns(b);
-        if (ia.size() != ib.size()) {
-            return false;
-        }
-        for (int i = 0; i < ia.size(); i++) {
-            AbstractInsnNode x = ia.get(i);
-            AbstractInsnNode y = ib.get(i);
-            if (x.getOpcode() != y.getOpcode() || x.getType() != y.getType()) {
-                return false;
-            }
-            if (x instanceof MethodInsnNode mx && y instanceof MethodInsnNode my) {
-                if (!mx.owner.equals(my.owner) || !mx.name.equals(my.name) || !mx.desc.equals(my.desc)) {
-                    return false;
-                }
-            } else if (x instanceof FieldInsnNode fx && y instanceof FieldInsnNode fy) {
-                if (!fx.owner.equals(fy.owner) || !fx.name.equals(fy.name) || !fx.desc.equals(fy.desc)) {
-                    return false;
-                }
-            } else if (x instanceof TypeInsnNode tx && y instanceof TypeInsnNode ty) {
-                if (!tx.desc.equals(ty.desc)) {
-                    return false;
-                }
-            } else if (x instanceof LdcInsnNode lx && y instanceof LdcInsnNode ly) {
-                if (!String.valueOf(lx.cst).equals(String.valueOf(ly.cst))) {
-                    return false;
-                }
-            } else if (x instanceof IntInsnNode ix && y instanceof IntInsnNode iy) {
-                if (ix.operand != iy.operand) {
-                    return false;
-                }
-            } else if (x instanceof VarInsnNode vx && y instanceof VarInsnNode vy) {
-                if (vx.var != vy.var) {
-                    return false;
-                }
-            } else if (x instanceof IincInsnNode ix && y instanceof IincInsnNode iy) {
-                if (ix.var != iy.var || ix.incr != iy.incr) {
-                    return false;
-                }
-            } else if (x instanceof MultiANewArrayInsnNode mx && y instanceof MultiANewArrayInsnNode my) {
-                if (!mx.desc.equals(my.desc) || mx.dims != my.dims) {
-                    return false;
-                }
-            } else if (x instanceof InvokeDynamicInsnNode ix && y instanceof InvokeDynamicInsnNode iy) {
-                if (!ix.name.equals(iy.name) || !ix.desc.equals(iy.desc)) {
-                    return false;
-                }
-            } else if (x instanceof JumpInsnNode && y instanceof JumpInsnNode) {
-                // Opcodes already matched; jump label positions are structural.
-            }
-        }
-        return true;
-    }
-
-    private static List<AbstractInsnNode> realInsns(MethodNode mn) {
-        List<AbstractInsnNode> list = new ArrayList<>();
-        if (mn == null || mn.instructions == null) {
-            return list;
-        }
-        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn.getOpcode() >= 0) {
-                list.add(insn);
-            }
-        }
-        return list;
     }
 }
