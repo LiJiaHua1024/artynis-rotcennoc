@@ -278,7 +278,7 @@ def main() -> int:
         if moj_name is None and srg == "<init>":
             moj_name = "<init>"
         # Forge-added (non-obfuscated) methods keep their Mojang name as SRG name.
-        if moj_name is None and not inter_name:
+        if moj_name is None:
             moj_name = srg
         for cls, mname, mdesc in mixin_targets:
             if cls != moj_cls:
