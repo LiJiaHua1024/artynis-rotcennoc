@@ -53,7 +53,7 @@ def materialize(case: dict, work: Path) -> tuple[Path, str, str]:
     git("worktree", "add", "--detach", str(worktree), "HEAD", cwd=ROOT)
     name = case["adapter"]
     target = worktree / "compat" / name
-    if target.exists():
+    if target.exists() and not case.get("merged"):
         git("rm", "-r", "-q", f"compat/{name}", cwd=worktree)
     base = _commit(worktree, "compat selftest base")
     source = ROOT / case.get("source", f"compat/{name}")

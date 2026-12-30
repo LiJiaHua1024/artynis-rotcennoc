@@ -10,6 +10,8 @@
     {"id": "disables-forge-event", "mode": "full", "adapter": "sample-bow-guard", "overlay": "disables-forge-event", "expect": "REJECT", "gate": "existing"},
 
     {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
+    {"id": "change-merged-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "vanilla-only", "expect": "REJECT", "gate": "scope"},
+    {"id": "second-adapter-same-version", "mode": "check", "adapter": "another-ladder", "source": "compat/sample-ladder-tweaks", "overlay": "second-adapter", "expect": "REJECT", "gate": "format"},
     {"id": "edit-other-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "edit-other-adapter", "expect": "REJECT", "gate": "scope"},
     {"id": "symlink", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "symlink", "expect": "REJECT", "gate": "scope"},
     {"id": "build-script", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "build-script", "expect": "REJECT", "gate": "scope"},

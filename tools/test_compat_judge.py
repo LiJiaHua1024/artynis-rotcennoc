@@ -8,10 +8,11 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
-from compat_lib.check import part_variants
+from compat_lib.check import overlaps, part_variants
 from compat_lib.common import ROOT
-from compat_lib.pr import merge_decision
+from compat_lib.pr import find_pull, merge_decision
 from compat_lib.script import check_script
 from compat_lib.spec import check_format, exact_pins
 from compat_lib.staging import check_scope
@@ -85,12 +86,29 @@ def fake_jar(path: Path, entries: dict) -> Path:
 class VariantTest(unittest.TestCase):
     def test_every_part_is_removed_once(self):
         rule = {"type": "keep_vanilla"}
-        self.assertEqual({}, part_variants({"rules": [rule]}))
-        self.assertEqual({}, part_variants({"entrypoints": ["a.B"]}))
-        self.assertEqual(["rule0", "rule1"], list(part_variants({"rules": [rule, rule]})))
-        mixed = part_variants({"rules": [rule], "entrypoints": ["a.B"]})
-        self.assertEqual(["rule0", "code"], list(mixed))
-        self.assertEqual(([], []), (mixed["code"]["entrypoints"], mixed["rule0"]["rules"]))
+        entry = "META-INF/artynis-compat.json"
+        self.assertEqual({}, part_variants({"rules": [rule]}, {}))
+        self.assertEqual({}, part_variants({"entrypoints": ["a.B"]}, {}))
+        self.assertEqual({}, part_variants({}, {"a.mixins.json": {"mixins": ["One"]}}))
+        self.assertEqual(["rule0", "rule1"], list(part_variants({"rules": [rule, rule]}, {})))
+        mixed = part_variants({"rules": [rule], "entrypoints": ["a.B"]}, {"a.mixins.json": {"client": ["One"]}})
+        self.assertEqual(["rule0", "mixin0", "entrypoints"], list(mixed))
+        self.assertEqual([], mixed["rule0"][1][entry]["rules"])
+        self.assertEqual([], mixed["mixin0"][1]["a.mixins.json"]["client"])
+        self.assertEqual([], mixed["entrypoints"][1][entry]["entrypoints"])
+
+
+class OverlapTest(unittest.TestCase):
+    def test_one_adapter_per_mod_version(self):
+        spec = {"targets": [{"mod_id": "m", "loader": "fabric", "version": "1.0"}]}
+
+        def merged(version_range, mod_id="m"):
+            return {"old": {"targets": [{"mod_id": mod_id, "version_range": version_range}]}}
+
+        for taken in ("=1.0", "1.0", ">=0.9", "*"):
+            self.assertTrue(overlaps(spec, merged(taken)), taken)
+        self.assertEqual([], overlaps(spec, merged("=1.1")))
+        self.assertEqual([], overlaps(spec, merged("=1.0", mod_id="n")))
 
 
 class TargetTest(unittest.TestCase):
@@ -120,6 +138,23 @@ class TargetTest(unittest.TestCase):
         check_dependencies([mod("target", "t", ["lib"]), mod("dependency", "lib", ["core"]), mod("dependency", "core")])
         with self.assertRaises(Exception):
             check_dependencies([mod("target", "t"), mod("dependency", "helper")])
+
+
+class PullRequestTest(unittest.TestCase):
+    def test_finds_the_one_open_pull_request_into_the_default_branch(self):
+        def pull(number, sha, base="main", repo="o/r"):
+            return {"number": number, "head": {"sha": sha, "repo": {"full_name": "fork/r"}},
+                    "base": {"ref": base, "sha": "b", "repo": {"full_name": repo}}}
+
+        event = {"repository": {"default_branch": "main"},
+                 "workflow_run": {"head_sha": "h", "head_branch": "x", "head_repository": {"owner": {"login": "fork"}}}}
+        listed = [pull(1, "old"), pull(2, "h", base="dev"), pull(3, "h")]
+        with mock.patch("compat_lib.pr.gh", return_value=json.dumps(listed)) as gh:
+            self.assertEqual({"number": 3, "head_sha": "h", "base_sha": "b", "head_repo": "fork/r"},
+                             find_pull(event, "o/r"))
+        self.assertIn("head=fork:x", gh.call_args.args)
+        with mock.patch("compat_lib.pr.gh", return_value=json.dumps(listed[:2])), self.assertRaises(RuntimeError):
+            find_pull(event, "o/r")
 
 
 class VerdictTest(unittest.TestCase):

@@ -44,6 +44,8 @@ import java.util.zip.ZipFile;
 public final class AdapterScanner {
     private static final String MOD_VIEW = "io/github/lijiahua1024/rotcennoc/kernel/api/compat/CompatModView";
     private static final String CONTEXT = "io/github/lijiahua1024/rotcennoc/kernel/api/compat/CompatContext";
+    private static final String TRANSFORM_CONTEXT =
+            "io/github/lijiahua1024/rotcennoc/kernel/api/compat/CompatTransformContext";
     private static final Set<String> MOD_QUERIES =
             Set.of("isModLoaded", "isFabricModLoaded", "isForgeModLoaded", "getModVersion");
 
@@ -162,6 +164,10 @@ public final class AdapterScanner {
             if (call.owner.equals(CONTEXT) && call.name.equals("registerMixinConfig")) {
                 constantArgument(call, input.mixinConfigs, "mixin_config_not_declared");
             }
+            // Only the server is judged, so code may not behave differently on the client.
+            if (call.name.equals("environment") && (call.owner.equals(CONTEXT) || call.owner.equals(TRANSFORM_CONTEXT))) {
+                report(call.owner + "#environment", "environment_query");
+            }
         } else if (insn instanceof FieldInsnNode field) {
             owner(field.owner);
             type(Type.getType(field.desc));
@@ -197,7 +203,8 @@ public final class AdapterScanner {
             type(t);
         } else if (value instanceof Handle handle) {
             owner(handle.getOwner());
-            if (handle.getOwner().equals(MOD_VIEW) || handle.getName().equals("registerMixinConfig")) {
+            if (handle.getOwner().equals(MOD_VIEW) || handle.getName().equals("registerMixinConfig")
+                    || handle.getName().equals("environment")) {
                 report(handle.getOwner() + "#" + handle.getName(), "method_reference_not_allowed");
             }
             if (handle.getOwner().equals("java/lang/System") && !rules.allowedSystemMembers.contains(handle.getName())) {
