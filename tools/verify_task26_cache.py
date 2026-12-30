@@ -4,9 +4,9 @@ Runs all scenarios without short-circuiting so a single failing CI run records e
 reproduction outcome alongside clean-path parity and second-launch reuse checks:
   1. clean_player_first_and_second_launch_parity (clean path: first-launch provision, dev-vs-player
      per-class SHA-256 parity via verify_task19_cache_parity.py, second-launch VERIFY_OK reuse)
-  2. t26_cache_e1_player_corrupt_manifest_and_stale_remapped (Defect C1)
-  3. t26_cache_e2_prepared_mixin_compat_skip_reload (Defect C5)
-  4. t26_cache_e3_jij_corrupted_same_size_recovery (Defect C4)
+  2. t26_cache_e2_stale_sponge_locals_eviction (Defect C5)
+  3. t26_cache_e3_jij_corrupted_same_size_recovery (Defect C4)
+  4. t26_cache_e1_player_corrupt_manifest_and_stale_remapped (Defect C1)
 """
 
 from __future__ import annotations
@@ -39,27 +39,75 @@ CACHE = ROOT / ".cache"
 OUT_DIR = ROOT / "task26-cache-out"
 
 
-def build_early_prepared_fabric_probe_jar(work_dir: Path) -> Path:
-    """Compile a minimal Fabric mod whose Mixin config sorts before artynis_rotcennoc."""
+def build_early_locals_polluting_fabric_probe_jar(work_dir: Path) -> Path:
+    """Compile a minimal Fabric mod whose IMixinConfigPlugin sorts before artynis_rotcennoc.
+
+    During MixinProcessor.selectConfigs(), EarlyLocalsPollutingPlugin.onLoad() runs before
+    ArtynisEarlyPlugin.onLoad() and populates Sponge Mixin's static Locals.calculatedLocalVariables
+    cache for DedicatedServer.initServer (net/minecraft/class_3176.method_3823()Z) from pre-patch
+    vanilla bytecode. When ArtynisPatchInstaller replaces method_3823()Z with Forge's patched
+    MethodNode without evicting Locals.calculatedLocalVariables, EarlyPreparedMixin's
+    @ModifyVariable injection hits stale LabelNode ranges in Locals.getLocalsAt and crashes startup.
+    """
     src_dir = work_dir / "probe_src"
     cls_dir = work_dir / "probe_cls"
     pkg_dir = src_dir / "com" / "example" / "t26cache"
     pkg_dir.mkdir(parents=True, exist_ok=True)
     cls_dir.mkdir(parents=True, exist_ok=True)
 
-    java_file = pkg_dir / "EarlyPreparedMixin.java"
-    java_file.write_text(
+    plugin_file = pkg_dir / "EarlyLocalsPollutingPlugin.java"
+    plugin_file.write_text(
+        """package com.example.t26cache;
+
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
+import org.spongepowered.asm.service.MixinService;
+import org.spongepowered.asm.util.Locals;
+
+import java.util.List;
+import java.util.Set;
+
+public final class EarlyLocalsPollutingPlugin implements IMixinConfigPlugin {
+    @Override
+    public void onLoad(String mixinPackage) {
+        try {
+            ClassNode cn = MixinService.getService().getBytecodeProvider().getClassNode("net/minecraft/class_3176");
+            for (MethodNode mn : cn.methods) {
+                if ("method_3823".equals(mn.name) && "()Z".equals(mn.desc)) {
+                    Locals.getGeneratedLocalVariableTable(cn, mn);
+                }
+            }
+        } catch (Exception e) {
+            throw new RuntimeException("EarlyLocalsPollutingPlugin failed to inspect class_3176", e);
+        }
+    }
+
+    @Override public String getRefMapperConfig() { return null; }
+    @Override public boolean shouldApplyMixin(String targetClassName, String mixinClassName) { return true; }
+    @Override public void acceptTargets(Set<String> myTargets, Set<String> otherTargets) {}
+    @Override public List<String> getMixins() { return null; }
+    @Override public void preApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+    @Override public void postApply(String targetClassName, ClassNode targetClass, String mixinClassName, IMixinInfo mixinInfo) {}
+}
+""",
+        encoding="utf-8",
+    )
+
+    mixin_file = pkg_dir / "EarlyPreparedMixin.java"
+    mixin_file.write_text(
         """package com.example.t26cache;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 
 @Mixin(targets = "net.minecraft.class_3176", remap = false)
 public abstract class EarlyPreparedMixin {
-    @Inject(method = "t26CacheNonExistentMethod()V", at = @At("HEAD"), remap = false)
-    private void t26CacheBrokenInject(CallbackInfo ci) {
+    @ModifyVariable(method = "method_3823()Z", at = @At("STORE"), ordinal = 0, remap = false)
+    private Thread t26ObserveConsoleThread(Thread consoleThread) {
+        return consoleThread;
     }
 }
 """,
@@ -70,13 +118,15 @@ public abstract class EarlyPreparedMixin {
     run_subprocess(
         [
             javac17_exe(),
+            "-proc:none",
             "-encoding",
             "UTF-8",
             "-cp",
             os.pathsep.join(cp_entries),
             "-d",
             str(cls_dir),
-            str(java_file),
+            str(plugin_file),
+            str(mixin_file),
         ],
         check=True,
     )
@@ -85,7 +135,7 @@ public abstract class EarlyPreparedMixin {
         "schemaVersion": 1,
         "id": "aaa_t26_cache_probe",
         "version": "0.1.0",
-        "name": "T26 Cache Early Prepared Mixin Probe",
+        "name": "T26 Cache Early Sponge Locals Probe",
         "environment": "*",
         "mixins": ["aaa_t26_cache_probe.mixins.json"],
     }
@@ -93,6 +143,7 @@ public abstract class EarlyPreparedMixin {
         "required": True,
         "minVersion": "0.8",
         "package": "com.example.t26cache",
+        "plugin": "com.example.t26cache.EarlyLocalsPollutingPlugin",
         "compatibilityLevel": "JAVA_17",
         "mixins": ["EarlyPreparedMixin"],
         "injectors": {"defaultRequire": 1},
@@ -102,34 +153,9 @@ public abstract class EarlyPreparedMixin {
     with zipfile.ZipFile(jar_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("fabric.mod.json", json.dumps(fabric_mod_json, indent=2))
         zf.writestr("aaa_t26_cache_probe.mixins.json", json.dumps(mixins_json, indent=2))
-        compiled = cls_dir / "com" / "example" / "t26cache" / "EarlyPreparedMixin.class"
-        zf.write(compiled, "com/example/t26cache/EarlyPreparedMixin.class")
+        for cls_file in sorted((cls_dir / "com" / "example" / "t26cache").glob("*.class")):
+            zf.write(cls_file, f"com/example/t26cache/{cls_file.name}")
     return jar_path
-
-
-def write_compat_skip_pack(run_dir: Path) -> Path:
-    compat_meta = run_dir / "compat" / "t26_cache_skip" / "META-INF"
-    compat_meta.mkdir(parents=True, exist_ok=True)
-    descriptor = {
-        "schema_version": 1,
-        "id": "t26_cache_skip",
-        "version": "1.0.0",
-        "targets": [
-            {"mod_id": "aaa_t26_cache_probe", "loader": "fabric", "version_range": "*"}
-        ],
-        "rules": [
-            {
-                "type": "skip_injection",
-                "mixin": "com/example/t26cache/EarlyPreparedMixin",
-                "handler": "t26CacheBrokenInject",
-                "annotation": "@Inject",
-                "reason": "strip intentionally broken handler on already-prepared mixin",
-            }
-        ],
-    }
-    desc_file = compat_meta / "artynis-compat.json"
-    desc_file.write_text(json.dumps(descriptor, indent=2), encoding="utf-8")
-    return run_dir / "compat"
 
 
 def build_jij_container_forge_library_jar(work_dir: Path) -> tuple[Path, str]:
@@ -146,7 +172,7 @@ def build_jij_container_forge_library_jar(work_dir: Path) -> tuple[Path, str]:
         encoding="utf-8",
     )
     run_subprocess(
-        [javac17_exe(), "-encoding", "UTF-8", "-d", str(cls_dir), str(marker_java)],
+        [javac17_exe(), "-proc:none", "-encoding", "UTF-8", "-d", str(cls_dir), str(marker_java)],
         check=True,
     )
 
@@ -270,34 +296,29 @@ def main() -> None:
     if cache_dir.is_dir():
         shutil.copytree(cache_dir, healthy_cache_backup)
 
-    # ---- Scenario E2 (Defect C5): Already-prepared Mixin modified by compat skip_injection ----
-    e2_dir = work_dir / "e2_prepared_mixin"
+    # ---- Scenario E2 (Defect C5): Early IMixinConfigPlugin populates Locals.calculatedLocalVariables ----
+    e2_dir = work_dir / "e2_stale_locals"
     stage_player_run(e2_dir)
     if healthy_cache_backup.is_dir():
         shutil.copytree(healthy_cache_backup, e2_dir / PLAYER_CACHE_NAME)
-    probe_jar = build_early_prepared_fabric_probe_jar(work_dir)
+    probe_jar = build_early_locals_polluting_fabric_probe_jar(work_dir)
     shutil.copy2(probe_jar, e2_dir / "mods" / probe_jar.name)
-    write_compat_skip_pack(e2_dir)
 
-    r_e2 = launch_player("t26_e2_prepared_mixin_compat", e2_dir, "server", ticks=20, timeout_s=300)
-    e2_text = "\n".join(r_e2["lines"])
-    e2_skip_applied = "rule=skip_injection" in e2_text and "status=APPLIED" in e2_text
+    r_e2 = launch_player("t26_e2_stale_sponge_locals", e2_dir, "server", ticks=20, timeout_s=300)
     e2_ok = (
         not r_e2["timed_out"]
         and r_e2["exit_code"] == 0
         and world_entered(r_e2)
-        and e2_skip_applied
     )
     record(
-        "t26_cache_e2_prepared_mixin_compat_skip_reload",
+        "t26_cache_e2_stale_sponge_locals_eviction",
         e2_ok,
         {
             "exit_code": r_e2["exit_code"],
             "world_entered": world_entered(r_e2),
-            "compat_skip_applied": e2_skip_applied,
             "error_lines": [
                 ln for ln in r_e2["lines"]
-                if any(k in ln for k in ("InvalidInjectionException", "MixinApplyError", "t26CacheNonExistentMethod", "Exception"))
+                if any(k in ln for k in ("NullPointerException", "Locals.getLocalsAt", "MixinApplyError", "InvalidInjectionException", "Exception"))
             ][-12:],
             "log": r_e2["log_file"],
         },
