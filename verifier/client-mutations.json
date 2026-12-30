@@ -1335,9 +1335,8 @@
     "unobservableReason": null,
     "edits": [
       {
-        "type": "replace",
-        "find": "        net.minecraftforge.client.ForgeHooksClient.onMovementInputUpdate(this, this.input);\n",
-        "replaceWith": ""
+        "type": "revertPatchHunk",
+        "hunkIndex": 4
       }
     ]
   },
@@ -1352,9 +1351,8 @@
     "unobservableReason": "For vanilla water, canStartSwimming() is true only when the eye is in water, which already makes isUnderWater() true; observing the added term needs a custom FluidType with canSwim=true that is not registered in the client harness.",
     "edits": [
       {
-        "type": "replace",
-        "find": "        if ((flag5 || this.isUnderWater() || this.canStartSwimming()) && flag6 && flag4) {",
-        "replaceWith": "        if ((flag5 || this.isUnderWater()) && flag6 && flag4) {"
+        "type": "revertPatchHunk",
+        "hunkIndex": 5
       }
     ]
   },
@@ -1369,9 +1367,8 @@
     "unobservableReason": null,
     "edits": [
       {
-        "type": "replace",
-        "find": "        if (!this.isSprinting() && (!(this.isInWater() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType))) || (this.isUnderWater() || this.canStartSwimming())) && this.hasEnoughImpulseToStartSprinting() && flag4 && !this.isUsingItem() && !this.hasEffect(MobEffects.BLINDNESS) && this.minecraft.options.keySprint.isDown()) {",
-        "replaceWith": "        if ((!this.isInWater() || this.isUnderWater()) && flag4 && this.minecraft.options.keySprint.isDown()) {"
+        "type": "revertPatchHunk",
+        "hunkIndex": 6
       }
     ]
   },
@@ -1381,19 +1378,13 @@
     "category": "unobservable",
     "targetJar": "client",
     "className": "net/minecraft/client/player/LocalPlayer",
-    "description": "Revert fluid-type swimming stop terms in LocalPlayer.aiStep",
+    "description": "Revert elytra/fluid sink terms in LocalPlayer.aiStep",
     "expectedCatchable": false,
-    "unobservableReason": "For vanilla water, isInWater()/isUnderWater() already cover the added isInFluidType(canSwim) and !canStartSwimming() terms; observing them needs a custom FluidType not registered in the client harness.",
+    "unobservableReason": "For vanilla elytra and water, ItemStack.canElytraFly(player) and sinkInFluid(water) behave the same as the vanilla ElytraItem.isFlyEnabled/goDownInWater checks; observing the Forge overrides needs a custom item or FluidType not registered in the client harness.",
     "edits": [
       {
-        "type": "replace",
-        "find": "            boolean flag8 = flag7 || this.horizontalCollision && !this.minorHorizontalCollision || this.isInWater() && !this.isUnderWater() || (this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)) && !this.canStartSwimming());",
-        "replaceWith": "            boolean flag8 = flag7 || this.horizontalCollision && !this.minorHorizontalCollision || this.isInWater() && !this.isUnderWater();"
-      },
-      {
-        "type": "replace",
-        "find": "                if (!this.onGround() && !this.input.shiftKeyDown && flag7 || !(this.isInWater() || this.isInFluidType((fluidType, height) -> this.canSwimInFluidType(fluidType)))) {",
-        "replaceWith": "                if (!this.onGround() && !this.input.shiftKeyDown && flag7 || !this.isInWater()) {"
+        "type": "revertPatchHunk",
+        "hunkIndex": 7
       }
     ]
   },
@@ -1408,9 +1399,8 @@
     "unobservableReason": null,
     "edits": [
       {
-        "type": "replace",
-        "find": "            int k = p_109539_.getLightEmission(p_109538_, p_109540_);",
-        "replaceWith": "            int k = p_109539_.getLightEmission();"
+        "type": "revertPatchHunk",
+        "hunkIndex": 25
       }
     ]
   }
