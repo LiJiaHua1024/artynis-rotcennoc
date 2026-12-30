@@ -147,13 +147,13 @@ class T25KernelFreezeCoverageTest {
 
         List<PatchManifest.AccessTransformerEntry> entries = List.of(
                 new PatchManifest.AccessTransformerEntry(
-                        "public-f", cn.name, cn.name, "class", null, null, null, null
+                        "public-f net.minecraft.class_992501", "public-f", cn.name, cn.name, "class", null, null, null, "apply"
                 ),
                 new PatchManifest.AccessTransformerEntry(
-                        "public-f", cn.name, cn.name, "field", "f_2501_", "field_2501", null, null
+                        "public-f net.minecraft.class_992501 f_2501_", "public-f", cn.name, cn.name, "field", "f_2501_", "field_2501", null, "apply"
                 ),
                 new PatchManifest.AccessTransformerEntry(
-                        "protected-f", cn.name, cn.name, "method", "m_2501_", "method_2501", "()I", "()I"
+                        "protected-f net.minecraft.class_992501 m_2501_()I", "protected-f", cn.name, cn.name, "method", "m_2501_", "method_2501", "()I", "apply"
                 )
         );
 
