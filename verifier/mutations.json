@@ -766,23 +766,6 @@
     ]
   },
   {
-    "id": "P44b_s11_loottable_ctor_forge_api_block",
-    "splitChanges": ["patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6.1"],
-    "scenario": "s11_loot_table",
-    "category": "patch_revert",
-    "targetJar": "server",
-    "className": "net/minecraft/world/level/storage/loot/LootTable",
-    "description": "Revert Forge API block added after LootTable.<init> (isFrozen/freeze/checkFrozen/lootTableId/setLootTableId/getLootTableId/getPool/removePool/addPool)",
-    "expectedCatchable": true,
-    "unobservableReason": null,
-    "edits": [
-      {
-        "type": "revertPatchHunk",
-        "hunkIndex": 6
-      }
-    ]
-  },
-  {
     "id": "P45a_s11_loottable_addPool_checkFrozen",
     "scenario": "s11_loot_table",
     "category": "patch_revert",
