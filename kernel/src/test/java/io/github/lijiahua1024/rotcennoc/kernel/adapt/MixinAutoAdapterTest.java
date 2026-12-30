@@ -1235,4 +1235,146 @@ final class MixinAutoAdapterTest {
         assertEquals(target + "#" + mSig, adapter.report().fallbacks().get(0).methodKey());
         assertTrue(adapter.report().fallbacks().get(0).reason().contains("MODIFY_VAR_STORE_OVERWRITTEN"));
     }
+
+    // ---- Task 24 B1: Thin-delegating <init> @Inject(RETURN/TAIL) retargeting ----
+
+    @Test
+    void rule3RetargetsThinDelegatingConstructorReturnAndTailInjects() {
+        String target = "net/minecraft/class_777";
+        String ctor5Desc = "([IILnet/minecraft/class_2350;Lnet/minecraft/class_1058;Z)V";
+        String ctor6Desc = "([IILnet/minecraft/class_2350;Lnet/minecraft/class_1058;ZZ)V";
+
+        ClassNode vcn = makeClass(target);
+        vcn.fields.add(new FieldNode(Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL, "field_4175", "[I", null, null));
+        vcn.fields.add(new FieldNode(Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL, "field_4174", "I", null, null));
+        MethodNode vInit = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", ctor5Desc, null, null);
+        vInit.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vInit.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false));
+        vInit.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vInit.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        vInit.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "field_4175", "[I"));
+        vInit.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        vInit.instructions.add(new VarInsnNode(Opcodes.ILOAD, 2));
+        vInit.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "field_4174", "I"));
+        vInit.instructions.add(new InsnNode(Opcodes.RETURN));
+        vcn.methods.add(vInit);
+
+        ClassNode fcn = makeClass(target);
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL, "field_4175", "[I", null, null));
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PROTECTED | Opcodes.ACC_FINAL, "field_4174", "I", null, null));
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL, "hasAmbientOcclusion", "Z", null, null));
+
+        MethodNode fThin = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", ctor5Desc, null, null);
+        fThin.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fThin.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        fThin.instructions.add(new VarInsnNode(Opcodes.ILOAD, 2));
+        fThin.instructions.add(new VarInsnNode(Opcodes.ALOAD, 3));
+        fThin.instructions.add(new VarInsnNode(Opcodes.ALOAD, 4));
+        fThin.instructions.add(new VarInsnNode(Opcodes.ILOAD, 5));
+        fThin.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        fThin.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, target, "<init>", ctor6Desc, false));
+        fThin.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fThin);
+
+        MethodNode fFull = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", ctor6Desc, null, null);
+        fFull.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fFull.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ALOAD, 1));
+        fFull.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "field_4175", "[I"));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ILOAD, 2));
+        fFull.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "field_4174", "I"));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fFull.instructions.add(new VarInsnNode(Opcodes.ILOAD, 6));
+        fFull.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "hasAmbientOcclusion", "Z"));
+        fFull.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fFull);
+
+        ClassNode mcn = makeMixinClass("example/BakedQuadCtorMixin", target);
+
+        MethodNode hRet = new MethodNode(Opcodes.ACC_PRIVATE, "onReturn",
+                "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", null, null);
+        hRet.instructions.add(new InsnNode(Opcodes.RETURN));
+        AnnotationNode injRet = new AnnotationNode(Opcodes.ASM9, AdaptModels.INJECT_DESC);
+        AdaptModels.setAnnValue(injRet, "method", Collections.singletonList("<init>" + ctor5Desc));
+        AdaptModels.setAnnValue(injRet, "at", Collections.singletonList(makeAt("RETURN", null, null)));
+        hRet.visibleAnnotations = new ArrayList<>(List.of(injRet));
+        mcn.methods.add(hRet);
+
+        String hTailOrigDesc = "([IILnet/minecraft/class_2350;Lnet/minecraft/class_1058;ZLorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V";
+        MethodNode hTail = new MethodNode(Opcodes.ACC_PRIVATE, "onTailParams", hTailOrigDesc, null, null);
+        hTail.instructions.add(new InsnNode(Opcodes.RETURN));
+        AnnotationNode injTail = new AnnotationNode(Opcodes.ASM9, AdaptModels.INJECT_DESC);
+        AdaptModels.setAnnValue(injTail, "method", Collections.singletonList("<init>" + ctor5Desc));
+        AdaptModels.setAnnValue(injTail, "at", Collections.singletonList(makeAt("TAIL", null, null)));
+        hTail.visibleAnnotations = new ArrayList<>(List.of(injTail));
+        mcn.methods.add(hTail);
+
+        MethodNode hUndesc = new MethodNode(Opcodes.ACC_PRIVATE, "onUndescInit",
+                "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V", null, null);
+        hUndesc.instructions.add(new InsnNode(Opcodes.RETURN));
+        AnnotationNode injUndesc = new AnnotationNode(Opcodes.ASM9, AdaptModels.INJECT_DESC);
+        AdaptModels.setAnnValue(injUndesc, "method", Collections.singletonList("<init>"));
+        AdaptModels.setAnnValue(injUndesc, "at", Collections.singletonList(makeAt("RETURN", null, null)));
+        hUndesc.visibleAnnotations = new ArrayList<>(List.of(injUndesc));
+        mcn.methods.add(hUndesc);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), null, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out);
+        assertEquals(3, adapter.report().adapted().size());
+        assertEquals(0, adapter.report().fallbacks().size());
+
+        ClassNode resCn = fromBytes(out);
+        MethodNode resRet = AdaptModels.findMethod(resCn, "onReturn", hRet.desc);
+        assertNotNull(resRet);
+        AnnotationNode resRetAnn = AdaptModels.findAnnotation(resRet.visibleAnnotations, resRet.invisibleAnnotations, AdaptModels.INJECT_DESC);
+        assertEquals(List.of("<init>" + ctor6Desc), AdaptModels.getAnnValue(resRetAnn, "method"));
+
+        String expectedTailBridgeDesc = "([IILnet/minecraft/class_2350;Lnet/minecraft/class_1058;ZZLorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V";
+        MethodNode resTailBridge = AdaptModels.findMethod(resCn, "onTailParams", expectedTailBridgeDesc);
+        assertNotNull(resTailBridge, "6-arg parameter-forwarding bridge must be emitted for TAIL handler");
+        AnnotationNode resTailAnn = AdaptModels.findAnnotation(resTailBridge.visibleAnnotations, resTailBridge.invisibleAnnotations, AdaptModels.INJECT_DESC);
+        assertEquals(List.of("<init>" + ctor6Desc), AdaptModels.getAnnValue(resTailAnn, "method"));
+
+        MethodNode resUndesc = AdaptModels.findMethod(resCn, "onUndescInit", hUndesc.desc);
+        assertNotNull(resUndesc);
+        AnnotationNode resUndescAnn = AdaptModels.findAnnotation(resUndesc.visibleAnnotations, resUndesc.invisibleAnnotations, AdaptModels.INJECT_DESC);
+        assertEquals(List.of("<init>" + ctor6Desc), AdaptModels.getAnnValue(resUndescAnn, "method"));
+    }
+
+    @Test
+    void rule3SkipsThinConstructorRetargetWhenWrapperWritesFieldsOrCallsNonInit() {
+        String target = "net/minecraft/class_8888";
+        ClassNode fcn = makeClass(target);
+        fcn.fields.add(new FieldNode(Opcodes.ACC_PRIVATE, "extraFlag", "Z", null, null));
+
+        MethodNode fWriting = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", "(I)V", null, null);
+        fWriting.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fWriting.instructions.add(new VarInsnNode(Opcodes.ILOAD, 1));
+        fWriting.instructions.add(new InsnNode(Opcodes.ICONST_0));
+        fWriting.instructions.add(new MethodInsnNode(Opcodes.INVOKESPECIAL, target, "<init>", "(IZ)V", false));
+        fWriting.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
+        fWriting.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        fWriting.instructions.add(new FieldInsnNode(Opcodes.PUTFIELD, target, "extraFlag", "Z"));
+        fWriting.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fWriting);
+
+        MethodNode fOther = new MethodNode(Opcodes.ACC_PUBLIC, "<init>", "(IZ)V", null, null);
+        for (int i = 0; i < 12; i++) {
+            fOther.instructions.add(new InsnNode(Opcodes.NOP));
+        }
+        fOther.instructions.add(new InsnNode(Opcodes.RETURN));
+        fcn.methods.add(fOther);
+
+        AdaptModels.AtSpec retAt = new AdaptModels.AtSpec();
+        retAt.value = "RETURN";
+        assertFalse(Rule3DelegateAndOverload.isBypassedThinConstructorInject(
+                fcn, fWriting, fWriting, "@Inject", List.of(retAt)
+        ));
+    }
 }

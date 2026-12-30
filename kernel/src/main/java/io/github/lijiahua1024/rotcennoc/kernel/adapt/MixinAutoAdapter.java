@@ -928,6 +928,9 @@ public final class MixinAutoAdapter {
         Frame<BasicValue>[] vFrames = null, fFrames = null;
 
         String deferredShift = null;
+        if (Rule3DelegateAndOverload.isBypassedThinConstructorInject(fcn, vmn, fmn, annType, ats)) {
+            deferredShift = "SHIFTED:THIN_DELEGATE_BYPASSED";
+        }
         for (AdaptModels.AtSpec at : ats) {
             int[] vr = AdaptModels.resolveSliceRange(vmn, slices.get(at.sliceId));
             int[] fr = AdaptModels.resolveSliceRange(fmn, slices.get(at.sliceId));

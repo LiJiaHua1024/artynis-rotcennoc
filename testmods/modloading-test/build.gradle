@@ -184,6 +184,7 @@ def errJarSpecs = [
         [name: 'forgeAdaptProbe',   base: 'forge-adapt-probe',    resDir: 'adapt_probe',      classes: ['**/ForgeAdaptProbeMod*.class'],    mixinCfg: null],
         [name: 'forgeReactiveRepro', base: 'forge-reactive-repro', resDir: 'reactive_repro',  classes: ['**/ForgeReactiveReproMod*.class', '**/ForgeReactiveReproMixin*.class'], mixinCfg: 'forge_reactive_repro.mixins.json'],
         [name: 'forgeResourceSlashRepro', base: 'forge-resource-slash-repro', resDir: 'resource_slash_repro', classes: ['**/ForgeResourceSlashReproMod*.class'], mixinCfg: null],
+        [name: 'forgeB3ModelRepro', base: 'forge-b3-model-repro', resDir: 'b3_model_repro', classes: ['**/ForgeB3ReproMod*.class'], mixinCfg: null],
 ]
 
 def extraAssembleDeps = []

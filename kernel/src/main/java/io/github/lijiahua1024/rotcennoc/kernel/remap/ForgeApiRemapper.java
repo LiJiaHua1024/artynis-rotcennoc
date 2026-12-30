@@ -1,6 +1,9 @@
 package io.github.lijiahua1024.rotcennoc.kernel.remap;
 
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
@@ -38,7 +41,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v12-pathpack-emptypath-47.4.32";
+    private static final String STAMP_VERSION = "v13-frapi-bridge-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
     // Vanilla client-packaged classes that Forge merges into forge-server.jar and invokes on dedicated servers
     // (DedicatedServer.initServer -> new LanServerPinger when advertiseDedicatedServerToLan=true, default true).
@@ -282,14 +285,16 @@ public final class ForgeApiRemapper {
 
         Path universalSrc = KernelConfig.forgeUniversalJar();
         Path forgeClientSrc = KernelConfig.forgeClientJar();
-        String expectedStamp = STAMP_VERSION + "|" + Files.size(universalSrc) + "|" + Files.size(forgeClientSrc) + "|" + manifest.addedClasses().size();
+        boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(hierarchyLoader, isDedicatedServerEnv());
+        String expectedStamp = STAMP_VERSION + "|" + Files.size(universalSrc) + "|" + Files.size(forgeClientSrc)
+                + "|" + manifest.addedClasses().size() + "|frapi=" + frapiAvailable;
 
         boolean upToDate = CacheStamp.matches(stampFile, expectedStamp, universalOut, addedMcOut, serverExtraMcOut);
 
         if (!upToDate) {
             long t0 = System.currentTimeMillis();
             FmlBytecodeTransforms fml = new FmlBytecodeTransforms();
-            int uClasses = remapAndTransformUniversalJar(universalSrc, universalOut, mapper, remapper, fml, hierarchyLoader);
+            int uClasses = remapAndTransformUniversalJar(universalSrc, universalOut, mapper, remapper, fml, hierarchyLoader, frapiAvailable);
             int aClasses = remapSelectedClasses(forgeClientSrc, addedMcOut, manifest.addedClasses(), mapper, remapper);
             int sClasses = remapNamedMojClasses(forgeClientSrc, serverExtraMcOut, SERVER_EXTRA_MC_MOJ_CLASSES, mapper, remapper);
             Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, universalOut, addedMcOut, serverExtraMcOut), StandardCharsets.UTF_8);
@@ -302,7 +307,7 @@ public final class ForgeApiRemapper {
 
     private static int remapAndTransformUniversalJar(
             Path srcJar, Path dstJar, SrgToIntermediaryMapper mapper, Remapper remapper,
-            FmlBytecodeTransforms fml, ClassLoader hierarchyLoader
+            FmlBytecodeTransforms fml, ClassLoader hierarchyLoader, boolean frapiAvailable
     ) throws IOException {
         // Pass 1: remap all classes in-memory to build complete superMap + SafeClassWriter hierarchy metas
         record ClassEntry(String origInternal, ClassNode node) {}
@@ -311,6 +316,7 @@ public final class ForgeApiRemapper {
         Map<String, String> superMap = new HashMap<>();
         superMap.put(EventSubclassApplier.GENERIC_EVENT_INTERNAL, EventSubclassApplier.EVENT_INTERNAL);
         Map<String, SafeClassWriter.Meta> metas = new HashMap<>();
+        Map<String, List<String>> interfacesMap = new HashMap<>();
         Set<String> seenClassNames = new HashSet<>();
 
         try (ZipFile zf = new ZipFile(srcJar.toFile())) {
@@ -333,6 +339,7 @@ public final class ForgeApiRemapper {
                         superMap.put(cn.name, cn.superName);
                     }
                     metas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                    interfacesMap.put(cn.name, cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of());
                 } else {
                     if ("META-INF/MANIFEST.MF".equals(name)) {
                         raw = sanitizeManifest(raw);
@@ -358,6 +365,7 @@ public final class ForgeApiRemapper {
                     remappedStringOwners.add(cn.name);
                 }
                 boolean needsFrames = false;
+                boolean needsMaxs = false;
                 if (fml.applyCapabilityTokenSubclass(cn)) {
                     capTokens++;
                     needsFrames = true;
@@ -375,10 +383,13 @@ public final class ForgeApiRemapper {
                 if (applyForgePathPackEmptyPathGuard(cn)) {
                     needsFrames = true;
                 }
+                if (frapiAvailable && injectForgeModelFrapiBridge(cn, superMap, interfacesMap, hierarchyLoader)) {
+                    needsMaxs = true;
+                }
 
                 ClassWriter cw = needsFrames
                         ? new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, metaSource)
-                        : new ClassWriter(0);
+                        : (needsMaxs ? new ClassWriter(ClassWriter.COMPUTE_MAXS) : new ClassWriter(0));
                 cn.accept(cw);
                 jos.putNextEntry(new JarEntry(cn.name + ".class"));
                 jos.write(cw.toByteArray());
@@ -574,5 +585,24 @@ public final class ForgeApiRemapper {
             }
             dst.put(e.getKey(), e.getValue());
         }
+    }
+
+    static boolean injectForgeModelFrapiBridge(
+            ClassNode cn,
+            Map<String, String> superMap,
+            Map<String, List<String>> interfacesMap,
+            ClassLoader hierarchyLoader
+    ) {
+        return ForgeModelFrapiSynthesizer.injectIfForgeBakedModel(cn, superMap, interfacesMap, hierarchyLoader);
+    }
+
+    private static boolean isDedicatedServerEnv() {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            if (loader != null) {
+                return loader.getEnvironmentType() == EnvType.SERVER;
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 }

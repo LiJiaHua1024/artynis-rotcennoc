@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_b1_repro",
+  "version": "${version}",
+  "name": "Artynis Task 24 B1 Thin Constructor Repro",
+  "description": "Self-written Fabric client repro verifying @Inject(RETURN/TAIL) on thin-delegating constructors such as BakedQuad.<init>.",
+  "license": "LGPL-2.1-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "io.github.lijiahua1024.rotcennoc.testmods.b1.FabricB1ReproClientMod"
+    ]
+  },
+  "mixins": [
+    "artynis_fabric_b1_repro.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*"
+  }
+}
