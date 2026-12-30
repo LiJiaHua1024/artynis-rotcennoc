@@ -5351,6 +5351,11 @@ public final class Scenarios {
         BaseSpawner spawner = newProbeSpawner();
         CompoundTag spawnData = new CompoundTag();
         spawnData.putString("id", "minecraft:pig");
+        ListTag posList = new ListTag();
+        posList.add(DoubleTag.valueOf(pos.getX() + 0.5D));
+        posList.add(DoubleTag.valueOf(pos.getY()));
+        posList.add(DoubleTag.valueOf(pos.getZ() + 0.5D));
+        spawnData.put("Pos", posList);
         CompoundTag wrapped = new CompoundTag();
         wrapped.put("entity", spawnData);
         CompoundTag nbt = new CompoundTag();
@@ -5415,7 +5420,7 @@ public final class Scenarios {
         try {
             level.getGameRules().getRule(GameRules.RULE_DOMOBSPAWNING).set(true, server);
             clearEntitiesOfType(level, box, Pig.class);
-            level.setBlock(pos.below(), Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(pos.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(pos.above(), Blocks.AIR.defaultBlockState(), 2);
             player = new ServerPlayer(server, level,

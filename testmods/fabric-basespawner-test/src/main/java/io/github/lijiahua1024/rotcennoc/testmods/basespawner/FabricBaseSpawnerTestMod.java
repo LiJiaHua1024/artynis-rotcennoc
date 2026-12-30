@@ -10,6 +10,8 @@ import io.netty.channel.Channel;
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.DoubleTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
@@ -78,7 +80,7 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
         ServerPlayer player = null;
         try {
             clearPigs(level);
-            level.setBlock(POS.below(), Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(POS.below(), Blocks.GRASS_BLOCK.defaultBlockState(), 2);
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), 2);
             level.setBlock(POS.above(), Blocks.AIR.defaultBlockState(), 2);
             player = new ServerPlayer(server, level,
@@ -109,6 +111,11 @@ public final class FabricBaseSpawnerTestMod implements ModInitializer {
             };
             CompoundTag spawnData = new CompoundTag();
             spawnData.putString("id", "minecraft:pig");
+            ListTag posList = new ListTag();
+            posList.add(DoubleTag.valueOf(POS.getX() + 0.5D));
+            posList.add(DoubleTag.valueOf(POS.getY()));
+            posList.add(DoubleTag.valueOf(POS.getZ() + 0.5D));
+            spawnData.put("Pos", posList);
             CompoundTag wrapped = new CompoundTag();
             wrapped.put("entity", spawnData);
             CompoundTag nbt = new CompoundTag();
