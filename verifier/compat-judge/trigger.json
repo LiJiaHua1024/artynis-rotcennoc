@@ -1,4 +1,4 @@
 {
-  "static": true,
-  "runtime": []
+  "static": false,
+  "runtime": ["t30-client-token-branch", "t30-open-uri-branch"]
 }

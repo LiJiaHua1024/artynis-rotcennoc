@@ -8,6 +8,8 @@
     {"id": "error-log", "mode": "full", "adapter": "sample-bow-guard", "overlay": "error-log", "expect": "REJECT", "gate": "error-diff"},
     {"id": "unneeded-rule", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "unneeded-rule", "expect": "REJECT", "gate": "needed"},
     {"id": "disables-forge-event", "mode": "full", "adapter": "sample-bow-guard", "overlay": "disables-forge-event", "expect": "REJECT", "gate": "existing"},
+    {"id": "t30-client-token-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-client-token-branch", "expect": "PASS"},
+    {"id": "t30-open-uri-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-open-uri-branch", "expect": "PASS"},
 
     {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
     {"id": "change-merged-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "vanilla-only", "expect": "REJECT", "gate": "scope"},
