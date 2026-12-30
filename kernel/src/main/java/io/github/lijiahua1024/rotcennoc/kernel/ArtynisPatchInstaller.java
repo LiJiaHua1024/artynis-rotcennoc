@@ -168,6 +168,7 @@ public final class ArtynisPatchInstaller {
                     }
                     patchedField.set(transformer, withD28);
                     evictStaleClassInfo(d28Internal);
+                    prependD28MergedJarToClassLoader(launcher, mergedColliding);
                 } else {
                     detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
                 }
@@ -178,13 +179,58 @@ public final class ArtynisPatchInstaller {
             ArtynisFmlBootstrap.EarlyFmlEnv earlyEnv =
                     ArtynisFmlBootstrap.initEarlyEnvironment(prepared.remappedForgeUniversal());
 
-            ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discover(
+            Map<String, String> earlyLangSuperMap = new HashMap<>();
+            Map<String, SafeClassWriter.Meta> earlyLangMetas = new HashMap<>();
+            Map<String, List<String>> earlyLangInterfacesMap = new HashMap<>();
+            FmlBytecodeTransforms earlyLangFml = new FmlBytecodeTransforms();
+            ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discoverWithLanguageInstaller(
                     earlyEnv.gameDir(),
                     earlyEnv.dist(),
                     earlyEnv.mcModFile(),
                     earlyEnv.forgeModFile(),
                     earlyEnv.languageProvider(),
-                    launcher::addToClassPath
+                    lpEntry -> {
+                        try {
+                            if (earlyLangSuperMap.isEmpty()) {
+                                ForgeModRemapper.collectHierarchyFromJar(
+                                        prepared.remappedForgeUniversal(), null,
+                                        earlyLangSuperMap, earlyLangMetas, earlyLangInterfacesMap
+                                );
+                            }
+                            mapper.loadHierarchy(lpEntry.originalJarPath());
+                            ForgeModRemapper.collectHierarchyFromJar(
+                                    lpEntry.originalJarPath(), mapper,
+                                    earlyLangSuperMap, earlyLangMetas, earlyLangInterfacesMap
+                            );
+                            ArtynisMixinErrorHandler.registerForgeModId(lpEntry.primaryModId());
+                            for (String mid : lpEntry.modIds()) {
+                                ArtynisMixinErrorHandler.registerForgeModId(mid);
+                            }
+                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
+                            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                                    lpEntry.originalJarPath(),
+                                    lpEntry.jarSha256(),
+                                    lpEntry.mixinConfigs(),
+                                    lpContext,
+                                    mapper,
+                                    baseRemapper,
+                                    earlyLangFml,
+                                    earlyLangSuperMap,
+                                    earlyLangMetas,
+                                    earlyLangInterfacesMap,
+                                    Collections.emptyMap(),
+                                    launcher.getTargetClassLoader(),
+                                    null,
+                                    earlyEnv.dist()
+                            );
+                            launcher.addToClassPath(sum.remappedJarPath());
+                            ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(
+                                    "Failed to remap external LANGPROVIDER jar " + lpEntry.originalJarPath(), e
+                            );
+                        }
+                    }
             );
 
             // 4. Load external mod hierarchies & collect external mod ATs + coremods (only if discovery succeeded)
@@ -192,6 +238,7 @@ public final class ArtynisPatchInstaller {
             List<ForgeCoreModRunner.CoreModSource> extraCoreMods = List.of();
             if (!discovery.hasErrors()) {
                 List<ForgeModDiscoverer.ExternalModEntry> allExternal = new ArrayList<>();
+                allExternal.addAll(discovery.languageProviders());
                 allExternal.addAll(discovery.sortedExternalMods());
                 allExternal.addAll(discovery.gameLibraries());
 
@@ -313,7 +360,9 @@ public final class ArtynisPatchInstaller {
                 );
                 pendingExternalMixinConfigs = List.of();
                 pendingExternalMixinConnectors = List.of();
-            } else if (discovery.sortedExternalMods().isEmpty() && discovery.gameLibraries().isEmpty()) {
+            } else if (discovery.sortedExternalMods().isEmpty()
+                    && discovery.gameLibraries().isEmpty()
+                    && discovery.languageProviders().isEmpty()) {
                 ArtynisFmlBootstrap.finalizeWithModFiles(
                         List.of(earlyEnv.mcModFile(), earlyEnv.forgeModFile()),
                         discovery.brokenFiles()
@@ -322,14 +371,28 @@ public final class ArtynisPatchInstaller {
                 pendingExternalMixinConnectors = List.of();
             } else {
                 String contextDigest = computeExternalContextDigest(earlyEnv.dist(), discovery, extraAtsByInterClass, launcher.getTargetClassLoader());
+                List<ForgeModDiscoverer.ExternalModEntry> orderedGameLibraries =
+                        sortEntriesByClassHierarchy(discovery.gameLibraries(), mapper);
                 Map<String, String> sharedSuperMap = new HashMap<>();
                 Map<String, SafeClassWriter.Meta> sharedMetas = new HashMap<>();
-                ForgeModRemapper.collectSuperMapFromJar(prepared.remappedForgeUniversal(), null, sharedSuperMap, sharedMetas);
-                for (ForgeModDiscoverer.ExternalModEntry ext : discovery.sortedExternalMods()) {
-                    ForgeModRemapper.collectSuperMapFromJar(ext.originalJarPath(), mapper, sharedSuperMap, sharedMetas);
+                Map<String, List<String>> sharedInterfacesMap = new HashMap<>();
+                ForgeModRemapper.collectHierarchyFromJar(
+                        prepared.remappedForgeUniversal(), null, sharedSuperMap, sharedMetas, sharedInterfacesMap
+                );
+                for (ForgeModDiscoverer.ExternalModEntry lp : discovery.languageProviders()) {
+                    ForgeModRemapper.collectHierarchyFromJar(
+                            lp.originalJarPath(), mapper, sharedSuperMap, sharedMetas, sharedInterfacesMap
+                    );
                 }
-                for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
-                    ForgeModRemapper.collectSuperMapFromJar(lib.originalJarPath(), mapper, sharedSuperMap, sharedMetas);
+                for (ForgeModDiscoverer.ExternalModEntry lib : orderedGameLibraries) {
+                    ForgeModRemapper.collectHierarchyFromJar(
+                            lib.originalJarPath(), mapper, sharedSuperMap, sharedMetas, sharedInterfacesMap
+                    );
+                }
+                for (ForgeModDiscoverer.ExternalModEntry ext : discovery.sortedExternalMods()) {
+                    ForgeModRemapper.collectHierarchyFromJar(
+                            ext.originalJarPath(), mapper, sharedSuperMap, sharedMetas, sharedInterfacesMap
+                    );
                 }
 
                 FmlBytecodeTransforms modFml = new FmlBytecodeTransforms();
@@ -350,8 +413,18 @@ public final class ArtynisPatchInstaller {
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinDecls = new ArrayList<>();
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinConnectors = new ArrayList<>();
 
-                // Remap and load JiJ / external GAMELIBRARY jars first so mod classes can link against them
-                for (ForgeModDiscoverer.ExternalModEntry lib : discovery.gameLibraries()) {
+                // Queue any Mixin declarations on already-remapped LANGPROVIDER jars
+                for (ForgeModDiscoverer.ExternalModEntry lp : discovery.languageProviders()) {
+                    for (String mc : lp.mixinConfigs()) {
+                        mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lp.primaryModId(), mc));
+                    }
+                    for (String conn : lp.mixinConnectors()) {
+                        mixinConnectors.add(new ForgeModDiscoverer.MixinConfigDecl(lp.primaryModId(), conn));
+                    }
+                }
+
+                // Remap and load JiJ / external GAMELIBRARY jars in parent-first class hierarchy order
+                for (ForgeModDiscoverer.ExternalModEntry lib : orderedGameLibraries) {
                     ArtynisMixinErrorHandler.registerForgeModId(lib.primaryModId());
                     for (String mid : lib.modIds()) {
                         ArtynisMixinErrorHandler.registerForgeModId(mid);
@@ -363,7 +436,7 @@ public final class ArtynisPatchInstaller {
                     }
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             lib.originalJarPath(), lib.jarSha256(), lib.mixinConfigs(), contextDigest,
-                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
+                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas, sharedInterfacesMap,
                             extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
@@ -388,7 +461,7 @@ public final class ArtynisPatchInstaller {
                     }
                     ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                             mod.originalJarPath(), mod.jarSha256(), mod.mixinConfigs(), contextDigest,
-                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas,
+                            mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas, sharedInterfacesMap,
                             extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
                     );
                     launcher.addToClassPath(sum.remappedJarPath());
@@ -553,6 +626,9 @@ public final class ArtynisPatchInstaller {
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }
+        for (ForgeModDiscoverer.ExternalModEntry lp : discovery.languageProviders()) {
+            sb.append(lp.primaryModId()).append(':').append(lp.jarSha256(), 0, 12).append(';');
+        }
         for (ForgeModDiscoverer.ExternalModEntry l : discovery.gameLibraries()) {
             sb.append(l.primaryModId()).append(':').append(l.jarSha256(), 0, 12).append(';');
         }
@@ -699,20 +775,172 @@ public final class ArtynisPatchInstaller {
         return info != null && info.isMixin();
     }
 
+    static List<ForgeModDiscoverer.ExternalModEntry> sortEntriesByClassHierarchy(
+            List<ForgeModDiscoverer.ExternalModEntry> entries,
+            SrgToIntermediaryMapper mapper
+    ) throws IOException {
+        if (entries == null || entries.size() <= 1) {
+            return entries != null ? entries : List.of();
+        }
+        int n = entries.size();
+        Map<String, Integer> ownerByClass = new HashMap<>();
+        List<Map<String, String>> supersPerJar = new ArrayList<>(n);
+        List<Map<String, List<String>>> itfsPerJar = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Map<String, String> sup = new HashMap<>();
+            Map<String, List<String>> itfs = new HashMap<>();
+            ForgeModRemapper.collectHierarchyFromJar(entries.get(i).originalJarPath(), mapper, sup, null, itfs);
+            supersPerJar.add(sup);
+            itfsPerJar.add(itfs);
+            for (String cls : itfs.keySet()) {
+                ownerByClass.putIfAbsent(cls, i);
+            }
+            for (String cls : sup.keySet()) {
+                ownerByClass.putIfAbsent(cls, i);
+            }
+        }
+        List<Set<Integer>> dependents = new ArrayList<>(n);
+        int[] indegree = new int[n];
+        for (int i = 0; i < n; i++) {
+            dependents.add(new LinkedHashSet<>());
+        }
+        for (int i = 0; i < n; i++) {
+            Set<Integer> parents = new LinkedHashSet<>();
+            for (String sup : supersPerJar.get(i).values()) {
+                Integer owner = ownerByClass.get(sup);
+                if (owner != null && owner != i) {
+                    parents.add(owner);
+                }
+            }
+            for (List<String> itfList : itfsPerJar.get(i).values()) {
+                for (String itf : itfList) {
+                    Integer owner = ownerByClass.get(itf);
+                    if (owner != null && owner != i) {
+                        parents.add(owner);
+                    }
+                }
+            }
+            for (int p : parents) {
+                if (dependents.get(p).add(i)) {
+                    indegree[i]++;
+                }
+            }
+        }
+        PriorityQueue<Integer> ready = new PriorityQueue<>();
+        for (int i = 0; i < n; i++) {
+            if (indegree[i] == 0) {
+                ready.add(i);
+            }
+        }
+        List<ForgeModDiscoverer.ExternalModEntry> ordered = new ArrayList<>(n);
+        boolean[] emitted = new boolean[n];
+        while (!ready.isEmpty()) {
+            int cur = ready.poll();
+            emitted[cur] = true;
+            ordered.add(entries.get(cur));
+            for (int dep : dependents.get(cur)) {
+                if (--indegree[dep] == 0) {
+                    ready.add(dep);
+                }
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            if (!emitted[i]) {
+                ordered.add(entries.get(i));
+            }
+        }
+        return ordered;
+    }
+
     @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal) {
+        if (transformedInternal == null || transformedInternal.isEmpty()) {
+            return 0;
+        }
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);
             Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
-            if (cache == null) return 0;
+            if (cache == null || cache.isEmpty()) return 0;
+
+            Field superNameField = ClassInfo.class.getDeclaredField("superName");
+            superNameField.setAccessible(true);
+            Field outerNameField = ClassInfo.class.getDeclaredField("outerName");
+            outerNameField.setAccessible(true);
+            Field interfacesField = ClassInfo.class.getDeclaredField("interfaces");
+            interfacesField.setAccessible(true);
+            Field superClassField = ClassInfo.class.getDeclaredField("superClass");
+            superClassField.setAccessible(true);
+            Field outerClassField = ClassInfo.class.getDeclaredField("outerClass");
+            outerClassField.setAccessible(true);
+
+            Set<String> invalidatedNames = new HashSet<>(transformedInternal);
+            Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
             int removed = 0;
-            for (String internal : transformedInternal) {
-                ClassInfo existing = cache.get(internal);
-                if (existing == null || shouldPreserveMixinClassInfo(existing)) {
-                    continue;
+
+            boolean progressed = true;
+            while (progressed) {
+                progressed = false;
+                for (Map.Entry<String, ClassInfo> entry : new ArrayList<>(cache.entrySet())) {
+                    String key = entry.getKey();
+                    ClassInfo info = entry.getValue();
+                    if (info == null || "java/lang/Object".equals(key)) {
+                        continue;
+                    }
+
+                    ClassInfo cachedSup = (ClassInfo) superClassField.get(info);
+                    ClassInfo cachedOut = (ClassInfo) outerClassField.get(info);
+                    boolean supRefStale = cachedSup != null
+                            && (evictedInstances.contains(cachedSup) || invalidatedNames.contains(cachedSup.getName()));
+                    boolean outRefStale = cachedOut != null
+                            && (evictedInstances.contains(cachedOut) || invalidatedNames.contains(cachedOut.getName()));
+
+                    boolean stale = invalidatedNames.contains(key) || supRefStale || outRefStale;
+                    if (!stale) {
+                        String supName = (String) superNameField.get(info);
+                        if (supName != null && invalidatedNames.contains(supName)) {
+                            stale = true;
+                        }
+                    }
+                    if (!stale) {
+                        String outName = (String) outerNameField.get(info);
+                        if (outName != null && invalidatedNames.contains(outName)) {
+                            stale = true;
+                        }
+                    }
+                    if (!stale) {
+                        Set<String> itfs = (Set<String>) interfacesField.get(info);
+                        if (itfs != null) {
+                            for (String itf : itfs) {
+                                if (invalidatedNames.contains(itf)) {
+                                    stale = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (!stale) {
+                        continue;
+                    }
+
+                    if (shouldPreserveMixinClassInfo(info)) {
+                        if (supRefStale) {
+                            superClassField.set(info, null);
+                        }
+                        if (outRefStale) {
+                            outerClassField.set(info, null);
+                        }
+                        continue;
+                    }
+
+                    if (cache.remove(key, info)) {
+                        removed++;
+                        evictedInstances.add(info);
+                        invalidatedNames.add(key);
+                        progressed = true;
+                    }
                 }
-                if (cache.remove(internal) != null) removed++;
             }
             return removed;
         } catch (Throwable t) {
@@ -755,6 +983,68 @@ public final class ArtynisPatchInstaller {
             throw re;
         } catch (Throwable t) {
             throw new RuntimeException("BytecodeVerifier failed", t);
+        }
+    }
+
+    private static void prependD28MergedJarToClassLoader(
+            FabricLauncher launcher,
+            Map<String, byte[]> mergedColliding
+    ) throws Exception {
+        TreeMap<String, byte[]> sorted = new TreeMap<>(mergedColliding);
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+            md.update(e.getKey().getBytes(StandardCharsets.UTF_8));
+            md.update((byte) 0);
+            md.update(e.getValue());
+            md.update((byte) 0);
+        }
+        byte[] digest = md.digest();
+        StringBuilder hex = new StringBuilder(16);
+        for (int i = 0; i < 8; i++) {
+            hex.append(String.format("%02x", digest[i] & 0xff));
+        }
+        Path outDir = KernelConfig.remappedCacheDir();
+        Files.createDirectories(outDir);
+        Path mergedJar = outDir.resolve("d28-merged-collisions-" + hex + ".jar");
+        if (!Files.isRegularFile(mergedJar)) {
+            Path tmp = outDir.resolve(mergedJar.getFileName().toString() + ".tmp." + ProcessHandle.current().pid());
+            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
+                for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                    ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
+                    ze.setTime(0L);
+                    zos.putNextEntry(ze);
+                    zos.write(e.getValue());
+                    zos.closeEntry();
+                }
+            }
+            Files.move(tmp, mergedJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        }
+
+        launcher.addToClassPath(mergedJar);
+        ArtynisCollisionDispatch.registerForgeCodeSource(mergedJar);
+
+        ClassLoader targetCl = launcher.getTargetClassLoader();
+        if (targetCl != null
+                && "net.fabricmc.loader.impl.launch.knot.KnotClassLoader".equals(targetCl.getClass().getName())) {
+            Field urlLoaderField = targetCl.getClass().getDeclaredField("urlLoader");
+            urlLoaderField.setAccessible(true);
+            java.net.URLClassLoader oldUrlLoader = (java.net.URLClassLoader) urlLoaderField.get(targetCl);
+            java.net.URL mergedUrl = mergedJar.toUri().toURL();
+            java.net.URL[] existingUrls = oldUrlLoader.getURLs();
+            List<java.net.URL> reordered = new ArrayList<>(existingUrls.length + 1);
+            reordered.add(mergedUrl);
+            for (java.net.URL u : existingUrls) {
+                if (!mergedUrl.equals(u)) {
+                    reordered.add(u);
+                }
+            }
+            java.lang.reflect.Constructor<?> ctor =
+                    oldUrlLoader.getClass().getDeclaredConstructor(java.net.URL[].class);
+            ctor.setAccessible(true);
+            Object newUrlLoader = ctor.newInstance((Object) reordered.toArray(new java.net.URL[0]));
+            urlLoaderField.set(targetCl, newUrlLoader);
+            LOGGER.info("Prepended D28 merged collision jar {} ({} class(es)) to KnotClassLoader urlLoader",
+                    mergedJar.getFileName(), sorted.size());
         }
     }
 }
