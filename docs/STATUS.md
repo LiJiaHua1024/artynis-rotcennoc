@@ -17,7 +17,7 @@
 | `tasks/21-gates-for-all-questions.md`（门槛套到 28 题上结论正确） | `task/21` | `E:\artynis-21` | 未开始 |
 | `tasks/22-client-mod-conflicts.md`（其他模组冲突，客户端） | `task/22` | `E:\artynis-22` | 未开始 |
 | `tasks/23-common-mod-conflicts.md`（其他模组冲突，服务端和通用） | `task/23` | `E:\artynis-23` | 未开始 |
-| `tasks/24-render-kernel.md`（渲染 B1、B3，Windows 验证） | `task/24` | `E:\artynis-24` | 进行中（步骤 3：B1/B3 收口与 Windows 逐类验证） |
+| `tasks/24-render-kernel.md`（渲染 B1、B3，Windows 验证） | `task/24` | `E:\artynis-24` | 已完成，待审阅（`reports/24-render-kernel.md`，run `52548569851`） |
 
 都可以同时做。20、21、24 给强的模型（渲染难、门和内核机器查不全）；22、23 有真 Forge 对照，可给便宜模型，同一处三次不过就升级。用户说「验收 N」时验收任务 N。
 
