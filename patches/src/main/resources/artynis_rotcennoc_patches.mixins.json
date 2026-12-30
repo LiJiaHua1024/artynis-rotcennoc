@@ -66,9 +66,9 @@
     "ServerPlayerConflictMixin",
     "ServerPlayerGameModeConflictMixin",
     "ServerPlayerGameModeReachMixin",
-    "ServerPlayerSleepTimeConflictMixin",
     "StartAttackingConflictMixin",
     "ThrowableProjectileConflictMixin",
+    "ServerPlayerSleepTimeConflictMixin",
     "StructuresFixConflictMixin",
     "TagFileConflictMixin",
     "TagLoaderConflictMixin"
