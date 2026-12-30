@@ -114,6 +114,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.AbstractArrow;
 import net.minecraft.world.entity.projectile.SmallFireball;
 import net.minecraft.world.entity.projectile.Snowball;
+import net.minecraft.world.entity.vehicle.Boat;
 import net.minecraft.world.inventory.AnvilMenu;
 import net.minecraft.world.inventory.ContainerLevelAccess;
 import net.minecraft.world.item.BowItem;
@@ -5019,6 +5020,7 @@ public final class Scenarios {
         MinecraftForge.EVENT_BUS.addListener(breatheListener);
         MinecraftForge.EVENT_BUS.addListener(drownListener);
         List<Pig> pigs = new ArrayList<>();
+        List<Boat> boats = new ArrayList<>();
         try {
             // Case 1: observe underwater drowning
             level.setBlock(pos, Blocks.WATER.defaultBlockState(), 2);
@@ -5089,10 +5091,20 @@ public final class Scenarios {
             pig.baseTick();
             ctx.recordReturn("S38.breathe.drown_modify", cap.describe(pig));
 
-            // Case 7: Forge fluid type with canFluidExtinguish=true clears fire without water/rain/bubble
+            // Case 7: Forge fluid type with canFluidExtinguish=true clears fire without water/rain/bubble.
+            // Pig rides a boat so Entity#updateInWaterStateAndDoFluidPushing skips its generic custom-fluid
+            // extinguish block; only LivingEntity#baseTick's isInFluidType(canFluidExtinguish) term remains.
             level.setBlock(pos, TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState(), 2);
+            Boat extinguishBoat = EntityType.OAK_BOAT.create(level);
+            if (extinguishBoat == null) {
+                throw new IllegalStateException("failed to create boat");
+            }
+            extinguishBoat.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+            level.addFreshEntity(extinguishBoat);
+            boats.add(extinguishBoat);
             pig = createBreathePig(level, pos);
             pigs.add(pig);
+            pig.startRiding(extinguishBoat, true);
             pig.setAirSupply(300);
             pig.setHealth(10.0F);
             pig.setRemainingFireTicks(100);
@@ -5115,6 +5127,9 @@ public final class Scenarios {
             MinecraftForge.EVENT_BUS.unregister(drownListener);
             for (Pig p : pigs) {
                 p.discard();
+            }
+            for (Boat b : boats) {
+                b.discard();
             }
             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 2);
         }
