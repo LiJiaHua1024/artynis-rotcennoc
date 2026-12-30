@@ -13,5 +13,8 @@
   "random": {
     "generator": "loot_validate",
     "cases": 30
-  }
+  },
+  "unobservableChanges": [
+    {"change": "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#5.1", "reason": "字段 LootTable.f_79109_ 类型改为 List<LootPool> 后的纯类型牵连（.length/[i] 改 .size()/get(i)）；单独撤回成数组访问无法编译"}
+  ]
 }

@@ -12,7 +12,8 @@
     "s15_items_recipes_chunk"
   ],
   "mutations": [
-    "P62_s15_bucket_playEmptySound"
+    "P62_s15_bucket_playEmptySound",
+    "P62b_s15_bucket_forge_api_block"
   ],
   "fabricGroup": "g4",
   "random": {

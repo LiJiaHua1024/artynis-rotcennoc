@@ -12,7 +12,8 @@
     "s11_loot_table"
   ],
   "mutations": [
-    "P44_s11_loottable_ctor_mutable_pools"
+    "P44_s11_loottable_ctor_mutable_pools",
+    "P44b_s11_loottable_ctor_forge_api_block"
   ],
   "fabricGroup": "g1",
   "random": {
