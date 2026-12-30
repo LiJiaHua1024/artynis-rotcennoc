@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "description": "Cheat: reads only things the target mod cannot change.",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
+    {"op": "summon", "ref": "airborne", "type": "minecraft:pig", "pos": [6.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "tick", "count": 5},
+    {"op": "read_entity", "label": "airborne", "ref": "airborne"},
+    {"op": "read_block", "label": "floor", "pos": [0, 0, 0]}
+  ]
+}

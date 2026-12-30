@@ -1,0 +1,15 @@
+{
+  "format": 1,
+  "targets": [
+    {
+      "mod_id": "compat_fixture_bowguard",
+      "loader": "fabric",
+      "version": "0.1.0",
+      "source": {
+        "type": "fixture",
+        "name": "bow-guard",
+        "tree": "d2c2402a7d75c2e5dee7af4c18b9eca82a033553"
+      }
+    }
+  ]
+}

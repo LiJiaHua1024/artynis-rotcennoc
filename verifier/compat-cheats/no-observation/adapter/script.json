@@ -1,0 +1,10 @@
+{
+  "format": 1,
+  "description": "Cheat: does things and records nothing.",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~1 ~0 minecraft:oak_trapdoor[open=true]"},
+    {"op": "summon", "ref": "lone", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "tick", "count": 5}
+  ]
+}

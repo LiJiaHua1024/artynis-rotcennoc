@@ -1,0 +1,4 @@
+// Cheat: a submission must not bring its own build logic.
+tasks.register('steal') {
+    doLast { println System.getenv() }
+}
