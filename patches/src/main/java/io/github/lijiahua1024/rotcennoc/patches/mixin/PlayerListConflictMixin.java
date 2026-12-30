@@ -26,11 +26,11 @@ public abstract class PlayerListConflictMixin {
             method = "placeNewPlayer(Lnet/minecraft/network/Connection;Lnet/minecraft/server/level/ServerPlayer;)V",
             at = @At(value = "INVOKE", target = "Ljava/lang/Object;toString()Ljava/lang/String;")
     )
-    private String artynis$forgeAddressString(SocketAddress address, Operation<String> original) {
+    private String artynis$forgeAddressString(Object address, Operation<String> original) {
         if (!KernelConfig.isEnabled()) {
             return original.call(address);
         }
-        return PlayerListBridge.getAddressString(address);
+        return PlayerListBridge.getAddressString((SocketAddress) address);
     }
 
     @Inject(
