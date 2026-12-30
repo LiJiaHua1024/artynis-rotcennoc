@@ -52,13 +52,18 @@ def print_forge_api():
     if jar is None:
         print("[javap] forge server jar not found")
         return
-    for cls in ("net.minecraft.world.level.block.LiquidBlock",
-                "net.minecraftforge.fluids.ForgeFlowingFluid$Properties",
+    cp = str(jar)
+    for extra in (ROOT / ".cache" / "downloads" / "forge-1.20.1-47.4.32-universal.jar",
+                  ROOT / ".cache" / "forge-client" / "libraries" / "net" / "minecraft" / "client" / "1.20.1-20230612.114412" / "client-1.20.1-20230612.114412-srg.jar"):
+        if extra.is_file():
+            cp = cp + ";" + str(extra)
+    for cls in ("net.minecraftforge.fluids.ForgeFlowingFluid$Properties",
                 "net.minecraftforge.fluids.FluidType$Properties",
+                "net.minecraftforge.fluids.FluidType",
                 "net.minecraft.world.entity.Entity"):
-        out = subprocess.run([javap, "-classpath", str(jar), cls], capture_output=True, text=True)
+        out = subprocess.run([javap, "-classpath", cp, cls], capture_output=True, text=True)
         print("=== JAVAP", cls, "===")
-        print(out.stdout[:6000])
+        print("\n".join(l for l in out.stdout.splitlines() if any(k in l for k in ("block", "bucket", "Extinguish", "extinguish", "FluidType", "FluidHeight", "isInFluidType", "canFluid", "Properties", "public static", "setFluid")))[:8000])
 
 
 def main() -> int:
