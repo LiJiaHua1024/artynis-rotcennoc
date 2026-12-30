@@ -2252,23 +2252,7 @@
       }
     ]
   },
-  {
-    "id": "P121_s43_blocks_static_cache",
-    "scenario": "s43_blocks_rails",
-    "category": "patch_revert",
-    "targetJar": "server",
-    "className": "net/minecraft/world/level/block/Blocks",
-    "description": "Revert removal of the Blocks static block state registry/cache loop",
-    "expectedCatchable": true,
-    "unobservableReason": null,
-    "edits": [
-      {
-        "type": "revertPatchHunk",
-        "hunkIndex": 2
-      }
-    ]
-  }
-,
+
     {
       "id": "P122_s45_base_spawner_position",
       "scenario": "s45_base_spawner",

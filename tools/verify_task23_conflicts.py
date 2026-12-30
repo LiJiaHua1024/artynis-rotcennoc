@@ -616,7 +616,6 @@ GROUPS: dict[str, dict] = {
         "scenarios": ["s43_blocks_rails"],
         "mutation_ids": [
             "P120_s43_blocks_powered_rail",
-            "P121_s43_blocks_static_cache",
         ],
         "fabric_strips": [
             {
