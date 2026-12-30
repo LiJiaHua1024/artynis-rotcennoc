@@ -180,7 +180,7 @@ def main() -> int:
     for pname, hunks in patch_hunks.items():
         if pname.endswith("Entity.java.patch") or pname.endswith("FluidType.java.patch") or pname.endswith("FluidState.java.patch"):
             for idx, htext in hunks.items():
-                if "forgeFluidTypeHeight" in htext or "updateFluidHeightAndDoFluidPushing" in htext or "canFluidExtinguish" in htext or "canExtinguish" in htext:
+                if "forgeFluidTypeHeight" in htext or "updateFluidHeightAndDoFluidPushing" in htext or "canFluidExtinguish" in htext or "canExtinguish" in htext or "shouldUpdateFluidWhileBoating" in htext:
                     print("=== PATCH", pname, "HUNK", idx, "===")
                     print(htext[:4000])
     print_forge_api()
