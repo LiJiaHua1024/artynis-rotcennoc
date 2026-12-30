@@ -1,0 +1,349 @@
+name: Task 24 Render Kernel & Windows Player Cache
+
+on:
+  push:
+    branches:
+      - task/24
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Task 24 mode (all, prefix-repro, repros, windows)'
+        type: choice
+        default: all
+        options:
+          - all
+          - prefix-repro
+          - repros
+          - windows
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: task24-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          mode = os.environ.get('INPUT_MODE', '').strip()
+          if not mode:
+              cfg = json.loads(open('tools/task24_trigger.json', encoding='utf-8').read())
+              mode = cfg.get('mode', 'all').strip()
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'mode={mode}\n')
+          print(f'Resolved Task 24 mode: {mode}')
+          PY
+
+  prefix-repro:
+    needs: plan
+    if: needs.plan.outputs.mode == 'prefix-repro'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Build kernel/patches and verify pre-fix B1 & B3 repro failures
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task24_repros.py \
+              --items b1,render_mod,b3 \
+              --expect-fail \
+              --out .cache/analysis/task24/task24_prefix_repros.json
+      - name: Upload Task 24 pre-fix repro artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task24-prefix-repros
+          path: |
+            .cache/analysis/task24/*.json
+            .cache/logs/task24-repros/*.log
+            .cache/logs/task24-repros/crash-*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  repros:
+    needs: plan
+    if: needs.plan.outputs.mode == 'repros' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run kernel unit tests, B1 & B3 repros, no-FRAPI startup, and revert checks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:test :kernel:build :patches:build
+          uv run --project tools python tools/verify_task19_release_scan.py \
+            --jars kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar patches/build/libs/artynis-rotcennoc-patches-0.1.0.jar \
+            --out .cache/analysis/task24/task24_release_scan.json
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task24_repros.py \
+              --items b1,render_mod,b3,nofrapi \
+              --verify-reverts \
+              --out .cache/analysis/task24/task24_repros.json
+      - name: Upload Task 24 repro artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task24-repros
+          path: |
+            .cache/analysis/task24/*.json
+            .cache/logs/task24-repros/*.log
+            .cache/logs/task24-repros/crash-*.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+  linux-cache-ref:
+    needs: plan
+    if: needs.plan.outputs.mode == 'windows' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Build release jars, run fresh Linux player server, and export per-class SHA-256 snapshot
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          (cd testmods && ./gradlew --no-daemon build)
+          (cd testmods/modloading-test && ../gradlew --no-daemon assemble)
+          mkdir -p task24-win-out
+          uv run --project tools python tools/verify_task19_player.py server             --run-dir /tmp/task24-linux-server             --out task24-win-out/linux-server.json
+          cp /tmp/task24-linux-server/.artynis-cache/.artynis-cache-manifest.json             task24-win-out/linux-server-cache-manifest.json
+          uv run --project tools python tools/verify_task24_windows_parity.py export             --player-cache /tmp/task24-linux-server/.artynis-cache             --out task24-win-out/linux-class-hashes.json
+      - name: Upload Linux reference snapshot and release jars
+        uses: actions/upload-artifact@v4
+        with:
+          name: task24-linux-ref
+          path: |
+            task24-win-out/linux-server.json
+            task24-win-out/linux-server-cache-manifest.json
+            task24-win-out/linux-class-hashes.json
+            kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar
+            patches/build/libs/artynis-rotcennoc-patches-0.1.0.jar
+            testmods/modloading-test/build/libs/forge-world-enter-driver-0.1.0.jar
+          retention-days: 14
+
+  windows-player-parity:
+    needs: [plan, linux-cache-ref]
+    if: needs.plan.outputs.mode == 'windows' || needs.plan.outputs.mode == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore and save Windows MC/Forge/Fabric cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-win
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+      - name: Setup Windows dev cache and run kernel unit tests natively on Windows
+        shell: bash
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew.bat --no-daemon :kernel:test
+      - name: Download Linux reference snapshot and release jars
+        uses: actions/download-artifact@v4
+        with:
+          name: task24-linux-ref
+          path: .
+      - name: Run Windows first-launch generation, dev parity, Linux class parity, and client probe
+        shell: bash
+        run: |
+          uv run --project tools python tools/verify_task19_player.py server             --run-dir ../task24-win-server             --out task24-win-out/win-server.json
+          cp ../task24-win-server/.artynis-cache/.artynis-cache-manifest.json             task24-win-out/win-server-cache-manifest.json
+          uv run --project tools python tools/verify_task19_cache_parity.py             --dev-cache .cache             --player-cache ../task24-win-server/.artynis-cache             --out task24-win-out/win-dev-parity.json
+          uv run --project tools python tools/verify_task24_windows_parity.py compare             --linux-snapshot task24-win-out/linux-class-hashes.json             --windows-cache ../task24-win-server/.artynis-cache             --out task24-win-out/win-vs-linux-parity.json
+          uv run --project tools python tools/verify_task19_player.py client             --run-dir ../task24-win-client             --out task24-win-out/win-client.json             --allow-headless-client-fail
+      - name: Upload Windows parity and client probe artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task24-windows-parity
+          path: |
+            task24-win-out/*.json
+            task19-out/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows-player-resilience:
+    needs: [plan, linux-cache-ref]
+    if: needs.plan.outputs.mode == 'windows' || needs.plan.outputs.mode == 'all'
+    runs-on: windows-latest
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Restore Windows MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-win
+            .cache/mc-assets
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+      - name: Download Linux-built release and testmod jars
+        uses: actions/download-artifact@v4
+        with:
+          name: task24-linux-ref
+          path: .
+      - name: Setup Windows Fabric launcher harness and run Task 19 resilience suite
+        shell: bash
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          uv run --project tools python tools/verify_task19_player.py resilience             --run-dir ../task24-win-resilience             --out task24-win-out/win-resilience.json
+      - name: Upload Windows resilience artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task24-windows-resilience
+          path: |
+            task24-win-out/win-resilience.json
+            task19-out/logs/*.log
+          if-no-files-found: warn
+          retention-days: 14

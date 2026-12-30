@@ -1,0 +1,5 @@
+{
+  "variants": {
+    "": { "model": "artynis_forge_b3_repro:block/dynamic_panel" }
+  }
+}

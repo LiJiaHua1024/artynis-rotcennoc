@@ -392,15 +392,15 @@ public final class PlayerCacheProvisioner {
     }
 
     private static void cleanManaged(Path cacheDir) throws IOException {
-        Files.deleteIfExists(cacheDir.resolve(MANIFEST_NAME));
-        Files.deleteIfExists(cacheDir.resolve(MANIFEST_NAME + ".tmp"));
-        Files.deleteIfExists(cacheDir.resolve(IN_PROGRESS_NAME));
+        deleteWithRetry(cacheDir.resolve(MANIFEST_NAME));
+        deleteWithRetry(cacheDir.resolve(MANIFEST_NAME + ".tmp"));
+        deleteWithRetry(cacheDir.resolve(IN_PROGRESS_NAME));
         deleteRecursively(cacheDir.resolve("forge-client"));
         deleteRecursively(cacheDir.resolve("forge-server"));
         deleteRecursively(cacheDir.resolve("logs"));
         for (String rel : DIRECT_DOWNLOADS.keySet()) {
-            Files.deleteIfExists(cacheDir.resolve(rel));
-            Files.deleteIfExists(cacheDir.resolve(rel + ".part"));
+            deleteWithRetry(cacheDir.resolve(rel));
+            deleteWithRetry(cacheDir.resolve(rel + ".part"));
         }
     }
 
@@ -413,7 +413,27 @@ public final class PlayerCacheProvisioner {
             toDelete = walk.sorted(Comparator.reverseOrder()).collect(Collectors.toList());
         }
         for (Path p : toDelete) {
-            Files.deleteIfExists(p);
+            deleteWithRetry(p);
+        }
+    }
+
+    private static void deleteWithRetry(Path path) throws IOException {
+        final int maxAttempts = 8;
+        for (int attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                Files.deleteIfExists(path);
+                return;
+            } catch (java.nio.file.FileSystemException e) {
+                if (attempt == maxAttempts) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(150L * attempt);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Interrupted while retrying delete of " + path, ie);
+                }
+            }
         }
     }
 

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_b3_repro",
+  "version": "${version}",
+  "name": "Artynis Task 24 B3 FRAPI Probe",
+  "description": "Self-written pure Fabric FRAPI probe verifying concrete FRAPI synthesis on Forge BakedModel classes, ModelData snapshot, multi-layer materials, multi-pass items, and render hooks.",
+  "license": "LGPL-2.1-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "io.github.lijiahua1024.rotcennoc.testmods.b3.FabricB3ReproClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*"
+  }
+}

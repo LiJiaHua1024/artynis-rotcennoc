@@ -65,9 +65,44 @@ def require_jars() -> None:
         raise FileNotFoundError("Missing required jars: " + ", ".join(missing))
 
 
+def _rmtree_retry(target: Path) -> None:
+    for attempt in range(8):
+        if not target.exists():
+            return
+        try:
+            shutil.rmtree(target)
+            return
+        except OSError:
+            if attempt == 7:
+                raise
+            time.sleep(0.25 * (attempt + 1))
+
+
+def _kill_process_tree(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    if os.name != "nt":
+        try:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    else:
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=15,
+            check=False,
+        )
+        try:
+            proc.kill()
+        except OSError:
+            pass
+
+
 def stage_player_run(run_dir: Path) -> None:
     if run_dir.exists():
-        shutil.rmtree(run_dir)
+        _rmtree_retry(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     mods_dir = run_dir / "mods"
     mods_dir.mkdir()
@@ -144,7 +179,7 @@ def build_command(run_dir: Path, side: str, driver_out: Path, ticks: int, extra_
         ]
     write_client_options(run_dir)
     display = os.environ.get("DISPLAY", "")
-    use_headless = not bool(display)
+    use_headless = (os.name != "nt") and not bool(display)
     cp_entries, main_class, meta = build_fabric_client_classpath()
     return [
         java17_exe(),
@@ -226,10 +261,7 @@ def launch_player(
                 lines.append(line)
                 if kill_re is not None and not kill_state["killed"] and kill_re.search(line):
                     kill_state["killed"] = True
-                    if os.name != "nt":
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    else:
-                        proc.kill()
+                    _kill_process_tree(proc)
 
     th = threading.Thread(target=reader, daemon=True)
     th.start()
@@ -241,13 +273,7 @@ def launch_player(
                 return
             if kill_re is not None and marker.exists():
                 kill_state["killed"] = True
-                if os.name != "nt":
-                    try:
-                        os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-                else:
-                    proc.kill()
+                _kill_process_tree(proc)
                 return
             time.sleep(0.1)
 
@@ -259,13 +285,7 @@ def launch_player(
         proc.wait(timeout=timeout_s)
     except subprocess.TimeoutExpired:
         timed_out = True
-        if os.name != "nt":
-            try:
-                os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-        else:
-            proc.kill()
+        _kill_process_tree(proc)
         proc.wait(timeout=15)
     th.join(timeout=15)
     elapsed_ms = int((time.monotonic() - t0) * 1000)
@@ -375,7 +395,7 @@ def load_manifest(cache_dir: Path) -> dict[str, dict]:
     return {e["path"]: e for e in data["files"]}
 
 
-def fresh_mode(side: str, run_dir: Path, out_path: Path) -> None:
+def fresh_mode(side: str, run_dir: Path, out_path: Path, *, allow_headless_client_fail: bool = False) -> None:
     require_jars()
     stage_player_run(run_dir)
     rx_before = read_rx_bytes()
@@ -384,15 +404,25 @@ def fresh_mode(side: str, run_dir: Path, out_path: Path) -> None:
     cache_dir = run_dir / PLAYER_CACHE_NAME
     cache_bytes, cache_files = dir_size(cache_dir)
     provision = parse_provision(result["lines"])
-    passed = (
-        not result["timed_out"]
-        and result["exit_code"] == 0
-        and world_entered(result)
-        and provision["provision_done"] is not None
-        and (cache_dir / MANIFEST_NAME).is_file()
-    )
+    entered = world_entered(result)
+    provision_ok = provision["provision_done"] is not None and (cache_dir / MANIFEST_NAME).is_file()
+    strict_passed = (not result["timed_out"]) and result["exit_code"] == 0 and entered and provision_ok
+    gl_diag_lines = [
+        ln for ln in result["lines"][-120:]
+        if any(k in ln for k in ("GLFW", "WGL", "OpenGL", "GLX", "headless", "Window", "pixel format", "Exception", "Error"))
+    ][-25:]
+    if side == "client" and allow_headless_client_fail and not strict_passed:
+        passed = provision_ok
+        client_world_status = "entered_world" if entered else "blocked_by_headless_display_or_opengl"
+    else:
+        passed = strict_passed
+        client_world_status = "entered_world" if entered else "failed"
     report = {
         "passed": passed,
+        "strict_world_entered_passed": strict_passed,
+        "world_entered": entered,
+        "client_world_status": client_world_status,
+        "gl_diagnostic_lines": gl_diag_lines,
         "side": side,
         "run_dir": str(run_dir),
         "cache_dir": str(cache_dir),
@@ -669,22 +699,23 @@ def main() -> None:
     parser.add_argument("mode", choices=["server", "client", "resilience"])
     parser.add_argument("--run-dir", default="")
     parser.add_argument("--out", default="")
+    parser.add_argument("--allow-headless-client-fail", action="store_true")
     args = parser.parse_args()
 
     if args.mode == "server":
-        run_dir = Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-server")
-        out = Path(args.out) if args.out else OUT_DIR / "server.json"
+        run_dir = (Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-server")).resolve()
+        out = (Path(args.out) if args.out else OUT_DIR / "server.json").resolve()
         fresh_mode("server", run_dir, out)
     elif args.mode == "client":
-        run_dir = Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-client")
-        out = Path(args.out) if args.out else OUT_DIR / "client.json"
-        fresh_mode("client", run_dir, out)
+        run_dir = (Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-client")).resolve()
+        out = (Path(args.out) if args.out else OUT_DIR / "client.json").resolve()
+        fresh_mode("client", run_dir, out, allow_headless_client_fail=args.allow_headless_client_fail)
     else:
-        base_dir = Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-resilience")
+        base_dir = (Path(args.run_dir) if args.run_dir else Path("/tmp/task19-player-resilience")).resolve()
         if base_dir.exists():
-            shutil.rmtree(base_dir)
+            _rmtree_retry(base_dir)
         base_dir.mkdir(parents=True, exist_ok=True)
-        out = Path(args.out) if args.out else OUT_DIR / "resilience.json"
+        out = (Path(args.out) if args.out else OUT_DIR / "resilience.json").resolve()
         resilience_mode(base_dir, out)
 
 

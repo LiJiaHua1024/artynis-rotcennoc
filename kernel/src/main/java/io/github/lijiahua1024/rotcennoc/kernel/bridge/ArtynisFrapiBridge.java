@@ -1,0 +1,160 @@
+package io.github.lijiahua1024.rotcennoc.kernel.bridge;
+
+import net.fabricmc.api.EnvType;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.util.function.Supplier;
+
+/**
+ * Public kernel SPI bridging Forge {@code IForgeBakedModel} extensions ({@code ModelDataManager},
+ * {@code getModelData}, multi-layer {@code ChunkRenderTypeSet}, 5-arg {@code getQuads}, per-layer
+ * and per-quad ambient occlusion, and multi-pass {@code getRenderPasses}) onto Fabric's
+ * {@code fabric-renderer-api-v1} (FRAPI) without referencing any third-party renderer mod classes
+ * (D3, D15, Task 24 B3).
+ *
+ * <p>All method descriptors on this entry class use pure JDK types ({@code Object}, {@code Supplier})
+ * so loading or reflecting on {@code ArtynisFrapiBridge} is namespace-invariant and never triggers
+ * linkage errors on dedicated servers, unit-test class loaders, or clients without
+ * {@code fabric-renderer-api-v1}.
+ */
+public final class ArtynisFrapiBridge {
+    public static final String FRAPI_RENDER_CONTEXT_RESOURCE =
+            "net/fabricmc/fabric/api/renderer/v1/render/RenderContext.class";
+    private static final String CLIENT_BAKED_MODEL_INTER_RESOURCE =
+            "net/minecraft/class_1087.class";
+    private static final String CLIENT_BAKED_MODEL_MOJ_RESOURCE =
+            "net/minecraft/client/resources/model/BakedModel.class";
+
+    private ArtynisFrapiBridge() {}
+
+    /**
+     * Returns {@code true} iff running in a client environment where both client model classes and
+     * {@code fabric-renderer-api-v1} are present on the runtime class loader.
+     */
+    public static boolean isFrapiAvailable() {
+        return isFrapiAvailable(ArtynisFrapiBridge.class.getClassLoader(), isDedicatedServerEnv());
+    }
+
+    /**
+     * ClassLoader-scoped availability check used by remappers and isolated no-FRAPI unit tests.
+     */
+    public static boolean isFrapiAvailable(ClassLoader cl, boolean isDedicatedServer) {
+        if (isDedicatedServer) {
+            return false;
+        }
+        ClassLoader loader = cl != null ? cl : ArtynisFrapiBridge.class.getClassLoader();
+        if (loader == null) {
+            return false;
+        }
+        if (loader.getResource(FRAPI_RENDER_CONTEXT_RESOURCE) == null) {
+            return false;
+        }
+        return loader.getResource(CLIENT_BAKED_MODEL_INTER_RESOURCE) != null
+                || loader.getResource(CLIENT_BAKED_MODEL_MOJ_RESOURCE) != null;
+    }
+
+    /**
+     * Returns {@code true} when FRAPI bridging is active for {@code model}.
+     */
+    public static boolean isBridgeActive(Object model) {
+        return model != null && isFrapiAvailable();
+    }
+
+    /**
+     * Implements {@code FabricBakedModel#isVanillaAdapter()} semantics for bridged Forge models:
+     * returns {@code false} when FRAPI bridging is active so FRAPI renderers route through
+     * {@link #emitBlockQuads} and {@link #emitItemQuads}, and {@code true} when FRAPI is absent.
+     */
+    public static boolean isVanillaAdapter(Object model) {
+        return !isBridgeActive(model);
+    }
+
+    /**
+     * Bridges {@code FabricBakedModel#emitBlockQuads} to Forge's 4-arg {@code getModelData},
+     * 3-arg {@code getRenderTypes}, 2-arg {@code useAmbientOcclusion}, 5-arg {@code getQuads},
+     * and per-quad {@code hasAmbientOcclusion}.
+     */
+    public static void emitBlockQuads(
+            Object model,
+            Object blockView,
+            Object state,
+            Object pos,
+            Supplier<?> randomSupplier,
+            Object renderContext
+    ) {
+        if (!isBridgeActive(model) || renderContext == null) {
+            return;
+        }
+        FrapiEmitterImpl.emitBlockQuads(model, blockView, state, pos, randomSupplier, renderContext);
+    }
+
+    /**
+     * Bridges {@code FabricBakedModel#emitItemQuads} to Forge's {@code getRenderPasses(ItemStack, boolean)}
+     * and item {@code getRenderTypes(ItemStack, boolean)}.
+     */
+    public static void emitItemQuads(
+            Object model,
+            Object stack,
+            Supplier<?> randomSupplier,
+            Object renderContext
+    ) {
+        if (!isBridgeActive(model) || renderContext == null) {
+            return;
+        }
+        FrapiEmitterImpl.emitItemQuads(model, stack, randomSupplier, renderContext);
+    }
+
+    /**
+     * Flushes dirty {@code ModelDataManager} chunk entries on the client main thread and marks
+     * affected block positions dirty on {@code LevelRenderer} so background chunk-meshing worker
+     * threads can read updated {@code ModelData} lock-free.
+     */
+    public static void refreshModelDataOnMainThread(Object clientLevel) {
+        if (clientLevel == null || isDedicatedServerEnv()) {
+            return;
+        }
+        FrapiClientModelHelper.refreshModelDataOnMainThread(clientLevel);
+    }
+
+    /**
+     * Reads cached Forge {@code ModelData} for {@code pos} from {@code clientLevel}'s
+     * {@code ModelDataManager} without locking or chunk loading on worker threads.
+     */
+    public static Object getCachedModelData(Object clientLevel, Object pos) {
+        if (pos == null || isDedicatedServerEnv()) {
+            return null;
+        }
+        return FrapiClientModelHelper.getCachedModelData(clientLevel, pos);
+    }
+
+    /**
+     * Convenience overload resolving the active {@code ClientLevel} from {@code Minecraft.getInstance()}.
+     */
+    public static Object getCachedModelData(Object pos) {
+        return getCachedModelData(null, pos);
+    }
+
+    /**
+     * Returns the single {@code RenderType} registered for {@code blockState} via Forge's
+     * {@code ItemBlockRenderTypes} when exactly one layer is registered, or {@code null} when
+     * multi-layer or unavailable.
+     */
+    public static Object getSingleForgeRenderLayerOrNull(Object blockState) {
+        if (blockState == null || isDedicatedServerEnv()) {
+            return null;
+        }
+        return FrapiClientModelHelper.getSingleForgeRenderLayerOrNull(blockState);
+    }
+
+    private static boolean isDedicatedServerEnv() {
+        try {
+            FabricLoader loader = FabricLoader.getInstance();
+            if (loader != null) {
+                return loader.getEnvironmentType() == EnvType.SERVER;
+            }
+        } catch (Throwable ignored) {
+            // Unit-test environment without initialized FabricLoader
+        }
+        return false;
+    }
+}

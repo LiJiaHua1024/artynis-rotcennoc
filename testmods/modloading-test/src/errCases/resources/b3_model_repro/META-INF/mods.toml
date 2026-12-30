@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_b3_repro"
+version="0.1.0"
+displayName="Artynis Task 24 B3 Forge Model Repro"
+description="Self-written Forge mod testing IDynamicBakedModel multi-layer, ModelData, AO, multi-pass items, and no-FRAPI startup."
