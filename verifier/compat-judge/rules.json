@@ -5,7 +5,12 @@
     "org/objectweb/asm/", "org/spongepowered/asm/", "org/slf4j/", "com/llamalad7/mixinextras/",
     "io/github/lijiahua1024/rotcennoc/kernel/api/compat/", "net/minecraft/", "com/mojang/"
   ],
+  "bannedMembers": ["java/lang/Math#random", "java/lang/StrictMath#random", "java/util/UUID#randomUUID", "java/util/Collections#shuffle"],
   "bannedOwners": [
+    "java/util/Random", "java/util/SplittableRandom", "java/util/random/*", "java/util/concurrent/ThreadLocalRandom",
+    "org/spongepowered/asm/mixin/Mixins", "org/spongepowered/asm/mixin/MixinEnvironment*", "org/spongepowered/asm/launch/*",
+    "org/spongepowered/asm/service/*", "org/spongepowered/asm/mixin/transformer/*", "org/spongepowered/asm/mixin/extensibility/*",
+    "org/spongepowered/asm/mixin/Overwrite", "org/spongepowered/asm/mixin/injection/Redirect",
     "java/lang/ClassLoader", "java/lang/Module", "java/lang/ModuleLayer", "java/lang/Process", "java/lang/ProcessBuilder",
     "java/lang/ProcessHandle", "java/lang/Runtime", "java/lang/Thread", "java/lang/ThreadGroup", "java/lang/StackWalker*",
     "java/lang/invoke/MethodHandle*", "java/lang/invoke/VarHandle*", "java/lang/reflect/*", "java/lang/foreign/*",

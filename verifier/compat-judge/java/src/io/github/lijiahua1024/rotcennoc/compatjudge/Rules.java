@@ -15,6 +15,7 @@ final class Rules {
     List<String> allowedOwnerPrefixes = new ArrayList<>();
     List<String> bannedOwners = new ArrayList<>();
     List<String> allowedSystemMembers = new ArrayList<>();
+    List<String> bannedMembers = new ArrayList<>();
     List<String> bannedStringPackages = new ArrayList<>();
     List<String> bannedStrings = new ArrayList<>();
     List<String> harnessMarkers = new ArrayList<>();

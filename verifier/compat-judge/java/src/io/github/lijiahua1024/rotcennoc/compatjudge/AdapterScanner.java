@@ -153,6 +153,9 @@ public final class AdapterScanner {
             if (call.owner.equals("java/lang/System") && !rules.allowedSystemMembers.contains(call.name)) {
                 report("java/lang/System#" + call.name, "banned_system_member");
             }
+            if (rules.bannedMembers.contains(call.owner + "#" + call.name)) {
+                report(call.owner + "#" + call.name, "banned_member");
+            }
             if (call.owner.equals(MOD_VIEW) && MOD_QUERIES.contains(call.name)) {
                 constantArgument(call, input.allowedModIds, "mod_query_not_a_declared_target");
             }
@@ -200,6 +203,9 @@ public final class AdapterScanner {
             if (handle.getOwner().equals("java/lang/System") && !rules.allowedSystemMembers.contains(handle.getName())) {
                 report("java/lang/System#" + handle.getName(), "banned_system_member");
             }
+            if (rules.bannedMembers.contains(handle.getOwner() + "#" + handle.getName())) {
+                report(handle.getOwner() + "#" + handle.getName(), "banned_member");
+            }
         } else if (value instanceof ConstantDynamic) {
             report(value.toString(), "constant_dynamic_not_allowed");
         }
@@ -215,6 +221,7 @@ public final class AdapterScanner {
         if (node.values == null) {
             return;
         }
+        type(Type.getType(node.desc));
         boolean injector = node.desc.startsWith("Lorg/spongepowered/") || node.desc.startsWith("Lcom/llamalad7/");
         for (int i = 0; i + 1 < node.values.size(); i += 2) {
             String name = String.valueOf(node.values.get(i));

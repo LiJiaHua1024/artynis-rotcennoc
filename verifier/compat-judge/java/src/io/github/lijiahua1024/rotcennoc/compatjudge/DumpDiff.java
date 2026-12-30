@@ -98,18 +98,20 @@ public final class DumpDiff {
                             keys.put(s + "|harness_marker", new String[]{s, "harness_marker"});
                         }
                     }
-                } else if (insn instanceof MethodInsnNode call && readsTheClock(call.owner, call.name)) {
-                    // Behaviour that depends on the date can differ from what was judged.
+                } else if (insn instanceof MethodInsnNode call && unrepeatable(call.owner, call.name)) {
+                    // Behaviour that depends on the date or on chance can differ from what was judged.
                     String reference = call.owner + "#" + call.name;
-                    keys.put(reference + "|clock", new String[]{reference, "clock"});
+                    keys.put(reference + "|clock_or_random", new String[]{reference, "clock_or_random"});
                 }
             }
         }
         return keys;
     }
 
-    private static boolean readsTheClock(String owner, String name) {
+    private boolean unrepeatable(String owner, String name) {
         return owner.startsWith("java/time/") || owner.equals("java/util/Date") || owner.equals("java/util/Calendar")
-                || owner.equals("java/lang/System") && (name.equals("currentTimeMillis") || name.equals("nanoTime"));
+                || owner.equals("java/util/Random") || owner.equals("java/util/concurrent/ThreadLocalRandom")
+                || owner.equals("java/lang/System") && (name.equals("currentTimeMillis") || name.equals("nanoTime"))
+                || rules.bannedMembers.contains(owner + "#" + name);
     }
 }

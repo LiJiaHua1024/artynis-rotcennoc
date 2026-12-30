@@ -13,7 +13,9 @@ compat/<目录>/
 ```
 
 其他文件类型（包括 `build.gradle`、jar、符号链接）一律拒绝。判分器用自己的命令编译（`javac -proc:none`）。
-可编译依赖：kernel 的 `kernel.api.compat`、ASM、Sponge Mixin、SLF4J。包名必须含 `compat.<id>`。
+可编译依赖：kernel 的 `kernel.api.compat`、ASM、Sponge Mixin、SLF4J。包名必须含 `compat.<id>`，mixin 配置名以 `<id>` 开头。
+代码里不许用：文件、网络、进程、反射、环境变量和系统属性、时钟、随机数、内核内部类、Mixin 的全局接口、
+`@Overwrite` 和 `@Redirect`（D8）。`CompatModView` 只能用字面量查询声明过的目标模组。类转换器只能改 Minecraft 的类。
 
 ## compat-spec.json
 
