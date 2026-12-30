@@ -9,7 +9,7 @@ from pathlib import Path
 
 from env_utils import java17_exe
 from compat_lib.build import judge_tools
-from compat_lib.common import CACHE, FORBIDDEN_RULES, Infrastructure, RULES_FILE, read_json, write_json
+from compat_lib.common import CACHE, FORBIDDEN_RULES, Infrastructure, ROOT, RULES_FILE, read_json, write_json
 
 PACKAGE = "io.github.lijiahua1024.rotcennoc.compatjudge"
 MOJANG_MAP = (CACHE / "forge-client" / "libraries" / "net" / "minecraft" / "client"
@@ -20,6 +20,10 @@ VANILLA_CLIENT_SRG = (CACHE / "forge-client" / "libraries" / "net" / "minecraft"
                       / "1.20.1-20230612.114412" / "client-1.20.1-20230612.114412-srg.jar")
 VANILLA_SERVER_SRG = (CACHE / "forge-server" / "libraries" / "net" / "minecraft" / "server"
                       / "1.20.1-20230612.114412" / "server-1.20.1-20230612.114412-srg.jar")
+FORGE_CLIENT_JAR = (CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "forge"
+                    / "1.20.1-47.4.32" / "forge-1.20.1-47.4.32-client.jar")
+MANIFEST_JSON = ROOT / "patches" / "manifest.json"
+FABRIC_API_JAR = CACHE / "downloads" / "fabric-api-0.92.13+1.20.1.jar"
 SECURITY_LISTS_FILE = CACHE / "compat" / "security-lists.json"
 
 
@@ -103,4 +107,21 @@ def diff_dumps(with_zip: Path, without_zip: Path, vanilla_jar: Path, out: Path,
     _java("DumpDiff", *args)
     if not out.is_file():
         raise Infrastructure("DumpDiff wrote no report")
+    return read_json(out)
+
+
+def scan_checkpoints(loader: str, targets: list[dict], mods_dir: Path, out: Path) -> dict:
+    """Scans target mod jars for mixins targeting Forge-modified or Forge-removed-call methods."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    inp = out.parent / "checkpoint-input.json"
+    write_json(inp, {
+        "loader": loader,
+        "fabricApiJar": str(FABRIC_API_JAR) if FABRIC_API_JAR.is_file() else "",
+        "targets": [{"mod_id": t["mod_id"], "jar": str(mods_dir / t["file"])} for t in targets],
+    })
+    out.unlink(missing_ok=True)
+    _java("CheckpointScanner", str(MANIFEST_JSON), str(MOJANG_MAP), str(MCP_ZIP), str(INTERMEDIARY_JAR),
+          str(VANILLA_SERVER_SRG), str(FORGE_CLIENT_JAR), str(inp), str(out))
+    if not out.is_file():
+        raise Infrastructure("CheckpointScanner wrote no report")
     return read_json(out)

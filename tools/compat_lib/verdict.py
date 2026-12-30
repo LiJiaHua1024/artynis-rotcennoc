@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 
 from compat_lib.common import GATE_ORDER, INVALID, PASS, REJECT, gate_result, overall, read_json, write_json
-from compat_lib.traces import completed, differences, load_trace
+from compat_lib.traces import completed, differences, find_volatile_paths, load_trace
 
 
 def _read(path: Path) -> dict:
@@ -19,19 +19,25 @@ def _log_tail(path: Path, lines: int = 25) -> str:
     return "\n".join(path.read_text(encoding="utf-8", errors="replace").splitlines()[-lines:])
 
 
-def truth_gate(truth: Path) -> dict:
+def truth_gate(truth: Path) -> tuple[dict, list[str]]:
     a, b = load_trace(truth / "truth-a" / "trace.json"), load_trace(truth / "truth-b" / "trace.json")
     for tag, trace in (("truth-a", a), ("truth-b", b)):
         if not completed(trace):
             error = (trace or {}).get("error") or _log_tail(truth / tag / "server.log")
-            return gate_result("truth", REJECT, f"the script does not run on the mods' own loader: {error}"[:2000])
-    unstable = differences(a, b)
-    if unstable:
-        return gate_result("truth", REJECT, "the script observes something random: " + "; ".join(unstable[:3]))
-    return gate_result("truth", PASS, f"runs on the own loader, twice with the same {len(a['steps'])} records")
+            return gate_result("truth", REJECT, f"the script does not run on the mods' own loader: {error}"[:2000]), []
+    masked, fatal = find_volatile_paths(a, b)
+    if fatal:
+        return gate_result("truth", REJECT, "the script observes something non-deterministic: "
+                           + "; ".join(fatal[:3]), fatal=fatal[:10]), []
+    scripts_count = len(a.get("scripts", {})) or 1
+    mask_note = f"; auto-masked {len(masked)} volatile field(s)" if masked else ""
+    return (gate_result("truth", PASS,
+                        f"runs {scripts_count} script(s) twice on the own loader{mask_note}",
+                        maskedPaths=masked),
+            masked)
 
 
-def sensitivity_gate(truth: Path) -> dict:
+def sensitivity_gate(truth: Path, masked_paths: list[str]) -> dict:
     a = load_trace(truth / "truth-a" / "trace.json")
     without = load_trace(truth / "truth-notarget" / "trace.json")
     if not completed(a):
@@ -39,10 +45,42 @@ def sensitivity_gate(truth: Path) -> dict:
     if not completed(without):
         return gate_result("sensitivity", INVALID, "the run without the target mods did not complete: "
                            + _log_tail(truth / "truth-notarget" / "server.log", 5))
-    changed = differences(a, without, reads_only=True)
+    changed = differences(a, without, masked_paths=masked_paths, include_mod_injections=False)
     if not changed:
-        return gate_result("sensitivity", REJECT, "removing the target mods changes nothing the script reads")
-    return gate_result("sensitivity", PASS, f"the script observes the mod: {changed[0]}")
+        return gate_result("sensitivity", REJECT, "removing the target mods changes nothing the judge observes")
+    return gate_result("sensitivity", PASS, f"the script triggers observable mod behavior: {changed[0]}")
+
+
+def checkpoints_gate(truth: Path, bundle: Path) -> dict:
+    """Every target-mod mixin on a Forge-modified or Forge-removed-call method must run on truth (D33)."""
+    cp_doc = _read(bundle / "checkpoints.json")
+    checkpoints = cp_doc.get("checkpoints", [])
+    if not checkpoints:
+        return gate_result("checkpoints", PASS, "0 static mixin checkpoints for target mod(s)")
+    probe = _read(truth / "truth-a" / "compat-probe.json")
+    trace = load_trace(truth / "truth-a" / "trace.json") or {}
+    hits: dict[str, int] = {k: int(v) for k, v in (probe.get("scriptHits") or {}).items()}
+    for script_data in (trace.get("scripts") or {}).values():
+        for key, rec in (script_data.get("modInjections") or {}).items():
+            hits[key] = max(hits.get(key, 0), int(rec.get("hits", 0)))
+    missed = []
+    covered = []
+    for cp in checkpoints:
+        cid = cp["id"]
+        count = hits.get(cid, 0)
+        label = f"{cp['mixin_class']}#{cp['handler_name']} -> {cp['target_class_moj']}#{cp['target_method_moj']} ({cp['reason']})"
+        if count > 0:
+            covered.append({"id": cid, "hits": count, "label": label})
+        else:
+            missed.append({"id": cid, "label": label})
+    if missed:
+        preview = "; ".join(m["label"] for m in missed[:4])
+        return gate_result("checkpoints", REJECT,
+                           f"missed {len(missed)}/{len(checkpoints)} checkpoint(s) on the own loader: {preview}",
+                           missed=missed, covered=covered)
+    return gate_result("checkpoints", PASS,
+                       f"covered all {len(checkpoints)}/{len(checkpoints)} checkpoint(s) on the own loader",
+                       covered=covered)
 
 
 def _report_problems(report: dict, info: dict) -> list[str]:
@@ -76,7 +114,7 @@ def _fallbacks(report: dict) -> set[tuple]:
             if f.get("layer") in ("PRE_MIXIN", "REACTIVE")}
 
 
-def parity_gate(truth: Path, actual: Path, info: dict) -> dict:
+def parity_gate(truth: Path, actual: Path, info: dict, masked_paths: list[str]) -> dict:
     expected = load_trace(truth / "truth-a" / "trace.json")
     got = load_trace(actual / "with" / "trace.json")
     if not completed(expected):
@@ -84,7 +122,7 @@ def parity_gate(truth: Path, actual: Path, info: dict) -> dict:
     if not completed(got):
         error = (got or {}).get("error") or _log_tail(actual / "with" / "server.log")
         return gate_result("parity", REJECT, f"with the adapter the script does not finish: {error}"[:2000])
-    found = differences(expected, got)
+    found = differences(expected, got, masked_paths=masked_paths, include_mod_injections=True)
     if found:
         return gate_result("parity", REJECT, "differs from the own loader: " + "; ".join(found[:5]))
     problems = _report_problems(_read(actual / "with" / "compat-report.json"), info)
@@ -93,10 +131,10 @@ def parity_gate(truth: Path, actual: Path, info: dict) -> dict:
     problems += [f"new kernel fallback with the adapter: {layer} {key}" for layer, key in sorted(added)]
     if problems:
         return gate_result("parity", REJECT, "; ".join(problems[:5]))
-    return gate_result("parity", PASS, "same observations as the own loader; every declared piece applied")
+    return gate_result("parity", PASS, "same machine-recorded observations as the own loader; every piece applied")
 
 
-def needed_gate(truth: Path, actual: Path, info: dict) -> dict:
+def needed_gate(truth: Path, actual: Path, info: dict, masked_paths: list[str]) -> dict:
     """The script fails without the adapter, and without each of its parts (D11)."""
     expected = load_trace(truth / "truth-a" / "trace.json")
     if not completed(expected):
@@ -105,7 +143,8 @@ def needed_gate(truth: Path, actual: Path, info: dict) -> dict:
     variants = info.get("variants", {})
     for label in [None, *variants]:
         got = load_trace(actual / (f"without-{label}" if label else "without") / "trace.json")
-        found = differences(expected, got) if completed(got) else ["the script does not finish"]
+        found = differences(expected, got, masked_paths=masked_paths, include_mod_injections=True) \
+            if completed(got) else ["the script does not finish"]
         if not found:
             unneeded.append(variants[label] if label else "the adapter")
         elif label is None:
@@ -115,9 +154,6 @@ def needed_gate(truth: Path, actual: Path, info: dict) -> dict:
     parts = len(variants)
     return gate_result("needed", PASS, f"fails without the adapter{f' and each of its {parts} parts' if parts else ''}: "
                        + evidence)
-
-
-
 
 
 def mismatch_gate(actual: Path, info: dict) -> dict:
@@ -220,12 +256,22 @@ def judge(check_dir: Path, truth: Path | None, actual: Path | None, out: Path) -
         from compat_lib.build import prepare_static
 
         prepare_static()
-        info = read_json(check_dir / "bundle" / "bundle.json")
+        bundle = check_dir / "bundle"
+        info = read_json(bundle / "bundle.json")
         work = out / "existing"
         work.mkdir(parents=True, exist_ok=True)
-        gates += [truth_gate(truth), sensitivity_gate(truth), parity_gate(truth, actual, info),
-                  needed_gate(truth, actual, info), mismatch_gate(actual, info), generated_gate(actual),
-                  error_gate(truth, actual), existing_gate(truth, actual, work)]
+        t_gate, masked_paths = truth_gate(truth)
+        gates += [
+            t_gate,
+            sensitivity_gate(truth, masked_paths),
+            checkpoints_gate(truth, bundle),
+            parity_gate(truth, actual, info, masked_paths),
+            needed_gate(truth, actual, info, masked_paths),
+            mismatch_gate(actual, info),
+            generated_gate(actual),
+            error_gate(truth, actual),
+            existing_gate(truth, actual, work),
+        ]
     result = overall(gates, list(GATE_ORDER))
     first = next((g["gate"] for name in GATE_ORDER for g in gates if g["gate"] == name and g["status"] == REJECT),
                  None)

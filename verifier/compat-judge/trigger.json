@@ -1,4 +1,11 @@
 {
   "static": true,
-  "runtime": ["sample-data", "sample-code", "t30-client-token-branch", "t30-open-uri-branch"]
+  "runtime": [
+    "sample-data",
+    "sample-code",
+    "t30-generated-client-token",
+    "t30-generated-open-uri",
+    "t30-missing-checkpoint",
+    "t30-complete-checkpoints"
+  ]
 }

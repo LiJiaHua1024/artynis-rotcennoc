@@ -305,11 +305,21 @@ def _check_mixin_config(path: Path, classes: set[str], aid: str) -> list[str]:
 
 
 def check_format(adir: Path, name: str) -> tuple[list[str], dict]:
-    """Returns (errors, {spec, descriptor, script})."""
+    """Returns (errors, {spec, descriptor, script, scripts})."""
     errors: list[str] = []
     spec = _load(adir / SPEC_FILE, errors)
     descriptor = _load(adir / DESCRIPTOR, errors)
     script = _load(adir / SCRIPT_FILE, errors)
+    scripts: dict[str, dict] = {}
+    if script is not None:
+        scripts[SCRIPT_FILE] = script
+    scripts_dir = adir / "scripts"
+    if scripts_dir.is_dir():
+        for extra_path in sorted(scripts_dir.glob("*.json")):
+            rel = f"scripts/{extra_path.name}"
+            loaded = _load(extra_path, errors)
+            if loaded is not None:
+                scripts[rel] = loaded
     if errors:
         return errors, {}
     aid = adapter_id(name)
@@ -318,5 +328,6 @@ def check_format(adir: Path, name: str) -> tuple[list[str], dict]:
         errors += check_descriptor(descriptor, spec, aid)
     if not errors:
         errors += check_code(adir, descriptor, aid)
-    errors += check_script(script)
-    return errors, {"spec": spec, "descriptor": descriptor, "script": script}
+    for rel, sdoc in scripts.items():
+        errors += check_script(sdoc, label=rel)
+    return errors, {"spec": spec, "descriptor": descriptor, "script": script, "scripts": scripts}

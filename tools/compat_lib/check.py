@@ -40,7 +40,8 @@ def check(repo: Path, base: str, head: str, out: Path, *, allow_fixtures: bool) 
 
 def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     from compat_lib.build import compile_adapter, prepare_static
-    from compat_lib.scan import check_rename_rules_against_security, ensure_security_lists, scan_adapter
+    from compat_lib.scan import (check_rename_rules_against_security, ensure_security_lists,
+                                 scan_adapter, scan_checkpoints)
     from compat_lib.targets import resolve
 
     errors, name = check_scope(diff_entries(repo, base, head))
@@ -114,6 +115,8 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
         variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", replaced)
 
     shutil.copyfile(sec_lists_path, out / "bundle" / "security-lists.json")
+    checkpoints = scan_checkpoints(resolved["loader"], resolved["targets"], out / "bundle" / "mods",
+                                   out / "bundle" / "checkpoints.json")
     write_json(out / "bundle" / "bundle.json", {
         "name": name, "adapterId": doc["adapterId"], "loader": resolved["loader"],
         "targets": resolved["targets"], "deps": resolved["deps"], "allowFixtures": allow_fixtures,
@@ -121,10 +124,13 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
         "entrypoints": descriptor.get("entrypoints", []),
         "adapterClasses": adapter_classes,
         "targetClasses": sorted(resolved["classes"]),
+        "checkpointCount": len(checkpoints.get("checkpoints", [])),
+        "scripts": list(docs["scripts"].keys()),
         "variants": {label: about for label, (about, _) in variants.items()},
     })
     write_json(out / "bundle" / "spec.json", spec)
     write_json(out / "bundle" / "script.json", docs["script"])
+    write_json(out / "bundle" / "scripts.json", docs["scripts"])
 
 
 def _merged_descriptors(repo: Path, base: str, merged: list[str]) -> dict[str, dict]:

@@ -23,7 +23,8 @@ from compat_lib.common import CACHE, ROOT, write_json
 RUN_FILE = "artynis-compat-run.json"
 TRACE_FILE = "artynis-compat-trace.json"
 ARTIFACTS = {"trace.json": TRACE_FILE, "compat-report.json": "compat-report.json",
-             "adapt-report.json": "adapt-report.json", "premixin.zip": "premixin.zip"}
+             "adapt-report.json": "adapt-report.json", "compat-probe.json": "compat-probe.json",
+             "premixin.zip": "premixin.zip"}
 
 
 def _server_dir(run_dir: Path, mods: list[Path], run_doc: dict) -> None:
@@ -57,9 +58,9 @@ def _ours_args(run_dir: Path, dump: bool) -> list[str]:
 
 
 def run_game(*, side: str, loader: str, run_dir: Path, out: Path, mods: list[Path], run_doc: dict, isolate: str,
-             dump: bool = False) -> dict:
+             dump: bool = False, extra_jvm_args: list[str] | None = None) -> dict:
     """side "pure" is the mods' own loader, "ours" is Fabric + Artynis. Artifacts are copied into out."""
-    base = ["-Xmx2G", *jvm_thread_limit_args(default_max_threads())]
+    base = ["-Xmx2G", *jvm_thread_limit_args(default_max_threads()), *(extra_jvm_args or [])]
     if side == "ours":
         mods = [FABRIC_API_JAR, KERNEL_JAR, PATCHES_JAR, *mods]
     elif loader == "fabric":

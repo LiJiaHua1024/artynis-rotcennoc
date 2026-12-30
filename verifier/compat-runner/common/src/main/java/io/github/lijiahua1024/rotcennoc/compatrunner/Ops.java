@@ -21,7 +21,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 
-/** The operations a script can use. tools/compat_lib/script.py validates the same set. */
+/** Action-only operations a compat script can use (D33, task 30 item 3). */
 final class Ops {
     private final ScriptRunner runner;
     private final MinecraftServer server;
@@ -66,15 +66,16 @@ final class Ops {
             case "attack" -> serverPlayer(step).attack(entity(step, "target"));
             case "interact" -> out.addProperty("result",
                     serverPlayer(step).interactOn(entity(step, "target"), hand(step)).name());
-            case "break_block" -> out.addProperty("broken",
-                    serverPlayer(step).gameMode.destroyBlock(blockPos(step.getAsJsonArray("pos"))));
+            case "break_block" -> {
+                BlockPos pos = blockPos(step.getAsJsonArray("pos"));
+                runner.touchedBlocks.add(pos);
+                out.addProperty("broken", serverPlayer(step).gameMode.destroyBlock(pos));
+            }
             case "move" -> {
                 Vec3 to = vec(step.getAsJsonArray("pos"));
                 entity(step, "ref").moveTo(to.x, to.y, to.z);
             }
             case "tick" -> out.addProperty("count", step.get("count").getAsInt());
-            case "read_block", "read_entity", "read_entities", "read_inventory", "read_score" ->
-                    new Observe(runner, server, level).read(op, step, out);
             default -> throw new IllegalArgumentException("unknown op " + op);
         }
         return out;
@@ -104,9 +105,9 @@ final class Ops {
 
     private void player(JsonObject step) {
         String ref = str(step, "ref");
-        String name = playerPrefix + runner.players.size();
+        String name = playerPrefix + runner.scriptIndex + "_" + runner.players.size();
         ServerPlayer player = new ServerPlayer(server, level, ScriptRunner.profile(seed, name));
-        runner.attach(player);
+        runner.attach(ref, player);
         String mode = step.has("gamemode") ? str(step, "gamemode") : "survival";
         player.setGameMode(GameType.byName(mode, GameType.SURVIVAL));
         Vec3 at = vec(step.getAsJsonArray("pos"));
@@ -137,6 +138,8 @@ final class Ops {
             throw new IllegalArgumentException("unknown face");
         }
         BlockPos pos = blockPos(step.getAsJsonArray("pos"));
+        runner.touchedBlocks.add(pos);
+        runner.touchedBlocks.add(pos.relative(face));
         Vec3 point = Vec3.atCenterOf(pos).add(face.getStepX() * 0.5, face.getStepY() * 0.5, face.getStepZ() * 0.5);
         BlockHitResult hit = new BlockHitResult(point, face, pos, false);
         out.addProperty("result", p.gameMode.useItemOn(p, level, p.getItemInHand(hand), hand, hit).name());

@@ -1,0 +1,12 @@
+{
+  "format": 1,
+  "description": "Exercises both checkpoints: pig in open trapdoor (TrapdoorLadderMixin) and damaged pig (HurtMarkMixin).",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
+    {"op": "command", "cmd": "setblock ~0 ~1 ~0 minecraft:oak_trapdoor[open=true,facing=north,half=bottom]"},
+    {"op": "summon", "ref": "lone", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b,Tags:[\"t30_target\"]}"},
+    {"op": "command", "cmd": "damage @e[tag=t30_target,limit=1] 2 minecraft:generic"},
+    {"op": "tick", "count": 5}
+  ]
+}

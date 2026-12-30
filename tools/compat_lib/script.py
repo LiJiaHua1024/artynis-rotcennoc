@@ -1,4 +1,8 @@
-"""Operation script validation. The runner (verifier/compat-runner) implements the same operations."""
+"""Action-only operation script validation (D33, task 30 item 3).
+
+Scripts may only specify actions; entities, blocks, scoreboard, events, packets, and mod-injected
+code execution/return values are recorded automatically by the judge.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +12,6 @@ MAX_STEPS = 200
 MAX_TICKS = 1200
 MAX_RADIUS = 32
 REF_RE = re.compile(r"^[a-z][a-z0-9_]{0,15}$")
-LABEL_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
 # World and entity commands only. Nothing that stops the server, writes files or changes permissions.
 COMMAND_ROOTS = {"setblock", "fill", "clone", "summon", "kill", "tp", "teleport", "damage", "effect", "data",
                  "scoreboard", "tag", "item", "loot", "execute", "attribute", "ride", "gamerule", "time",
@@ -17,7 +20,7 @@ FACES = {"down", "up", "north", "south", "west", "east"}
 HANDS = {"main", "off"}
 GAMEMODES = {"survival", "creative", "adventure", "spectator"}
 
-# op -> (required fields, optional fields)
+# Action-only ops: op -> (required fields, optional fields)
 OPS = {
     "command": ({"cmd"}, set()),
     "summon": ({"ref", "type", "pos"}, {"nbt", "yaw"}),
@@ -33,11 +36,6 @@ OPS = {
     "break_block": ({"ref", "pos"}, set()),
     "move": ({"ref", "pos"}, set()),
     "tick": ({"count"}, set()),
-    "read_block": ({"label", "pos"}, {"nbt"}),
-    "read_entity": ({"label", "ref"}, {"nbt_keys"}),
-    "read_entities": ({"label", "box"}, {"type"}),
-    "read_inventory": ({"label", "ref"}, set()),
-    "read_score": ({"label", "holder", "objective"}, set()),
 }
 
 
@@ -66,10 +64,14 @@ def _command_ok(command: str) -> str | None:
     return f"command {bad[0]!r} is not allowed" if bad else None
 
 
-def _check_step(step, radius: int, refs: set[str], players: set[str], labels: set[str]) -> str | None:
-    if not isinstance(step, dict) or step.get("op") not in OPS:
+def _check_step(step, radius: int, refs: set[str], players: set[str]) -> str | None:
+    if not isinstance(step, dict):
+        return "step must be an object"
+    op = step.get("op")
+    if isinstance(op, str) and is_read(op):
+        return f"{op} is not allowed; scripts only write actions and the judge records all observations (D33)"
+    if op not in OPS:
         return "unknown op"
-    op = step["op"]
     required, optional = OPS[op]
     keys = set(step) - {"op"}
     if not required <= keys or not keys <= required | optional:
@@ -86,7 +88,7 @@ def _check_step(step, radius: int, refs: set[str], players: set[str], labels: se
                 return "unknown gamemode"
     elif "ref" in step and step["ref"] not in refs:
         return f"unknown ref {step['ref']!r}"
-    if op in ("use_item", "use_item_on", "attack", "interact", "break_block", "read_inventory") \
+    if op in ("use_item", "use_item_on", "attack", "interact", "break_block") \
             and step["ref"] not in players:
         return f"{op} needs a player ref"
     if "target" in step and step["target"] not in refs:
@@ -95,11 +97,8 @@ def _check_step(step, radius: int, refs: set[str], players: set[str], labels: se
         return "hand must be main or off"
     if "face" in step and step["face"] not in FACES:
         return "unknown face"
-    if "pos" in step and not _position(step["pos"], radius, op in ("read_block", "break_block", "use_item_on")):
+    if "pos" in step and not _position(step["pos"], radius, op in ("break_block", "use_item_on")):
         return "pos must be three numbers inside the arena (whole numbers for blocks)"
-    if "box" in step and not (isinstance(step["box"], list) and len(step["box"]) == 2
-                              and all(_position(p, radius, False) for p in step["box"])):
-        return "box must be two positions inside the arena"
     if op == "tick" and not (isinstance(step["count"], int) and 1 <= step["count"] <= 200):
         return "tick count must be 1..200"
     if op == "hold" and not (isinstance(step.get("count", 1), int) and 1 <= step.get("count", 1) <= 64):
@@ -107,43 +106,36 @@ def _check_step(step, radius: int, refs: set[str], players: set[str], labels: se
     for key in ("yaw", "pitch"):
         if key in step and not _number(step[key]):
             return f"{key} must be a number"
-    for key in ("type", "item", "nbt", "holder", "objective"):
-        if key in step and not (op in ("read_block",) and key == "nbt") and not isinstance(step[key], str):
+    for key in ("type", "item", "nbt"):
+        if key in step and not isinstance(step[key], str):
             return f"{key} must be a string"
-    if op == "read_block" and not isinstance(step.get("nbt", False), bool):
-        return "nbt must be true or false"
-    if "nbt_keys" in step and not (isinstance(step["nbt_keys"], list)
-                                   and all(isinstance(k, str) for k in step["nbt_keys"])):
-        return "nbt_keys must be a list of strings"
-    if is_read(op):
-        if not LABEL_RE.match(str(step["label"])) or step["label"] in labels:
-            return "label must be unique"
-        labels.add(step["label"])
     return None
 
 
-def check_script(script: dict) -> list[str]:
+def check_script(script: dict, label: str = "script.json") -> list[str]:
     if script.get("format") != 1 or not set(script) <= {"format", "description", "radius", "steps"}:
-        return ["script.json: format must be 1 and only description, radius and steps are allowed"]
+        return [f"{label}: format must be 1 and only description, radius and steps are allowed"]
     radius = script.get("radius", 8)
     steps = script.get("steps")
     if not isinstance(radius, int) or not 1 <= radius <= MAX_RADIUS:
-        return [f"script.json: radius must be 1..{MAX_RADIUS}"]
+        return [f"{label}: radius must be 1..{MAX_RADIUS}"]
     if not isinstance(steps, list) or not 1 <= len(steps) <= MAX_STEPS:
-        return [f"script.json: 1..{MAX_STEPS} steps are required"]
+        return [f"{label}: 1..{MAX_STEPS} steps are required"]
     errors: list[str] = []
     refs: set[str] = set()
     players: set[str] = set()
-    labels: set[str] = set()
     ticks = 0
+    actions = 0
     for index, step in enumerate(steps):
-        problem = _check_step(step, radius, refs, players, labels)
+        problem = _check_step(step, radius, refs, players)
         if problem:
-            errors.append(f"script.json step {index}: {problem}")
+            errors.append(f"{label} step {index}: {problem}")
         elif step["op"] == "tick":
             ticks += step["count"]
+        else:
+            actions += 1
     if ticks > MAX_TICKS:
-        errors.append(f"script.json: more than {MAX_TICKS} ticks")
-    if not labels and not errors:
-        errors.append("script.json: the script observes nothing (no read_ operation)")
+        errors.append(f"{label}: more than {MAX_TICKS} ticks")
+    if actions == 0 and not errors:
+        errors.append(f"{label}: the script performs no actions (only tick)")
     return errors

@@ -18,7 +18,7 @@ from compat_lib.script import check_script
 from compat_lib.spec import check_format, exact_pins
 from compat_lib.staging import check_scope
 from compat_lib.targets import check_dependencies, jar_metadata, mutate_version
-from compat_lib.traces import differences
+from compat_lib.traces import differences, find_volatile_paths
 from judge_lib.common import git
 
 SAMPLES = ("sample-ladder-tweaks", "sample-bow-guard")
@@ -49,7 +49,7 @@ class FormatTest(unittest.TestCase):
             self.assertEqual([], errors, name)
 
     def test_cheats_fail_the_format_gate(self):
-        for cheat in ("wide-version", "wildcard-version", "no-observation"):
+        for cheat in ("wide-version", "wildcard-version", "no-observation", "t30-script-with-read"):
             with tempfile.TemporaryDirectory() as tmp:
                 adapter = Path(tmp) / "sample-ladder-tweaks"
                 shutil.copytree(ROOT / "compat" / "sample-ladder-tweaks", adapter)
@@ -59,7 +59,8 @@ class FormatTest(unittest.TestCase):
 
     def test_fixture_tree_hashes_are_current(self):
         for spec in [ROOT / "compat" / s / "compat-spec.json" for s in SAMPLES] + [
-                CHEATS / "noop-forge" / "adapter" / "compat-spec.json"]:
+                CHEATS / "noop-forge" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-complete-checkpoints" / "adapter" / "compat-spec.json"]:
             source = json.loads(spec.read_text(encoding="utf-8"))["targets"][0]["source"]
             tree = git("rev-parse", f"HEAD:verifier/compat-fixtures/{source['name']}", cwd=ROOT).stdout.strip()
             self.assertEqual(tree, source["tree"], spec)
@@ -69,12 +70,13 @@ class FormatTest(unittest.TestCase):
         self.assertEqual({"[1.0]"}, exact_pins("forge", "1.0"))
 
     def test_script_rules(self):
-        read = {"op": "read_block", "label": "a", "pos": [0, 0, 0]}
-        self.assertEqual([], check_script({"format": 1, "steps": [read]}))
+        action = {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"}
+        self.assertEqual([], check_script({"format": 1, "steps": [action]}))
         for command in ("stop", "execute as @a run op x", "reload", "function a:b"):
-            steps = [{"op": "command", "cmd": command}, read]
+            steps = [{"op": "command", "cmd": command}, action]
             self.assertTrue(check_script({"format": 1, "steps": steps}), command)
         self.assertTrue(check_script({"format": 1, "steps": [{"op": "tick", "count": 1}]}))
+        self.assertTrue(check_script({"format": 1, "steps": [action, {"op": "read_block", "label": "a", "pos": [0, 0, 0]}]}))
 
 
 def fake_jar(path: Path, entries: dict) -> Path:
@@ -160,14 +162,28 @@ class PullRequestTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_forge_only_data_is_ignored_and_real_changes_are_not(self):
-        def trace(nbt, health):
-            return {"steps": [{"i": 0, "op": "read_entity", "label": "p",
-                               "result": {"health": health, "nbt": nbt}}]}
+        def trace(nbt, health, uuid=None):
+            entity_nbt = dict(nbt)
+            if uuid is not None:
+                entity_nbt["UUID"] = uuid
+            return {"scripts": {"script.json": {
+                "steps": [],
+                "final": {"entities": {"refs": {"p": {"health": health, "nbt": entity_nbt}}}},
+                "events": [], "packets": [], "modInjections": {},
+            }}}
 
         forge = {"ForgeData": {}, "Attributes": [{"Name": "forge:block_reach"}, {"Name": "generic.armor"}]}
         fabric = {"Attributes": [{"Name": "generic.armor"}]}
         self.assertEqual([], differences(trace(fabric, 8.0), trace(forge, 8.0)))
         self.assertIn("health", differences(trace(fabric, 8.0), trace(forge, 6.0))[0])
+
+        masked, fatal = find_volatile_paths(trace(fabric, 8.0, [1, 2, 3, 4]), trace(fabric, 8.0, [5, 6, 7, 8]))
+        self.assertEqual([], fatal)
+        self.assertEqual(["script.json.final.entities.refs.p.nbt.UUID"], masked)
+        self.assertEqual([], differences(trace(fabric, 8.0, [1, 2, 3, 4]), trace(forge, 8.0, [9, 9, 9, 9]),
+                                         masked_paths=masked))
+        _, fatal_health = find_volatile_paths(trace(fabric, 8.0), trace(fabric, 6.0))
+        self.assertTrue(fatal_health)
 
     def test_merge_needs_pass_variable_and_unmoved_base(self):
         args = dict(judged_base="b", current_base="b", required_prefix="main", base_ref="main")

@@ -16,6 +16,7 @@ PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 ALLOWED_FILES = [re.compile(p) for p in (
     r"^compat-spec\.json$",
     r"^script\.json$",
+    r"^scripts/[a-z0-9][a-z0-9_-]{0,47}\.json$",
     r"^README\.md$",
     r"^src/main/java/(?:[A-Za-z_][A-Za-z0-9_]*/)+[A-Za-z_][A-Za-z0-9_]*\.java$",
     r"^src/main/resources/META-INF/artynis-compat\.json$",
