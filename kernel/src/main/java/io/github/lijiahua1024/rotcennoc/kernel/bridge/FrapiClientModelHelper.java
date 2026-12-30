@@ -13,10 +13,9 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -29,7 +28,6 @@ import java.util.Set;
  * {@code ModelDataManager}, {@code BakedQuad#hasAmbientOcclusion}, and {@code ItemBlockRenderTypes}.
  */
 final class FrapiClientModelHelper {
-    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-frapi-bridge");
 
     private static volatile boolean initialized = false;
     static volatile Object modelDataEmpty;
@@ -48,6 +46,19 @@ final class FrapiClientModelHelper {
     private static volatile Method mItemBlockRenderTypesGetLayers;
 
     private FrapiClientModelHelper() {}
+
+    static RuntimeException propagateReflectiveFailure(String context, Throwable t) {
+        Throwable actual = (t instanceof InvocationTargetException ite && ite.getTargetException() != null)
+                ? ite.getTargetException()
+                : t;
+        if (actual instanceof RuntimeException re) {
+            throw re;
+        }
+        if (actual instanceof Error err) {
+            throw err;
+        }
+        throw new IllegalStateException(context, actual);
+    }
 
     static void ensureInit() {
         if (initialized) {
@@ -84,16 +95,10 @@ final class FrapiClientModelHelper {
                 mModelGetRenderPasses = BakedModel.class.getMethod("getRenderPasses", ItemStack.class, boolean.class);
                 mModelGetItemRenderTypes = BakedModel.class.getMethod("getRenderTypes", ItemStack.class, boolean.class);
                 mBakedQuadHasAo = BakedQuad.class.getMethod("hasAmbientOcclusion");
-
-                try {
-                    mItemBlockRenderTypesGetLayers = ItemBlockRenderTypes.class.getMethod("getRenderLayers", BlockState.class);
-                } catch (NoSuchMethodException ignored) {
-                    // Optional if method is absent
-                }
-            } catch (Throwable t) {
-                LOGGER.warn("[ArtynisFrapiBridge] Client Forge model reflection init incomplete: {}", t.toString());
-            } finally {
+                mItemBlockRenderTypesGetLayers = ItemBlockRenderTypes.class.getMethod("getRenderLayers", BlockState.class);
                 initialized = true;
+            } catch (Throwable t) {
+                throw propagateReflectiveFailure("[ArtynisFrapiBridge] Client Forge model reflection init failed", t);
             }
         }
     }
@@ -105,7 +110,7 @@ final class FrapiClientModelHelper {
         }
         ensureInit();
         if (mClientLevelGetModelDataManager == null || fNeedModelDataRefresh == null || mModelDataManagerGetAtChunk == null) {
-            return;
+            throw new IllegalStateException("[ArtynisFrapiBridge] ModelDataManager reflection handles uninitialized");
         }
         try {
             Object mdm = mClientLevelGetModelDataManager.invoke(level);
@@ -134,18 +139,18 @@ final class FrapiClientModelHelper {
                 }
             }
         } catch (Throwable t) {
-            LOGGER.warn("[ArtynisFrapiBridge] refreshModelDataOnMainThread error: {}", t.toString());
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] refreshModelDataOnMainThread failed", t);
         }
     }
 
     @SuppressWarnings("unchecked")
     static Object getCachedModelData(Object levelObj, Object posObj) {
         ensureInit();
-        if (!(posObj instanceof BlockPos pos)
-                || modelDataEmpty == null
-                || mClientLevelGetModelDataManager == null
-                || fModelDataCache == null) {
+        if (!(posObj instanceof BlockPos pos)) {
             return modelDataEmpty;
+        }
+        if (mClientLevelGetModelDataManager == null || fModelDataCache == null) {
+            throw new IllegalStateException("[ArtynisFrapiBridge] ModelDataManager cache handles uninitialized");
         }
         try {
             Minecraft mc = Minecraft.getInstance();
@@ -173,10 +178,10 @@ final class FrapiClientModelHelper {
                     return live;
                 }
             }
-        } catch (Throwable ignored) {
-            // Fall back cleanly to ModelData.EMPTY
+            return modelDataEmpty;
+        } catch (Throwable t) {
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getCachedModelData failed for " + pos, t);
         }
-        return modelDataEmpty;
     }
 
     @SuppressWarnings("unchecked")
@@ -186,7 +191,7 @@ final class FrapiClientModelHelper {
         }
         ensureInit();
         if (mItemBlockRenderTypesGetLayers == null) {
-            return null;
+            throw new IllegalStateException("[ArtynisFrapiBridge] ItemBlockRenderTypes#getRenderLayers handle uninitialized");
         }
         try {
             Iterable<RenderType> layers = (Iterable<RenderType>) mItemBlockRenderTypesGetLayers.invoke(null, state);
@@ -204,7 +209,7 @@ final class FrapiClientModelHelper {
             }
             return count == 1 ? first : null;
         } catch (Throwable t) {
-            return null;
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getSingleForgeRenderLayerOrNull failed for " + state, t);
         }
     }
 
@@ -216,12 +221,16 @@ final class FrapiClientModelHelper {
             RandomSource rand,
             Object modelData,
             RenderType renderType
-    ) throws Exception {
-        if (mModelGetQuads5 != null && modelData != null) {
-            List<BakedQuad> quads = (List<BakedQuad>) mModelGetQuads5.invoke(model, state, side, rand, modelData, renderType);
+    ) {
+        try {
+            if (mModelGetQuads5 != null && modelData != null) {
+                List<BakedQuad> quads = (List<BakedQuad>) mModelGetQuads5.invoke(model, state, side, rand, modelData, renderType);
+                return quads != null ? quads : Collections.emptyList();
+            }
+            List<BakedQuad> quads = model.getQuads(state, side, rand);
             return quads != null ? quads : Collections.emptyList();
+        } catch (Throwable t) {
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] BakedModel#getQuads failed", t);
         }
-        List<BakedQuad> quads = model.getQuads(state, side, rand);
-        return quads != null ? quads : Collections.emptyList();
     }
 }

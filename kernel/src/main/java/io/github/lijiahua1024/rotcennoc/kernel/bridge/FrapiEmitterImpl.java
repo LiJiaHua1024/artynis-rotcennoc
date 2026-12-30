@@ -19,8 +19,6 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.BlockAndTintGetter;
 import net.minecraft.world.level.block.state.BlockState;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,7 +30,6 @@ import java.util.function.Supplier;
  * {@link ArtynisFrapiBridge#isFrapiAvailable()} is {@code true}.
  */
 final class FrapiEmitterImpl {
-    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-frapi-bridge");
     private static final Direction[] DIRS = Direction.values();
 
     private FrapiEmitterImpl() {}
@@ -62,11 +59,11 @@ final class FrapiEmitterImpl {
 
         FrapiClientModelHelper.ensureInit();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
-        if (renderer == null
-                || FrapiClientModelHelper.mModelGetRenderTypes == null
-                || FrapiClientModelHelper.mModelGetQuads5 == null) {
-            emitFallbackVanillaQuads(model, state, randomSupplier, context);
-            return;
+        if (renderer == null) {
+            throw new IllegalStateException("[ArtynisFrapiBridge] FRAPI RendererAccess has no active Renderer during emitBlockQuads");
+        }
+        if (FrapiClientModelHelper.mModelGetRenderTypes == null || FrapiClientModelHelper.mModelGetQuads5 == null) {
+            throw new IllegalStateException("[ArtynisFrapiBridge] Forge BakedModel reflection handles uninitialized during emitBlockQuads");
         }
 
         try {
@@ -110,8 +107,9 @@ final class FrapiEmitterImpl {
                 emitQuadList(emitter, finder, bm, layerAo, unculled, null, matAoOn, matAoOff);
             }
         } catch (Throwable t) {
-            LOGGER.warn("[ArtynisFrapiBridge] emitBlockQuads failed for {}: {}", state, t.toString());
-            emitFallbackVanillaQuads(model, state, randomSupplier, context);
+            throw FrapiClientModelHelper.propagateReflectiveFailure(
+                    "[ArtynisFrapiBridge] emitBlockQuads failed for " + state, t
+            );
         }
     }
 
@@ -158,20 +156,16 @@ final class FrapiEmitterImpl {
 
         FrapiClientModelHelper.ensureInit();
         Renderer renderer = RendererAccess.INSTANCE.getRenderer();
-        if (renderer == null || FrapiClientModelHelper.mModelGetRenderPasses == null) {
-            emitFallbackVanillaQuads(model, null, randomSupplier, context);
-            return;
+        if (renderer == null) {
+            throw new IllegalStateException("[ArtynisFrapiBridge] FRAPI RendererAccess has no active Renderer during emitItemQuads");
+        }
+        if (FrapiClientModelHelper.mModelGetRenderPasses == null) {
+            throw new IllegalStateException("[ArtynisFrapiBridge] Forge BakedModel#getRenderPasses handle uninitialized during emitItemQuads");
         }
 
         try {
-            boolean fabulous = true;
-            try {
-                if (Minecraft.getInstance() != null && Minecraft.getInstance().options != null) {
-                    fabulous = Minecraft.useShaderTransparency();
-                }
-            } catch (Throwable ignored) {
-                // Default to true if graphics options are not yet initialized
-            }
+            Minecraft mc = Minecraft.getInstance();
+            boolean fabulous = (mc == null || mc.options == null) || Minecraft.useShaderTransparency();
 
             List<BakedModel> passes = (List<BakedModel>) FrapiClientModelHelper.mModelGetRenderPasses.invoke(
                     model, stack, fabulous
@@ -195,13 +189,9 @@ final class FrapiEmitterImpl {
 
                 List<RenderType> itemRts = null;
                 if (FrapiClientModelHelper.mModelGetItemRenderTypes != null) {
-                    try {
-                        itemRts = (List<RenderType>) FrapiClientModelHelper.mModelGetItemRenderTypes.invoke(
-                                pass, stack, fabulous
-                        );
-                    } catch (Throwable ignored) {
-                        itemRts = null;
-                    }
+                    itemRts = (List<RenderType>) FrapiClientModelHelper.mModelGetItemRenderTypes.invoke(
+                            pass, stack, fabulous
+                    );
                 }
                 if (itemRts == null || itemRts.isEmpty()) {
                     itemRts = Collections.singletonList(null);
@@ -228,8 +218,9 @@ final class FrapiEmitterImpl {
                 }
             }
         } catch (Throwable t) {
-            LOGGER.warn("[ArtynisFrapiBridge] emitItemQuads failed for {}: {}", stack, t.toString());
-            emitFallbackVanillaQuads(model, null, randomSupplier, context);
+            throw FrapiClientModelHelper.propagateReflectiveFailure(
+                    "[ArtynisFrapiBridge] emitItemQuads failed for " + stack, t
+            );
         }
     }
 
@@ -266,8 +257,10 @@ final class FrapiEmitterImpl {
             if (quadAo && FrapiClientModelHelper.mBakedQuadHasAo != null) {
                 try {
                     quadAo = (Boolean) FrapiClientModelHelper.mBakedQuadHasAo.invoke(q);
-                } catch (Throwable ignored) {
-                    quadAo = layerAo;
+                } catch (Throwable t) {
+                    throw FrapiClientModelHelper.propagateReflectiveFailure(
+                            "[ArtynisFrapiBridge] BakedQuad#hasAmbientOcclusion failed", t
+                    );
                 }
             }
             RenderMaterial mat;
@@ -281,30 +274,6 @@ final class FrapiEmitterImpl {
                 mat = quadAo ? matAoOn : matAoOff;
             }
             emitter.fromVanilla(q, mat, cullFace);
-            emitter.emit();
-        }
-    }
-
-    private static void emitFallbackVanillaQuads(
-            BakedModel model,
-            BlockState state,
-            Supplier<RandomSource> randomSupplier,
-            RenderContext context
-    ) {
-        Renderer renderer = RendererAccess.INSTANCE.getRenderer();
-        RenderMaterial mat = renderer != null ? renderer.materialFinder().find() : null;
-        QuadEmitter emitter = context.getEmitter();
-        for (Direction dir : DIRS) {
-            if (context.isFaceCulled(dir)) {
-                continue;
-            }
-            for (BakedQuad q : model.getQuads(state, dir, randomSupplier.get())) {
-                emitter.fromVanilla(q, mat, dir);
-                emitter.emit();
-            }
-        }
-        for (BakedQuad q : model.getQuads(state, null, randomSupplier.get())) {
-            emitter.fromVanilla(q, mat, null);
             emitter.emit();
         }
     }

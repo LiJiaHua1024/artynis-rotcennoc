@@ -487,9 +487,19 @@ public final class ArtynisForgeBootstrap {
             Object active = rmClass.getField("ACTIVE").get(null);
             Method getReg = rmClass.getMethod("getRegistry", ResourceLocation.class);
             return getReg.invoke(active, key) != null;
+        } catch (InvocationTargetException ite) {
+            Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new IllegalStateException("Failed to query Forge RegistryManager.ACTIVE for " + key, cause);
+        } catch (RuntimeException | Error e) {
+            throw e;
         } catch (Throwable t) {
-            LOGGER.warn("Failed to query Forge RegistryManager.ACTIVE for {}", key, t);
-            return false;
+            throw new IllegalStateException("Failed to query Forge RegistryManager.ACTIVE for " + key, t);
         }
     }
 

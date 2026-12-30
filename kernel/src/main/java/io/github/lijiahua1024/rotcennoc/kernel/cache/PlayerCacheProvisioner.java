@@ -134,46 +134,62 @@ public final class PlayerCacheProvisioner {
         } catch (RuntimeException e) {
             return new Verification(false, "manifest unreadable: " + e, 0, 0);
         }
-        if (!root.has("schema") || root.get("schema").getAsInt() != SCHEMA_VERSION) {
-            return new Verification(false, "manifest schema mismatch", 0, 0);
-        }
-        if (!MC_VERSION.equals(root.has("mc_version") ? root.get("mc_version").getAsString() : "")
-                || !FORGE_VERSION.equals(root.has("forge_version") ? root.get("forge_version").getAsString() : "")) {
-            return new Verification(false, "manifest version mismatch", 0, 0);
-        }
-        if (!root.has("files") || !root.get("files").isJsonArray()) {
-            return new Verification(false, "manifest has no files array", 0, 0);
-        }
-        JsonArray files = root.getAsJsonArray("files");
-        if (files.size() == 0) {
-            return new Verification(false, "manifest files array is empty", 0, 0);
-        }
         int count = 0;
         long total = 0;
-        for (JsonElement el : files) {
-            JsonObject o = el.getAsJsonObject();
-            String relPath = o.get("path").getAsString();
-            long expectedSize = o.get("size").getAsLong();
-            String expectedHash = o.get("sha256").getAsString();
-            Path file = cacheDir.resolve(relPath).normalize();
-            if (Path.of(relPath).isAbsolute() || relPath.contains("..") || !file.startsWith(cacheDir)) {
-                return new Verification(false, "unsafe manifest path " + relPath, count, total);
+        try {
+            if (!root.has("schema") || !root.get("schema").isJsonPrimitive()
+                    || root.get("schema").getAsInt() != SCHEMA_VERSION) {
+                return new Verification(false, "manifest schema mismatch", 0, 0);
             }
-            if (!Files.isRegularFile(file)) {
-                return new Verification(false, "missing file " + relPath, count, total);
+            if (!MC_VERSION.equals(root.has("mc_version") && root.get("mc_version").isJsonPrimitive()
+                    ? root.get("mc_version").getAsString() : "")
+                    || !FORGE_VERSION.equals(root.has("forge_version") && root.get("forge_version").isJsonPrimitive()
+                    ? root.get("forge_version").getAsString() : "")) {
+                return new Verification(false, "manifest version mismatch", 0, 0);
             }
-            long actualSize = Files.size(file);
-            if (actualSize != expectedSize) {
-                return new Verification(false,
-                        "size mismatch " + relPath + " expected=" + expectedSize + " actual=" + actualSize, count, total);
+            if (!root.has("files") || !root.get("files").isJsonArray()) {
+                return new Verification(false, "manifest has no files array", 0, 0);
             }
-            String actualHash = sha256File(file);
-            if (!actualHash.equals(expectedHash)) {
-                return new Verification(false,
-                        "sha256 mismatch " + relPath + " expected=" + expectedHash + " actual=" + actualHash, count, total);
+            JsonArray files = root.getAsJsonArray("files");
+            if (files.size() == 0) {
+                return new Verification(false, "manifest files array is empty", 0, 0);
             }
-            count++;
-            total += actualSize;
+            for (JsonElement el : files) {
+                if (el == null || !el.isJsonObject()) {
+                    return new Verification(false, "manifest file entry is not an object", count, total);
+                }
+                JsonObject o = el.getAsJsonObject();
+                if (!o.has("path") || !o.get("path").isJsonPrimitive()
+                        || !o.has("size") || !o.get("size").isJsonPrimitive()
+                        || !o.has("sha256") || !o.get("sha256").isJsonPrimitive()) {
+                    return new Verification(false, "manifest file entry missing required fields", count, total);
+                }
+                String relPath = o.get("path").getAsString();
+                long expectedSize = o.get("size").getAsLong();
+                String expectedHash = o.get("sha256").getAsString();
+                Path rel = Path.of(relPath);
+                Path file = cacheDir.resolve(rel).normalize();
+                if (rel.isAbsolute() || relPath.contains("..") || !file.startsWith(cacheDir)) {
+                    return new Verification(false, "unsafe manifest path " + relPath, count, total);
+                }
+                if (!Files.isRegularFile(file)) {
+                    return new Verification(false, "missing file " + relPath, count, total);
+                }
+                long actualSize = Files.size(file);
+                if (actualSize != expectedSize) {
+                    return new Verification(false,
+                            "size mismatch " + relPath + " expected=" + expectedSize + " actual=" + actualSize, count, total);
+                }
+                String actualHash = sha256File(file);
+                if (!actualHash.equals(expectedHash)) {
+                    return new Verification(false,
+                            "sha256 mismatch " + relPath + " expected=" + expectedHash + " actual=" + actualHash, count, total);
+                }
+                count++;
+                total += actualSize;
+            }
+        } catch (RuntimeException e) {
+            return new Verification(false, "manifest malformed: " + e, count, total);
         }
         List<String> missingInputs = missingRequiredInputs(cacheDir);
         if (!missingInputs.isEmpty()) {

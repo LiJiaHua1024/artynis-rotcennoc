@@ -41,7 +41,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeApiRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-forge-remap");
-    private static final String STAMP_VERSION = "v13-frapi-bridge-47.4.32";
+    private static final String STAMP_VERSION = "v14-frapi-errors-47.4.32";
     private static final String EVENTBUS_REL_PATH = "net/minecraftforge/eventbus/6.2.33/eventbus-6.2.33.jar";
     // Vanilla client-packaged classes that Forge merges into forge-server.jar and invokes on dedicated servers
     // (DedicatedServer.initServer -> new LanServerPinger when advertiseDedicatedServerToLan=true, default true).
