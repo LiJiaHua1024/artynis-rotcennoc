@@ -86,12 +86,16 @@ def fake_jar(path: Path, entries: dict) -> Path:
 class VariantTest(unittest.TestCase):
     def test_every_part_is_removed_once(self):
         rule = {"type": "keep_vanilla"}
-        self.assertEqual({}, part_variants({"rules": [rule]}))
-        self.assertEqual({}, part_variants({"entrypoints": ["a.B"]}))
-        self.assertEqual(["rule0", "rule1"], list(part_variants({"rules": [rule, rule]})))
-        mixed = part_variants({"rules": [rule], "entrypoints": ["a.B"]})
-        self.assertEqual(["rule0", "code"], list(mixed))
-        self.assertEqual(([], []), (mixed["code"]["entrypoints"], mixed["rule0"]["rules"]))
+        entry = "META-INF/artynis-compat.json"
+        self.assertEqual({}, part_variants({"rules": [rule]}, {}))
+        self.assertEqual({}, part_variants({"entrypoints": ["a.B"]}, {}))
+        self.assertEqual({}, part_variants({}, {"a.mixins.json": {"mixins": ["One"]}}))
+        self.assertEqual(["rule0", "rule1"], list(part_variants({"rules": [rule, rule]}, {})))
+        mixed = part_variants({"rules": [rule], "entrypoints": ["a.B"]}, {"a.mixins.json": {"client": ["One"]}})
+        self.assertEqual(["rule0", "mixin0", "entrypoints"], list(mixed))
+        self.assertEqual([], mixed["rule0"][1][entry]["rules"])
+        self.assertEqual([], mixed["mixin0"][1]["a.mixins.json"]["client"])
+        self.assertEqual([], mixed["entrypoints"][1][entry]["entrypoints"])
 
 
 class OverlapTest(unittest.TestCase):

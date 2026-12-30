@@ -102,27 +102,22 @@ def needed_gate(truth: Path, actual: Path, info: dict) -> dict:
     if not completed(expected):
         return gate_result("needed", INVALID, "no truth to compare with")
     unneeded, evidence = [], ""
-    for label in [None, *info.get("variants", [])]:
+    variants = info.get("variants", {})
+    for label in [None, *variants]:
         got = load_trace(actual / (f"without-{label}" if label else "without") / "trace.json")
         found = differences(expected, got) if completed(got) else ["the script does not finish"]
         if not found:
-            unneeded.append(_part_name(label, info))
+            unneeded.append(variants[label] if label else "the adapter")
         elif label is None:
             evidence = found[0]
     if unneeded:
         return gate_result("needed", REJECT, "the script passes without " + ", ".join(unneeded))
-    parts = len(info.get("variants", []))
+    parts = len(variants)
     return gate_result("needed", PASS, f"fails without the adapter{f' and each of its {parts} parts' if parts else ''}: "
                        + evidence)
 
 
-def _part_name(label: str | None, info: dict) -> str:
-    if label is None:
-        return "the adapter"
-    if label == "code":
-        return "its code"
-    rule = info["rules"][int(label.removeprefix("rule"))]
-    return f"rules[{label.removeprefix('rule')}] ({rule.get('type')} {rule.get('method') or rule.get('mixin') or ''})"
+
 
 
 def mismatch_gate(actual: Path, info: dict) -> dict:

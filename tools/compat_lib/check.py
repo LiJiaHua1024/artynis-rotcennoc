@@ -18,6 +18,7 @@ from compat_lib.staging import check_scope, diff_entries, export_adapter
 from judge_lib.common import git
 
 STATIC_GATES = ("scope", "format", "target", "build", "forbidden")
+DESCRIPTOR_ENTRY = DESCRIPTOR.removeprefix("src/main/resources/")
 
 
 def check(repo: Path, base: str, head: str, out: Path, *, allow_fixtures: bool) -> dict:
@@ -84,6 +85,10 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     (out / "compile.log").write_text(log, encoding="utf-8")
     if not ok:
         raise GateFailure("build", ["the adapter does not compile:\n" + log[-2000:]])
+    with zipfile.ZipFile(jar) as built:
+        shadowed = sorted(n[:-6] for n in built.namelist() if n.endswith(".class") and n[:-6] in resolved["classes"])
+    if shadowed:
+        raise GateFailure("build", [f"adapter class {shadowed[0]} has the name of a target mod class"])
     gates.append(gate_result("build", PASS, "compiled with the trusted recipe"))
 
     violations = scan_adapter(jar, target_classes={internal_name(c) for c in resolved["classes"]},
@@ -94,15 +99,19 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
         raise GateFailure("forbidden", preview)
     gates.append(gate_result("forbidden", PASS, "no forbidden calls, strings, targets or test detection"))
 
-    variants = part_variants(descriptor)
-    for label, partial in variants.items():
-        variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", partial)
+    configs = {m: json.loads((adir / "src/main/resources" / m).read_text(encoding="utf-8")) for m in mixin_configs}
+    variants = part_variants(descriptor, configs)
+    if len(variants) > MAX_PARTS:
+        raise GateFailure("format", [f"more than {MAX_PARTS} rules and mixins; split the adapter or generalise (D30)"])
+    for label, (_, replaced) in variants.items():
+        variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", replaced)
 
     write_json(out / "bundle" / "bundle.json", {
         "name": name, "adapterId": doc["adapterId"], "loader": resolved["loader"],
         "targets": resolved["targets"], "deps": resolved["deps"], "allowFixtures": allow_fixtures,
         "rules": descriptor.get("rules", []), "mixins": mixin_configs,
-        "entrypoints": descriptor.get("entrypoints", []), "variants": list(variants),
+        "entrypoints": descriptor.get("entrypoints", []),
+        "variants": {label: about for label, (about, _) in variants.items()},
     })
     write_json(out / "bundle" / "spec.json", spec)
     write_json(out / "bundle" / "script.json", docs["script"])
@@ -132,24 +141,41 @@ def overlaps(spec: dict, merged: dict[str, dict]) -> list[str]:
     return errors
 
 
-def part_variants(descriptor: dict) -> dict[str, dict]:
-    """The adapter with one part removed: each data rule, and all code together. The script must fail
-    against every variant, so nothing rides along that the script does not need (D11)."""
+MAX_PARTS = 8  # each part costs one game run in the needed gate
+MIXIN_KEYS = ("mixins", "client", "server")
+
+
+def part_variants(descriptor: dict, configs: dict[str, dict]) -> dict[str, tuple[str, dict]]:
+    """The adapter with one part removed: each data rule, each conditional mixin and the entry points.
+
+    The script must fail against every variant, so nothing rides along that the script does not need (D11).
+    A mixin into client-only code can never be needed here, so it cannot slip through unjudged.
+    Returns {label: (description, {jar entry: replacement JSON})}.
+    """
     rules = descriptor.get("rules", [])
-    code = bool(descriptor.get("mixins") or descriptor.get("entrypoints"))
-    if len(rules) + code < 2:
+    mixins = [(name, key, entry) for name, config in configs.items() for key in MIXIN_KEYS
+              for entry in config.get(key, [])]
+    entrypoints = descriptor.get("entrypoints", [])
+    if len(rules) + len(mixins) + bool(entrypoints) < 2:
         return {}  # removing the only part is the same as removing the adapter
-    variants = {f"rule{i}": {**descriptor, "rules": rules[:i] + rules[i + 1:]} for i in range(len(rules))}
-    if code:
-        variants["code"] = {**descriptor, "mixins": [], "entrypoints": []}
+    variants: dict[str, tuple[str, dict]] = {}
+    for i, rule in enumerate(rules):
+        about = rule.get("method") or rule.get("mixin") or rule.get("target_class") or ""
+        variants[f"rule{i}"] = (f"rules[{i}] ({rule.get('type')} {about})",
+                                {DESCRIPTOR_ENTRY: {**descriptor, "rules": rules[:i] + rules[i + 1:]}})
+    for j, (name, key, entry) in enumerate(mixins):
+        config = {**configs[name], key: [other for other in configs[name][key] if other != entry]}
+        variants[f"mixin{j}"] = (f"the mixin {entry} of {name}", {name: config})
+    if entrypoints:
+        variants["entrypoints"] = ("its entry points", {DESCRIPTOR_ENTRY: {**descriptor, "entrypoints": []}})
     return variants
 
 
-def variant_jar(source: Path, dest: Path, descriptor: dict) -> None:
+def variant_jar(source: Path, dest: Path, replaced: dict[str, dict]) -> None:
     dest.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(source) as zin, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as zout:
         for info in zin.infolist():
             data = zin.read(info)
-            if info.filename == "META-INF/artynis-compat.json":
-                data = json.dumps(descriptor, indent=2).encode("utf-8")
+            if info.filename in replaced:
+                data = json.dumps(replaced[info.filename], indent=2).encode("utf-8")
             zout.writestr(info, data)
