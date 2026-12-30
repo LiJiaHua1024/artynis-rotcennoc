@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.players.PlayerList;
+import net.minecraft.world.entity.player.Player;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -76,7 +77,7 @@ public final class PlayerListBridge {
             Method m = firePlayerLoggedIn;
             if (m == null) {
                 Class<?> cls = Class.forName("net.minecraftforge.event.ForgeEventFactory");
-                m = cls.getMethod("firePlayerLoggedIn", ServerPlayer.class);
+                m = cls.getMethod("firePlayerLoggedIn", Player.class);
                 firePlayerLoggedIn = m;
             }
             m.invoke(null, player);
