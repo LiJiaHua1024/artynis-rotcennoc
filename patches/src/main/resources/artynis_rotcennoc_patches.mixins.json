@@ -12,6 +12,7 @@
     "BlockPopExperienceInvoker",
     "BlockStateAppearanceMixin",
     "BlockEntityChestConflictMixin",
+    "BaseSpawnerConflictMixin",
     "BlocksConflictMixin",
     "BootstrapMixin",
     "BrewingStandConflictMixin",
