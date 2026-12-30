@@ -18,6 +18,7 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.minecraftforge.api.distmarker.Dist;
+import net.fabricmc.loader.impl.launch.FabricLauncher;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -79,6 +80,20 @@ final class InterplayFreezeReviewTest {
         propsField.setAccessible(true);
         if (propsField.get(null) == null) {
             propsField.set(null, new HashMap<String, Object>());
+        }
+        if (FabricLauncherBase.getLauncher() == null) {
+            FabricLauncher stubLauncher = (FabricLauncher) Proxy.newProxyInstance(
+                    FabricLauncher.class.getClassLoader(),
+                    new Class<?>[]{FabricLauncher.class},
+                    (proxy, method, args) -> switch (method.getName()) {
+                        case "getEnvironmentType" -> EnvType.SERVER;
+                        case "getTargetClassLoader" -> InterplayFreezeReviewTest.class.getClassLoader();
+                        case "isDevelopment" -> Boolean.FALSE;
+                        case "getClassPath" -> List.of();
+                        default -> null;
+                    }
+            );
+            FabricLauncherBase.setLauncher(stubLauncher);
         }
         if (GlobalProperties.get(GlobalProperties.Keys.INIT) == null) {
             GlobalProperties.put(GlobalProperties.Keys.INIT, MixinBootstrap.VERSION);
