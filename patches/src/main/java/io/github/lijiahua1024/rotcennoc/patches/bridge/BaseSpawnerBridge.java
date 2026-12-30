@@ -103,15 +103,19 @@ public final class BaseSpawnerBridge {
         if (stored == null) {
             return fallback.getAsBoolean();
         }
-        if (stored && ctx != null) {
-            try {
-                Object event = fireFinalizeEvent(ctx.mob, ctx.level, ctx.spawnData, ctx.spawner);
-                FINALIZE.set(new FinalizeState(true, event));
-            } catch (Throwable t) {
-                throw unwrap("Failed to fire MobSpawnEvent.FinalizeSpawn for spawner", t);
+        if (stored) {
+            fallback.getAsBoolean();
+            if (ctx != null) {
+                try {
+                    Object event = fireFinalizeEvent(ctx.mob, ctx.level, ctx.spawnData, ctx.spawner);
+                    FINALIZE.set(new FinalizeState(true, event));
+                } catch (Throwable t) {
+                    throw unwrap("Failed to fire MobSpawnEvent.FinalizeSpawn for spawner", t);
+                }
             }
+            return true;
         }
-        return stored;
+        return false;
     }
 
     private static Object fireFinalizeEvent(Mob mob, ServerLevelAccessor level, SpawnData spawnData,
