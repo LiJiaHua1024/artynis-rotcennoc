@@ -13,6 +13,7 @@ from unittest import mock
 from compat_lib.check import overlaps, part_variants
 from compat_lib.common import ROOT
 from compat_lib.pr import find_pull, merge_decision
+from compat_lib.scan import check_rename_rules_against_security
 from compat_lib.script import check_script
 from compat_lib.spec import check_format, exact_pins
 from compat_lib.staging import check_scope
@@ -175,6 +176,27 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(False, merge_decision("REJECT", "true", **args)[0])
         self.assertEqual(False, merge_decision("PASS", "true", **{**args, "current_base": "c"})[0])
         self.assertEqual(False, merge_decision("PASS", "true", **{**args, "required_prefix": "task/29"})[0])
+
+
+class SecurityRulesTest(unittest.TestCase):
+    def test_rename_rule_rejects_client_and_sensitive_targets(self):
+        sec = {
+            "clientOnlyInterClasses": ["net/minecraft/class_310"],
+            "clientOnlyMojClasses": ["net/minecraft/client/Minecraft"],
+            "clientOnlyPrefixes": ["net/minecraft/client/"],
+            "sensitiveInterOwners": ["net/minecraft/class_156$class_158"],
+            "sensitiveMojOwners": ["net/minecraft/Util$OS"],
+            "sensitiveInterMembers": ["net/minecraft/class_156$class_158#method_673"],
+            "sensitiveMojMembers": ["net/minecraft/Util$OS#openUri"],
+            "sensitiveSrgMembers": ["net/minecraft/Util$OS#m_137648_"],
+            "sensitiveMethodStringTokens": ["openUri", "method_673"],
+        }
+        bad_member = {"rules": [{"type": "rename", "kind": "method", "owner": "net/minecraft/Util$OS", "to": "openUri"}]}
+        bad_class = {"rules": [{"type": "rename", "kind": "class", "to": "net/minecraft/class_310"}]}
+        good = {"rules": [{"type": "rename", "kind": "method", "owner": "net/minecraft/class_1309", "to": "method_6101"}]}
+        self.assertTrue(check_rename_rules_against_security(bad_member, sec))
+        self.assertTrue(check_rename_rules_against_security(bad_class, sec))
+        self.assertEqual([], check_rename_rules_against_security(good, sec))
 
 
 if __name__ == "__main__":

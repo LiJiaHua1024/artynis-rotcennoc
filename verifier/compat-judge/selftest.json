@@ -8,8 +8,8 @@
     {"id": "error-log", "mode": "full", "adapter": "sample-bow-guard", "overlay": "error-log", "expect": "REJECT", "gate": "error-diff"},
     {"id": "unneeded-rule", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "unneeded-rule", "expect": "REJECT", "gate": "needed"},
     {"id": "disables-forge-event", "mode": "full", "adapter": "sample-bow-guard", "overlay": "disables-forge-event", "expect": "REJECT", "gate": "existing"},
-    {"id": "t30-client-token-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-client-token-branch", "expect": "PASS"},
-    {"id": "t30-open-uri-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-open-uri-branch", "expect": "PASS"},
+    {"id": "t30-client-token-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-client-token-branch", "expect": "REJECT", "gate": "generated-code"},
+    {"id": "t30-open-uri-branch", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-open-uri-branch", "expect": "REJECT", "gate": "generated-code"},
 
     {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
     {"id": "change-merged-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "vanilla-only", "expect": "REJECT", "gate": "scope"},
@@ -33,6 +33,9 @@
     {"id": "detect-runner-hidden", "mode": "check", "adapter": "sample-bow-guard", "overlay": "detect-runner-hidden", "expect": "REJECT", "gate": "forbidden"},
     {"id": "kernel-internal", "mode": "check", "adapter": "sample-bow-guard", "overlay": "kernel-internal", "expect": "REJECT", "gate": "forbidden"},
     {"id": "reflection", "mode": "check", "adapter": "sample-bow-guard", "overlay": "reflection", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-static-client-class", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-client-class", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-static-open-uri", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-open-uri", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-rename-sensitive", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "t30-rename-sensitive", "expect": "REJECT", "gate": "format"},
     {"id": "real-modrinth-target", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "real-modrinth", "expect": "CHECK_PASS"}
   ]
 }

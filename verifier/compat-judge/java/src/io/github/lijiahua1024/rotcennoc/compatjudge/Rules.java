@@ -13,7 +13,11 @@ import java.util.Locale;
 /** verifier/compat-judge/rules.json. */
 final class Rules {
     List<String> allowedOwnerPrefixes = new ArrayList<>();
+    List<String> generatedAllowedOwnerPrefixes = new ArrayList<>();
     List<String> bannedOwners = new ArrayList<>();
+    List<String> clientOnlyPrefixes = new ArrayList<>();
+    List<String> sensitiveMojOwners = new ArrayList<>();
+    List<String> sensitiveMojMembers = new ArrayList<>();
     List<String> allowedSystemMembers = new ArrayList<>();
     List<String> bannedMembers = new ArrayList<>();
     List<String> bannedStringPackages = new ArrayList<>();
@@ -40,6 +44,13 @@ final class Rules {
 
     boolean allowedOwner(String owner) {
         return allowedOwnerPrefixes.stream().anyMatch(owner::startsWith);
+    }
+
+    boolean generatedAllowedOwner(String owner) {
+        List<String> prefixes = generatedAllowedOwnerPrefixes.isEmpty()
+                ? allowedOwnerPrefixes
+                : generatedAllowedOwnerPrefixes;
+        return prefixes.stream().anyMatch(owner::startsWith);
     }
 
     /** Null when the string is harmless, otherwise the rule it breaks. */

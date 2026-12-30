@@ -5,6 +5,12 @@
     "org/objectweb/asm/", "org/spongepowered/asm/", "org/slf4j/", "com/llamalad7/mixinextras/",
     "io/github/lijiahua1024/rotcennoc/kernel/api/compat/", "net/minecraft/", "com/mojang/"
   ],
+  "generatedAllowedOwnerPrefixes": [
+    "java/lang/", "java/util/", "java/math/",
+    "org/slf4j/", "it/unimi/dsi/fastutil/", "com/google/common/collect/",
+    "io/github/lijiahua1024/rotcennoc/kernel/api/compat/",
+    "net/minecraft/", "com/mojang/", "net/minecraftforge/"
+  ],
   "bannedMembers": ["java/lang/Math#random", "java/lang/StrictMath#random", "java/util/UUID#randomUUID", "java/util/Collections#shuffle"],
   "bannedOwners": [
     "java/util/Random", "java/util/SplittableRandom", "java/util/random/*", "java/util/concurrent/ThreadLocalRandom",
@@ -16,22 +22,81 @@
     "java/lang/invoke/MethodHandle*", "java/lang/invoke/VarHandle*", "java/lang/reflect/*", "java/lang/foreign/*",
     "java/lang/management/*", "java/util/zip/*", "java/util/jar/*", "java/util/logging/*", "java/util/prefs/*",
     "java/util/Formatter", "java/util/Scanner", "java/util/Timer", "java/util/TimerTask", "java/util/ServiceLoader*",
-    "java/util/Date", "java/util/Calendar", "java/util/GregorianCalendar"
+    "java/util/Date", "java/util/Calendar", "java/util/GregorianCalendar",
+    "java/awt/*", "javax/*", "org/lwjgl/*", "io/netty/*", "org/apache/http/*", "org/apache/commons/io/*",
+    "com/google/common/io/*", "com/mojang/authlib/yggdrasil/*", "com/mojang/authlib/minecraft/*",
+    "com/mojang/authlib/AuthenticationService", "com/mojang/authlib/UserAuthentication",
+    "com/mojang/authlib/HttpAuthenticationService", "com/mojang/authlib/Environment",
+    "com/mojang/realmsclient/*", "com/mojang/blaze3d/*", "com/mojang/text2speech/*",
+    "net/minecraftforge/client/*", "net/minecraftforge/fml/loading/*", "net/minecraftforge/fml/ModList"
+  ],
+  "clientOnlyPrefixes": [
+    "net/minecraft/client/", "com/mojang/blaze3d/", "com/mojang/realmsclient/",
+    "com/mojang/text2speech/", "net/minecraftforge/client/"
+  ],
+  "sensitiveMojOwners": [
+    "net/minecraft/Util$OS",
+    "net/minecraft/util/HttpUtil",
+    "net/minecraft/client/Minecraft",
+    "net/minecraft/client/User",
+    "net/minecraft/client/resources/DownloadedPackSource",
+    "net/minecraft/client/renderer/texture/HttpTexture",
+    "net/minecraft/client/resources/SkinManager",
+    "net/minecraft/client/multiplayer/ProfileKeyPairManager",
+    "net/minecraft/client/multiplayer/AccountProfileKeyPairManager",
+    "net/minecraft/client/gui/screens/ConfirmLinkScreen",
+    "net/minecraft/world/entity/player/ProfileKeyPair",
+    "net/minecraft/server/Services"
+  ],
+  "sensitiveMojMembers": [
+    "net/minecraft/Util#getPlatform",
+    "net/minecraft/Util#safeReplaceFile",
+    "net/minecraft/Util#safeReplaceOrMoveFile",
+    "net/minecraft/Util$OS#openUrl",
+    "net/minecraft/Util$OS#openUri",
+    "net/minecraft/Util$OS#openFile",
+    "net/minecraft/Util$OS#getOpenUrlArguments",
+    "net/minecraft/util/HttpUtil#downloadTo",
+    "net/minecraft/util/HttpUtil#getAvailablePort",
+    "net/minecraft/client/Minecraft#getInstance",
+    "net/minecraft/client/Minecraft#getUser",
+    "net/minecraft/client/Minecraft#getMinecraftSessionService",
+    "net/minecraft/client/Minecraft#userApiService",
+    "net/minecraft/client/Minecraft#getProfileKeyPairManager",
+    "net/minecraft/client/Minecraft#getProxy",
+    "net/minecraft/client/User#getAccessToken",
+    "net/minecraft/client/User#getSessionId",
+    "net/minecraft/client/User#getXuid",
+    "net/minecraft/client/User#getClientId",
+    "net/minecraft/client/User#getUuid",
+    "net/minecraft/server/MinecraftServer#getSessionService",
+    "net/minecraft/server/MinecraftServer#getProfileRepository",
+    "net/minecraft/server/MinecraftServer#services",
+    "net/minecraft/server/MinecraftServer#getServerDirectory",
+    "net/minecraft/server/MinecraftServer#getFile",
+    "net/minecraft/server/MinecraftServer#getWorldPath",
+    "net/minecraft/network/Connection#connectToServer",
+    "net/minecraft/network/Connection#connectToLocalServer"
   ],
   "allowedSystemMembers": ["arraycopy", "identityHashCode", "lineSeparator"],
   "bannedStringPackages": [
     "java.io.", "java.nio.", "java.net.", "javax.net.", "java.lang.reflect.", "java.lang.foreign.",
     "java.lang.invoke.MethodHandle", "java.lang.System", "java.lang.Runtime", "java.lang.Process",
     "java.lang.ClassLoader", "java.util.zip.", "java.util.jar.", "java.util.ServiceLoader", "sun.", "jdk.", "com.sun.",
-    "net.fabricmc.loader.", "net.minecraftforge.fml.", "cpw.mods."
+    "net.fabricmc.loader.", "net.minecraftforge.fml.", "cpw.mods.", "java.awt.", "javax.", "org.lwjgl.",
+    "io.netty.", "org.apache.http.", "org.apache.commons.io.", "com.google.common.io.",
+    "net.minecraft.client.", "com.mojang.blaze3d.", "com.mojang.realmsclient.", "com.mojang.authlib.yggdrasil.",
+    "com.mojang.authlib.minecraft.", "net.minecraftforge.client."
   ],
   "bannedStrings": [
     "getenv", "getProperty", "getProperties", "setProperty", "forName", "getDeclaredMethod", "getDeclaredField",
     "getDeclaredMethods", "getDeclaredFields", "getMethod", "getField", "defineClass", "loadLibrary",
-    "getClassLoader"
+    "getClassLoader", "getAccessToken", "getSessionId", "openUri", "openUrl", "openFile", "downloadTo",
+    "getPlatform", "getUserApiService", "getMinecraftSessionService", "getProfileKeyPairManager",
+    "connectToServer", "safeReplaceFile", "safeReplaceOrMoveFile"
   ],
   "harnessMarkers": [
     "artynis_compat_runner", "compatrunner", "artynis-compat", "artynis.compat.", "artynis.adapt", "artynis.dump",
-    "artynis-cases", "rotcennoc_testmod", "rotcennoc_verifier", "rotcennoc.verifier"
+    "artynis-cases", "rotcennoc_testmod", "rotcennoc_verifier", "rotcennoc.verifier", "compatprobe", "CompatProbe"
   ]
 }

@@ -40,7 +40,7 @@ def check(repo: Path, base: str, head: str, out: Path, *, allow_fixtures: bool) 
 
 def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     from compat_lib.build import compile_adapter, prepare_static
-    from compat_lib.scan import scan_adapter
+    from compat_lib.scan import check_rename_rules_against_security, ensure_security_lists, scan_adapter
     from compat_lib.targets import resolve
 
     errors, name = check_scope(diff_entries(repo, base, head))
@@ -71,6 +71,11 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     doc["adapterId"] = adapter_id(name)
 
     prepare_static()
+    sec_lists_path = ensure_security_lists()
+    rename_errors = check_rename_rules_against_security(descriptor, read_json(sec_lists_path))
+    if rename_errors:
+        gates.pop()
+        raise GateFailure("format", rename_errors)
     resolved = resolve(spec, out / "bundle" / "mods", allow_fixtures=allow_fixtures)
     foreign = [f"{where}: {cls} is not a class of the target mods" for where, cls in rule_classes(descriptor)
                if cls not in resolved["classes"]]
@@ -86,14 +91,16 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     if not ok:
         raise GateFailure("build", ["the adapter does not compile:\n" + log[-2000:]])
     with zipfile.ZipFile(jar) as built:
-        shadowed = sorted(n[:-6] for n in built.namelist() if n.endswith(".class") and n[:-6] in resolved["classes"])
+        adapter_classes = sorted(n[:-6] for n in built.namelist() if n.endswith(".class"))
+        shadowed = sorted(c for c in adapter_classes if c in resolved["classes"])
     if shadowed:
         raise GateFailure("build", [f"adapter class {shadowed[0]} has the name of a target mod class"])
     gates.append(gate_result("build", PASS, "compiled with the trusted recipe"))
 
     violations = scan_adapter(jar, target_classes={internal_name(c) for c in resolved["classes"]},
                               mod_ids={t["mod_id"] for t in resolved["targets"]},
-                              mixin_configs=mixin_configs, work=out / "scan")
+                              mixin_configs=mixin_configs, work=out / "scan",
+                              security_lists_path=sec_lists_path)
     if violations:
         preview = [f"{v['class']}#{v['method']} -> {v['reference']} ({v['rule']})" for v in violations[:8]]
         raise GateFailure("forbidden", preview)
@@ -106,11 +113,14 @@ def _run_gates(repo, base, head, out, doc, gates, allow_fixtures) -> None:
     for label, (_, replaced) in variants.items():
         variant_jar(jar, out / "bundle" / "variants" / f"{label}.jar", replaced)
 
+    shutil.copyfile(sec_lists_path, out / "bundle" / "security-lists.json")
     write_json(out / "bundle" / "bundle.json", {
         "name": name, "adapterId": doc["adapterId"], "loader": resolved["loader"],
         "targets": resolved["targets"], "deps": resolved["deps"], "allowFixtures": allow_fixtures,
         "rules": descriptor.get("rules", []), "mixins": mixin_configs,
         "entrypoints": descriptor.get("entrypoints", []),
+        "adapterClasses": adapter_classes,
+        "targetClasses": sorted(resolved["classes"]),
         "variants": {label: about for label, (about, _) in variants.items()},
     })
     write_json(out / "bundle" / "spec.json", spec)
