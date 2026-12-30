@@ -17,6 +17,7 @@ import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.impl.launch.FabricLauncher;
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import net.minecraftforge.forgespi.language.IModInfo;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
@@ -125,7 +126,11 @@ public final class CompatManager {
     private final List<PendingRename> deferredRenames = new ArrayList<>();
     private final List<CompatRuleEngine.RuleActionRecord> transformerRecords = new ArrayList<>();
 
+    private boolean postForgeRemapCompleted = false;
     private boolean mixinsRegistered = false;
+    private boolean inPreLaunch = false;
+    private boolean preLaunchCompleted = false;
+    private final Set<String> addedSpongeMixinConfigs = new LinkedHashSet<>();
 
     private CompatManager(
             boolean enabled,
@@ -338,7 +343,10 @@ public final class CompatManager {
      */
     public Set<String> applyPostForgeRemap() {
         Set<String> modified = new HashSet<>();
-        if (!enabled) return modified;
+        if (!enabled) {
+            postForgeRemapCompleted = true;
+            return modified;
+        }
 
         if (!deferredSkips.isEmpty()) {
             List<PendingSkip> copy = List.copyOf(deferredSkips);
@@ -372,7 +380,30 @@ public final class CompatManager {
             }
         }
         runClassTransformers(modified, true);
+        postForgeRemapCompleted = true;
         return modified;
+    }
+
+    public synchronized void registerMixins() {
+        if (!enabled || mixinsRegistered) return;
+        mixinsRegistered = true;
+        for (MixinRegistration reg : List.copyOf(registeredMixins)) {
+            registerMixinWithSpongeIfLive(reg);
+        }
+    }
+
+    public synchronized void invokePreLaunch() {
+        if (!enabled || preLaunchCompleted) return;
+        inPreLaunch = true;
+        try {
+            for (ActiveAdapterInstance inst : activeAdapters) {
+                inst.adapter().onPreLaunch(inst.context());
+                LOGGER.info("[ArtynisCompat] Invoked onPreLaunch for adapter '{}'", inst.adapterId());
+            }
+        } finally {
+            inPreLaunch = false;
+            preLaunchCompleted = true;
+        }
     }
 
     /**
@@ -380,27 +411,54 @@ public final class CompatManager {
      * {@link CompatAdapter#onPreLaunch(CompatContext)}.
      */
     public synchronized void registerMixinsAndPreLaunch() {
-        if (!enabled || mixinsRegistered) return;
-        mixinsRegistered = true;
+        registerMixins();
+        invokePreLaunch();
+    }
 
-        Set<String> addedConfigs = new LinkedHashSet<>();
-        for (MixinRegistration reg : registeredMixins) {
-            if (!addedConfigs.add(reg.configPath())) continue;
-            Mixins.addConfiguration(reg.configPath());
-            for (Config cfg : Mixins.getConfigs()) {
-                if (reg.configPath().equals(cfg.getName())) {
-                    cfg.getConfig().decorate("modId", "artynis-compat:" + reg.adapterId());
-                    cfg.getConfig().decorate("fabric-modId", "artynis-compat:" + reg.adapterId());
+    private void registerMixinWithSpongeIfLive(MixinRegistration reg) {
+        if (!addedSpongeMixinConfigs.add(reg.configPath())) return;
+        if (FabricLauncherBase.getLauncher() == null) {
+            return;
+        }
+        Mixins.addConfiguration(reg.configPath());
+        String compatModId = "artynis-compat:" + reg.adapterId();
+        for (Config cfg : allKnownSpongeConfigs()) {
+            if (reg.configPath().equals(cfg.getName())) {
+                if (!cfg.getConfig().hasDecoration("modId")) {
+                    cfg.getConfig().decorate("modId", compatModId);
+                }
+                if (!cfg.getConfig().hasDecoration("fabric-modId")) {
+                    cfg.getConfig().decorate("fabric-modId", compatModId);
                 }
             }
-            LOGGER.info("[ArtynisCompat] Registered conditional Mixin config '{}' for adapter '{}'",
-                    reg.configPath(), reg.adapterId());
         }
+        LOGGER.info("[ArtynisCompat] Registered conditional Mixin config '{}' for adapter '{}'",
+                reg.configPath(), reg.adapterId());
+    }
 
-        for (ActiveAdapterInstance inst : activeAdapters) {
-            inst.adapter().onPreLaunch(inst.context());
-            LOGGER.info("[ArtynisCompat] Invoked onPreLaunch for adapter '{}'", inst.adapterId());
+    @SuppressWarnings("unchecked")
+    private static java.util.Collection<Config> allKnownSpongeConfigs() {
+        Map<String, Config> out = new LinkedHashMap<>();
+        for (Config cfg : Mixins.getConfigs()) {
+            if (cfg != null) {
+                out.put(cfg.getName(), cfg);
+            }
         }
+        try {
+            java.lang.reflect.Field allField = Config.class.getDeclaredField("allConfigs");
+            allField.setAccessible(true);
+            Map<String, Config> allMap = (Map<String, Config>) allField.get(null);
+            if (allMap != null) {
+                for (Config cfg : allMap.values()) {
+                    if (cfg != null) {
+                        out.putIfAbsent(cfg.getName(), cfg);
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to inspect Sponge Mixin Config.allConfigs", e);
+        }
+        return out.values();
     }
 
     private void runClassTransformers(Set<String> modifiedInternals, boolean finalPass) {
@@ -534,6 +592,9 @@ public final class CompatManager {
             public void keepMethodVanilla(String targetClass, String methodSig, String reason) {
                 Objects.requireNonNull(targetClass, "targetClass");
                 Objects.requireNonNull(methodSig, "methodSig");
+                if (postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call keepMethodVanilla after Phase 3 bytecode commit (adapter=" + d.id() + ")");
+                }
                 extraKeepVanillas.add(new PendingKeepVanilla(
                         d.id(),
                         new CompatDescriptor.KeepVanillaRule(
@@ -547,6 +608,9 @@ public final class CompatManager {
             public void keepFieldVanilla(String targetClass, String fieldName, String reason) {
                 Objects.requireNonNull(targetClass, "targetClass");
                 Objects.requireNonNull(fieldName, "fieldName");
+                if (postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call keepFieldVanilla after Phase 3 bytecode commit (adapter=" + d.id() + ")");
+                }
                 extraKeepVanillas.add(new PendingKeepVanilla(
                         d.id(),
                         new CompatDescriptor.KeepVanillaRule(
@@ -560,7 +624,14 @@ public final class CompatManager {
             public void registerMixinConfig(String configPath) {
                 Objects.requireNonNull(configPath, "configPath");
                 if (configPath.isBlank()) throw new IllegalArgumentException("configPath must not be blank");
-                registeredMixins.add(new MixinRegistration(d.id(), configPath.trim()));
+                if (preLaunchCompleted) {
+                    throw new IllegalStateException("Cannot call registerMixinConfig after onPreLaunch has completed (adapter=" + d.id() + ")");
+                }
+                MixinRegistration reg = new MixinRegistration(d.id(), configPath.trim());
+                registeredMixins.add(reg);
+                if (mixinsRegistered || inPreLaunch) {
+                    registerMixinWithSpongeIfLive(reg);
+                }
             }
 
             @Override
@@ -569,6 +640,9 @@ public final class CompatManager {
                 Objects.requireNonNull(transformer, "transformer");
                 if (targetClasses.isEmpty()) {
                     throw new IllegalArgumentException("targetClasses must not be empty");
+                }
+                if (postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call registerClassTransformer after Phase 3 bytecode commit (adapter=" + d.id() + ")");
                 }
                 Set<String> mapped = new LinkedHashSet<>();
                 for (String tc : targetClasses) {
