@@ -81,9 +81,22 @@ jobs:
           if [ "${{ inputs.mode }}" = "probe" ] || [ ! -f tools/verify_task26_init.py ]; then
             uv run --project tools python tools/probe_task26_init.py
           else
-            ./gradlew --no-daemon :kernel:test :kernel:build :patches:build
+            set +e
+            ./gradlew --no-daemon :kernel:test
+            JUNIT_RC=$?
+            ./gradlew --no-daemon :kernel:build :patches:build -x test
+            BUILD_RC=$?
+            if [ $BUILD_RC -ne 0 ]; then
+              exit $BUILD_RC
+            fi
             xvfb-run -a -s "-screen 0 1280x720x24" \
               uv run --project tools python tools/verify_task26_init.py --out .cache/analysis/t26_init_verify.json
+            E2E_RC=$?
+            set -e
+            if [ $JUNIT_RC -ne 0 ] || [ $E2E_RC -ne 0 ]; then
+              echo "Task 26 init verification failed: JUNIT_RC=$JUNIT_RC E2E_RC=$E2E_RC"
+              exit 1
+            fi
           fi
 
       - name: Upload Task 26 init outputs
@@ -96,6 +109,7 @@ jobs:
             .cache/analysis/t26_init_*.json
             .cache/logs/t26-init/*.log
             kernel/build/reports/tests/test/**
+            kernel/build/test-results/test/**
           if-no-files-found: warn
           retention-days: 7
 
