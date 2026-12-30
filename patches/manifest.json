@@ -7833,7 +7833,7 @@
           "desc_inter": "()V",
           "kind": "normal",
           "source": "patch",
-          "action": "conflict",
+          "action": "replace",
           "vanilla_returns": 1,
           "forge_returns": 1,
           "hunk_ids": [
@@ -8434,7 +8434,7 @@
           "desc_inter": "(Lnet/minecraft/class_1920;Lnet/minecraft/class_2680;Lnet/minecraft/class_2338;)I",
           "kind": "normal",
           "source": "patch",
-          "action": "conflict",
+          "action": "replace",
           "vanilla_returns": 2,
           "forge_returns": 2,
           "hunk_ids": [
@@ -8940,24 +8940,7 @@
     {
       "moj": "net/minecraft/client/renderer/ShaderInstance$1",
       "inter": "net/minecraft/class_5944$1",
-      "added_fields": [
-        {
-          "srg": "val$p_173341_",
-          "inter": "val$p_173341_",
-          "desc_moj": "Lnet/minecraft/server/packs/resources/ResourceProvider;",
-          "desc_inter": "Lnet/minecraft/class_5912;",
-          "action": "add",
-          "hunk_ids": []
-        },
-        {
-          "srg": "val$s1",
-          "inter": "val$s1",
-          "desc_moj": "Ljava/lang/String;",
-          "desc_inter": "Ljava/lang/String;",
-          "action": "add",
-          "hunk_ids": []
-        }
-      ],
+      "added_fields": [],
       "methods": [
         {
           "srg": "<init>",

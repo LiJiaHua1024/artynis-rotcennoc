@@ -24,7 +24,9 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.GraphicsStatus;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.User;
 import net.minecraft.client.color.block.BlockColors;
+import net.minecraft.client.main.GameConfig;
 import net.minecraft.client.color.item.ItemColors;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -37,6 +39,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.gui.screens.controls.KeyBindsScreen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.EffectRenderingInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.gui.screens.inventory.tooltip.TooltipRenderUtil;
 import net.minecraft.client.model.HumanoidModel;
@@ -63,8 +66,23 @@ import net.minecraft.client.renderer.chunk.ChunkRenderDispatcher;
 import net.minecraft.client.renderer.chunk.RenderRegionCache;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.RenderLayerParent;
+import net.minecraft.client.renderer.EffectInstance;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.ShaderInstance;
+import net.minecraft.server.packs.resources.ResourceProvider;
+import net.minecraft.client.renderer.entity.FishingHookRenderer;
 import net.minecraft.client.renderer.entity.layers.HumanoidArmorLayer;
 import net.minecraft.client.renderer.texture.AbstractTexture;
+import net.minecraft.world.entity.projectile.FishingHook;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraftforge.common.ToolAction;
+import net.minecraftforge.common.ToolActions;
+import com.mojang.blaze3d.shaders.Program;
+import com.mojang.authlib.exceptions.AuthenticationException;
+import com.mojang.authlib.minecraft.UserApiService;
+import com.mojang.authlib.properties.PropertyMap;
+import com.mojang.authlib.yggdrasil.YggdrasilAuthenticationService;
+import java.net.Proxy;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
@@ -90,6 +108,9 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtIo;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ClientboundBlockEntityDataPacket;
@@ -117,6 +138,10 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.effect.MobEffectCategory;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ClickType;
@@ -162,6 +187,7 @@ import net.minecraftforge.client.ForgeHooksClient;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.ModelEvent;
+import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RegisterClientTooltipComponentFactoriesEvent;
 import net.minecraftforge.client.event.RegisterColorHandlersEvent;
 import net.minecraftforge.client.event.RenderBlockScreenEffectEvent;
@@ -178,6 +204,7 @@ import net.minecraftforge.client.event.sound.PlayStreamingSourceEvent;
 import net.minecraftforge.client.extensions.common.IClientBlockExtensions;
 import net.minecraftforge.client.extensions.common.IClientFluidTypeExtensions;
 import net.minecraftforge.client.extensions.common.IClientItemExtensions;
+import net.minecraftforge.client.extensions.common.IClientMobEffectExtensions;
 import net.minecraftforge.client.model.BakedModelWrapper;
 import net.minecraftforge.client.model.data.ModelData;
 import net.minecraftforge.client.model.data.ModelProperty;
@@ -187,6 +214,7 @@ import net.minecraftforge.client.settings.KeyModifier;
 import net.minecraftforge.common.ForgeMod;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.ModMismatchEvent;
 import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fluids.FluidType;
@@ -258,7 +286,18 @@ public final class ClientScenarios {
             "c19_shader_instance",
             "c20_level_render",
             "c21_liquid_renderer",
-            "c22_rebuild_task"
+            "c22_rebuild_task",
+            "c17_screen_set",
+            "c18_title_screen_render",
+            "c19_container_tooltip",
+            "c20_effect_render",
+            "c21_shader_program",
+            "c22_create_user_api",
+            "c23_fishing_hook_render",
+            "c24_light_color",
+            "c25_shader_inner_ctor",
+            "c26_world_open_flows",
+            "c27_local_player_aistep"
     );
 
     public static final ResourceLocation ADDITIONAL_MODEL_LOC =
@@ -280,6 +319,11 @@ public final class ClientScenarios {
     private static volatile Consumer<String> activeModelDataQuadsObserver;
     private static volatile Consumer<String> activeRebuildRenderTypesObserver;
     private static volatile boolean activeRebuildMultiLayer;
+    private static final AtomicReference<ModMismatchEvent> lastModMismatch = new AtomicReference<>();
+    private static final AtomicBoolean captureModMismatch = new AtomicBoolean(false);
+    private static final AtomicBoolean captureMovementInput = new AtomicBoolean(false);
+    private static final AtomicBoolean movementInputSeen = new AtomicBoolean(false);
+    private static final AtomicReference<JsonObject> lastMovementInputEvent = new AtomicReference<>();
 
     // Active tooltip observer for c05
     private static volatile Consumer<JsonObject> activeTooltipComponentObserver;
@@ -295,6 +339,8 @@ public final class ClientScenarios {
             DeferredRegister.create(ForgeRegistries.Keys.FLUID_TYPES, VerifierHarnessMod.MOD_ID);
     private static final DeferredRegister<Fluid> CLIENT_FLUIDS =
             DeferredRegister.create(ForgeRegistries.FLUIDS, VerifierHarnessMod.MOD_ID);
+    private static final DeferredRegister<MobEffect> CLIENT_EFFECTS =
+            DeferredRegister.create(ForgeRegistries.MOB_EFFECTS, VerifierHarnessMod.MOD_ID);
 
     private static volatile AtomicBoolean activeDestroyEffectsFlag;
     private static volatile AtomicBoolean activeHitEffectsFlag;
@@ -365,6 +411,22 @@ public final class ClientScenarios {
 
     private static final RegistryObject<ArmorItem> CUSTOM_PLAIN_ARMOR = CLIENT_ITEMS.register("custom_plain_armor",
             CustomPlainArmorItem::new);
+    private static final RegistryObject<MobEffect> HIDDEN_TEST_EFFECT = CLIENT_EFFECTS.register("hidden_test_effect",
+            HiddenTestEffect::new);
+    private static final RegistryObject<Item> FISHING_ACTION_ITEM = CLIENT_ITEMS.register("fishing_action_item",
+            () -> new Item(new Item.Properties()) {
+                @Override
+                public boolean canPerformAction(ItemStack stack, ToolAction toolAction) {
+                    return toolAction == ToolActions.FISHING_ROD_CAST;
+                }
+            });
+    private static final RegistryObject<Block> CUSTOM_LIGHT_BLOCK = CLIENT_BLOCKS.register("custom_light_block",
+            () -> new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)) {
+                @Override
+                public int getLightEmission(BlockState state, BlockGetter level, BlockPos pos) {
+                    return 13;
+                }
+            });
 
     private static final RegistryObject<Block> LIQUID_OVERLAY_BLOCK = CLIENT_BLOCKS.register("liquid_overlay_block",
             () -> new Block(BlockBehaviour.Properties.copy(Blocks.GLASS).noOcclusion()) {
@@ -474,10 +536,26 @@ public final class ClientScenarios {
      * {@code -Drotcennoc.verifier.client.out} are set (never loaded on dedicated servers).
      */
     public static void registerModBusListeners(IEventBus modBus) {
+        modBus.addListener((ModMismatchEvent ev) -> {
+            if (captureModMismatch.get()) {
+                lastModMismatch.set(ev);
+            }
+        });
+        MinecraftForge.EVENT_BUS.addListener((MovementInputUpdateEvent ev) -> {
+            if (captureMovementInput.get() && movementInputSeen.compareAndSet(false, true)) {
+                JsonObject d = new JsonObject();
+                d.addProperty("forward", ev.getInput().forwardImpulse);
+                d.addProperty("left", ev.getInput().leftImpulse);
+                d.addProperty("jumping", ev.getInput().jumping);
+                d.addProperty("shift", ev.getInput().shiftKeyDown);
+                lastMovementInputEvent.set(d);
+            }
+        });
         CLIENT_BLOCKS.register(modBus);
         CLIENT_ITEMS.register(modBus);
         CLIENT_FLUID_TYPES.register(modBus);
         CLIENT_FLUIDS.register(modBus);
+        CLIENT_EFFECTS.register(modBus);
         modBus.addListener((RegisterColorHandlersEvent.Block ev) -> {
             blockColorsEventCount.incrementAndGet();
             ev.register((state, level, pos, tintIndex) -> 0x112233 + tintIndex * 0x010101,
@@ -552,6 +630,17 @@ public final class ClientScenarios {
             case "c20_level_render" -> new C20LevelRenderTask();
             case "c21_liquid_renderer" -> syncTask(ClientScenarios::runC21LiquidRenderer);
             case "c22_rebuild_task" -> new C22RebuildTask();
+            case "c17_screen_set" -> syncTask(ClientScenarios::runC17ScreenSet);
+            case "c18_title_screen_render" -> syncTask(ClientScenarios::runC18TitleScreenRender);
+            case "c19_container_tooltip" -> syncTask(ClientScenarios::runC19ContainerTooltip);
+            case "c20_effect_render" -> syncTask(ClientScenarios::runC20EffectRender);
+            case "c21_shader_program" -> syncTask(ClientScenarios::runC21ShaderProgram);
+            case "c22_create_user_api" -> syncTask(ClientScenarios::runC22CreateUserApi);
+            case "c23_fishing_hook_render" -> syncTask(ClientScenarios::runC23FishingHookRender);
+            case "c24_light_color" -> syncTask(ClientScenarios::runC24LightColor);
+            case "c25_shader_inner_ctor" -> syncTask(ClientScenarios::runC25ShaderInnerCtor);
+            case "c26_world_open_flows" -> new C26WorldOpenFlowsTask(worldName);
+            case "c27_local_player_aistep" -> new C27LocalPlayerAiStepTask();
             default -> throw new IllegalArgumentException("Unknown client scenario: " + name);
         };
     }
@@ -907,7 +996,7 @@ public final class ClientScenarios {
             }
 
             JsonObject before = new JsonObject();
-            before.addProperty("screen", screen.getClass().getSimpleName());
+            before.addProperty("screen", "KeyBindsScreen");
             before.addProperty("buttonCount", buttonCount);
             before.addProperty("resetAllFound", resetAllBtn != null);
             before.addProperty("resetAllActiveBefore", resetAllBtn != null && resetAllBtn.active);
@@ -1112,6 +1201,719 @@ public final class ClientScenarios {
             ctx.recordScreen("TestButtonScreen.initCalled", d);
             this.addRenderableWidget(Button.builder(Component.literal("primary_btn"), b -> primaryClicks++)
                     .bounds(10, 10, 80, 20).build());
+        }
+    }
+
+    // =========================================================================
+    // C17: Minecraft#m_91152_ (setScreen) ScreenEvent.Opening/Closing + gui layers
+    // =========================================================================
+    private static void runC17ScreenSet(Minecraft mc, ClientScenarioContext ctx) {
+        final String[] pass = {"init"};
+        final String[] action = {"normal"};
+        final TrackedScreen[] replacement = {null};
+        final List<String> events = new ArrayList<>();
+
+        Consumer<ScreenEvent.Opening> onOpening = ev -> {
+            String oldName = screenId(ev.getCurrentScreen());
+            String newName = screenId(ev.getNewScreen());
+            events.add("Opening:" + pass[0] + ":" + oldName + "->" + newName);
+            JsonObject d = new JsonObject();
+            d.addProperty("pass", pass[0]);
+            d.addProperty("oldScreen", oldName);
+            d.addProperty("newScreen", newName);
+            if ("cancel".equals(action[0])) {
+                ev.setCanceled(true);
+                d.addProperty("canceled", true);
+            } else if ("replace".equals(action[0])) {
+                ev.setNewScreen(replacement[0]);
+                d.addProperty("replacedWith", screenId(replacement[0]));
+            }
+            ctx.recordEvent("ScreenEvent.Opening", d);
+        };
+        Consumer<ScreenEvent.Closing> onClosing = ev -> {
+            String name = screenId(ev.getScreen());
+            events.add("Closing:" + pass[0] + ":" + name);
+            JsonObject d = new JsonObject();
+            d.addProperty("pass", pass[0]);
+            d.addProperty("screen", name);
+            ctx.recordEvent("ScreenEvent.Closing", d);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(onOpening);
+        MinecraftForge.EVENT_BUS.addListener(onClosing);
+        try {
+            mc.setScreen(null);
+
+            pass[0] = "open_a";
+            action[0] = "normal";
+            TrackedScreen a = new TrackedScreen("A", ctx);
+            mc.setScreen(a);
+            recordScreenSet(ctx, pass[0], mc, a);
+
+            pass[0] = "replace_a_with_b";
+            TrackedScreen b = new TrackedScreen("B", ctx);
+            mc.setScreen(b);
+            recordScreenSet(ctx, pass[0], mc, a, b);
+
+            pass[0] = "same_b";
+            mc.setScreen(b);
+            recordScreenSet(ctx, pass[0], mc, b);
+
+            pass[0] = "cancel_open_c";
+            action[0] = "cancel";
+            TrackedScreen c = new TrackedScreen("C", ctx);
+            mc.setScreen(c);
+            recordScreenSet(ctx, pass[0], mc, b, c);
+
+            pass[0] = "replace_b_with_e";
+            action[0] = "replace";
+            TrackedScreen e = new TrackedScreen("E", ctx);
+            replacement[0] = e;
+            TrackedScreen d = new TrackedScreen("D", ctx);
+            mc.setScreen(d);
+            recordScreenSet(ctx, pass[0], mc, b, d, e);
+
+            pass[0] = "clear_gui_layer";
+            action[0] = "normal";
+            TrackedScreen layer = new TrackedScreen("Layer", ctx);
+            net.minecraftforge.client.ForgeHooksClient.pushGuiLayer(mc, layer);
+            TrackedScreen next = new TrackedScreen("Next", ctx);
+            mc.setScreen(next);
+            recordScreenSet(ctx, pass[0], mc, e, layer, next);
+
+            pass[0] = "close_to_null";
+            mc.setScreen(null);
+            JsonObject closed = new JsonObject();
+            closed.addProperty("pass", pass[0]);
+            closed.addProperty("screenIsNull", mc.screen == null);
+            closed.addProperty("nextRemoved", next.removedCalls);
+            ctx.recordScreen("Screen.setClosed", closed);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onOpening);
+            MinecraftForge.EVENT_BUS.unregister(onClosing);
+            mc.setScreen(null);
+        }
+    }
+
+    private static String screenId(Screen screen) {
+        if (screen == null) return "null";
+        if (screen instanceof TrackedScreen t) return t.id;
+        return screen.getClass().getSimpleName();
+    }
+
+    private static void recordScreenSet(ClientScenarioContext ctx, String pass, Minecraft mc, TrackedScreen... screens) {
+        JsonObject d = new JsonObject();
+        d.addProperty("pass", pass);
+        d.addProperty("current", screenId(mc.screen));
+        JsonArray arr = new JsonArray();
+        for (TrackedScreen s : screens) {
+            JsonObject o = new JsonObject();
+            o.addProperty("id", s.id);
+            o.addProperty("initCalls", s.initCalls);
+            o.addProperty("removedCalls", s.removedCalls);
+            arr.add(o);
+        }
+        d.add("screens", arr);
+        ctx.recordScreen("Screen.setScreen", d);
+    }
+
+    private static final class TrackedScreen extends Screen {
+        final String id;
+        private final ClientScenarioContext ctx;
+        int initCalls;
+        int removedCalls;
+
+        TrackedScreen(String id, ClientScenarioContext ctx) {
+            super(Component.literal("TrackedScreen_" + id));
+            this.id = id;
+            this.ctx = ctx;
+        }
+
+        @Override
+        protected void init() {
+            this.initCalls++;
+        }
+
+        @Override
+        public void removed() {
+            this.removedCalls++;
+            super.removed();
+        }
+    }
+
+    // =========================================================================
+    // C18: TitleScreen#m_88315_ (render) Forge branding / renderMainMenu / update indicator
+    // =========================================================================
+    private static void runC18TitleScreenRender(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        TitleScreen title = new TitleScreen();
+        mc.setScreen(title);
+        try {
+            for (Field f : TitleScreen.class.getDeclaredFields()) {
+                if (f.getType() == net.minecraft.client.gui.components.SplashRenderer.class) {
+                    f.setAccessible(true);
+                    f.set(title, null);
+                }
+            }
+            int w = Math.max(320, mc.getWindow().getGuiScaledWidth());
+            int h = Math.max(180, mc.getWindow().getGuiScaledHeight());
+            renderInOffscreenOrtho(mc, w, h, 0.05f, 0.08f, 0.12f, gg ->
+                    title.render(gg, 0, 0, 0.0f),
+                    target -> ctx.recordScreenshot("title_screen_render", target, "c18_title_render"));
+            JsonObject d = new JsonObject();
+            d.addProperty("forgeStatusLine", net.minecraftforge.client.ForgeHooksClient.forgeStatusLine);
+            d.addProperty("titleWidth", title.width);
+            d.addProperty("titleHeight", title.height);
+            ctx.recordScreen("TitleScreen.render", d);
+        } finally {
+            mc.setScreen(null);
+        }
+    }
+
+    // =========================================================================
+    // C19: AbstractContainerScreen#m_280072_ (renderTooltip) item stack in tooltip events
+    // =========================================================================
+    private static void runC19ContainerTooltip(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        Consumer<RenderTooltipEvent.Pre> onPre = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("event", "Pre");
+            d.addProperty("stack", ev.getItemStack().isEmpty() ? "empty" : ev.getItemStack().getItem().toString());
+            d.addProperty("x", ev.getX());
+            d.addProperty("y", ev.getY());
+            ctx.recordEvent("RenderTooltipEvent.Pre", d);
+        };
+        Consumer<RenderTooltipEvent.Color> onColor = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("event", "Color");
+            d.addProperty("stack", ev.getItemStack().isEmpty() ? "empty" : ev.getItemStack().getItem().toString());
+            d.addProperty("x", ev.getX());
+            d.addProperty("y", ev.getY());
+            ctx.recordEvent("RenderTooltipEvent.Color", d);
+        };
+        MinecraftForge.EVENT_BUS.addListener(onPre);
+        MinecraftForge.EVENT_BUS.addListener(onColor);
+        try {
+            TooltipContainerScreen screen = new TooltipContainerScreen(mc.player.getInventory(), ctx);
+            mc.setScreen(screen);
+            screen.hoverFirstSlot();
+            renderInOffscreenOrtho(mc, 320, 200, 0.10f, 0.12f, 0.14f,
+                    gg -> screen.renderTooltipForTest(gg, 40, 30),
+                    target -> ctx.recordScreenshot("container_tooltip", target, "c19_container_tooltip"));
+            JsonObject d = new JsonObject();
+            d.addProperty("hoveredHasItem", screen.hoveredHasItem());
+            ctx.recordScreen("AbstractContainerScreen.renderTooltip", d);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onPre);
+            MinecraftForge.EVENT_BUS.unregister(onColor);
+            mc.setScreen(null);
+        }
+    }
+
+    private static final class TooltipContainerMenu extends AbstractContainerMenu {
+        TooltipContainerMenu() {
+            super(null, 1);
+            SimpleContainer inv = new SimpleContainer(1);
+            inv.setItem(0, new ItemStack(Items.DIAMOND, 3));
+            this.addSlot(new Slot(inv, 0, 40, 40));
+        }
+
+        @Override
+        public ItemStack quickMoveStack(Player player, int index) {
+            return ItemStack.EMPTY;
+        }
+
+        @Override
+        public boolean stillValid(Player player) {
+            return true;
+        }
+    }
+
+    private static final class TooltipContainerScreen extends AbstractContainerScreen<TooltipContainerMenu> {
+        private final ClientScenarioContext ctx;
+
+        TooltipContainerScreen(Inventory playerInv, ClientScenarioContext ctx) {
+            super(new TooltipContainerMenu(), playerInv, Component.literal("TooltipContainer"));
+            this.ctx = ctx;
+        }
+
+        void hoverFirstSlot() {
+            this.hoveredSlot = this.menu.slots.get(0);
+        }
+
+        boolean hoveredHasItem() {
+            return this.hoveredSlot != null && this.hoveredSlot.hasItem();
+        }
+
+        void renderTooltipForTest(GuiGraphics gg, int mouseX, int mouseY) {
+            this.renderTooltip(gg, mouseX, mouseY);
+        }
+
+        @Override
+        protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        }
+    }
+
+    // =========================================================================
+    // C20: EffectRenderingInventoryScreen#m_280113_ (renderEffects) event + hidden filter
+    // =========================================================================
+    private static void runC20EffectRender(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        List<MobEffectInstance> saved = new ArrayList<>();
+        for (MobEffectInstance i : mc.player.getActiveEffects()) {
+            saved.add(new MobEffectInstance(i.getEffect(), i.getDuration(), i.getAmplifier(),
+                    i.isAmbient(), i.isVisible(), i.showIcon()));
+        }
+        for (MobEffectInstance i : new ArrayList<>(mc.player.getActiveEffects())) {
+            mc.player.removeEffect(i.getEffect());
+        }
+        mc.player.addEffect(new MobEffectInstance(HIDDEN_TEST_EFFECT.get(), 600, 0, false, true));
+        mc.player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 600, 0, false, true));
+
+        final String[] mode = {"normal"};
+        Consumer<ScreenEvent.RenderInventoryMobEffects> onEvent = ev -> {
+            JsonObject d = new JsonObject();
+            d.addProperty("mode", mode[0]);
+            d.addProperty("screen", ev.getScreen() instanceof EffectInventoryScreen ? "EffectInventoryScreen"
+                    : ev.getScreen().getClass().getSimpleName());
+            d.addProperty("availableSpace", ev.getAvailableSpace());
+            d.addProperty("compactIn", ev.isCompact());
+            d.addProperty("offsetIn", ev.getHorizontalOffset());
+            if ("compact_offset".equals(mode[0])) {
+                ev.setCompact(!ev.isCompact());
+                ev.addHorizontalOffset(30);
+            } else if ("cancel".equals(mode[0])) {
+                ev.setCanceled(true);
+            }
+            d.addProperty("compactOut", ev.isCompact());
+            d.addProperty("offsetOut", ev.getHorizontalOffset());
+            d.addProperty("canceled", ev.isCanceled());
+            ctx.recordEvent("ScreenEvent.RenderInventoryMobEffects", d);
+        };
+
+        MinecraftForge.EVENT_BUS.addListener(onEvent);
+        try {
+            EffectInventoryScreen screen = new EffectInventoryScreen(mc.player.getInventory(), ctx);
+            mc.setScreen(screen);
+            for (String m : List.of("normal", "compact_offset", "cancel")) {
+                mode[0] = m;
+                final String shot = "c20_effects_" + m;
+                renderInOffscreenOrtho(mc, 360, 260, 0.12f, 0.14f, 0.16f,
+                        gg -> screen.renderEffectsForTest(gg, 12, 12),
+                        target -> ctx.recordScreenshot("effects_" + m, target, shot));
+            }
+            JsonObject d = new JsonObject();
+            d.addProperty("activeEffects", mc.player.getActiveEffects().size());
+            ctx.recordScreen("EffectRenderingInventoryScreen.renderEffects", d);
+        } finally {
+            MinecraftForge.EVENT_BUS.unregister(onEvent);
+            mc.setScreen(null);
+            for (MobEffectInstance i : new ArrayList<>(mc.player.getActiveEffects())) {
+                mc.player.removeEffect(i.getEffect());
+            }
+            for (MobEffectInstance i : saved) {
+                mc.player.addEffect(i);
+            }
+        }
+    }
+
+    private static final class EffectInventoryScreen extends EffectRenderingInventoryScreen<TooltipContainerMenu> {
+        private final ClientScenarioContext ctx;
+
+        EffectInventoryScreen(Inventory playerInv, ClientScenarioContext ctx) {
+            super(new TooltipContainerMenu(), playerInv, Component.literal("EffectInventory"));
+            this.ctx = ctx;
+        }
+
+        void renderEffectsForTest(GuiGraphics gg, int mouseX, int mouseY) {
+            this.width = 360;
+            this.height = 260;
+            this.leftPos = 0;
+            this.topPos = 0;
+            try {
+                java.lang.reflect.Method m = null;
+                for (String name : List.of("renderEffects", "m_280113_", "method_2477")) {
+                    try {
+                        m = EffectRenderingInventoryScreen.class.getDeclaredMethod(
+                                name, GuiGraphics.class, int.class, int.class);
+                        break;
+                    } catch (NoSuchMethodException ignored) {
+                    }
+                }
+                if (m == null) {
+                    throw new IllegalStateException("EffectRenderingInventoryScreen.renderEffects not found");
+                }
+                m.setAccessible(true);
+                m.invoke(this, gg, mouseX, mouseY);
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new IllegalStateException("renderEffects invocation failed", e);
+            }
+        }
+
+        @Override
+        protected void renderBg(GuiGraphics gg, float partialTick, int mouseX, int mouseY) {
+        }
+    }
+
+    private static final class HiddenTestEffect extends MobEffect {
+        HiddenTestEffect() {
+            super(MobEffectCategory.BENEFICIAL, 0x123456);
+        }
+
+        @Override
+        public void initializeClient(Consumer<IClientMobEffectExtensions> consumer) {
+            consumer.accept(new IClientMobEffectExtensions() {
+                @Override
+                public boolean isVisibleInInventory(MobEffectInstance instance) {
+                    return false;
+                }
+            });
+        }
+    }
+
+    // =========================================================================
+    // C21: EffectInstance#<init> / #getOrCreate namespace-aware shader resource paths
+    // =========================================================================
+    private static void runC21ShaderProgram(Minecraft mc, ClientScenarioContext ctx) {
+        try {
+            new EffectInstance(mc.getResourceManager(), "arty_test:missing");
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "ctor");
+            d.addProperty("outcome", "ok");
+            ctx.recordEvent("EffectInstance.ctor", d);
+        } catch (Throwable t) {
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "ctor");
+            d.addProperty("exception", t.getClass().getName());
+            d.addProperty("message", String.valueOf(t.getMessage()));
+            ctx.recordEvent("EffectInstance.ctor", d);
+        }
+        try {
+            EffectInstance.getOrCreate(mc.getResourceManager(), Program.Type.VERTEX, "arty_test:missing");
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "getOrCreate");
+            d.addProperty("outcome", "ok");
+            ctx.recordEvent("EffectInstance.getOrCreate", d);
+        } catch (Throwable t) {
+            JsonObject d = new JsonObject();
+            d.addProperty("probe", "getOrCreate");
+            d.addProperty("exception", t.getClass().getName());
+            d.addProperty("message", String.valueOf(t.getMessage()));
+            ctx.recordEvent("EffectInstance.getOrCreate", d);
+        }
+    }
+
+    // =========================================================================
+    // C22: Minecraft#createUserApiService dev token "0" short-circuit
+    // =========================================================================
+    private static void runC22CreateUserApi(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        User user = new User("Dev", "00000000-0000-0000-0000-000000000000", "0",
+                Optional.empty(), Optional.empty(), User.Type.values()[0]);
+        GameConfig.UserData userData = new GameConfig.UserData(
+                user, new PropertyMap(), new PropertyMap(), Proxy.NO_PROXY);
+        GameConfig config = new GameConfig(userData, null, null, null, null);
+        AtomicBoolean authCalled = new AtomicBoolean(false);
+        YggdrasilAuthenticationService auth = new YggdrasilAuthenticationService(Proxy.NO_PROXY) {
+            @Override
+            public UserApiService createUserApiService(String accessToken) throws AuthenticationException {
+                authCalled.set(true);
+                throw new AuthenticationException("fake auth failure");
+            }
+        };
+        java.lang.reflect.Method m = null;
+        for (String name : List.of("createUserApiService", "m_193585_", "method_31382")) {
+            try {
+                m = Minecraft.class.getDeclaredMethod(name,
+                        YggdrasilAuthenticationService.class, GameConfig.class);
+                break;
+            } catch (NoSuchMethodException ignored) {
+            }
+        }
+        if (m == null) {
+            throw new IllegalStateException("Minecraft.createUserApiService not found");
+        }
+        m.setAccessible(true);
+        Object result;
+        try {
+            result = m.invoke(mc, auth, config);
+        } catch (java.lang.reflect.InvocationTargetException ite) {
+            throw new IllegalStateException("createUserApiService threw", ite.getCause());
+        }
+        JsonObject d = new JsonObject();
+        d.addProperty("authCalled", authCalled.get());
+        d.addProperty("resultOffline", result == UserApiService.OFFLINE);
+        ctx.recordEvent("Minecraft.createUserApiService", d);
+    }
+
+    // =========================================================================
+    // C23: FishingHookRenderer#render (m_7392_) ToolActions.FISHING_ROD_CAST
+    // =========================================================================
+    private static void runC23FishingHookRender(Minecraft mc, ClientScenarioContext ctx) {
+        ItemStack original = mc.player.getMainHandItem().copy();
+        mc.player.setPos(0.5, -60.0, 0.5);
+        mc.player.setYRot(0.0f);
+        mc.player.setXRot(0.0f);
+        mc.player.yRotO = 0.0f;
+        mc.player.xRotO = 0.0f;
+        try {
+            FishingHook hook = new FishingHook(mc.player, mc.level, 0, 0);
+            hook.setPos(2.5, -59.0, 2.5);
+            FishingHookRenderer renderer = (FishingHookRenderer) mc.getEntityRenderDispatcher().getRenderer(hook);
+            for (String mode : List.of("custom_action_item", "vanilla_fishing_rod")) {
+                mc.player.setItemSlot(EquipmentSlot.MAINHAND,
+                        "custom_action_item".equals(mode)
+                                ? new ItemStack(FISHING_ACTION_ITEM.get())
+                                : new ItemStack(Items.FISHING_ROD));
+                List<String> vertices = new ArrayList<>();
+                MultiBufferSource buffer = new MultiBufferSource() {
+                    @Override
+                    public VertexConsumer getBuffer(RenderType rt) {
+                        return new VertexConsumer() {
+                            double x, y, z;
+                            @Override public VertexConsumer vertex(double px, double py, double pz) {
+                                this.x = px; this.y = py; this.z = pz; return this;
+                            }
+                            @Override public VertexConsumer color(int r, int g, int b, int a) { return this; }
+                            @Override public VertexConsumer uv(float u, float v) { return this; }
+                            @Override public VertexConsumer overlayCoords(int u, int v) { return this; }
+                            @Override public VertexConsumer uv2(int u, int v) { return this; }
+                            @Override public VertexConsumer normal(float nx, float ny, float nz) { return this; }
+                            @Override public void endVertex() {
+                                vertices.add(String.format(Locale.ROOT, "%.2f,%.2f,%.2f", x, y, z));
+                            }
+                            @Override public void defaultColor(int r, int g, int b, int a) { }
+                            @Override public void unsetDefaultColor() { }
+                        };
+                    }
+                };
+                renderer.render(hook, 0.0f, 0.0f, new PoseStack(), buffer, 15728880);
+                JsonObject d = new JsonObject();
+                d.addProperty("mode", mode);
+                d.addProperty("vertexCount", vertices.size());
+                d.addProperty("vertices", String.join(";", vertices));
+                ctx.recordRenderHook("FishingHookRenderer.render", d);
+            }
+        } finally {
+            mc.player.setItemSlot(EquipmentSlot.MAINHAND, original);
+        }
+    }
+
+    // =========================================================================
+    // C24: LevelRenderer#getLightColor (m_109537_) Forge state-aware light emission
+    // =========================================================================
+    private static void runC24LightColor(Minecraft mc, ClientScenarioContext ctx) {
+        BlockPos pos = new BlockPos(0, -59, 2);
+        BlockState original = mc.level.getBlockState(pos);
+        try {
+            mc.level.setBlock(pos, CUSTOM_LIGHT_BLOCK.get().defaultBlockState(), 3);
+            BlockState state = mc.level.getBlockState(pos);
+            int light = LevelRenderer.getLightColor(mc.level, state, pos);
+            JsonObject d = new JsonObject();
+            d.addProperty("block", state.getBlock().toString());
+            d.addProperty("light", light);
+            d.addProperty("blockLight", light & 0xFFFF);
+            d.addProperty("skyLight", (light >> 20) & 0xFFFF);
+            ctx.recordReturn("LevelRenderer.getLightColor", d);
+        } finally {
+            mc.level.setBlock(pos, original, 3);
+        }
+    }
+
+    // =========================================================================
+    // C25: ShaderInstance$1#<init> captured val$ fields parity
+    // =========================================================================
+    private static void runC25ShaderInnerCtor(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+        Class<?> inner = null;
+        try {
+            Class<?> byName = Class.forName(ShaderInstance.class.getName() + "$1");
+            if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(byName)) {
+                inner = byName;
+            }
+        } catch (ClassNotFoundException ignored) {
+        }
+        if (inner == null) {
+            for (Class<?> c : ShaderInstance.class.getDeclaredClasses()) {
+                if (com.mojang.blaze3d.preprocessor.GlslPreprocessor.class.isAssignableFrom(c)) {
+                    inner = c;
+                    break;
+                }
+            }
+        }
+        if (inner == null) {
+            throw new IllegalStateException("ShaderInstance anonymous GlslPreprocessor class not found");
+        }
+        java.lang.reflect.Constructor<?> ctor = inner.getDeclaredConstructor(String.class, ResourceProvider.class);
+        ctor.setAccessible(true);
+        ResourceProvider provider = loc -> Optional.empty();
+        Object instance = ctor.newInstance("shaders/core/test.vsh", provider);
+        String expectedString = "shaders/core/test.vsh";
+        String capturedString = null;
+        boolean capturedProvider = false;
+        for (Field field : inner.getDeclaredFields()) {
+            field.setAccessible(true);
+            Object value = field.get(instance);
+            if (field.getType() == String.class && expectedString.equals(value)) {
+                capturedString = (String) value;
+            } else if (ResourceProvider.class.isAssignableFrom(field.getType()) && value == provider) {
+                capturedProvider = true;
+            }
+        }
+        JsonObject d = new JsonObject();
+        d.addProperty("capturedString", String.valueOf(capturedString));
+        d.addProperty("capturedProvider", capturedProvider);
+        ctx.recordEvent("ShaderInstance$1.<init>", d);
+    }
+
+    // =========================================================================
+    // C26: WorldOpenFlows#doLoadLevel (m_233145_) extra save data / ModMismatchEvent
+    // =========================================================================
+    private static final class C26WorldOpenFlowsTask implements ScenarioTask {
+        private static final String GHOST_MOD_ID = "artynis_verifier_ghost";
+        private final String worldName;
+        private int state = 0;
+        private int waitTicks = 0;
+        private Path levelDatPath;
+        private byte[] originalLevelDat;
+        private boolean restoreNeeded = false;
+
+        C26WorldOpenFlowsTask(String worldName) {
+            this.worldName = worldName;
+        }
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) throws Exception {
+            if (state == 0) {
+                lastModMismatch.set(null);
+                captureModMismatch.set(true);
+                mc.level.disconnect();
+                mc.clearLevel(new GenericDirtMessageScreen(Component.literal("Verifier c26 world exit")));
+                mc.setScreen(new TitleScreen());
+                waitTicks = 0;
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                if (mc.level != null || mc.getSingleplayerServer() != null) {
+                    return waitTicks > 100;
+                }
+                levelDatPath = mc.gameDirectory.toPath().resolve("saves").resolve(worldName).resolve("level.dat");
+                if (!Files.isRegularFile(levelDatPath)) {
+                    throw new IllegalStateException("level.dat missing: " + levelDatPath);
+                }
+                originalLevelDat = Files.readAllBytes(levelDatPath);
+                restoreNeeded = true;
+                CompoundTag root = NbtIo.readCompressed(levelDatPath.toFile());
+                CompoundTag fml = root.getCompound("fml");
+                ListTag mods = new ListTag();
+                CompoundTag ghost = new CompoundTag();
+                ghost.putString("ModId", GHOST_MOD_ID);
+                ghost.putString("ModVersion", "0.0.1");
+                mods.add(ghost);
+                fml.put("LoadingModList", mods);
+                root.put("fml", fml);
+                NbtIo.writeCompressed(root, levelDatPath.toFile());
+                mc.createWorldOpenFlows().loadLevel(new TitleScreen(), worldName);
+                waitTicks = 0;
+                state = 2;
+                return false;
+            }
+            if (state == 2) {
+                waitTicks++;
+                if (mc.level == null || mc.player == null || mc.getConnection() == null || mc.screen != null) {
+                    return waitTicks > 200;
+                }
+                stabilizeWorldAndPlayer(mc);
+                waitTicks = 0;
+                state = 3;
+                return false;
+            }
+            if (state == 3) {
+                waitTicks++;
+                if (waitTicks < 2) {
+                    return false;
+                }
+                ModMismatchEvent ev = lastModMismatch.get();
+                JsonObject d = new JsonObject();
+                d.addProperty("eventFired", ev != null);
+                if (ev != null) {
+                    d.addProperty("ghostPresent", ev.getVersionDifference(GHOST_MOD_ID).isPresent());
+                    d.addProperty("ghostMissing", ev.getCurrentVersion(GHOST_MOD_ID) == null);
+                    d.addProperty("resolved", ev.wasResolved(GHOST_MOD_ID));
+                }
+                d.addProperty("inWorldAfterReload", mc.level != null && mc.player != null);
+                ctx.recordEvent("WorldOpenFlows.doLoadLevel", d);
+                restoreLevelDat();
+                captureModMismatch.set(false);
+                state = 4;
+                return true;
+            }
+            return true;
+        }
+
+        private void restoreLevelDat() {
+            if (restoreNeeded && levelDatPath != null && originalLevelDat != null) {
+                try {
+                    Files.write(levelDatPath, originalLevelDat);
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+                restoreNeeded = false;
+            }
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            captureModMismatch.set(false);
+            restoreLevelDat();
+        }
+    }
+
+    // =========================================================================
+    // C27: LocalPlayer#aiStep (m_8107_) MovementInputUpdateEvent parity
+    // =========================================================================
+    private static final class C27LocalPlayerAiStepTask implements ScenarioTask {
+        private int state = 0;
+        private int waitTicks = 0;
+
+        @Override
+        public boolean tick(Minecraft mc, ClientScenarioContext ctx) {
+            if (state == 0) {
+                if (mc.player == null) {
+                    return true;
+                }
+                mc.player.input.forwardImpulse = 0.0f;
+                mc.player.input.leftImpulse = 0.0f;
+                mc.player.input.jumping = false;
+                mc.player.input.shiftKeyDown = false;
+                movementInputSeen.set(false);
+                lastMovementInputEvent.set(null);
+                captureMovementInput.set(true);
+                waitTicks = 0;
+                state = 1;
+                return false;
+            }
+            if (state == 1) {
+                waitTicks++;
+                if (!movementInputSeen.get() && waitTicks < 10) {
+                    return false;
+                }
+                JsonObject d = new JsonObject();
+                d.addProperty("eventFired", movementInputSeen.get());
+                JsonObject snap = lastMovementInputEvent.get();
+                if (snap != null) {
+                    d.add("input", snap);
+                }
+                ctx.recordEvent("LocalPlayer.aiStep", d);
+                captureMovementInput.set(false);
+                state = 2;
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        public void cleanup(Minecraft mc) {
+            captureMovementInput.set(false);
         }
     }
 

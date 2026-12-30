@@ -116,18 +116,28 @@ def main() -> int:
         names = cache[moj_cls]
         srg = row.get("srg_method", "")
         desc = row.get("desc_moj", "")
+        inter_name = row.get("inter_method", "")
+        inter_desc = row.get("desc_inter", "")
         moj_name = names.get((srg, desc))
         if moj_name is None and srg == "<init>":
             moj_name = "<init>"
-        if moj_name is None:
+        if moj_name is None and not inter_name:
             continue
         for cls, mname, mdesc in mixin_targets:
-            if cls != moj_cls or mname != moj_name:
+            if cls != moj_cls:
                 continue
-            if mdesc is not None and mdesc != desc:
-                continue
-            expected_true.add(i)
-            break
+            if moj_name is not None and mname == moj_name:
+                if mdesc is not None and mdesc != desc:
+                    continue
+                expected_true.add(i)
+                break
+            # Synthetic lambdas cannot be remapped through the refmap, so mixins may target
+            # the intermediary method name directly with remap=false.
+            if inter_name and mname == inter_name:
+                if mdesc is not None and mdesc != inter_desc:
+                    continue
+                expected_true.add(i)
+                break
 
     for i, row in enumerate(conflicts):
         actual = row.get("handwritten")

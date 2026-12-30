@@ -22,3 +22,14 @@ c19_shader_instance
 c20_level_render
 c21_liquid_renderer
 c22_rebuild_task
+c17_screen_set
+c18_title_screen_render
+c19_container_tooltip
+c20_effect_render
+c21_shader_program
+c22_create_user_api
+c23_fishing_hook_render
+c24_light_color
+c25_shader_inner_ctor
+c26_world_open_flows
+c27_local_player_aistep
