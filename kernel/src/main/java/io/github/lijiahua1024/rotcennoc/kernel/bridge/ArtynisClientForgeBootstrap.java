@@ -42,7 +42,6 @@ public final class ArtynisClientForgeBootstrap {
                 minecraft, packRepository, resourceManager
         );
         LOGGER.info("Completed Forge ClientModLoader.begin()");
-        ArtynisForgeBootstrap.syncDataPackRegistriesWithFabric();
     }
 
     public static void postRegisterRenderLevelStageEvent() {

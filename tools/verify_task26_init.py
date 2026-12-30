@@ -990,7 +990,7 @@ public final class T26InitCompatAdapter implements CompatAdapter {
             Map<String, Config> allMap = (Map<String, Config>) allField.get(null);
             Config fgCfg = allMap != null ? allMap.get("t26_init_forge.mixins.json") : null;
             if (fgCfg != null && fgCfg.getConfig().hasDecoration("modId")) {
-                connectorDecoratedModId = String.valueOf(fgCfg.getConfig().getDecoration("modId"));
+                connectorDecoratedModId = String.valueOf((Object) fgCfg.getConfig().getDecoration("modId"));
             }
         } catch (Throwable t) {
             rep.put("init5_allconfigs_err", t.toString());
