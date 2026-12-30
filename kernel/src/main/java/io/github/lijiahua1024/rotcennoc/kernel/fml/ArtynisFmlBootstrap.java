@@ -306,14 +306,7 @@ public final class ArtynisFmlBootstrap {
             Path root = modFile.getSecureJar().getRootPath();
             try (Stream<Path> walk = Files.walk(root)) {
                 walk.filter(Files::isRegularFile)
-                        .filter(p -> {
-                            Path fn = p.getFileName();
-                            if (fn == null || !fn.toString().endsWith(".class")) {
-                                return false;
-                            }
-                            Path rel = root.relativize(p);
-                            return rel.getNameCount() > 1 && !"META-INF".equals(rel.getName(0).toString());
-                        })
+                        .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
                         .forEach(pathConsumer);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to scan mod file " + modFile.getFilePath(), e);

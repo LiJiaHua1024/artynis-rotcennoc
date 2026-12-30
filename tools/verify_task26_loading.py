@@ -585,7 +585,8 @@ public final class MrConcreteEvent extends MrEventBase {
             "com/t26loading/mr/T26LoadingMrMod.java": """
 package com.t26loading.mr;
 
-import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.BusBuilder;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -605,10 +606,11 @@ public final class T26LoadingMrMod {
         int rel = MrVersionedSubscriber.activeRelease();
         boolean fired = MrVersionedSubscriber.subscriberFired();
         boolean srgOk = MrVersionedSubscriber.srgRemappedOk();
+        IEventBus testBus = BusBuilder.builder().build();
         Consumer<MrConcreteEvent> listener = MrConcreteEvent::increment;
-        MinecraftForge.EVENT_BUS.addListener(listener);
+        testBus.addListener(listener);
         MrConcreteEvent ev = new MrConcreteEvent();
-        MinecraftForge.EVENT_BUS.post(ev);
+        testBus.post(ev);
         boolean eventOk = (ev.count() == 1);
         boolean ok = (rel == 17 && fired && srgOk && eventOk);
         String out = System.getProperty("artynis.t26.l5.out", "");

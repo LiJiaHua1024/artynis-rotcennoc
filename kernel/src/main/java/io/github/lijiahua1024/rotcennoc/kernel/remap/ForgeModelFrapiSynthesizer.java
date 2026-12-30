@@ -225,29 +225,28 @@ public final class ForgeModelFrapiSynthesizer {
             if (BAKED_MODEL_ROOTS.contains(cur)) {
                 return true;
             }
-            boolean hasSuper = superMap != null && superMap.containsKey(cur);
-            if (hasSuper) {
+            boolean foundInMaps = false;
+            if (superMap != null && superMap.containsKey(cur)) {
                 String sup = superMap.get(cur);
                 if (sup != null && !"java/lang/Object".equals(sup)) {
                     queue.add(sup);
                 }
+                foundInMaps = true;
             }
-            boolean hasInterfaces = interfacesMap != null && interfacesMap.containsKey(cur);
-            if (hasInterfaces) {
+            if (interfacesMap != null && interfacesMap.containsKey(cur)) {
                 List<String> itfs = interfacesMap.get(cur);
                 if (itfs != null) {
                     queue.addAll(itfs);
                 }
+                foundInMaps = true;
             }
-            if ((!hasSuper || !hasInterfaces) && cl != null) {
+            if (!foundInMaps && cl != null) {
                 HeaderParents hp = loaderCache.computeIfAbsent(cur, k -> readHeaderParents(cl, k));
                 if (hp != null) {
-                    if (!hasSuper && hp.superName() != null && !"java/lang/Object".equals(hp.superName())) {
+                    if (hp.superName() != null && !"java/lang/Object".equals(hp.superName())) {
                         queue.add(hp.superName());
                     }
-                    if (!hasInterfaces) {
-                        queue.addAll(hp.interfaces());
-                    }
+                    queue.addAll(hp.interfaces());
                 }
             }
         }

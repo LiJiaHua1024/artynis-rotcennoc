@@ -59,7 +59,7 @@ public final class ZipSecureJar implements SecureJar, AutoCloseable {
                 root = normalized;
             } else {
                 // Keep ZipFileSystem open for the lifetime of the ModFile / PathPackResources
-                ownedFs = FileSystems.newFileSystem(normalized, Map.of("releaseVersion", Runtime.version()));
+                ownedFs = FileSystems.newFileSystem(normalized, Map.of());
                 root = ownedFs.getPath("/");
             }
             Manifest manifest = new Manifest();

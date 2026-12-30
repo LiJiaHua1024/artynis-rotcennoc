@@ -203,44 +203,18 @@ public final class SrgToIntermediaryMapper {
 
     public void loadHierarchy(Path jarPath) throws IOException {
         try (ZipFile zf = new ZipFile(jarPath.toFile())) {
-            boolean multiRelease = ForgeModRemapper.isMultiReleaseZip(zf);
-            int runtimeFeature = Runtime.version().feature();
-            record RawParents(int version, String superName, String[] interfaces) {}
-            Map<String, RawParents> bestByClass = new LinkedHashMap<>();
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
-                if (ze.isDirectory()) continue;
                 String entryName = ze.getName();
-                if (!entryName.endsWith(".class") || entryName.equals("module-info.class") || entryName.endsWith("/module-info.class")) {
-                    continue;
-                }
-                int mrVer = ForgeModRemapper.extractMultiReleaseVersion(entryName);
-                if (entryName.startsWith("META-INF/")) {
-                    if (!multiRelease || mrVer < 9 || mrVer > runtimeFeature) {
-                        continue;
-                    }
-                }
-                int effVer = mrVer >= 9 ? mrVer : 8;
+                if (!entryName.endsWith(".class") || entryName.startsWith("META-INF/versions/")) continue;
                 try (InputStream is = zf.getInputStream(ze)) {
                     ClassReader cr = new ClassReader(is);
-                    String clsName = cr.getClassName();
-                    RawParents prev = bestByClass.get(clsName);
-                    if (prev == null || effVer > prev.version()) {
-                        bestByClass.put(clsName, new RawParents(effVer, cr.getSuperName(), cr.getInterfaces()));
-                    }
-                }
-            }
-            for (Map.Entry<String, RawParents> e : bestByClass.entrySet()) {
-                List<String> ps = mojParents.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
-                RawParents rp = e.getValue();
-                if (rp.superName() != null && !ps.contains(rp.superName())) {
-                    ps.add(rp.superName());
-                }
-                if (rp.interfaces() != null) {
-                    for (String itf : rp.interfaces()) {
-                        if (!ps.contains(itf)) {
-                            ps.add(itf);
+                    List<String> ps = mojParents.computeIfAbsent(cr.getClassName(), k -> new ArrayList<>());
+                    if (cr.getSuperName() != null && !ps.contains(cr.getSuperName())) ps.add(cr.getSuperName());
+                    if (cr.getInterfaces() != null) {
+                        for (String itf : cr.getInterfaces()) {
+                            if (!ps.contains(itf)) ps.add(itf);
                         }
                     }
                 }
