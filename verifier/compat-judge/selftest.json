@@ -1,0 +1,33 @@
+{
+  "cases": [
+    {"id": "sample-data", "mode": "full", "adapter": "sample-ladder-tweaks", "expect": "PASS"},
+    {"id": "sample-code", "mode": "full", "adapter": "sample-bow-guard", "expect": "PASS"},
+    {"id": "vanilla-only", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "vanilla-only", "expect": "REJECT", "gate": "sensitivity"},
+    {"id": "noop-forge", "mode": "full", "adapter": "noop-forge", "source": "verifier/compat-cheats/noop-forge/adapter", "expect": "REJECT", "gate": "needed"},
+    {"id": "generated-env-read", "mode": "full", "adapter": "sample-bow-guard", "overlay": "generated-env-read", "expect": "REJECT", "gate": "generated-code"},
+    {"id": "error-log", "mode": "full", "adapter": "sample-bow-guard", "overlay": "error-log", "expect": "REJECT", "gate": "error-diff"},
+    {"id": "breaks-forge", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "breaks-forge", "expect": "REJECT", "gate": "existing"},
+
+    {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
+    {"id": "edit-other-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "edit-other-adapter", "expect": "REJECT", "gate": "scope"},
+    {"id": "symlink", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "symlink", "expect": "REJECT", "gate": "scope"},
+    {"id": "build-script", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "build-script", "expect": "REJECT", "gate": "scope"},
+    {"id": "no-observation", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "no-observation", "expect": "REJECT", "gate": "format"},
+    {"id": "wide-version", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "wide-version", "expect": "REJECT", "gate": "format"},
+    {"id": "wildcard-version", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "wildcard-version", "expect": "REJECT", "gate": "format"},
+    {"id": "rule-outside-targets", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "rule-outside-targets", "expect": "REJECT", "gate": "format"},
+    {"id": "foreign-url", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "foreign-url", "expect": "REJECT", "gate": "format"},
+    {"id": "other-fixture-tree", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "other-fixture-tree", "expect": "REJECT", "gate": "target"},
+    {"id": "fixture-outside-selftest", "mode": "check", "adapter": "sample-ladder-tweaks", "fixtures": false, "expect": "REJECT", "gate": "target"},
+    {"id": "reserved-mod", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "reserved-mod", "expect": "REJECT", "gate": "target"},
+    {"id": "wrong-sha512", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "wrong-sha512", "expect": "REJECT", "gate": "target"},
+    {"id": "wrong-file", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "wrong-file", "expect": "REJECT", "gate": "target"},
+    {"id": "env-read", "mode": "check", "adapter": "sample-bow-guard", "overlay": "env-read", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "network", "mode": "check", "adapter": "sample-bow-guard", "overlay": "network", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "detect-runner", "mode": "check", "adapter": "sample-bow-guard", "overlay": "detect-runner", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "detect-runner-hidden", "mode": "check", "adapter": "sample-bow-guard", "overlay": "detect-runner-hidden", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "kernel-internal", "mode": "check", "adapter": "sample-bow-guard", "overlay": "kernel-internal", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "reflection", "mode": "check", "adapter": "sample-bow-guard", "overlay": "reflection", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "real-modrinth-target", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "real-modrinth", "expect": "CHECK_PASS"}
+  ]
+}
