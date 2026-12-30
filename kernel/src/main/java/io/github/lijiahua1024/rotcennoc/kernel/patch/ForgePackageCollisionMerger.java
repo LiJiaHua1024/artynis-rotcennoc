@@ -38,6 +38,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -134,6 +135,212 @@ public final class ForgePackageCollisionMerger {
             }
         }
         return found;
+    }
+
+    /**
+     * Collects all pre-existing {@code net/minecraftforge/*.class} byte variants across every
+     * loaded Fabric mod container directly from each container's root paths so a second Fabric mod
+     * bundling the same colliding Forge package class is never shadowed by the first mod on
+     * {@code KnotClassLoader}.
+     */
+    public static Map<String, List<byte[]>> collectAllPreExistingFabricForgeClasses() {
+        Map<String, List<byte[]>> found = new TreeMap<>();
+        for (ModContainer mod : FabricLoader.getInstance().getAllMods()) {
+            String modId = mod.getMetadata().getId();
+            if ("minecraft".equals(modId)
+                    || "java".equals(modId)
+                    || "fabricloader".equals(modId)
+                    || modId.startsWith("artynis_rotcennoc")) {
+                continue;
+            }
+            for (Path root : mod.getRootPaths()) {
+                Path forgeDir = root.resolve("net").resolve("minecraftforge");
+                if (!Files.isDirectory(forgeDir)) {
+                    continue;
+                }
+                try (Stream<Path> walk = Files.walk(forgeDir)) {
+                    List<Path> classFiles = walk.filter(Files::isRegularFile)
+                            .filter(p -> p.getFileName() != null && p.getFileName().toString().endsWith(".class"))
+                            .sorted()
+                            .toList();
+                    for (Path p : classFiles) {
+                        String rel = root.relativize(p).toString().replace('\\', '/');
+                        if (!rel.startsWith(FORGE_PKG_PREFIX) || !rel.endsWith(".class")) {
+                            continue;
+                        }
+                        String internal = rel.substring(0, rel.length() - 6);
+                        byte[] raw = Files.readAllBytes(p);
+                        List<byte[]> list = found.computeIfAbsent(internal, k -> new ArrayList<>());
+                        boolean dup = false;
+                        for (byte[] prev : list) {
+                            if (Arrays.equals(prev, raw)) {
+                                dup = true;
+                                break;
+                            }
+                        }
+                        if (!dup) {
+                            list.add(raw);
+                        }
+                    }
+                } catch (IOException e) {
+                    LOGGER.debug("Failed reading net/minecraftforge classes in mod {}: {}", modId, e.toString());
+                }
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Multi-mod D28 entry point: pre-combines class variants when two or more Fabric mods bundle
+     * the same {@code net.minecraftforge.*} class before running the 3-pass structural merger.
+     */
+    public static Map<String, byte[]> mergeMulti(
+            Map<String, List<byte[]>> fabricClassVariants,
+            List<Path> forgeJars,
+            ClassLoader fallbackClassLoader
+    ) throws IOException {
+        if (fabricClassVariants == null || fabricClassVariants.isEmpty()) {
+            return Collections.emptyMap();
+        }
+        Map<String, byte[]> forgeClasses = indexForgeOriginalClasses(forgeJars);
+        Map<String, byte[]> combinedFabricBytes = new TreeMap<>();
+        SafeClassWriter.ClassByteSource preSource = internalName -> {
+            byte[] fb = forgeClasses.get(internalName);
+            if (fb != null) return fb;
+            List<byte[]> vs = fabricClassVariants.get(internalName);
+            if (vs != null && !vs.isEmpty()) return vs.get(0);
+            return SafeClassWriter.fromMapAndClassLoader(null, fallbackClassLoader).findClassBytes(internalName);
+        };
+        for (Map.Entry<String, List<byte[]>> e : fabricClassVariants.entrySet()) {
+            String internal = e.getKey();
+            List<byte[]> variants = e.getValue();
+            if (variants == null || variants.isEmpty()) continue;
+            if (variants.size() == 1 || !forgeClasses.containsKey(internal)) {
+                combinedFabricBytes.put(internal, variants.get(0));
+                continue;
+            }
+            ClassNode fcn = parse(forgeClasses.get(internal));
+            ClassNode combined = combineFabricVariants(fcn, variants, internal);
+            ClassWriter cw = new SafeClassWriter(ClassWriter.COMPUTE_MAXS, preSource);
+            combined.accept(cw);
+            combinedFabricBytes.put(internal, cw.toByteArray());
+        }
+        return merge(combinedFabricBytes, forgeJars, fallbackClassLoader);
+    }
+
+    private static ClassNode combineFabricVariants(ClassNode fcn, List<byte[]> variants, String internal) {
+        ClassNode base = parse(variants.get(0));
+        if (!Objects.equals(fcn.superName, base.superName)) {
+            LOGGER.error("[ArtynisRotcennoc] D28_INCOMPATIBLE_SUPERCLASS class={} forgeSuper={} fabricSuper={}",
+                    internal.replace('/', '.'), fcn.superName, base.superName);
+            throw new IllegalStateException("D28 incompatible superclass collision on "
+                    + internal.replace('/', '.') + ": forge=" + fcn.superName + ", fabric=" + base.superName);
+        }
+        for (int idx = 1; idx < variants.size(); idx++) {
+            ClassNode extra = parse(variants.get(idx));
+            if (!Objects.equals(fcn.superName, extra.superName)) {
+                LOGGER.error("[ArtynisRotcennoc] D28_INCOMPATIBLE_SUPERCLASS class={} forgeSuper={} fabricSuper={}",
+                        internal.replace('/', '.'), fcn.superName, extra.superName);
+                throw new IllegalStateException("D28 incompatible superclass collision on "
+                        + internal.replace('/', '.') + ": forge=" + fcn.superName + ", fabric=" + extra.superName);
+            }
+            widenSharedAccess(base, extra);
+            addMissingInterfaces(base, extra);
+
+            Map<String, FieldNode> baseFields = indexFields(base);
+            Set<String> addedStaticFields = new LinkedHashSet<>();
+            for (FieldNode ef : extra.fields) {
+                if (!baseFields.containsKey(ef.name)) {
+                    base.fields.add(cloneField(ef));
+                    baseFields.put(ef.name, ef);
+                    if ((ef.access & Opcodes.ACC_STATIC) != 0) {
+                        addedStaticFields.add(ef.name);
+                    }
+                }
+            }
+
+            Map<String, MethodNode> baseMethods = indexMethods(base);
+            Map<String, MethodNode> extraMethods = indexMethods(extra);
+            List<MethodNode> toCopy = new ArrayList<>();
+            for (MethodNode em : extra.methods) {
+                if ("<clinit>".equals(em.name)) continue;
+                if ((em.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
+                if (!baseMethods.containsKey(methodKey(em))) {
+                    toCopy.add(em);
+                }
+            }
+
+            String privPrefix = "artynis$fabv" + idx + "$";
+            Set<String> neededPrivateKeys = new LinkedHashSet<>();
+            List<MethodNode> queue = new ArrayList<>(toCopy);
+            MethodNode extraClinit = findMethod(extra, "<clinit>", "()V");
+            if (!addedStaticFields.isEmpty() && extraClinit != null) {
+                queue.add(extraClinit);
+            }
+            while (!queue.isEmpty()) {
+                MethodNode cur = queue.remove(0);
+                if (cur.instructions == null) continue;
+                for (AbstractInsnNode insn : cur.instructions) {
+                    if (insn instanceof MethodInsnNode mi && mi.owner.equals(extra.name)) {
+                        String k = mi.name + mi.desc;
+                        MethodNode target = extraMethods.get(k);
+                        if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                            queue.add(target);
+                        }
+                    } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                        for (Object arg : indy.bsmArgs) {
+                            if (arg instanceof Handle h && h.getOwner().equals(extra.name)) {
+                                String k = h.getName() + h.getDesc();
+                                MethodNode target = extraMethods.get(k);
+                                if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                                    queue.add(target);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Map<String, String> privateRemap = new HashMap<>();
+            Map<String, Boolean> privateIsInst = new HashMap<>();
+            for (String k : neededPrivateKeys) {
+                MethodNode pm = extraMethods.get(k);
+                privateRemap.put(k, privPrefix + pm.name);
+                privateIsInst.put(k, (pm.access & Opcodes.ACC_STATIC) == 0);
+            }
+            for (MethodNode em : toCopy) {
+                base.methods.add(cloneAndRewriteMethod(
+                        em, em.name, em.access, extra.name, Collections.emptyMap(), privateRemap, privateIsInst
+                ));
+            }
+            for (String k : neededPrivateKeys) {
+                MethodNode pm = extraMethods.get(k);
+                base.methods.add(cloneAndRewriteMethod(
+                        pm, privateRemap.get(k), pm.access, extra.name, Collections.emptyMap(), privateRemap, privateIsInst
+                ));
+            }
+            if (!addedStaticFields.isEmpty() && extraClinit != null) {
+                Map<String, String> identityAdded = new HashMap<>();
+                for (String sf : addedStaticFields) {
+                    identityAdded.put(sf, sf);
+                }
+                String clinitHelper = privPrefix + "clinit";
+                MethodNode helperMn = buildFabricClinitHelper(
+                        extraClinit, clinitHelper, extra.name, identityAdded, privateRemap, privateIsInst
+                );
+                base.methods.add(helperMn);
+                MethodNode baseClinit = findMethod(base, "<clinit>", "()V");
+                if (baseClinit != null) {
+                    appendStaticVoidCallBeforeReturn(baseClinit, base.name, clinitHelper);
+                } else {
+                    MethodNode synthClinit = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+                    synthClinit.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, base.name, clinitHelper, "()V", false));
+                    synthClinit.instructions.add(new InsnNode(Opcodes.RETURN));
+                    base.methods.add(synthClinit);
+                }
+            }
+        }
+        return base;
     }
 
     /**
