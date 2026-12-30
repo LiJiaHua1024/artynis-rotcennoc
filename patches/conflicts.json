@@ -3578,7 +3578,7 @@
       "inter_method": "method_8661",
       "desc_moj": "(Lnet/minecraft/world/level/ServerLevelAccessor;Lnet/minecraft/core/Holder;Lnet/minecraft/world/level/ChunkPos;Lnet/minecraft/util/RandomSource;)V",
       "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_6880;Lnet/minecraft/class_1923;Lnet/minecraft/class_5819;)V",
-      "active": true,
+      "active": false,
       "render_only": false,
       "has_render_conflict": false,
       "mods": [

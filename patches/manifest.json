@@ -39430,7 +39430,7 @@
           "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_6880;Lnet/minecraft/class_1923;Lnet/minecraft/class_5819;)V",
           "kind": "normal",
           "source": "patch+coremod",
-          "action": "conflict",
+          "action": "replace",
           "coremod_ids": [
             "method_redirector"
           ],
