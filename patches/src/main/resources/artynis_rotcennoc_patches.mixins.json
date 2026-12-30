@@ -38,6 +38,7 @@
     "ItemReachMixin",
     "ItemStackConflictMixin",
     "LevelChunkConflictMixin",
+    "LevelSetBlockConflictMixin",
     "LivingEntityBreatheConflictMixin",
     "LivingEntityConflictMixin",
     "LivingEntityDropsConflictMixin",
