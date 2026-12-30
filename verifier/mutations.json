@@ -1314,24 +1314,6 @@
     ]
   },
   {
-    "id": "P62b_s15_bucket_forge_api_block",
-    "splitChanges": ["patches/net/minecraft/world/item/BucketItem.java.patch#7.2"],
-    "scenario": "s15_items_recipes_chunk",
-    "category": "patch_revert",
-    "targetJar": "server",
-    "className": "net/minecraft/world/item/BucketItem",
-    "description": "Revert Forge API block added to BucketItem (initCapabilities/fluidSupplier/getFluid/canBlockContainFluid)",
-    "expectedCatchable": true,
-    "unobservableReason": null,
-    "edits": [
-      {
-        "type": "replace",
-        "find": "   }\n\n   @Override\n   public net.minecraftforge.common.capabilities.ICapabilityProvider initCapabilities(ItemStack stack, @Nullable net.minecraft.nbt.CompoundTag nbt) {\n      if (this.getClass() == BucketItem.class)\n         return new net.minecraftforge.fluids.capability.wrappers.FluidBucketWrapper(stack);\n      else\n         return super.initCapabilities(stack, nbt);\n   }\n\n   private final java.util.function.Supplier<? extends Fluid> fluidSupplier;\n   public Fluid getFluid() { return fluidSupplier.get(); }\n\n   protected boolean canBlockContainFluid(Level worldIn, BlockPos posIn, BlockState blockstate)\n   {\n      return blockstate.m_60734_() instanceof LiquidBlockContainer && ((LiquidBlockContainer)blockstate.m_60734_()).m_6044_(worldIn, posIn, blockstate, this.f_40687_);",
-        "replaceWith": ""
-      }
-    ]
-  },
-  {
     "id": "P63a_s15_itemstack_itemGetAttributeModifiers",
     "splitChanges": ["patches/net/minecraft/world/item/ItemStack.java.patch#18.1"],
     "scenario": "s15_items_recipes_chunk",

@@ -12,12 +12,14 @@
     "s15_items_recipes_chunk"
   ],
   "mutations": [
-    "P62_s15_bucket_playEmptySound",
-    "P62b_s15_bucket_forge_api_block"
+    "P62_s15_bucket_playEmptySound"
   ],
   "fabricGroup": "g4",
   "random": {
     "generator": "bucket_sound",
     "cases": 24
-  }
+  },
+  "unobservableChanges": [
+    {"change": "patches/net/minecraft/world/item/BucketItem.java.patch#7.2", "reason": "D7 补充二的新增符号块（initCapabilities/fluidSupplier/getFluid/canBlockContainFluid）；fluidSupplier 被构造器使用、canBlockContainFluid 被本类其他方法调用，单独删除整个块无法编译，getFluid 已在 s15 被观察"}
+  ]
 }
