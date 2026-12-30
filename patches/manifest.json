@@ -46741,7 +46741,7 @@
           "desc_inter": "(Lnet/minecraft/class_5425;Lnet/minecraft/class_2338;Lnet/minecraft/class_2338;Lnet/minecraft/class_3492;Lnet/minecraft/class_5819;I)Z",
           "kind": "normal",
           "source": "patch",
-          "action": "conflict",
+          "action": "replace",
           "vanilla_returns": 3,
           "forge_returns": 3,
           "hunk_ids": [
