@@ -23,3 +23,9 @@
 ## 交付
 
 `reports/24-render-kernel.md`，60 到 110 行，含 B3 接口说明。更新 `docs/STATUS.md` 自己那一行。同时运行的游戏任务不超过 8 个。
+
+## 返工（2026-12-30）
+
+B3 和任务 22 合起来后，场景 `c11_item_renderer` 和真 Forge 不一致：Forge 模型的物品渲染层应为 `solid`、`translucent`，实际是 `entity_cutout`、`entity_translucent_cull`（run `52656591884`）。判断是合成的 `isVanillaAdapter` 让 Indigo 接管了物品渲染，模型的 `getRenderTypes(ItemStack, boolean)` 不再被调用；这一判断要先用实验核对。
+
+过关条件：先把 `main` 合进 `task/24`；`22-client-mod-conflicts.yml -f mode=all -f group=g4` 通过；B1、B3 复现和无 FRAPI 检查仍通过；原过关条件 3 重跑。B3 复现里补一项物品渲染层和真 Forge 对照。`patches/` 需要改才能解决时写明原因，单独提交。
