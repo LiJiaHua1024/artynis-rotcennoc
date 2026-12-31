@@ -863,6 +863,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
         AnnotationVisitor at1 = atArr1.visitAnnotation(null, "Lorg/spongepowered/asm/mixin/injection/At;");
         at1.visit("value", "INVOKE");
         at1.visit("target", "Lnet/minecraft/class_1755;method_7727(Lnet/minecraft/class_1657;Lnet/minecraft/class_1936;Lnet/minecraft/class_2338;)V");
+        at1.visit("ordinal", 0);
         at1.visitEnd();
         atArr1.visitEnd();
         i1.visitEnd();

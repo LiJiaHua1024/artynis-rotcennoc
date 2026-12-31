@@ -467,32 +467,10 @@ public final class ArtynisFmlBootstrap {
         }
     }
 
-    private static final String[] MODSCAN_PREWARM_CLASSES = {
-            "net.minecraftforge.fml.loading.modscan.Scanner",
-            "net.minecraftforge.fml.loading.modscan.ModClassVisitor",
-            "net.minecraftforge.fml.loading.modscan.ModAnnotation",
-            "net.minecraftforge.fml.loading.modscan.ModAnnotation$EnumHolder",
-            "net.minecraftforge.fml.loading.modscan.ModAnnotationVisitor",
-            "net.minecraftforge.fml.loading.modscan.ModFieldVisitor",
-            "net.minecraftforge.fml.loading.modscan.ModMethodVisitor"
-    };
-
-    private static void prewarmModScanClasses() {
-        ClassLoader cl = ArtynisFmlBootstrap.class.getClassLoader();
-        for (String clsName : MODSCAN_PREWARM_CLASSES) {
-            try {
-                Class.forName(clsName, true, cl);
-            } catch (Throwable t) {
-                LOGGER.debug("Prewarm of modscan class {} skipped: {}", clsName, t.toString());
-            }
-        }
-    }
-
     public static synchronized void startBackgroundScan() {
         if (backgroundScanStarted || pendingScanModList == null || pendingScanModFiles == null) {
             return;
         }
-        prewarmModScanClasses();
         BackgroundScanHandler scanHandler = new BackgroundScanHandler(pendingScanModFiles);
         FMLLoader.backgroundScanHandler = scanHandler;
         scanHandler.setLoadingModList(pendingScanModList);

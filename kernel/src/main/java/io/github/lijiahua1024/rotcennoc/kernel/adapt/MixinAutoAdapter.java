@@ -244,8 +244,8 @@ public final class MixinAutoAdapter {
             ClassNode newCn = new ClassNode();
             new ClassReader(newBytes).accept(newCn, 0);
 
+            // An already prepared MixinInfo is reloaded in place; its ClassInfo stays cached.
             Map<String, ClassInfo> cache = null;
-            Object preparedMixinInfo = null;
             try {
                 java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
                 cacheField.setAccessible(true);
@@ -254,16 +254,21 @@ public final class MixinAutoAdapter {
                 if (info != null && info.isMixin()) {
                     java.lang.reflect.Field mixinField = ClassInfo.class.getDeclaredField("mixin");
                     mixinField.setAccessible(true);
-                    preparedMixinInfo = mixinField.get(info);
+                    Object mixinInfo = mixinField.get(info);
+                    if (mixinInfo != null) {
+                        java.lang.reflect.Method infoReload =
+                                mixinInfo.getClass().getDeclaredMethod("reloadMixin", ClassNode.class);
+                        infoReload.setAccessible(true);
+                        infoReload.invoke(mixinInfo, newCn);
+                        return;
+                    }
                 }
             } catch (ReflectiveOperationException e) {
-                LOGGER.debug("[ArtynisAdapt] Could not inspect ClassInfo.cache for {}: {}", mixinDot, e.toString());
+                LOGGER.debug("[ArtynisAdapt] Direct MixinInfo reload unavailable for {}: {}", mixinDot, e.toString());
             }
-
-            if (preparedMixinInfo != null) {
-                if (rebuildPreparedMixinInfoLocked(cache, mixinInternal, preparedMixinInfo, newCn)) {
-                    return;
-                }
+            // Otherwise drop the stale entry and go through the registered configs.
+            if (cache != null) {
+                cache.remove(mixinInternal);
             }
 
             for (IMixinConfig cfg : collectAllRegisteredConfigs()) {
@@ -271,122 +276,25 @@ public final class MixinAutoAdapter {
                 if (configName != null && !configName.equals(cfg.getName())) continue;
                 if (java.lang.reflect.Proxy.isProxyClass(cfg.getClass())) continue;
                 try {
-                    java.lang.reflect.Field mixinsField = cfg.getClass().getDeclaredField("mixins");
-                    mixinsField.setAccessible(true);
-                    Object rawList = mixinsField.get(cfg);
-                    if (rawList instanceof List<?> list) {
-                        for (Object mi : list) {
-                            if (mi instanceof IMixinInfo imi && mixinDot.equals(imi.getClassName())) {
-                                if (rebuildPreparedMixinInfoLocked(cache, mixinInternal, mi, newCn)) {
-                                    return;
-                                }
-                            }
-                        }
+                    java.lang.reflect.Method reload;
+                    try {
+                        reload = cfg.getClass().getDeclaredMethod("reloadMixin", String.class, ClassNode.class);
+                    } catch (NoSuchMethodException nsme) {
+                        reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                    }
+                    reload.setAccessible(true);
+                    Object res = reload.invoke(cfg, mixinDot, newCn);
+                    if (configName != null || (res instanceof List<?> list && !list.isEmpty())) {
+                        return;
                     }
                 } catch (ReflectiveOperationException e) {
-                    LOGGER.debug("[ArtynisAdapt] Could not inspect prepared mixins list in {}: {}", cfg.getName(), e.toString());
+                    // Not prepared yet, or Sponge refuses a structural change: the config reads the bytes later.
+                    LOGGER.debug("[ArtynisAdapt] Skipping config {} during reloadMixin {}: {}",
+                            cfg.getName(), mixinDot, e.toString());
                 }
-            }
-
-            // Not prepared yet: drop any unattached cached ClassInfo so future preparation reads updated bytes.
-            if (cache != null) {
-                cache.remove(mixinInternal);
             }
         } catch (Throwable t) {
             LOGGER.warn("[ArtynisAdapt] Could not reloadMixin {} in config {}: {}", mixinDot, configName, t.toString());
-        }
-    }
-
-    private static boolean rebuildPreparedMixinInfoLocked(
-            Map<String, ClassInfo> cache,
-            String mixinInternal,
-            Object mixinInfo,
-            ClassNode newCn
-    ) {
-        Class<?> miCls = mixinInfo.getClass();
-        ClassInfo prevCached = cache != null ? cache.remove(mixinInternal) : null;
-        Object prevInfo = null;
-        Object prevType = null;
-        Object prevState = null;
-        Object prevPending = null;
-        java.lang.reflect.Field infoField = null;
-        java.lang.reflect.Field typeField = null;
-        java.lang.reflect.Field stateField = null;
-        java.lang.reflect.Field pendingField = null;
-        try {
-            infoField = miCls.getDeclaredField("info");
-            infoField.setAccessible(true);
-            typeField = miCls.getDeclaredField("type");
-            typeField.setAccessible(true);
-            stateField = miCls.getDeclaredField("state");
-            stateField.setAccessible(true);
-            pendingField = miCls.getDeclaredField("pendingState");
-            pendingField.setAccessible(true);
-
-            prevInfo = infoField.get(mixinInfo);
-            prevType = typeField.get(mixinInfo);
-            prevState = stateField.get(mixinInfo);
-            prevPending = pendingField.get(mixinInfo);
-
-            Class<?> stateCls = Class.forName(
-                    "org.spongepowered.asm.mixin.transformer.MixinInfo$State",
-                    false,
-                    miCls.getClassLoader()
-            );
-            java.lang.reflect.Constructor<?> stateCtor = stateCls.getDeclaredConstructor(miCls, ClassNode.class);
-            stateCtor.setAccessible(true);
-            Object freshState = stateCtor.newInstance(mixinInfo, newCn);
-
-            java.lang.reflect.Method getClassInfoMethod = stateCls.getDeclaredMethod("getClassInfo");
-            getClassInfoMethod.setAccessible(true);
-            Object freshInfo = getClassInfoMethod.invoke(freshState);
-            setFieldOrUnsafe(infoField, mixinInfo, freshInfo);
-
-            Class<?> subTypeCls = Class.forName(
-                    "org.spongepowered.asm.mixin.transformer.MixinInfo$SubType",
-                    false,
-                    miCls.getClassLoader()
-            );
-            java.lang.reflect.Method getTypeForMethod = subTypeCls.getDeclaredMethod("getTypeFor", miCls);
-            getTypeForMethod.setAccessible(true);
-            Object freshType = getTypeForMethod.invoke(null, mixinInfo);
-            setFieldOrUnsafe(typeField, mixinInfo, freshType);
-
-            pendingField.set(mixinInfo, freshState);
-            java.lang.reflect.Method validateMethod = miCls.getDeclaredMethod("validate");
-            validateMethod.setAccessible(true);
-            validateMethod.invoke(mixinInfo);
-            return true;
-        } catch (Throwable t) {
-            try {
-                if (infoField != null && prevInfo != null) setFieldOrUnsafe(infoField, mixinInfo, prevInfo);
-                if (typeField != null && prevType != null) setFieldOrUnsafe(typeField, mixinInfo, prevType);
-                if (stateField != null) stateField.set(mixinInfo, prevState);
-                if (pendingField != null) pendingField.set(mixinInfo, prevPending);
-            } catch (Throwable restoreErr) {
-                LOGGER.warn("[ArtynisAdapt] Failed restoring MixinInfo state for {}: {}", mixinInternal, restoreErr.toString());
-            }
-            if (cache != null) {
-                if (prevCached != null) {
-                    cache.put(mixinInternal, prevCached);
-                } else {
-                    cache.remove(mixinInternal);
-                }
-            }
-            LOGGER.warn("[ArtynisAdapt] Structural reload of prepared MixinInfo {} failed: {}", mixinInternal, t.toString());
-            return false;
-        }
-    }
-
-    private static void setFieldOrUnsafe(java.lang.reflect.Field field, Object target, Object value) throws Exception {
-        try {
-            field.set(target, value);
-        } catch (IllegalAccessException iae) {
-            java.lang.reflect.Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            unsafeField.setAccessible(true);
-            sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
-            long offset = unsafe.objectFieldOffset(field);
-            unsafe.putObjectVolatile(target, offset, value);
         }
     }
 

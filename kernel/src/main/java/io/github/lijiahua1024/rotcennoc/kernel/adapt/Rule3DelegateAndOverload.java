@@ -401,7 +401,7 @@ public final class Rule3DelegateAndOverload {
                 handlerMn.exceptions != null ? handlerMn.exceptions.toArray(new String[0]) : null);
         int[] b2o = bridgeToOrig.stream().mapToInt(Integer::intValue).toArray();
         BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, b2o);
-        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, bridge, renamedOrig, injectorAnn);
+        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, renamedOrig, injectorAnn);
         bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
         AdaptModels.addAnnotation(bridge, injectorAnn, annVisible);
 

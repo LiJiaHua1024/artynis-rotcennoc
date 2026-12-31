@@ -418,7 +418,6 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         && newlyRevertedPreSelect.contains(targetCls.replace('.', '/'))) {
                     byte[] freshTargetBytes = ArtynisPatchInstaller.getCurrentPatchedClassBytes(targetCls);
                     if (freshTargetBytes != null) {
-                        freshTargetBytes = applyFabricPreMixinTransform(targetCls, freshTargetBytes);
                         if (curArgs[2] instanceof byte[]) {
                             curArgs = new Object[]{curArgs[0], curArgs[1], freshTargetBytes};
                         } else if (curArgs[2] instanceof ClassNode cn) {
@@ -440,11 +439,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         byte[] revertedBytes = vfm != null
                                 ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
                         if (revertedBytes != null) {
-                            revertedBytes = applyFabricPreMixinTransform(targetCls, revertedBytes);
-                            if (curArgs[2] instanceof byte[]) {
+                            if ("transformClassBytes".equals(mName)) {
                                 curArgs = new Object[]{curArgs[0], curArgs[1], revertedBytes};
                                 continue;
-                            } else if (curArgs[2] instanceof ClassNode cn) {
+                            } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
                                 resetClassNode(cn, revertedBytes);
                                 continue;
                             }
@@ -469,32 +467,6 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         for (PendingApplyFailure pf : pending) {
             markChainReported(pf.th());
             recordAndLog("apply", pf.config(), pf.th(), pf.mixin(), pf.targetClassName());
-        }
-    }
-
-    private static byte[] applyFabricPreMixinTransform(String targetCls, byte[] rawBytes) {
-        if (rawBytes == null || targetCls == null || targetCls.isEmpty()) {
-            return rawBytes;
-        }
-        try {
-            net.fabricmc.loader.impl.launch.FabricLauncher launcher =
-                    net.fabricmc.loader.impl.launch.FabricLauncherBase.getLauncher();
-            if (launcher == null) {
-                return rawBytes;
-            }
-            net.fabricmc.loader.impl.FabricLoaderImpl loader = net.fabricmc.loader.impl.FabricLoaderImpl.INSTANCE;
-            if (loader == null || loader.tryGetGameProvider() == null) {
-                return rawBytes;
-            }
-            return net.fabricmc.loader.impl.transformer.FabricTransformer.transform(
-                    launcher.isDevelopment(),
-                    launcher.getEnvironmentType(),
-                    targetCls.replace('/', '.'),
-                    rawBytes
-            );
-        } catch (Throwable t) {
-            LOGGER.debug("FabricTransformer pre-Mixin pass skipped for {}: {}", targetCls, t.toString());
-            return rawBytes;
         }
     }
 
@@ -684,7 +656,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
      * so reactive fallback reverts only the single failing method rather than the entire class).
      */
     public static String resolveTargetMethodFromError(String targetClassName, String msg, ClassLoader cl) {
-        if (msg == null) return null;
+        if (msg == null || cl == null) return null;
         Matcher cm = IN_CONFIG_MIXIN_RE.matcher(msg);
         if (!cm.find()) return null;
         String cfgName = cm.group(1);
@@ -707,7 +679,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             ClassLoader cl,
             Set<String> conflicts
     ) {
-        if (mixinFullClass == null || mixinFullClass.startsWith("<")) return null;
+        if (cl == null || mixinFullClass == null || mixinFullClass.startsWith("<")) return null;
         String callbackName = null;
         String callbackDesc = null;
         Matcher cb = CALLBACK_METHOD_RE.matcher(errorMessage != null ? errorMessage : "");
@@ -721,18 +693,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             }
         }
         String mixinInternal = mixinFullClass.replace('.', '/');
-        String mixinDot = mixinInternal.replace('/', '.');
-        try {
-            byte[] mixinBytes = ArtynisPatchInstaller.getCurrentPatchedClassBytes(mixinDot);
-            if (mixinBytes == null) {
-                if (cl == null) return null;
-                try (InputStream is = cl.getResourceAsStream(mixinInternal + ".class")) {
-                    if (is == null) return null;
-                    mixinBytes = is.readAllBytes();
-                }
-            }
+        try (InputStream is = cl.getResourceAsStream(mixinInternal + ".class")) {
+            if (is == null) return null;
             ClassNode cn = new ClassNode();
-            new ClassReader(mixinBytes).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+            new ClassReader(is).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             Map<String, String> refmapEntries = loadRefmapForMixin(cfgName, mixinInternal, cl);
             return classifyFromMixinClassNode(targetClassName, cn, callbackName, callbackDesc, refmapEntries, conflicts);
         } catch (Throwable t) {
