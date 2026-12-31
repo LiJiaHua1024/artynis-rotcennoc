@@ -553,6 +553,7 @@ class T33LoadingFreezeReviewTest {
             knotCtor.setAccessible(true);
             ClassLoader knotCl = (ClassLoader) knotCtor.newInstance(false, EnvType.SERVER, null);
             Method knotAddUrl = knotClClass.getMethod("addUrlFwd", URL.class);
+            knotAddUrl.setAccessible(true);
             Field urlLoaderField = knotClClass.getDeclaredField("urlLoader");
             urlLoaderField.setAccessible(true);
 
@@ -590,6 +591,7 @@ class T33LoadingFreezeReviewTest {
             compatCtor.setAccessible(true);
             URLClassLoader compatCl = (URLClassLoader) compatCtor.newInstance(false, EnvType.SERVER, null);
             Method compatAddUrl = compatClClass.getMethod("addUrlFwd", URL.class);
+            compatAddUrl.setAccessible(true);
 
             compatAddUrl.invoke(compatCl, shadowedJar.toUri().toURL());
             FabricLauncher compatLauncher = createClassLoaderLauncherProxy(compatCl, p -> {
@@ -798,7 +800,7 @@ class T33LoadingFreezeReviewTest {
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal, null, "java/lang/Object", null);
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "isFabric", "()Z", null, null);
         mv.visitCode();
-        mv.visitLdcInsn(Type.getType("L" + internal + ";"));
+        mv.visitLdcInsn(Type.getType("Ljava/lang/Object;"));
         mv.visitMethodInsn(
                 Opcodes.INVOKESTATIC,
                 "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisCollisionDispatch",
