@@ -41,6 +41,7 @@ public final class PatchEngine {
     private final Map<String, List<FieldNode>> remappedCoreModAddedFields = new HashMap<>();
     private final Set<String> externalCoreModTargetInterClasses = new HashSet<>();
     private final Set<String> targetInterClasses = new LinkedHashSet<>();
+    private final Map<String, List<String>> addedNestMembers = new HashMap<>();
 
     public PatchEngine(PatchManifest manifest, SrgToIntermediaryMapper mapper, Remapper remapper) throws IOException {
         this(manifest, mapper, remapper, Collections.emptyMap(), List.of());
@@ -66,6 +67,16 @@ public final class PatchEngine {
         long t0 = System.currentTimeMillis();
         targetInterClasses.addAll(manifest.allTargetInterClasses());
         targetInterClasses.addAll(extraAtsByInterClass.keySet());
+
+        // Forge-added nested classes share private members with their top-level host. The JVM
+        // only allows that when the host lists them in NestMembers, even if nothing else changes.
+        for (PatchManifest.AddedClassEntry ac : manifest.addedClasses()) {
+            int dollar = ac.inter().indexOf('$');
+            if (dollar < 0) continue;
+            String host = ac.inter().substring(0, dollar);
+            addedNestMembers.computeIfAbsent(host, k -> new ArrayList<>()).add(ac.inter());
+        }
+        targetInterClasses.addAll(addedNestMembers.keySet());
 
         // Dynamically discover all vanilla ObjectHolderDefinalize target classes via Forge's own plugin (D17)
         int dynamicObjHolders = 0;
@@ -328,6 +339,17 @@ public final class PatchEngine {
         PatchManifest.ClassPatch cp = manifest.classesByInter().get(interName);
         Map<String, MethodNode> cmVanillaMethods = remappedCoreModVanillaMethods.get(interName);
         Set<String> handledMethodSigs = new HashSet<>();
+
+        List<String> nestMembers = addedNestMembers.get(interName);
+        if (nestMembers != null) {
+            if (target.nestMembers == null) target.nestMembers = new ArrayList<>();
+            for (String member : nestMembers) {
+                if (!target.nestMembers.contains(member)) {
+                    target.nestMembers.add(member);
+                    changed = true;
+                }
+            }
+        }
 
         if (cp != null) {
             ClassNode forge = remappedForgeClasses.get(interName);

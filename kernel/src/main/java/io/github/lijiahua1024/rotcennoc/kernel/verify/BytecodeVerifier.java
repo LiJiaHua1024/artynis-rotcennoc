@@ -112,6 +112,16 @@ public final class BytecodeVerifier {
                 continue;
             }
             addedClassesChecked++;
+            int dollar = ac.inter().indexOf('$');
+            if (dollar >= 0) {
+                String host = ac.inter().substring(0, dollar);
+                byte[] hostBytes = hierarchy.loadClassBytes(host);
+                ClassNode hostCn = new ClassNode();
+                if (hostBytes != null) new ClassReader(hostBytes).accept(hostCn, 0);
+                if (hostCn.nestMembers == null || !hostCn.nestMembers.contains(ac.inter())) {
+                    asmErrors.add(ac.inter() + " [NestMembers]: host " + host + " does not list it");
+                }
+            }
             try {
                 new ClassReader(bytes).accept(new CheckClassAdapter(new ClassWriter(0), false), 0);
                 ClassNode cn = new ClassNode();
