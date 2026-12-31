@@ -208,6 +208,9 @@ public final class Rule3DelegateAndOverload {
             DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
             if (del != null && !hasExistingSiblingInjectorOnDelegate(
                     mixinCn, handlerMn, forgeCn, del.delegateMethod(), refmap, defaultRemap)) {
+                if (hasOptionalSiblingDelegateBridge(mixinCn, handlerMn, injectorAnn, del.delegateMethod(), forgeCn, refmap, defaultRemap)) {
+                    return null;
+                }
                 boolean needsDelegate = needsDelegateRedirect(
                         forgeCn, vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, handlerMn, refmap, mixinCn.name, remap
                 );
@@ -500,6 +503,52 @@ public final class Rule3DelegateAndOverload {
             if (!haystack[offset + i].equals(needle[i])) return false;
         }
         return true;
+    }
+
+    private static boolean hasOptionalSiblingDelegateBridge(
+            ClassNode mixinCn,
+            MethodNode handlerMn,
+            AnnotationNode injectorAnn,
+            MethodNode delegateMn,
+            ClassNode forgeCn,
+            AdaptModels.Refmap refmap,
+            boolean defaultRemap
+    ) {
+        if (!Integer.valueOf(0).equals(AdaptModels.getAnnValue(injectorAnn, "require"))) {
+            return false;
+        }
+        if (mixinCn == null || mixinCn.methods == null || delegateMn == null) {
+            return false;
+        }
+        String delegateSig = delegateMn.name + delegateMn.desc;
+        for (MethodNode other : mixinCn.methods) {
+            if (other == handlerMn || other.instructions == null) continue;
+            boolean callsHandler = false;
+            for (AbstractInsnNode insn = other.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min
+                        && mixinCn.name.equals(min.owner)
+                        && handlerMn.name.equals(min.name)
+                        && handlerMn.desc.equals(min.desc)) {
+                    callsHandler = true;
+                    break;
+                }
+            }
+            if (!callsHandler) continue;
+            for (AnnotationNode ann : AdaptModels.allAnnotations(other)) {
+                if (!AdaptModels.MIXIN_ANNS.containsKey(ann.desc)) continue;
+                Boolean ar = (Boolean) AdaptModels.getAnnValue(ann, "remap");
+                boolean rem = ar != null ? ar : defaultRemap;
+                for (String raw : extractRawMethods(ann)) {
+                    String sel = rem ? refmap.remap(mixinCn.name, raw) : raw;
+                    for (MethodNode fm : AdaptModels.resolveTargetMethods(forgeCn, sel, null)) {
+                        if (delegateSig.equals(fm.name + fm.desc)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
     }
 
     private static List<String> extractRawMethods(AnnotationNode ann) {

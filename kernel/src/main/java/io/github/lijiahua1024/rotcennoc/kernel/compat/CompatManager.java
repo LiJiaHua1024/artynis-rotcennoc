@@ -138,6 +138,7 @@ public final class CompatManager {
     private final List<PendingRename> deferredRenames = new ArrayList<>();
     private final List<CompatRuleEngine.RuleActionRecord> transformerRecords = new ArrayList<>();
 
+    private boolean inAdapterRegister = false;
     private boolean postForgeRemapCompleted = false;
     private boolean mixinsRegistered = false;
     private java.util.function.Consumer<Path> classpathAdder;
@@ -326,7 +327,12 @@ public final class CompatManager {
                 CompatContext ctx = createContext(d, pack.sourcePath());
                 for (String epClass : d.entrypoints()) {
                     CompatAdapter adapter = instantiateAdapter(d.id(), epClass, classLoader);
-                    adapter.register(ctx);
+                    inAdapterRegister = true;
+                    try {
+                        adapter.register(ctx);
+                    } finally {
+                        inAdapterRegister = false;
+                    }
                     activeAdapters.add(new ActiveAdapterInstance(d.id(), adapter, ctx));
                 }
             }
@@ -527,7 +533,7 @@ public final class CompatManager {
     }
 
     private void runClassTransformers(Set<String> modifiedInternals, boolean finalPass) {
-        for (RegisteredTransformer rt : registeredTransformers) {
+        for (RegisteredTransformer rt : new ArrayList<>(registeredTransformers)) {
             CompatTransformContext tctx = createTransformContext(rt.adapterId());
             for (String targetInternal : rt.targetInternals()) {
                 if (rt.appliedInternals().contains(targetInternal)) continue;
@@ -804,8 +810,8 @@ public final class CompatManager {
             public void keepMethodVanilla(String targetClass, String methodSig, String reason) {
                 Objects.requireNonNull(targetClass, "targetClass");
                 Objects.requireNonNull(methodSig, "methodSig");
-                if (postForgeRemapCompleted) {
-                    throw new IllegalStateException("Cannot call keepMethodVanilla after Phase 3 bytecode commit (adapter=" + d.id() + ")");
+                if (!inAdapterRegister || postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call keepMethodVanilla outside CompatAdapter.register(CompatContext) (adapter=" + d.id() + ")");
                 }
                 extraKeepVanillas.add(new PendingKeepVanilla(
                         d.id(),
@@ -820,8 +826,8 @@ public final class CompatManager {
             public void keepFieldVanilla(String targetClass, String fieldName, String reason) {
                 Objects.requireNonNull(targetClass, "targetClass");
                 Objects.requireNonNull(fieldName, "fieldName");
-                if (postForgeRemapCompleted) {
-                    throw new IllegalStateException("Cannot call keepFieldVanilla after Phase 3 bytecode commit (adapter=" + d.id() + ")");
+                if (!inAdapterRegister || postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call keepFieldVanilla outside CompatAdapter.register(CompatContext) (adapter=" + d.id() + ")");
                 }
                 extraKeepVanillas.add(new PendingKeepVanilla(
                         d.id(),
@@ -853,8 +859,8 @@ public final class CompatManager {
                 if (targetClasses.isEmpty()) {
                     throw new IllegalArgumentException("targetClasses must not be empty");
                 }
-                if (postForgeRemapCompleted) {
-                    throw new IllegalStateException("Cannot call registerClassTransformer after Phase 3 bytecode commit (adapter=" + d.id() + ")");
+                if (!inAdapterRegister || postForgeRemapCompleted) {
+                    throw new IllegalStateException("Cannot call registerClassTransformer outside CompatAdapter.register(CompatContext) (adapter=" + d.id() + ")");
                 }
                 Set<String> mapped = new LinkedHashSet<>();
                 for (String tc : targetClasses) {

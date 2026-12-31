@@ -623,8 +623,28 @@ public final class ArtynisPatchInstaller {
      * Runs an incremental Mixin auto-adaptation pass during PreLaunch for any Fabric Mixin configs
      * added dynamically after IMixinConfigPlugin.onLoad() (strictly before Forge mod Mixins register).
      */
-    public static synchronized void adaptLateFabricMixins() {
-        if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
+    public static byte[] getCurrentPatchedClassBytes(String dotOrInternalName) {
+        Map<String, byte[]> map = installedPatchedClasses;
+        if (map == null || dotOrInternalName == null) return null;
+        return map.get(dotOrInternalName.replace('/', '.'));
+    }
+
+    public static void adaptLateFabricMixins() {
+        adaptLateFabricMixinsAndGetReverted();
+    }
+
+    /**
+     * Guarded by the Mixin monitor, not the class lock: this runs from inside the transformer wrapper,
+     * which already holds that monitor, and the lock order is class lock before Mixin monitor.
+     */
+    public static Set<String> adaptLateFabricMixinsAndGetReverted() {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            return adaptLateFabricMixinsLocked();
+        }
+    }
+
+    private static Set<String> adaptLateFabricMixinsLocked() {
+        if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return Collections.emptySet();
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
         ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
         Set<String> revertedMethodsBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
@@ -653,6 +673,7 @@ public final class ArtynisPatchInstaller {
         if (!newlyRevertedTargets.isEmpty()) {
             evictStaleClassInfoHierarchy(newlyRevertedTargets, installedPatchedClasses, true);
         }
+        return Collections.unmodifiableSet(newlyRevertedTargets);
     }
 
     public static synchronized void registerCompatMixins() {

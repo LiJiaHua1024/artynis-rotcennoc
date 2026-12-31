@@ -12,6 +12,8 @@ import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraftforge.api.distmarker.Dist;
+import net.minecraftforge.fml.ModContainer;
+import net.minecraftforge.fml.ModList;
 import net.minecraftforge.fml.loading.EarlyLoadingException;
 import net.minecraftforge.fml.loading.FMLConfig;
 import net.minecraftforge.fml.loading.FMLLoader;
@@ -40,6 +42,7 @@ import java.io.UncheckedIOException;
 import java.lang.invoke.VarHandle;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -215,12 +218,44 @@ public final class ArtynisFmlBootstrap {
         // query ModFile.getScanResult() without spawning background threads during Mixins.addConfiguration().
         pendingLazyScanners.clear();
         attachLazyOnDemandScanners(orderedModFiles);
+        seedEarlyBootstrapModList(orderedModFiles, sortedModInfos);
         pendingScanModList = loadingModList;
         pendingScanModFiles = List.copyOf(orderedModFiles);
 
         finalized = true;
         List<String> modIds = sortedModInfos.stream().map(ModInfo::getModId).toList();
         LOGGER.info("Finalized Artynis FML LoadingModList (dist={}, mods={})", FMLLoader.getDist(), modIds);
+    }
+
+    private static void seedEarlyBootstrapModList(List<ModFile> orderedModFiles, List<ModInfo> sortedModInfos) {
+        ModList earlyModList = ModList.of(orderedModFiles, sortedModInfos);
+        List<ModContainer> placeholders = new ArrayList<>(sortedModInfos.size());
+        for (ModInfo info : sortedModInfos) {
+            placeholders.add(new EarlyBootstrapModContainer(info));
+        }
+        try {
+            Method setLoadedMods = ModList.class.getDeclaredMethod("setLoadedMods", List.class);
+            setLoadedMods.setAccessible(true);
+            setLoadedMods.invoke(earlyModList, placeholders);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to seed early bootstrap ModList containers", e);
+        }
+    }
+
+    private static final class EarlyBootstrapModContainer extends ModContainer {
+        EarlyBootstrapModContainer(IModInfo info) {
+            super(info);
+        }
+
+        @Override
+        public boolean matches(Object mod) {
+            return false;
+        }
+
+        @Override
+        public Object getMod() {
+            return null;
+        }
     }
 
     /**

@@ -186,9 +186,18 @@ public final class CacheStamp {
 
     public static void moveAtomically(Path tmp, Path target) throws IOException {
         try {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            } catch (AtomicMoveNotSupportedException e) {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (IOException moveErr) {
+            // Windows refuses to replace a file another thread or process holds open. If that file
+            // already has exactly these bytes, the other writer did the job.
+            if (!Files.isRegularFile(target) || Files.mismatch(tmp, target) != -1L) {
+                throw moveErr;
+            }
+            Files.delete(tmp);
         }
     }
 

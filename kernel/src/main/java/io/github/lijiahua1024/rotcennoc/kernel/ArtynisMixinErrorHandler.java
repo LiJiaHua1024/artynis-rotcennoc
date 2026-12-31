@@ -11,6 +11,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.extensibility.IMixinErrorHandler;
@@ -23,6 +24,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.util.LinkedHashSet;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -103,8 +105,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
-    private static final ThreadLocal<Boolean> ADAPTING_LATE_MIXINS = ThreadLocal.withInitial(() -> Boolean.FALSE);
-    private static final Set<String> SEEN_LATE_UNVISITED_CONFIGS = ConcurrentHashMap.newKeySet();
+    private static final ThreadLocal<Boolean> ADAPTING_UNVISITED = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Object, IMixinTransformer> PROXY_TO_ORIGINAL =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -163,7 +164,6 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static void clearForgeRegistrationsForTest() {
         CONFIG_TO_MOD_ID.clear();
         FORGE_MOD_IDS.clear();
-        SEEN_LATE_UNVISITED_CONFIGS.clear();
     }
 
     public static List<MixinFailureRecord> recordedFailures() {
@@ -203,7 +203,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             if (original == null) {
                 return;
             }
-            if (PROXY_TO_ORIGINAL.containsKey(original) || WRAPPED_DELEGATES.containsKey(delegate)) {
+            // Not a map lookup: that would call hashCode() on a transformer that may itself be a proxy.
+            if ((Proxy.isProxyClass(original.getClass())
+                    && Proxy.getInvocationHandler(original) instanceof ArtynisTransformerHandler)
+                    || WRAPPED_DELEGATES.containsKey(delegate)) {
                 transformerWrapped = true;
                 return;
             }
@@ -221,6 +224,113 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         } catch (Throwable t) {
             LOGGER.warn("Failed to install IMixinTransformer diagnostic wrapper: {}", t.toString());
         }
+    }
+
+    private static Set<String> adaptUnvisitedFabricMixinsBeforeSelect(IMixinTransformer original) {
+        if (Boolean.TRUE.equals(ADAPTING_UNVISITED.get()) || Mixins.getUnvisitedCount() <= 0) {
+            return Collections.emptySet();
+        }
+        Object processor = null;
+        try {
+            Field procField = findField(original.getClass(), "processor");
+            if (procField != null) {
+                procField.setAccessible(true);
+                processor = procField.get(original);
+            }
+            if (processor != null && isProcessorReEntranceLocked(processor)) {
+                return Collections.emptySet();
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not inspect MixinTransformer.processor before select: {}", t.toString());
+        }
+
+        ADAPTING_UNVISITED.set(Boolean.TRUE);
+        try {
+            Set<String> reverted = new LinkedHashSet<>(ArtynisPatchInstaller.adaptLateFabricMixinsAndGetReverted());
+            if (processor != null && Mixins.getUnvisitedCount() > 0) {
+                Method checkSelect = findCheckSelectMethod(processor.getClass());
+                Field transformedCountField = findField(processor.getClass(), "transformedCount");
+                if (transformedCountField != null) {
+                    transformedCountField.setAccessible(true);
+                }
+                if (checkSelect != null) {
+                    checkSelect.setAccessible(true);
+                    for (int round = 0; round < 4 && Mixins.getUnvisitedCount() > 0; round++) {
+                        if (isProcessorReEntranceLocked(processor)) break;
+                        if (transformedCountField != null && transformedCountField.getInt(processor) != 0) break;
+                        invokeCheckSelectUnderReEntranceLock(processor, checkSelect);
+                        reverted.addAll(ArtynisPatchInstaller.adaptLateFabricMixinsAndGetReverted());
+                    }
+                }
+            }
+            return reverted;
+        } catch (InvocationTargetException ite) {
+            Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
+            if (cause instanceof RuntimeException re) throw re;
+            if (cause instanceof Error err) throw err;
+            throw new RuntimeException("Failed during pre-select late Mixin adaptation", cause);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to run pre-select late Mixin adaptation: {}", t.toString());
+            return Collections.emptySet();
+        } finally {
+            ADAPTING_UNVISITED.set(Boolean.FALSE);
+        }
+    }
+
+    private static void invokeCheckSelectUnderReEntranceLock(Object processor, Method checkSelect) throws Exception {
+        Object lock = getProcessorReEntranceLock(processor);
+        if (lock == null) {
+            checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+            return;
+        }
+        Method pushMethod = lock.getClass().getMethod("push");
+        Method checkMethod = lock.getClass().getMethod("check");
+        Method popMethod = lock.getClass().getMethod("pop");
+        pushMethod.invoke(lock);
+        try {
+            if (!Boolean.TRUE.equals(checkMethod.invoke(lock))) {
+                checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+            }
+        } finally {
+            popMethod.invoke(lock);
+        }
+    }
+
+    private static Object getProcessorReEntranceLock(Object processor) {
+        try {
+            Field lockField = findField(processor.getClass(), "lock");
+            if (lockField == null) return null;
+            lockField.setAccessible(true);
+            return lockField.get(processor);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean isProcessorReEntranceLocked(Object processor) {
+        try {
+            Object lock = getProcessorReEntranceLock(processor);
+            if (lock == null) return false;
+            Method getDepth = lock.getClass().getMethod("getDepth");
+            Object depth = getDepth.invoke(lock);
+            return depth instanceof Integer d && d > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Method findCheckSelectMethod(Class<?> cls) {
+        Class<?> cur = cls;
+        while (cur != null) {
+            try {
+                return cur.getDeclaredMethod("checkSelect", MixinEnvironment.class);
+            } catch (NoSuchMethodException e) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private static Field findField(Class<?> cls, String name) {
@@ -270,14 +380,26 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                 }
             }
             String targetCls = null;
-            if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
-                targetCls = s;
+            boolean isSelectTriggerOnly = false;
+            if ("transformClassBytes".equals(mName) && args != null && args.length >= 3) {
+                if (args[0] instanceof String s && !s.isEmpty()) {
+                    targetCls = s;
+                } else if (args[1] instanceof String s2 && !s2.isEmpty()) {
+                    targetCls = s2;
+                }
             } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
                 targetCls = s;
+            } else if (("couldTransformClass".equals(mName) || "generateClass".equals(mName))
+                    && args != null && args.length >= 2 && args[1] instanceof String s) {
+                targetCls = s;
+                isSelectTriggerOnly = true;
             }
 
-            if (targetCls == null) {
+            if (targetCls == null || isSelectTriggerOnly) {
                 synchronized (original) {
+                    if (isSelectTriggerOnly) {
+                        adaptUnvisitedFabricMixinsBeforeSelect(original);
+                    }
                     try {
                         return method.invoke(original, args);
                     } catch (InvocationTargetException ite) {
@@ -291,6 +413,18 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
             synchronized (original) {
                 Object[] curArgs = args;
+                Set<String> newlyRevertedPreSelect = adaptUnvisitedFabricMixinsBeforeSelect(original);
+                if (!newlyRevertedPreSelect.isEmpty()
+                        && newlyRevertedPreSelect.contains(targetCls.replace('.', '/'))) {
+                    byte[] freshTargetBytes = ArtynisPatchInstaller.getCurrentPatchedClassBytes(targetCls);
+                    if (freshTargetBytes != null) {
+                        if (curArgs[2] instanceof byte[]) {
+                            curArgs = new Object[]{curArgs[0], curArgs[1], freshTargetBytes};
+                        } else if (curArgs[2] instanceof ClassNode cn) {
+                            resetClassNode(cn, freshTargetBytes);
+                        }
+                    }
+                }
                 while (true) {
                     List<PendingApplyFailure> attemptFailures = new ArrayList<>(1);
                     List<PendingApplyFailure> prevScope = REACTIVE_ATTEMPT_FAILURES.get();
