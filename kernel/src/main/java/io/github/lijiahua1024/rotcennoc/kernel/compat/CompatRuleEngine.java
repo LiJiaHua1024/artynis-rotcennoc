@@ -478,6 +478,8 @@ public final class CompatRuleEngine {
             );
             if (!hasEquivalentAnnotation(mn, mutated, st.visible())) {
                 AdaptModels.addAnnotation(mn, mutated, st.visible());
+                // Without the marker a later auto-adapt pass would rewrite the replayed target again.
+                markHandlerCompatRetargeted(mn, mutated.desc);
                 changed = true;
             }
         }
