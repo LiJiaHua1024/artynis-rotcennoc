@@ -157,6 +157,7 @@ jobs:
 
   c6-forge30:
     needs: c6-select
+    if: always() && needs.c6-select.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
