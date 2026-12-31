@@ -94,7 +94,16 @@ class T25KernelFreezeCoverageTest {
         mv.visitEnd();
         cw.visitEnd();
 
-        ClassNode remapped = mapper.remapClassToNode(cw.toByteArray(), mapper.createRemapper());
+        byte[] srgBytes = cw.toByteArray();
+        Path modJar = tempDir.resolve("t25_method_caller.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(modJar))) {
+            jos.putNextEntry(new JarEntry("com/example/t25/T25SrgMethodCaller.class"));
+            jos.write(srgBytes);
+            jos.closeEntry();
+        }
+        mapper.loadHierarchy(modJar);
+
+        ClassNode remapped = mapper.remapClassToNode(srgBytes, mapper.createRemapper());
         assertEquals("net/minecraft/class_1309", remapped.superName);
         assertEquals(1, remapped.methods.size());
         MethodNode mn = remapped.methods.get(0);
