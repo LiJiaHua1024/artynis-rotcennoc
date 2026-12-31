@@ -25,7 +25,6 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.transformer.ClassInfo;
-import org.spongepowered.asm.mixin.transformer.MixinInfo;
 import sun.misc.Unsafe;
 
 import java.io.IOException;
@@ -355,14 +354,15 @@ class T33LoadingFreezeReviewTest {
         ClassNode childCn = new ClassNode();
         new ClassReader(childBytes).accept(childCn, 0);
 
-        MixinInfo preparedMixin = (MixinInfo) getUnsafe().allocateInstance(MixinInfo.class);
+        Class<?> mixinInfoClass = Class.forName("org.spongepowered.asm.mixin.transformer.MixinInfo");
+        Object preparedMixin = getUnsafe().allocateInstance(mixinInfoClass);
 
         try {
             ClassInfo superInfo = ciCtor.newInstance(superCn);
             ClassInfo oldBaseInfo = ciCtor.newInstance(forgeBaseCn);
             ClassInfo childInfo = ciCtor.newInstance(childCn);
 
-            ((Set<MixinInfo>) mixinsField.get(oldBaseInfo)).add(preparedMixin);
+            ((Set<Object>) mixinsField.get(oldBaseInfo)).add(preparedMixin);
 
             cache.put(forgeSuper, superInfo);
             cache.put(targetBase, oldBaseInfo);
@@ -402,7 +402,7 @@ class T33LoadingFreezeReviewTest {
             assertFalse(cache.containsKey(unpatchedChild),
                     "REACTIVE fallback must transitively evict cached subclass ClassInfo holding dead superClass pointer");
 
-            Set<MixinInfo> refreshedMixins = (Set<MixinInfo>) mixinsField.get(refreshedBase);
+            Set<Object> refreshedMixins = (Set<Object>) mixinsField.get(refreshedBase);
             assertTrue(refreshedMixins.contains(preparedMixin),
                     "Repopulated target ClassInfo must preserve prepared MixinInfo registrations across eviction");
         } finally {

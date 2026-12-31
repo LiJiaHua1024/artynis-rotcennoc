@@ -100,6 +100,7 @@ jobs:
             .cache/analysis/t33_loading_runtime.json
             .cache/analysis/t33_loading_rt_*.json
             .cache/logs/t33-loading/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
@@ -171,6 +172,7 @@ jobs:
             .cache/analysis/t07_c2_*.json
             .cache/analysis/t07_c1_*.json
             .cache/logs/task07/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
@@ -230,6 +232,7 @@ jobs:
             .cache/task07-c3-actual-traces/*.jsonl
             .cache/task07-c3-reverted-forge-traces/*.jsonl
             .cache/logs/task07/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
@@ -306,6 +309,7 @@ jobs:
           path: |
             .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
             .cache/logs/task07-c5/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
@@ -346,5 +350,6 @@ jobs:
           name: t33-task07-c5-merged
           path: |
             .cache/analysis/task07_c5_top100_worldrun.json
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
