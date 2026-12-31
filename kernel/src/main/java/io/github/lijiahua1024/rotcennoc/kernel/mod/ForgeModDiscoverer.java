@@ -168,6 +168,21 @@ public final class ForgeModDiscoverer {
             LanguageLoadingProvider languageProvider,
             Consumer<ExternalModEntry> installLanguageProviderEntry
     ) throws IOException {
+        return discoverWithLanguageInstaller(
+                gameDir, dist, mcModFile, forgeModFile, languageProvider,
+                installLanguageProviderEntry, null
+        );
+    }
+
+    public static DiscoveryResult discoverWithLanguageInstaller(
+            Path gameDir,
+            Dist dist,
+            ModFile mcModFile,
+            ModFile forgeModFile,
+            LanguageLoadingProvider languageProvider,
+            Consumer<ExternalModEntry> installLanguageProviderEntry,
+            Consumer<List<Path>> prepareAllCandidateJars
+    ) throws IOException {
         List<Path> scanJars = collectCandidateJarPaths(gameDir);
         List<String> skippedFabricOrDual = new ArrayList<>();
         List<String> skippedClientOnly = new ArrayList<>();
@@ -265,6 +280,14 @@ public final class ForgeModDiscoverer {
             }
 
             if (!langProviderEntries.isEmpty()) {
+                if (prepareAllCandidateJars != null) {
+                    List<Path> allCandidateJars = new ArrayList<>(retainedTopForgeJars.size() + selectedJijJars.size());
+                    for (JarInspect ji : retainedTopForgeJars) {
+                        allCandidateJars.add(ji.path());
+                    }
+                    allCandidateJars.addAll(selectedJijJars);
+                    prepareAllCandidateJars.accept(allCandidateJars);
+                }
                 List<ExternalModEntry> orderedPreLangEntries =
                         collectAndOrderPreLanguageEntries(langProviderEntries, gameLibraryEntries);
                 for (ExternalModEntry earlyEntry : orderedPreLangEntries) {
@@ -530,6 +553,9 @@ public final class ForgeModDiscoverer {
             ForgeModRemapper.collectHierarchyFromJar(entries.get(i).originalJarPath(), null, sup, null, itfs);
             supersPerJar.add(sup);
             itfsPerJar.add(itfs);
+            for (String cls : collectDefinedInternalClasses(entries.get(i).originalJarPath())) {
+                ownerByClass.putIfAbsent(cls, i);
+            }
             for (String cls : itfs.keySet()) {
                 ownerByClass.putIfAbsent(cls, i);
             }
@@ -564,6 +590,22 @@ public final class ForgeModDiscoverer {
                 }
             }
         }
+        // Also add callee-before-caller edges for non-inheritance bytecode references across
+        // pre-language jars while preserving inheritance parent-before-child priority (cycle-free).
+        for (int i = 0; i < n; i++) {
+            Set<Integer> callees = new LinkedHashSet<>();
+            for (String refInternal : collectReferencedInternalClasses(entries.get(i).originalJarPath())) {
+                Integer refOwner = ownerByClass.get(refInternal);
+                if (refOwner != null && refOwner != i) {
+                    callees.add(refOwner);
+                }
+            }
+            for (int callee : callees) {
+                if (!canReachJar(dependents, i, callee, n) && dependents.get(callee).add(i)) {
+                    indegree[i]++;
+                }
+            }
+        }
         PriorityQueue<Integer> ready = new PriorityQueue<>(
                 Comparator.comparingInt((Integer idx) -> preLangInstallTypeRank(entries.get(idx).fileType()))
                         .thenComparingInt(Integer::intValue)
@@ -591,6 +633,25 @@ public final class ForgeModDiscoverer {
             }
         }
         return ordered;
+    }
+
+    private static boolean canReachJar(List<Set<Integer>> dependents, int from, int target, int n) {
+        if (from == target) return true;
+        boolean[] seen = new boolean[n];
+        Deque<Integer> q = new ArrayDeque<>();
+        q.add(from);
+        seen[from] = true;
+        while (!q.isEmpty()) {
+            int cur = q.poll();
+            for (int nxt : dependents.get(cur)) {
+                if (nxt == target) return true;
+                if (!seen[nxt]) {
+                    seen[nxt] = true;
+                    q.add(nxt);
+                }
+            }
+        }
+        return false;
     }
 
     private static int preLangInstallTypeRank(IModFile.Type type) {

@@ -12,6 +12,7 @@ import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixins;
+import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.extensibility.IMixinErrorHandler;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -98,6 +99,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
+    private static final ThreadLocal<Boolean> ADAPTING_LATE_MIXINS = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
@@ -201,6 +203,14 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         // fallback ClassInfo/LVT eviction, and retry so concurrent classloading
                         // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
                         synchronized (original) {
+                            if (!Boolean.TRUE.equals(ADAPTING_LATE_MIXINS.get()) && Mixins.getUnvisitedCount() > 0) {
+                                ADAPTING_LATE_MIXINS.set(Boolean.TRUE);
+                                try {
+                                    ArtynisPatchInstaller.adaptLateFabricMixins();
+                                } finally {
+                                    ADAPTING_LATE_MIXINS.set(Boolean.FALSE);
+                                }
+                            }
                             Object[] curArgs = args;
                             while (true) {
                                 try {

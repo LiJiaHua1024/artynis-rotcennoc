@@ -173,7 +173,7 @@ public final class ForgeModRemapper {
                 superMap.putIfAbsent(name, h.superName());
             }
             if (metas != null) {
-                metas.putIfAbsent(name, new SafeClassWriter.Meta(h.superName(), h.isInterface()));
+                metas.putIfAbsent(name, new SafeClassWriter.Meta(h.superName(), h.isInterface(), h.interfaces()));
             }
             if (interfacesMap != null) {
                 interfacesMap.putIfAbsent(name, h.interfaces());
@@ -318,7 +318,31 @@ public final class ForgeModRemapper {
             SyntheticLambdaResolver lambdaResolver,
             Dist targetDist
     ) throws IOException {
-        Path outDir = KernelConfig.remappedCacheDir().resolve("mods");
+        return remapJarToDir(
+                KernelConfig.remappedCacheDir().resolve("mods"),
+                srcJar, srcSha256, declaredMixinConfigs, contextDigest,
+                mapper, remapper, fml, sharedSuperMap, sharedMetas, sharedInterfacesMap,
+                modClassAts, hierarchyLoader, lambdaResolver, targetDist
+        );
+    }
+
+    public static RemapSummary remapJarToDir(
+            Path outDir,
+            Path srcJar,
+            String srcSha256,
+            List<String> declaredMixinConfigs,
+            String contextDigest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            FmlBytecodeTransforms fml,
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<String>> sharedInterfacesMap,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
+            ClassLoader hierarchyLoader,
+            SyntheticLambdaResolver lambdaResolver,
+            Dist targetDist
+    ) throws IOException {
         Files.createDirectories(outDir);
 
         String safeName = srcJar.getFileName().toString().replaceAll("[^a-zA-Z0-9._-]", "_");
@@ -620,13 +644,13 @@ public final class ForgeModRemapper {
                     } else {
                         localSuperMap.remove(cn.name);
                     }
-                    localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                    localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0, itfsCopy));
                     localInterfacesMap.put(cn.name, itfsCopy);
                 } else {
                     if (cn.superName != null) {
                         localSuperMap.putIfAbsent(cn.name, cn.superName);
                     }
-                    localMetas.putIfAbsent(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                    localMetas.putIfAbsent(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0, itfsCopy));
                     localInterfacesMap.putIfAbsent(cn.name, itfsCopy);
                 }
             }

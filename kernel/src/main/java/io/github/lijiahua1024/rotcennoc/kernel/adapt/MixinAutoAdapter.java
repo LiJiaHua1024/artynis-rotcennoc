@@ -1714,7 +1714,9 @@ public final class MixinAutoAdapter {
         if (cfgName.startsWith("artynis_rotcennoc") || cfgName.startsWith("artynis-rotcennoc")) return true;
         if (ArtynisMixinErrorHandler.isForgeMixinConfig(cfgName)) return true;
         String modId = resolveFabricModId(cfg);
-        return "artynis_rotcennoc".equals(modId) || "artynis_rotcennoc_patches".equals(modId);
+        return "artynis_rotcennoc".equals(modId)
+                || "artynis_rotcennoc_patches".equals(modId)
+                || (modId != null && modId.startsWith("artynis-compat:"));
     }
 
     private static String resolveFabricModId(IMixinConfig cfg) {

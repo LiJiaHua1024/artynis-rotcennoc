@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel.adapt;
 
 import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
+import io.github.lijiahua1024.rotcennoc.kernel.ArtynisPatchInstaller;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
@@ -757,42 +758,15 @@ public final class VanillaFallbackManager {
         return cw.toByteArray();
     }
 
-    @SuppressWarnings("unchecked")
-    private static void evictClassInfo(String internalName, boolean repopulateCompressed) {
-        try {
-            Field cacheField = ClassInfo.class.getDeclaredField("cache");
-            cacheField.setAccessible(true);
-            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
-            if (cache != null) cache.remove(internalName);
-        } catch (Throwable t) {
-            LOGGER.debug("Failed to evict ClassInfo.cache for {}: {}", internalName, t.toString());
+    private void evictClassInfo(String internalName, boolean repopulateCompressed) {
+        if (internalName == null || internalName.isEmpty()) {
+            return;
         }
-        // Also evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables) keyed by
-        // "<ownerInternal>.<methodName><methodDesc>", otherwise REACTIVE retries reuse stale Forge
-        // LocalVariableNodes against reverted vanilla methods!
-        try {
-            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
-            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
-            lvtField.setAccessible(true);
-            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
-            if (lvtCache != null && !lvtCache.isEmpty()) {
-                String prefix = internalName + ".";
-                lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
-            }
-        } catch (Throwable t) {
-            LOGGER.debug("Failed to evict Locals.calculatedLocalVariables for {}: {}", internalName, t.toString());
-        }
-        // During REACTIVE retries, immediately repopulate ClassInfo via ClassInfo.forName() which
-        // reads bytes with flags=0 (preserving compressed F_CHOP / F_APPEND FrameData). Without
-        // this, TargetClassContext calls ClassInfo.fromClassNode(expandedClassNode) on the retry,
-        // turning every frame into F_NEW and breaking Locals.getLocalsAt F_CHOP pruning!
-        if (repopulateCompressed) {
-            try {
-                ClassInfo.forName(internalName);
-            } catch (Throwable t) {
-                LOGGER.debug("Failed to repopulate compressed ClassInfo for {}: {}", internalName, t.toString());
-            }
-        }
+        ArtynisPatchInstaller.evictStaleClassInfoHierarchy(
+                Set.of(internalName),
+                this.patchedClassesByDot,
+                repopulateCompressed
+        );
     }
 
     private static Set<String> referencedOwnFields(MethodNode mn, String ownerInter) {

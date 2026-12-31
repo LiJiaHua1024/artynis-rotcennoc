@@ -163,7 +163,8 @@ public final class ForgeApiRemapper {
                     if (cr.getSuperName() != null) {
                         eventBusSuperMap.put(cr.getClassName(), cr.getSuperName());
                     }
-                    metas.put(cr.getClassName(), new SafeClassWriter.Meta(cr.getSuperName(), (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0));
+                    String[] ebItfs = cr.getInterfaces();
+                    metas.put(cr.getClassName(), new SafeClassWriter.Meta(cr.getSuperName(), (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0, ebItfs != null ? List.of(ebItfs) : List.of()));
                 }
             }
         }
@@ -344,8 +345,9 @@ public final class ForgeApiRemapper {
                     if (cn.superName != null) {
                         superMap.put(cn.name, cn.superName);
                     }
-                    metas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
-                    interfacesMap.put(cn.name, cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of());
+                    List<String> cnItfs = cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of();
+                    metas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0, cnItfs));
+                    interfacesMap.put(cn.name, cnItfs);
                 } else {
                     if ("META-INF/MANIFEST.MF".equals(name)) {
                         raw = sanitizeManifest(raw);

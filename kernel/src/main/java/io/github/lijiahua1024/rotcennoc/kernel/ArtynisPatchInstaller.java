@@ -188,8 +188,10 @@ public final class ArtynisPatchInstaller {
             Map<String, String> earlyLangSuperMap = new HashMap<>();
             Map<String, SafeClassWriter.Meta> earlyLangMetas = new HashMap<>();
             Map<String, List<String>> earlyLangInterfacesMap = new HashMap<>();
+            Map<String, List<PatchManifest.AccessTransformerEntry>> earlyExtraAtsByInterClass = new HashMap<>();
             FmlBytecodeTransforms earlyLangFml = new FmlBytecodeTransforms();
             Set<Path> earlyInstalledLibraryPaths = new HashSet<>();
+            Map<Path, Path> earlyPreLangRemappedByOrig = new LinkedHashMap<>();
             ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discoverWithLanguageInstaller(
                     earlyEnv.gameDir(),
                     earlyEnv.dist(),
@@ -223,8 +225,9 @@ public final class ArtynisPatchInstaller {
                                 earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
                                 return;
                             }
-                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
-                            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                            String lpContext = "prelang|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
+                            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJarToDir(
+                                    KernelConfig.remappedCacheDir().resolve("prelang"),
                                     lpEntry.originalJarPath(),
                                     lpEntry.jarSha256(),
                                     lpEntry.mixinConfigs(),
@@ -235,19 +238,59 @@ public final class ArtynisPatchInstaller {
                                     earlyLangSuperMap,
                                     earlyLangMetas,
                                     earlyLangInterfacesMap,
-                                    Collections.emptyMap(),
+                                    earlyExtraAtsByInterClass,
                                     launcher.getTargetClassLoader(),
                                     null,
                                     earlyEnv.dist()
                             );
                             launcher.addToClassPath(sum.remappedJarPath());
                             ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                            earlyPreLangRemappedByOrig.put(lpEntry.originalJarPath(), sum.remappedJarPath());
                             if (isEarlyLibrary) {
                                 earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
                             }
                         } catch (IOException e) {
                             throw new java.io.UncheckedIOException(
                                     "Failed to remap pre-language jar " + lpEntry.originalJarPath(), e
+                            );
+                        }
+                    },
+                    allCandidateJars -> {
+                        try {
+                            if (earlyLangSuperMap.isEmpty()) {
+                                ForgeModRemapper.collectHierarchyFromJar(
+                                        prepared.remappedForgeUniversal(), null,
+                                        earlyLangSuperMap, earlyLangMetas, earlyLangInterfacesMap
+                                );
+                            }
+                            List<PatchManifest.AccessTransformerEntry> earlyParsedAts = new ArrayList<>();
+                            for (Path candJar : allCandidateJars) {
+                                mapper.loadHierarchy(candJar);
+                                ForgeModRemapper.collectHierarchyFromJar(
+                                        candJar, mapper,
+                                        earlyLangSuperMap, earlyLangMetas, earlyLangInterfacesMap
+                                );
+                                try (java.util.zip.ZipFile zf = new java.util.zip.ZipFile(candJar.toFile())) {
+                                    java.util.zip.ZipEntry atEntry = zf.getEntry("META-INF/accesstransformer.cfg");
+                                    if (atEntry != null) {
+                                        try (java.io.InputStream is = zf.getInputStream(atEntry)) {
+                                            String atContent = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                                            earlyParsedAts.addAll(AccessTransformerParser.parse(
+                                                    atContent,
+                                                    candJar.getFileName() + ":META-INF/accesstransformer.cfg",
+                                                    mapper,
+                                                    baseRemapper
+                                            ));
+                                        }
+                                    }
+                                }
+                            }
+                            if (!earlyParsedAts.isEmpty()) {
+                                earlyExtraAtsByInterClass.putAll(AccessTransformerParser.groupByInterClass(earlyParsedAts));
+                            }
+                        } catch (IOException e) {
+                            throw new java.io.UncheckedIOException(
+                                    "Failed to preload candidate Forge jar hierarchies before pre-language install", e
                             );
                         }
                     }
@@ -441,8 +484,19 @@ public final class ArtynisPatchInstaller {
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinDecls = new ArrayList<>();
                 List<ForgeModDiscoverer.MixinConfigDecl> mixinConnectors = new ArrayList<>();
 
-                // Queue any Mixin declarations on already-remapped LANGPROVIDER jars
+                // Upgrade pre-language LANGPROVIDER jars to full context/AT/lambda-resolved remapped jars
+                // and queue any declared Mixin configs/connectors.
                 for (ForgeModDiscoverer.ExternalModEntry lp : discovery.languageProviders()) {
+                    Path earlyJar = earlyPreLangRemappedByOrig.get(lp.originalJarPath());
+                    if (earlyJar != null) {
+                        ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                                lp.originalJarPath(), lp.jarSha256(), lp.mixinConfigs(), contextDigest,
+                                mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas, sharedInterfacesMap,
+                                extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
+                        );
+                        ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                        upgradePreLangJarOnClassLoader(launcher, earlyJar, sum.remappedJarPath());
+                    }
                     for (String mc : lp.mixinConfigs()) {
                         mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lp.primaryModId(), mc, lp.jarSha256()));
                     }
@@ -458,6 +512,16 @@ public final class ArtynisPatchInstaller {
                         ArtynisMixinErrorHandler.registerForgeModId(mid);
                     }
                     if (earlyInstalledLibraryPaths.contains(lib.originalJarPath())) {
+                        Path earlyJar = earlyPreLangRemappedByOrig.get(lib.originalJarPath());
+                        if (earlyJar != null) {
+                            ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
+                                    lib.originalJarPath(), lib.jarSha256(), lib.mixinConfigs(), contextDigest,
+                                    mapper, baseRemapper, modFml, sharedSuperMap, sharedMetas, sharedInterfacesMap,
+                                    extraAtsByInterClass, launcher.getTargetClassLoader(), lambdaResolver, earlyEnv.dist()
+                            );
+                            ArtynisCollisionDispatch.registerForgeCodeSource(sum.remappedJarPath());
+                            upgradePreLangJarOnClassLoader(launcher, earlyJar, sum.remappedJarPath());
+                        }
                         for (String mc : lib.mixinConfigs()) {
                             mixinDecls.add(new ForgeModDiscoverer.MixinConfigDecl(lib.primaryModId(), mc, lib.jarSha256()));
                         }
@@ -574,10 +638,7 @@ public final class ArtynisPatchInstaller {
             }
         }
         if (!newlyRevertedTargets.isEmpty()) {
-            evictStaleClassInfo(newlyRevertedTargets);
-            for (String targetInternal : newlyRevertedTargets) {
-                ClassInfo.forName(targetInternal);
-            }
+            evictStaleClassInfoHierarchy(newlyRevertedTargets, installedPatchedClasses, true);
         }
     }
 
@@ -1037,25 +1098,202 @@ public final class ArtynisPatchInstaller {
     }
 
     private static int evictStaleClassInfo(Set<String> transformedInternal) {
-        return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
+        return evictStaleClassInfoHierarchy(transformedInternal, installedPatchedClasses, false);
+    }
+
+    private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
+        return evictStaleClassInfoHierarchy(transformedInternal, latestBytesByDot, false);
     }
 
     @SuppressWarnings("unchecked")
-    private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
+    public static int evictStaleClassInfoHierarchy(
+            Set<String> transformedInternal,
+            Map<String, byte[]> latestBytesByDot,
+            boolean repopulateRoots
+    ) {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
         }
 
+        Set<String> invalidatedNames = new HashSet<>(transformedInternal);
+        int removed = 0;
+
+        try {
+            Field cacheField = ClassInfo.class.getDeclaredField("cache");
+            cacheField.setAccessible(true);
+            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
+            if (cache != null && !cache.isEmpty()) {
+                Field superNameField = ClassInfo.class.getDeclaredField("superName");
+                superNameField.setAccessible(true);
+                Field outerNameField = ClassInfo.class.getDeclaredField("outerName");
+                outerNameField.setAccessible(true);
+                Field interfacesField = ClassInfo.class.getDeclaredField("interfaces");
+                interfacesField.setAccessible(true);
+                Field superClassField = ClassInfo.class.getDeclaredField("superClass");
+                superClassField.setAccessible(true);
+                Field outerClassField = ClassInfo.class.getDeclaredField("outerClass");
+                outerClassField.setAccessible(true);
+                Field mixinsField = ClassInfo.class.getDeclaredField("mixins");
+                mixinsField.setAccessible(true);
+
+                Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
+                Map<String, Set<Object>> preservedTargetMixins = new LinkedHashMap<>();
+
+                // A prepared Mixin class keeps its ClassInfo, so hand it the new bytes instead of dropping it.
+                if (latestBytesByDot != null) {
+                    for (String internal : transformedInternal) {
+                        ClassInfo existing = cache.get(internal);
+                        if (existing == null || !shouldPreserveMixinClassInfo(existing)) {
+                            continue;
+                        }
+                        String dot = internal.replace('/', '.');
+                        byte[] updatedBytes = latestBytesByDot.get(dot);
+                        if (updatedBytes != null) {
+                            MixinAutoAdapter.reloadPreparedMixinBytes(null, dot, updatedBytes);
+                        }
+                    }
+                }
+
+                boolean progressed = true;
+                while (progressed) {
+                    progressed = false;
+                    for (Map.Entry<String, ClassInfo> entry : new ArrayList<>(cache.entrySet())) {
+                        String key = entry.getKey();
+                        ClassInfo info = entry.getValue();
+                        if (info == null || "java/lang/Object".equals(key)) {
+                            continue;
+                        }
+
+                        ClassInfo cachedSup = (ClassInfo) superClassField.get(info);
+                        ClassInfo cachedOut = (ClassInfo) outerClassField.get(info);
+                        boolean supRefStale = cachedSup != null
+                                && (evictedInstances.contains(cachedSup) || invalidatedNames.contains(cachedSup.getName()));
+                        boolean outRefStale = cachedOut != null
+                                && (evictedInstances.contains(cachedOut) || invalidatedNames.contains(cachedOut.getName()));
+
+                        boolean stale = invalidatedNames.contains(key) || supRefStale || outRefStale;
+                        if (!stale) {
+                            String supName = (String) superNameField.get(info);
+                            if (supName != null && invalidatedNames.contains(supName)) {
+                                stale = true;
+                            }
+                        }
+                        if (!stale) {
+                            String outName = (String) outerNameField.get(info);
+                            if (outName != null && invalidatedNames.contains(outName)) {
+                                stale = true;
+                            }
+                        }
+                        if (!stale) {
+                            Set<String> itfs = (Set<String>) interfacesField.get(info);
+                            if (itfs != null) {
+                                for (String itf : itfs) {
+                                    if (invalidatedNames.contains(itf)) {
+                                        stale = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (!stale) {
+                            continue;
+                        }
+
+                        if (shouldPreserveMixinClassInfo(info)) {
+                            if (supRefStale) {
+                                superClassField.set(info, null);
+                            }
+                            if (outRefStale) {
+                                outerClassField.set(info, null);
+                            }
+                            continue;
+                        }
+
+                        Set<Object> attachedMixins = (Set<Object>) mixinsField.get(info);
+                        if (attachedMixins != null && !attachedMixins.isEmpty()) {
+                            preservedTargetMixins.computeIfAbsent(key, k -> new LinkedHashSet<>()).addAll(attachedMixins);
+                        }
+
+                        if (cache.remove(key, info)) {
+                            removed++;
+                            evictedInstances.add(info);
+                            invalidatedNames.add(key);
+                            progressed = true;
+                        }
+                    }
+                }
+
+                // Repopulate compressed ClassInfo (flags=0) for roots when requested (e.g. REACTIVE
+                // fallback retries) or whenever an evicted target already carried prepared MixinInfo entries.
+                Set<String> toRepopulate = new LinkedHashSet<>();
+                if (repopulateRoots) {
+                    for (String root : transformedInternal) {
+                        if (root != null && !root.isEmpty()) {
+                            toRepopulate.add(root);
+                        }
+                    }
+                }
+                toRepopulate.addAll(preservedTargetMixins.keySet());
+
+                if (!toRepopulate.isEmpty()) {
+                    java.lang.reflect.Constructor<ClassInfo> ciCtor = null;
+                    for (String target : toRepopulate) {
+                        ClassInfo existingNow = cache.get(target);
+                        if (existingNow != null && shouldPreserveMixinClassInfo(existingNow)) {
+                            continue;
+                        }
+                        ClassInfo refreshed = null;
+                        try {
+                            refreshed = ClassInfo.forName(target);
+                        } catch (Throwable ignored) {
+                            refreshed = null;
+                        }
+                        if (refreshed == null) {
+                            cache.remove(target);
+                            byte[] latestBytes = null;
+                            if (latestBytesByDot != null) {
+                                latestBytes = latestBytesByDot.get(target.replace('/', '.'));
+                                if (latestBytes == null) {
+                                    latestBytes = latestBytesByDot.get(target);
+                                }
+                            }
+                            if (latestBytes != null) {
+                                if (ciCtor == null) {
+                                    ciCtor = ClassInfo.class.getDeclaredConstructor(ClassNode.class);
+                                    ciCtor.setAccessible(true);
+                                }
+                                ClassNode cn = new ClassNode();
+                                new ClassReader(latestBytes).accept(cn, 0);
+                                refreshed = ciCtor.newInstance(cn);
+                                cache.put(target, refreshed);
+                            }
+                        }
+                        if (refreshed != null) {
+                            Set<Object> savedMixins = preservedTargetMixins.get(target);
+                            if (savedMixins != null && !savedMixins.isEmpty()) {
+                                Set<Object> refreshedMixins = (Set<Object>) mixinsField.get(refreshed);
+                                if (refreshedMixins != null) {
+                                    refreshedMixins.addAll(savedMixins);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.warn("Could not inspect ClassInfo.cache for stale entries: {}", t.toString());
+        }
+
         // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
-        // "<internalName>.<methodName><methodDesc>") independently of ClassInfo.cache so pre-patch
-        // LocalVariableNodes with dead LabelNodes never poison post-patch @ModifyVariable / LocalCapture.
+        // "<internalName>.<methodName><methodDesc>") for all directly and transitively invalidated classes.
         try {
             Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
             Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
             lvtField.setAccessible(true);
             Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
             if (lvtCache != null && !lvtCache.isEmpty()) {
-                for (String internal : transformedInternal) {
+                for (String internal : invalidatedNames) {
                     if (internal == null || internal.isEmpty()) continue;
                     String prefix = internal + ".";
                     lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
@@ -1064,111 +1302,8 @@ public final class ArtynisPatchInstaller {
         } catch (ReflectiveOperationException e) {
             LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
         }
-        try {
-            Field cacheField = ClassInfo.class.getDeclaredField("cache");
-            cacheField.setAccessible(true);
-            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
-            if (cache == null || cache.isEmpty()) return 0;
 
-            Field superNameField = ClassInfo.class.getDeclaredField("superName");
-            superNameField.setAccessible(true);
-            Field outerNameField = ClassInfo.class.getDeclaredField("outerName");
-            outerNameField.setAccessible(true);
-            Field interfacesField = ClassInfo.class.getDeclaredField("interfaces");
-            interfacesField.setAccessible(true);
-            Field superClassField = ClassInfo.class.getDeclaredField("superClass");
-            superClassField.setAccessible(true);
-            Field outerClassField = ClassInfo.class.getDeclaredField("outerClass");
-            outerClassField.setAccessible(true);
-
-            Set<String> invalidatedNames = new HashSet<>(transformedInternal);
-            Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
-            int removed = 0;
-
-            // A prepared Mixin class keeps its ClassInfo, so hand it the new bytes instead of dropping it.
-            if (latestBytesByDot != null) {
-                for (String internal : transformedInternal) {
-                    ClassInfo existing = cache.get(internal);
-                    if (existing == null || !shouldPreserveMixinClassInfo(existing)) {
-                        continue;
-                    }
-                    String dot = internal.replace('/', '.');
-                    byte[] updatedBytes = latestBytesByDot.get(dot);
-                    if (updatedBytes != null) {
-                        MixinAutoAdapter.reloadPreparedMixinBytes(null, dot, updatedBytes);
-                    }
-                }
-            }
-
-            boolean progressed = true;
-            while (progressed) {
-                progressed = false;
-                for (Map.Entry<String, ClassInfo> entry : new ArrayList<>(cache.entrySet())) {
-                    String key = entry.getKey();
-                    ClassInfo info = entry.getValue();
-                    if (info == null || "java/lang/Object".equals(key)) {
-                        continue;
-                    }
-
-                    ClassInfo cachedSup = (ClassInfo) superClassField.get(info);
-                    ClassInfo cachedOut = (ClassInfo) outerClassField.get(info);
-                    boolean supRefStale = cachedSup != null
-                            && (evictedInstances.contains(cachedSup) || invalidatedNames.contains(cachedSup.getName()));
-                    boolean outRefStale = cachedOut != null
-                            && (evictedInstances.contains(cachedOut) || invalidatedNames.contains(cachedOut.getName()));
-
-                    boolean stale = invalidatedNames.contains(key) || supRefStale || outRefStale;
-                    if (!stale) {
-                        String supName = (String) superNameField.get(info);
-                        if (supName != null && invalidatedNames.contains(supName)) {
-                            stale = true;
-                        }
-                    }
-                    if (!stale) {
-                        String outName = (String) outerNameField.get(info);
-                        if (outName != null && invalidatedNames.contains(outName)) {
-                            stale = true;
-                        }
-                    }
-                    if (!stale) {
-                        Set<String> itfs = (Set<String>) interfacesField.get(info);
-                        if (itfs != null) {
-                            for (String itf : itfs) {
-                                if (invalidatedNames.contains(itf)) {
-                                    stale = true;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-
-                    if (!stale) {
-                        continue;
-                    }
-
-                    if (shouldPreserveMixinClassInfo(info)) {
-                        if (supRefStale) {
-                            superClassField.set(info, null);
-                        }
-                        if (outRefStale) {
-                            outerClassField.set(info, null);
-                        }
-                        continue;
-                    }
-
-                    if (cache.remove(key, info)) {
-                        removed++;
-                        evictedInstances.add(info);
-                        invalidatedNames.add(key);
-                        progressed = true;
-                    }
-                }
-            }
-            return removed;
-        } catch (Throwable t) {
-            LOGGER.warn("Could not inspect ClassInfo.cache for stale entries: {}", t.toString());
-            return 0;
-        }
+        return removed;
     }
 
     public static void initializeFml() {
@@ -1205,6 +1340,73 @@ public final class ArtynisPatchInstaller {
             throw re;
         } catch (Throwable t) {
             throw new RuntimeException("BytecodeVerifier failed", t);
+        }
+    }
+
+    private static java.net.URLClassLoader resolveBackingUrlClassLoader(ClassLoader targetCl)
+            throws ReflectiveOperationException {
+        if (targetCl instanceof java.net.URLClassLoader ucl) {
+            return ucl;
+        }
+        if (targetCl != null
+                && "net.fabricmc.loader.impl.launch.knot.KnotClassLoader".equals(targetCl.getClass().getName())) {
+            Field urlLoaderField = targetCl.getClass().getDeclaredField("urlLoader");
+            urlLoaderField.setAccessible(true);
+            return (java.net.URLClassLoader) urlLoaderField.get(targetCl);
+        }
+        return null;
+    }
+
+    private static void replaceUrlClassLoaderUrlsInPlace(
+            java.net.URLClassLoader backingUrlLoader,
+            List<java.net.URL> newUrls
+    ) throws ReflectiveOperationException {
+        Field ucpField = java.net.URLClassLoader.class.getDeclaredField("ucp");
+        Field unsafeField = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) unsafeField.get(null);
+        long ucpOffset = unsafe.objectFieldOffset(ucpField);
+        java.net.URLClassLoader donor = new java.net.URLClassLoader(
+                newUrls.toArray(new java.net.URL[0]), null
+        );
+        Object freshUcp = unsafe.getObject(donor, ucpOffset);
+        unsafe.putObjectVolatile(backingUrlLoader, ucpOffset, freshUcp);
+    }
+
+    private static void upgradePreLangJarOnClassLoader(
+            FabricLauncher launcher,
+            Path earlyPreLangJar,
+            Path finalRemappedJar
+    ) {
+        try {
+            java.net.URL earlyUrl = earlyPreLangJar.toUri().toURL();
+            java.net.URL finalUrl = finalRemappedJar.toUri().toURL();
+            java.net.URLClassLoader backingUrlLoader = resolveBackingUrlClassLoader(launcher.getTargetClassLoader());
+            if (backingUrlLoader != null) {
+                java.net.URL[] existingUrls = backingUrlLoader.getURLs();
+                List<java.net.URL> updated = new ArrayList<>(existingUrls.length + 1);
+                boolean replaced = false;
+                for (java.net.URL u : existingUrls) {
+                    if (earlyUrl.equals(u)) {
+                        if (!replaced) {
+                            updated.add(finalUrl);
+                            replaced = true;
+                        }
+                    } else if (!finalUrl.equals(u)) {
+                        updated.add(u);
+                    }
+                }
+                if (!replaced) {
+                    updated.add(0, finalUrl);
+                }
+                replaceUrlClassLoaderUrlsInPlace(backingUrlLoader, updated);
+            } else {
+                launcher.addToClassPath(finalRemappedJar);
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Failed to upgrade pre-language jar " + earlyPreLangJar + " -> " + finalRemappedJar, e
+            );
         }
     }
 
@@ -1245,14 +1447,10 @@ public final class ArtynisPatchInstaller {
         launcher.addToClassPath(mergedJar);
         ArtynisCollisionDispatch.registerForgeCodeSource(mergedJar);
 
-        ClassLoader targetCl = launcher.getTargetClassLoader();
-        if (targetCl != null
-                && "net.fabricmc.loader.impl.launch.knot.KnotClassLoader".equals(targetCl.getClass().getName())) {
-            Field urlLoaderField = targetCl.getClass().getDeclaredField("urlLoader");
-            urlLoaderField.setAccessible(true);
-            java.net.URLClassLoader oldUrlLoader = (java.net.URLClassLoader) urlLoaderField.get(targetCl);
+        java.net.URLClassLoader backingUrlLoader = resolveBackingUrlClassLoader(launcher.getTargetClassLoader());
+        if (backingUrlLoader != null) {
             java.net.URL mergedUrl = mergedJar.toUri().toURL();
-            java.net.URL[] existingUrls = oldUrlLoader.getURLs();
+            java.net.URL[] existingUrls = backingUrlLoader.getURLs();
             List<java.net.URL> reordered = new ArrayList<>(existingUrls.length + 1);
             reordered.add(mergedUrl);
             for (java.net.URL u : existingUrls) {
@@ -1260,13 +1458,9 @@ public final class ArtynisPatchInstaller {
                     reordered.add(u);
                 }
             }
-            java.lang.reflect.Constructor<?> ctor =
-                    oldUrlLoader.getClass().getDeclaredConstructor(java.net.URL[].class);
-            ctor.setAccessible(true);
-            Object newUrlLoader = ctor.newInstance((Object) reordered.toArray(new java.net.URL[0]));
-            urlLoaderField.set(targetCl, newUrlLoader);
-            LOGGER.info("Prepended D28 merged collision jar {} ({} class(es)) to KnotClassLoader urlLoader",
-                    mergedJar.getFileName(), sorted.size());
+            replaceUrlClassLoaderUrlsInPlace(backingUrlLoader, reordered);
+            LOGGER.info("Prepended D28 merged collision jar {} ({} class(es)) in-place on {}",
+                    mergedJar.getFileName(), mergedColliding.size(), launcher.getTargetClassLoader().getClass().getSimpleName());
         }
     }
 }
