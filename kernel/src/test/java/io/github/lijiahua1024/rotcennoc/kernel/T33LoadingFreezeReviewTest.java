@@ -22,7 +22,12 @@ import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.AnnotationVisitor;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import sun.misc.Unsafe;
@@ -897,5 +902,227 @@ class T33LoadingFreezeReviewTest {
                 List.of("zzz_t33_parent_gamelib", "aaa_t33_child_gamelib"),
                 sorted.stream().map(ForgeModDiscoverer.ExternalModEntry::primaryModId).toList()
         );
+    }
+
+    private static byte[] buildD6TargetEngineBytes(boolean forgeVersion) {
+        String owner = "com/t33loading/d6/TargetEngine";
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, owner, null, "java/lang/Object", null);
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(1, 1);
+        init.visitEnd();
+
+        if (!forgeVersion) {
+            MethodVisitor m = cw.visitMethod(Opcodes.ACC_PUBLIC, "method_3049", "(I)V", null, null);
+            m.visitCode();
+            m.visitVarInsn(Opcodes.ILOAD, 1);
+            m.visitInsn(Opcodes.ICONST_1);
+            m.visitInsn(Opcodes.IADD);
+            m.visitVarInsn(Opcodes.ISTORE, 2);
+            m.visitVarInsn(Opcodes.ILOAD, 2);
+            m.visitMethodInsn(Opcodes.INVOKESTATIC, "com/t33loading/d6/TargetHook", "onStep", "(I)V", false);
+            m.visitInsn(Opcodes.RETURN);
+            m.visitMaxs(2, 3);
+            m.visitEnd();
+        } else {
+            MethodVisitor thin = cw.visitMethod(Opcodes.ACC_PUBLIC, "method_3049", "(I)V", null, null);
+            thin.visitCode();
+            thin.visitVarInsn(Opcodes.ALOAD, 0);
+            thin.visitVarInsn(Opcodes.ILOAD, 1);
+            thin.visitInsn(Opcodes.ACONST_NULL);
+            thin.visitMethodInsn(Opcodes.INVOKEVIRTUAL, owner, "render", "(ILjava/lang/Object;)V", false);
+            thin.visitInsn(Opcodes.RETURN);
+            thin.visitMaxs(3, 2);
+            thin.visitEnd();
+
+            MethodVisitor full = cw.visitMethod(Opcodes.ACC_PUBLIC, "render", "(ILjava/lang/Object;)V", null, null);
+            full.visitCode();
+            full.visitVarInsn(Opcodes.ILOAD, 1);
+            full.visitInsn(Opcodes.ICONST_1);
+            full.visitInsn(Opcodes.IADD);
+            full.visitVarInsn(Opcodes.ISTORE, 3);
+            full.visitVarInsn(Opcodes.ALOAD, 2);
+            full.visitInsn(Opcodes.POP);
+            full.visitVarInsn(Opcodes.ILOAD, 3);
+            full.visitMethodInsn(Opcodes.INVOKESTATIC, "com/t33loading/d6/TargetHook", "onStep", "(I)V", false);
+            full.visitInsn(Opcodes.RETURN);
+            full.visitMaxs(2, 4);
+            full.visitEnd();
+        }
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static void visitD6InjectAnnotation(MethodVisitor mv, String methodSel, boolean optionalRequireZero) {
+        AnnotationVisitor av = mv.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
+        AnnotationVisitor mArr = av.visitArray("method");
+        mArr.visit(null, methodSel);
+        mArr.visitEnd();
+        AnnotationVisitor atArr = av.visitArray("at");
+        AnnotationVisitor at = atArr.visitAnnotation(null, "Lorg/spongepowered/asm/mixin/injection/At;");
+        at.visit("value", "INVOKE");
+        at.visit("target", "Lcom/t33loading/d6/TargetHook;onStep(I)V");
+        at.visitEnd();
+        atArr.visitEnd();
+        av.visit("remap", Boolean.FALSE);
+        if (optionalRequireZero) {
+            av.visit("require", Integer.valueOf(0));
+        }
+        av.visitEnd();
+    }
+
+    private static byte[] buildD6MixinBytes(String mixinInternal, boolean siblingTargetsDelegate) {
+        String ciDesc = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, mixinInternal, null, "java/lang/Object", null);
+
+        AnnotationVisitor mixinAv = cw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor valArr = mixinAv.visitArray("value");
+        valArr.visit(null, Type.getObjectType("com/t33loading/d6/TargetEngine"));
+        valArr.visitEnd();
+        mixinAv.visit("remap", Boolean.FALSE);
+        mixinAv.visitEnd();
+
+        MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        init.visitCode();
+        init.visitVarInsn(Opcodes.ALOAD, 0);
+        init.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        init.visitInsn(Opcodes.RETURN);
+        init.visitMaxs(1, 1);
+        init.visitEnd();
+
+        MethodVisitor h1 = cw.visitMethod(Opcodes.ACC_PRIVATE, "t33$onRender", "(I" + ciDesc + ")V", null, null);
+        visitD6InjectAnnotation(h1, "method_3049(I)V", false);
+        h1.visitCode();
+        h1.visitInsn(Opcodes.RETURN);
+        h1.visitMaxs(0, 3);
+        h1.visitEnd();
+
+        if (siblingTargetsDelegate) {
+            MethodVisitor h2 = cw.visitMethod(
+                    Opcodes.ACC_PRIVATE,
+                    "t33$onRender",
+                    "(ILjava/lang/Object;" + ciDesc + ")V",
+                    null,
+                    null
+            );
+            visitD6InjectAnnotation(h2, "render(ILjava/lang/Object;)V", true);
+            h2.visitCode();
+            h2.visitVarInsn(Opcodes.ALOAD, 0);
+            h2.visitVarInsn(Opcodes.ILOAD, 1);
+            h2.visitVarInsn(Opcodes.ALOAD, 3);
+            h2.visitMethodInsn(Opcodes.INVOKESPECIAL, mixinInternal, "t33$onRender", "(I" + ciDesc + ")V", false);
+            h2.visitInsn(Opcodes.RETURN);
+            h2.visitMaxs(3, 4);
+            h2.visitEnd();
+        } else {
+            MethodVisitor helper = cw.visitMethod(
+                    Opcodes.ACC_PRIVATE,
+                    "t33$invokeFromHelper",
+                    "(I" + ciDesc + ")V",
+                    null,
+                    null
+            );
+            helper.visitCode();
+            helper.visitVarInsn(Opcodes.ALOAD, 0);
+            helper.visitVarInsn(Opcodes.ILOAD, 1);
+            helper.visitVarInsn(Opcodes.ALOAD, 2);
+            helper.visitMethodInsn(Opcodes.INVOKESPECIAL, mixinInternal, "t33$onRender", "(I" + ciDesc + ")V", false);
+            helper.visitInsn(Opcodes.RETURN);
+            helper.visitMaxs(3, 3);
+            helper.visitEnd();
+        }
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    @Test
+    void test_t33_loading_d6_bridgeDemotionPreservesIntraMixinCallsAndSkipsCoveredOverload() {
+        byte[] vanillaTarget = buildD6TargetEngineBytes(false);
+        byte[] forgeTarget = buildD6TargetEngineBytes(true);
+
+        Map<String, byte[]> vanillaByInter = new HashMap<>();
+        vanillaByInter.put("com/t33loading/d6/TargetEngine", vanillaTarget);
+        Map<String, byte[]> patchedByDot = new ConcurrentHashMap<>();
+        patchedByDot.put("com.t33loading.d6.TargetEngine", forgeTarget);
+
+        MixinAutoAdapter adapter = new MixinAutoAdapter(
+                vanillaByInter,
+                patchedByDot,
+                Map.of(),
+                null,
+                null,
+                name -> null,
+                false
+        );
+
+        // Sub-case A: plain intra-mixin caller invokes a handler that Rule 3 demotes & bridges
+        String helperMixinInternal = "com/t33loading/d6/MixinTargetWithHelper";
+        byte[] rawHelperMixin = buildD6MixinBytes(helperMixinInternal, false);
+        byte[] adaptedHelperMixin = adapter.adaptMixinClassBytes(
+                "t33_loading_d6_mod",
+                "t33_loading_d6.mixins.json",
+                rawHelperMixin,
+                AdaptModels.Refmap.empty()
+        );
+        assertNotNull(adaptedHelperMixin, "Rule 3 must bridge thin-delegate @Inject when no sibling overload covers delegate");
+
+        ClassNode adaptedCn = new ClassNode();
+        new ClassReader(adaptedHelperMixin).accept(adaptedCn, 0);
+        for (MethodNode mn : adaptedCn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min && helperMixinInternal.equals(min.owner)) {
+                    boolean targetExists = adaptedCn.methods.stream()
+                            .anyMatch(cand -> cand.name.equals(min.name) && cand.desc.equals(min.desc));
+                    assertTrue(
+                            targetExists,
+                            "Intra-mixin call in " + mn.name + mn.desc + " points to missing method "
+                                    + min.name + min.desc + " after bridge demotion"
+                    );
+                }
+            }
+        }
+
+        // Sub-case B: sibling @Inject already targets the Forge delegate overload and delegates to the vanilla handler
+        String coveredMixinInternal = "com/t33loading/d6/MixinTargetWithCoveredOverload";
+        byte[] rawCoveredMixin = buildD6MixinBytes(coveredMixinInternal, true);
+        byte[] adaptedCoveredMixin = adapter.adaptMixinClassBytes(
+                "t33_loading_d6_mod",
+                "t33_loading_d6.mixins.json",
+                rawCoveredMixin,
+                AdaptModels.Refmap.empty()
+        );
+        ClassNode finalCoveredCn = new ClassNode();
+        new ClassReader(adaptedCoveredMixin != null ? adaptedCoveredMixin : rawCoveredMixin).accept(finalCoveredCn, 0);
+        int delegateInjectCount = 0;
+        for (MethodNode mn : finalCoveredCn.methods) {
+            AnnotationNode inj = AdaptModels.findAnnotation(
+                    mn.visibleAnnotations, mn.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"
+            );
+            if (inj != null) {
+                Object mVal = AdaptModels.getAnnValue(inj, "method");
+                if (mVal != null && mVal.toString().contains("render(ILjava/lang/Object;)V")) {
+                    delegateInjectCount++;
+                }
+            }
+            if (mn.instructions != null) {
+                for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof MethodInsnNode min && coveredMixinInternal.equals(min.owner)) {
+                        boolean targetExists = finalCoveredCn.methods.stream()
+                                .anyMatch(cand -> cand.name.equals(min.name) && cand.desc.equals(min.desc));
+                        assertTrue(targetExists, "Sibling overload delegates to missing method " + min.name + min.desc);
+                    }
+                }
+            }
+        }
+        assertEquals(1, delegateInjectCount, "Must not duplicate @Inject on delegate overload already covered by sibling injector");
     }
 }
