@@ -226,7 +226,7 @@ public final class Rule6ConstantToExpr {
             BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, b2o);
             attachInvisibleLocalAnns(bridge, bridgeArgs.length, unannotatedTrailing, trailingLocalSlots);
 
-            BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, renamedOrig, injectorAnn);
+            BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, bridge, renamedOrig, injectorAnn);
             bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
             AdaptModels.addAnnotation(bridge, mev, true);
 
