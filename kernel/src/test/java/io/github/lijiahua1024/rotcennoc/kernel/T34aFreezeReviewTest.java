@@ -401,12 +401,6 @@ public final class T34aFreezeReviewTest {
         }
         ZipSecureJar sj = ZipSecureJar.from(dummyJar, "t34a_empty_scan");
 
-        if (FMLLoader.versionInfo() == null) {
-            Method initVer = ArtynisFmlBootstrap.class.getDeclaredMethod("ensureVersionInfoInitialized");
-            initVer.setAccessible(true);
-            initVer.invoke(null);
-        }
-
         try {
             IModProvider dummyProvider = (IModProvider) Proxy.newProxyInstance(
                     IModProvider.class.getClassLoader(),
