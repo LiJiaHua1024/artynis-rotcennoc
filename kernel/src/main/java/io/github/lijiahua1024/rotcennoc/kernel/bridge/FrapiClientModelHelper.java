@@ -202,7 +202,7 @@ final class FrapiClientModelHelper {
         }
         ensureInit();
         if (mItemBlockRenderTypesGetLayers == null) {
-            throw new IllegalStateException("[ArtynisFrapiBridge] ItemBlockRenderTypes#getRenderLayers handle uninitialized");
+            return null;
         }
         try {
             Iterable<RenderType> layers = (Iterable<RenderType>) mItemBlockRenderTypesGetLayers.invoke(null, state);

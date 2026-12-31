@@ -660,17 +660,20 @@ public final class ArtynisPatchInstaller {
             }
             try {
                 Class<?> cls = Class.forName(connectorClass, true, cl);
-                if (IMixinConnector.class.isAssignableFrom(cls)) {
-                    IMixinConnector conn = (IMixinConnector) cls.getDeclaredConstructor().newInstance();
-                    conn.connect();
-                    for (Config cfg : allKnownSpongeConfigs()) {
-                        if (beforeConfigs.add(cfg.getName())) {
-                            ArtynisMixinErrorHandler.registerForgeMixinConfig(cfg.getName(), connDecl.modId());
-                            decorateMixinConfigModId(cfg, connDecl.modId());
-                        }
-                    }
-                    LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
+                if (!IMixinConnector.class.isAssignableFrom(cls)) {
+                    throw new IllegalArgumentException("External Forge MixinConnector '" + connectorClass
+                            + "' declared by mod '" + connDecl.modId() + "' does not implement "
+                            + IMixinConnector.class.getName());
                 }
+                IMixinConnector conn = (IMixinConnector) cls.getDeclaredConstructor().newInstance();
+                conn.connect();
+                for (Config cfg : allKnownSpongeConfigs()) {
+                    if (beforeConfigs.add(cfg.getName())) {
+                        ArtynisMixinErrorHandler.registerForgeMixinConfig(cfg.getName(), connDecl.modId());
+                        decorateMixinConfigModId(cfg, connDecl.modId());
+                    }
+                }
+                LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
             } catch (InvocationTargetException ite) {
                 Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
                 if (cause instanceof RuntimeException re) {

@@ -29,6 +29,13 @@ public record CompatDescriptor(
     private static final Set<String> VALID_LOADERS = Set.of("any", "fabric", "forge");
     private static final Set<String> VALID_ENVS = Set.of("*", "client", "server");
     private static final Set<String> VALID_RENAME_KINDS = Set.of("class", "method", "field");
+    private static final Set<String> VALID_AT_SHIFTS = Set.of("NONE", "BEFORE", "AFTER", "BY");
+    private static final Set<String> VALID_EXPAND_ZERO_CONDITIONS = Set.of(
+            "LESS_THAN_ZERO",
+            "LESS_THAN_OR_EQUAL_TO_ZERO",
+            "GREATER_THAN_OR_EQUAL_TO_ZERO",
+            "GREATER_THAN_ZERO"
+    );
 
     public record TargetMod(String modId, String loader, String versionRange) {}
 
@@ -204,6 +211,9 @@ public record CompatDescriptor(
         String handler = reqNonBlankString(o, "handler", ctx);
         String handlerDesc = optNullableString(o, "handler_desc");
         String annotation = optNullableString(o, "annotation");
+        if (annotation != null && !CompatRuleEngine.isValidInjectorAnnotationSpec(annotation)) {
+            throw new IllegalArgumentException("Invalid injector 'annotation' value '" + annotation + "' at " + ctx);
+        }
         List<String> methods = readStringOrList(o, "method", ctx);
 
         List<AtData> ats = null;
@@ -264,6 +274,9 @@ public record CompatDescriptor(
         }
 
         String convertTo = optNullableString(o, "convert_to");
+        if (convertTo != null && !CompatRuleEngine.isValidInjectorAnnotationSpec(convertTo)) {
+            throw new IllegalArgumentException("Invalid 'convert_to' injector annotation '" + convertTo + "' at " + ctx);
+        }
         Integer varIdx = optNullableInt(o, "variable_index");
         Integer varOrd = optNullableInt(o, "variable_ordinal");
 
@@ -303,6 +316,12 @@ public record CompatDescriptor(
         Integer ordinal = optNullableInt(o, "ordinal");
         Integer opcode = optNullableInt(o, "opcode");
         String shift = optNullableString(o, "shift");
+        if (shift != null) {
+            shift = shift.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_AT_SHIFTS.contains(shift)) {
+                throw new IllegalArgumentException("Invalid At.Shift '" + shift + "' at " + ctx);
+            }
+        }
         Integer by = optNullableInt(o, "by");
         String slice = optNullableString(o, "slice");
         List<String> args = readStringList(o, "args", ctx);
@@ -332,7 +351,15 @@ public record CompatDescriptor(
                 ? o.get("null_value").getAsBoolean() : null;
         Integer ord = optNullableInt(o, "ordinal");
         String slice = optNullableString(o, "slice");
-        List<String> ezc = readStringList(o, "expand_zero_conditions", ctx);
+        List<String> rawEzc = readStringList(o, "expand_zero_conditions", ctx);
+        List<String> ezc = new ArrayList<>(rawEzc.size());
+        for (String c : rawEzc) {
+            String norm = c.trim().toUpperCase(Locale.ROOT);
+            if (!VALID_EXPAND_ZERO_CONDITIONS.contains(norm)) {
+                throw new IllegalArgumentException("Invalid Constant.Condition '" + c + "' at " + ctx);
+            }
+            ezc.add(norm);
+        }
         return new ConstantData(iv, fv, lv, dv, sv, cv, nv, ord, slice, Collections.unmodifiableList(ezc));
     }
 
@@ -341,6 +368,9 @@ public record CompatDescriptor(
         String handler = optNullableString(o, "handler");
         String handlerDesc = optNullableString(o, "handler_desc");
         String annotation = optNullableString(o, "annotation");
+        if (annotation != null && !CompatRuleEngine.isValidInjectorAnnotationSpec(annotation)) {
+            throw new IllegalArgumentException("Invalid injector 'annotation' value '" + annotation + "' at " + ctx);
+        }
         String reason = optString(o, "reason", "compat skip_injection");
         return new SkipInjectionRule(mixin, handler, handlerDesc, annotation, reason);
     }

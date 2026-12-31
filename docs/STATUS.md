@@ -14,7 +14,7 @@
 | 任务 | 分支 | 状态 |
 |---|---|---|
 | `tasks/32-kernel-followups.md`（内核缺陷） | `task/32` | 可开 |
-| `tasks/33-freeze-review-round2.md`（冻结审查第二轮，6 个方向） | `task/33-*` | 可开，每个方向一个会话 |
+| `tasks/33-freeze-review-round2.md`（冻结审查第二轮，`errors` 方向） | `task/33-errors` | 6 项缺陷复现（run `52907077681`）已提交修复，待 Actions 与任务 07 条件 1–5 验证 |
 
 用户说「验收 N」时验收任务 N。
 

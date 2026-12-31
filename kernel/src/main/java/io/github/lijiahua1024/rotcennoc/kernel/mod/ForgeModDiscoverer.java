@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -185,7 +186,16 @@ public final class ForgeModDiscoverer {
         try {
             // 1. Scan top-level jars in mods/ (skip dual Fabric+Forge jars and non-Forge jars)
             for (Path jarPath : scanJars) {
-                JarInspect info = inspectJar(jarPath);
+                JarInspect info;
+                try {
+                    info = inspectJar(jarPath);
+                } catch (IOException | RuntimeException ex) {
+                    LOGGER.error("Corrupt or unreadable jar {} in mods/: {}", jarPath.getFileName(), ex.toString());
+                    discoveryErrors.add(new EarlyLoadingException.ExceptionData(
+                            "fml.modloading.brokenfile", jarPath.getFileName().toString()
+                    ));
+                    continue;
+                }
                 if (info.hasFabricModJson()) {
                     skippedFabricOrDual.add(jarPath.getFileName().toString());
                     if (info.hasModsToml()) {
@@ -218,7 +228,16 @@ public final class ForgeModDiscoverer {
                                 jarPath.getFileName());
                         continue;
                     }
-                    ExternalModEntry entry = buildNonModEntry(info, type, false);
+                    ExternalModEntry entry;
+                    try {
+                        entry = buildNonModEntry(info, type, false);
+                    } catch (IOException | RuntimeException ex) {
+                        LOGGER.error("Corrupt or unreadable library jar {}: {}", jarPath.getFileName(), ex.toString());
+                        discoveryErrors.add(new EarlyLoadingException.ExceptionData(
+                                "fml.modloading.brokenfile", jarPath.getFileName().toString()
+                        ));
+                        continue;
+                    }
                     if (type == IModFile.Type.LANGPROVIDER) {
                         langProviderEntries.add(entry);
                     } else {
@@ -237,7 +256,16 @@ public final class ForgeModDiscoverer {
             );
 
             for (Path jijPath : selectedJijJars) {
-                JarInspect info = inspectJar(jijPath);
+                JarInspect info;
+                try {
+                    info = inspectJar(jijPath);
+                } catch (IOException | RuntimeException ex) {
+                    LOGGER.error("Corrupt or unreadable embedded Jar-in-Jar {}: {}", jijPath.getFileName(), ex.toString());
+                    discoveryErrors.add(new EarlyLoadingException.ExceptionData(
+                            "fml.modloading.brokenfile", jijPath.getFileName().toString()
+                    ));
+                    continue;
+                }
                 if (info.hasModsToml()) {
                     ModFile mf = tryCreateModFile(jijPath, true, tempOpenJars, brokenFiles, discoveryErrors);
                     if (mf == null) {
@@ -255,7 +283,16 @@ public final class ForgeModDiscoverer {
                     if (type == IModFile.Type.MOD) {
                         type = IModFile.Type.GAMELIBRARY;
                     }
-                    ExternalModEntry entry = buildNonModEntry(info, type, true);
+                    ExternalModEntry entry;
+                    try {
+                        entry = buildNonModEntry(info, type, true);
+                    } catch (IOException | RuntimeException ex) {
+                        LOGGER.error("Corrupt or unreadable embedded library {}: {}", jijPath.getFileName(), ex.toString());
+                        discoveryErrors.add(new EarlyLoadingException.ExceptionData(
+                                "fml.modloading.brokenfile", jijPath.getFileName().toString()
+                        ));
+                        continue;
+                    }
                     if (type == IModFile.Type.LANGPROVIDER) {
                         langProviderEntries.add(entry);
                     } else {
@@ -702,9 +739,9 @@ public final class ForgeModDiscoverer {
             List<EarlyLoadingException.ExceptionData> discoveryErrors
     ) {
         String modNameHint = sanitizeModuleHint(jarPath.getFileName().toString());
-        ZipSecureJar sj = ZipSecureJar.from(jarPath, modNameHint);
-        tempOpenJars.add(sj);
         try {
+            ZipSecureJar sj = ZipSecureJar.from(jarPath, modNameHint);
+            tempOpenJars.add(sj);
             return new ModFile(sj, new RawInspectionModProvider(embedded ? "jij" : "mods"), ModFileParser::modsTomlParser);
         } catch (InvalidModFileException imfe) {
             LOGGER.error("Invalid mods.toml in {}: {}", jarPath.getFileName(), imfe.getMessage());
@@ -715,6 +752,10 @@ public final class ForgeModDiscoverer {
             return null;
         } catch (ModFileLoadingException mfle) {
             LOGGER.error("Corrupt or unreadable mods.toml in {}: {}", jarPath.getFileName(), mfle.getMessage());
+            discoveryErrors.add(new EarlyLoadingException.ExceptionData("fml.modloading.brokenfile", jarPath.getFileName().toString()));
+            return null;
+        } catch (UncheckedIOException | RuntimeException ex) {
+            LOGGER.error("Corrupt or unreadable Forge mod jar {}: {}", jarPath.getFileName(), ex.toString());
             discoveryErrors.add(new EarlyLoadingException.ExceptionData("fml.modloading.brokenfile", jarPath.getFileName().toString()));
             return null;
         }
@@ -795,17 +836,24 @@ public final class ForgeModDiscoverer {
 
         while (!queue.isEmpty()) {
             Path container = queue.poll();
-            String containerHash = sha256File(container);
-            if (!scannedContainerHashes.add(containerHash)) continue;
+            try {
+                String containerHash = sha256File(container);
+                if (!scannedContainerHashes.add(containerHash)) continue;
 
-            List<JijCandidate> found = readJarJarEntries(container);
-            for (JijCandidate cand : found) {
-                candidatesByCoord.computeIfAbsent(cand.coord(), k -> new ArrayList<>()).add(cand);
-                // Check if the embedded jar itself contains nested Jar-in-Jar metadata
-                Path extracted = writeCachedJijJar(jijCacheDir, cand);
-                if (hasEntry(extracted, JARJAR_METADATA_PATH)) {
-                    queue.add(extracted);
+                List<JijCandidate> found = readJarJarEntries(container);
+                for (JijCandidate cand : found) {
+                    candidatesByCoord.computeIfAbsent(cand.coord(), k -> new ArrayList<>()).add(cand);
+                    // Check if the embedded jar itself contains nested Jar-in-Jar metadata
+                    Path extracted = writeCachedJijJar(jijCacheDir, cand);
+                    if (hasEntry(extracted, JARJAR_METADATA_PATH)) {
+                        queue.add(extracted);
+                    }
                 }
+            } catch (IOException | RuntimeException ex) {
+                LOGGER.error("Malformed or unreadable Jar-in-Jar container {}: {}", container.getFileName(), ex.toString());
+                discoveryErrors.add(new EarlyLoadingException.ExceptionData(
+                        "fml.modloading.brokenfile", container.getFileName().toString()
+                ));
             }
         }
 
@@ -870,17 +918,36 @@ public final class ForgeModDiscoverer {
             try (InputStream is = zf.getInputStream(metaEntry)) {
                 jsonText = new String(is.readAllBytes(), StandardCharsets.UTF_8);
             }
-            JsonObject root = JsonParser.parseString(jsonText).getAsJsonObject();
-            JsonArray jars = root.has("jars") && root.get("jars").isJsonArray() ? root.getAsJsonArray("jars") : null;
-            if (jars == null) return out;
+            JsonElement parsed = JsonParser.parseString(jsonText);
+            if (!parsed.isJsonObject()) {
+                throw new IllegalArgumentException("META-INF/jarjar/metadata.json root must be a JSON object in " + ownerLabel);
+            }
+            JsonObject root = parsed.getAsJsonObject();
+            if (!root.has("jars") || root.get("jars").isJsonNull()) {
+                return out;
+            }
+            if (!root.get("jars").isJsonArray()) {
+                throw new IllegalArgumentException("'jars' in META-INF/jarjar/metadata.json must be an array in " + ownerLabel);
+            }
+            JsonArray jars = root.getAsJsonArray("jars");
 
             for (JsonElement el : jars) {
-                if (!el.isJsonObject()) continue;
+                if (!el.isJsonObject()) {
+                    throw new IllegalArgumentException("Non-object entry in META-INF/jarjar/metadata.json of " + ownerLabel);
+                }
                 JsonObject obj = el.getAsJsonObject();
-                JsonObject idObj = obj.getAsJsonObject("identifier");
-                JsonObject verObj = obj.getAsJsonObject("version");
+                if (!obj.has("path") || !obj.get("path").isJsonPrimitive()) {
+                    throw new IllegalArgumentException("Missing string 'path' in META-INF/jarjar/metadata.json of " + ownerLabel);
+                }
+                JsonObject idObj = obj.has("identifier") && obj.get("identifier").isJsonObject()
+                        ? obj.getAsJsonObject("identifier") : null;
+                JsonObject verObj = obj.has("version") && obj.get("version").isJsonObject()
+                        ? obj.getAsJsonObject("version") : null;
                 String rawPath = obj.get("path").getAsString().replace('\\', '/');
                 while (rawPath.startsWith("/")) rawPath = rawPath.substring(1);
+                if (rawPath.isEmpty()) {
+                    throw new IllegalArgumentException("Blank 'path' in META-INF/jarjar/metadata.json of " + ownerLabel);
+                }
 
                 ZipEntry inner = zf.getEntry(rawPath);
                 if (inner == null) {
@@ -892,15 +959,18 @@ public final class ForgeModDiscoverer {
                     bytes = is.readAllBytes();
                 }
 
-                String group = idObj != null && idObj.has("group") ? idObj.get("group").getAsString() : "unknown";
-                String artifact = idObj != null && idObj.has("artifact") ? idObj.get("artifact").getAsString() : rawPath;
+                String group = idObj != null && idObj.has("group") && idObj.get("group").isJsonPrimitive()
+                        ? idObj.get("group").getAsString() : "unknown";
+                String artifact = idObj != null && idObj.has("artifact") && idObj.get("artifact").isJsonPrimitive()
+                        ? idObj.get("artifact").getAsString() : rawPath;
                 String coord = group + ":" + artifact;
 
-                String verStr = verObj != null && verObj.has("artifactVersion")
+                String verStr = verObj != null && verObj.has("artifactVersion") && verObj.get("artifactVersion").isJsonPrimitive()
                         ? verObj.get("artifactVersion").getAsString() : "0.0.0";
-                String rangeStr = verObj != null && verObj.has("range")
+                String rangeStr = verObj != null && verObj.has("range") && verObj.get("range").isJsonPrimitive()
                         ? verObj.get("range").getAsString() : "[" + verStr + ",)";
-                boolean obfuscated = obj.has("isObfuscated") && obj.get("isObfuscated").getAsBoolean();
+                boolean obfuscated = obj.has("isObfuscated") && obj.get("isObfuscated").isJsonPrimitive()
+                        && obj.get("isObfuscated").getAsBoolean();
 
                 VersionRange vr;
                 try {

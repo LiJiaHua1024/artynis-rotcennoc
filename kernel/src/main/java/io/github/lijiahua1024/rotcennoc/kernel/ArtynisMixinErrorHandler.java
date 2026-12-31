@@ -20,7 +20,9 @@ import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 
 import java.io.InputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -90,10 +92,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             String message
     ) {}
 
+    private record PendingApplyFailure(IMixinConfig config, Throwable th, IMixinInfo mixin, String targetClassName) {}
+
     private static final List<MixinFailureRecord> RECORDED = new CopyOnWriteArrayList<>();
     private static final Set<Throwable> REPORTED_THROWABLES = Collections.synchronizedSet(
             Collections.newSetFromMap(new IdentityHashMap<>())
     );
+    private static final ThreadLocal<List<PendingApplyFailure>> REACTIVE_ATTEMPT_FAILURES = new ThreadLocal<>();
     private static volatile Set<String> activeConflictMethods = Collections.emptySet();
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
@@ -172,7 +177,9 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             if (original == null) {
                 return;
             }
-            if (Proxy.isProxyClass(original.getClass()) || WRAPPED_DELEGATES.containsKey(delegate)) {
+            if ((Proxy.isProxyClass(original.getClass())
+                    && Proxy.getInvocationHandler(original) instanceof ArtynisTransformerHandler)
+                    || WRAPPED_DELEGATES.containsKey(delegate)) {
                 transformerWrapped = true;
                 return;
             }
@@ -180,58 +187,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             IMixinTransformer wrapped = (IMixinTransformer) Proxy.newProxyInstance(
                     IMixinTransformer.class.getClassLoader(),
                     new Class<?>[]{IMixinTransformer.class},
-                    (proxy, method, args) -> {
-                        String mName = method.getName();
-                        String targetCls = null;
-                        if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
-                            targetCls = s;
-                        } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
-                            targetCls = s;
-                        }
-
-                        if (targetCls == null) {
-                            try {
-                                return method.invoke(original, args);
-                            } catch (InvocationTargetException ite) {
-                                throw ite.getTargetException();
-                            }
-                        }
-
-                        // Hold original's intrinsic monitor across the transform attempt, reactive
-                        // fallback ClassInfo/LVT eviction, and retry so concurrent classloading
-                        // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
-                        synchronized (original) {
-                            Object[] curArgs = args;
-                            while (true) {
-                                try {
-                                    return method.invoke(original, curArgs);
-                                } catch (InvocationTargetException ite) {
-                                    Throwable targetEx = ite.getTargetException();
-                                    VanillaFallbackManager vfm = VanillaFallbackManager.active();
-                                    byte[] revertedBytes = vfm != null ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
-                                    if (revertedBytes != null) {
-                                        if ("transformClassBytes".equals(mName)) {
-                                            curArgs = new Object[]{curArgs[0], curArgs[1], revertedBytes};
-                                            continue;
-                                        } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
-                                            ClassNode fresh = new ClassNode();
-                                            new ClassReader(revertedBytes).accept(fresh, 0);
-                                            cn.access = fresh.access;
-                                            cn.superName = fresh.superName;
-                                            cn.signature = fresh.signature;
-                                            cn.interfaces = fresh.interfaces;
-                                            cn.fields = fresh.fields;
-                                            cn.methods = fresh.methods;
-                                            cn.innerClasses = fresh.innerClasses;
-                                            continue;
-                                        }
-                                    }
-                                    reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
-                                    throw targetEx;
-                                }
-                            }
-                        }
-                    }
+                    new ArtynisTransformerHandler(original, knotClassLoader)
             );
             mtField.set(delegate, wrapped);
             WRAPPED_DELEGATES.put(delegate, Boolean.TRUE);
@@ -265,10 +221,121 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         return action;
     }
 
+    private static final class ArtynisTransformerHandler implements InvocationHandler {
+        private final IMixinTransformer original;
+        private final ClassLoader knotClassLoader;
+
+        ArtynisTransformerHandler(IMixinTransformer original, ClassLoader knotClassLoader) {
+            this.original = original;
+            this.knotClassLoader = knotClassLoader;
+        }
+
+        @Override
+        public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+            String mName = method.getName();
+            String targetCls = null;
+            if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
+                targetCls = s;
+            } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
+                targetCls = s;
+            }
+
+            if (targetCls == null) {
+                try {
+                    return method.invoke(original, args);
+                } catch (InvocationTargetException ite) {
+                    throw ite.getTargetException();
+                }
+            }
+
+            // Hold original's intrinsic monitor across the transform attempt, reactive
+            // fallback ClassInfo/LVT eviction, and retry so concurrent classloading
+            // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
+            synchronized (original) {
+                Object[] curArgs = args;
+                while (true) {
+                    List<PendingApplyFailure> attemptFailures = new ArrayList<>(1);
+                    List<PendingApplyFailure> prevScope = REACTIVE_ATTEMPT_FAILURES.get();
+                    REACTIVE_ATTEMPT_FAILURES.set(attemptFailures);
+                    try {
+                        Object result = method.invoke(original, curArgs);
+                        flushPendingApplyFailures(attemptFailures);
+                        return result;
+                    } catch (InvocationTargetException ite) {
+                        Throwable targetEx = ite.getTargetException();
+                        VanillaFallbackManager vfm = VanillaFallbackManager.active();
+                        byte[] revertedBytes = vfm != null
+                                ? vfm.tryReactiveFallback(targetCls, targetEx, knotClassLoader) : null;
+                        if (revertedBytes != null) {
+                            if ("transformClassBytes".equals(mName)) {
+                                curArgs = new Object[]{curArgs[0], curArgs[1], revertedBytes};
+                                continue;
+                            } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
+                                resetClassNode(cn, revertedBytes);
+                                continue;
+                            }
+                        }
+                        flushPendingApplyFailures(attemptFailures);
+                        reportUncaughtTransformError(targetCls, targetEx, knotClassLoader);
+                        throw targetEx;
+                    } finally {
+                        if (prevScope == null) {
+                            REACTIVE_ATTEMPT_FAILURES.remove();
+                        } else {
+                            REACTIVE_ATTEMPT_FAILURES.set(prevScope);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static void flushPendingApplyFailures(List<PendingApplyFailure> pending) {
+        if (pending == null || pending.isEmpty()) return;
+        for (PendingApplyFailure pf : pending) {
+            markChainReported(pf.th());
+            recordAndLog("apply", pf.config(), pf.th(), pf.mixin(), pf.targetClassName());
+        }
+    }
+
+    private static void resetClassNode(ClassNode cn, byte[] cleanBytes) {
+        ClassNode fresh = new ClassNode();
+        new ClassReader(cleanBytes).accept(fresh, 0);
+        cn.version = fresh.version;
+        cn.access = fresh.access;
+        cn.name = fresh.name;
+        cn.signature = fresh.signature;
+        cn.superName = fresh.superName;
+        cn.interfaces = fresh.interfaces;
+        cn.sourceFile = fresh.sourceFile;
+        cn.sourceDebug = fresh.sourceDebug;
+        cn.module = fresh.module;
+        cn.outerClass = fresh.outerClass;
+        cn.outerMethod = fresh.outerMethod;
+        cn.outerMethodDesc = fresh.outerMethodDesc;
+        cn.visibleAnnotations = fresh.visibleAnnotations;
+        cn.invisibleAnnotations = fresh.invisibleAnnotations;
+        cn.visibleTypeAnnotations = fresh.visibleTypeAnnotations;
+        cn.invisibleTypeAnnotations = fresh.invisibleTypeAnnotations;
+        cn.attrs = fresh.attrs;
+        cn.innerClasses = fresh.innerClasses;
+        cn.nestHostClass = fresh.nestHostClass;
+        cn.nestMembers = fresh.nestMembers;
+        cn.permittedSubclasses = fresh.permittedSubclasses;
+        cn.recordComponents = fresh.recordComponents;
+        cn.fields = fresh.fields;
+        cn.methods = fresh.methods;
+    }
+
     @Override
     public ErrorAction onApplyError(String targetClassName, Throwable th, IMixinInfo mixin, ErrorAction action) {
-        markChainReported(th);
         IMixinConfig cfg = mixin != null ? mixin.getConfig() : null;
+        List<PendingApplyFailure> pending = REACTIVE_ATTEMPT_FAILURES.get();
+        if (pending != null && !isAuditCollectAllMode()) {
+            pending.add(new PendingApplyFailure(cfg, th, mixin, targetClassName));
+            return action;
+        }
+        markChainReported(th);
         recordAndLog("apply", cfg, th, mixin, targetClassName);
         if (isAuditCollectAllMode()) {
             return ErrorAction.WARN;
@@ -631,8 +698,13 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         String targetInternal = (targetClassName != null && !targetClassName.startsWith("<"))
                 ? targetClassName.replace('.', '/') : "";
 
+        String targetOwnerHint = "";
+        String firstColonHint = "";
         Matcher m1 = CLASS_COLON_METHOD_RE.matcher(msg);
         while (m1.find()) {
+            if (isAnnotationColonToken(msg, m1.start(1))) {
+                continue;
+            }
             String owner = m1.group(1).replace('.', '/');
             String method = m1.group(2);
             String desc = m1.group(3) != null ? m1.group(3) : "";
@@ -641,26 +713,34 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             if (!match.isEmpty()) {
                 return new FailureClassification(CATEGORY_CONFLICT_METHOD, match, hint);
             }
-            return new FailureClassification(CATEGORY_OTHER, "", hint);
+            if (!targetInternal.isEmpty() && targetInternal.equals(owner) && targetOwnerHint.isEmpty()) {
+                targetOwnerHint = hint;
+            }
+            if (firstColonHint.isEmpty()) {
+                firstColonHint = hint;
+            }
         }
 
+        String quotedHint = "";
         Matcher m2 = TARGET_METHOD_QUOTE_RE.matcher(msg);
         if (m2.find()) {
             String token = m2.group(1);
             int paren = token.indexOf('(');
             String method = paren >= 0 ? token.substring(0, paren) : token;
             String desc = paren >= 0 ? token.substring(paren) : "";
-            String hint = targetInternal.isEmpty() ? token : (targetInternal + "#" + token);
+            quotedHint = targetInternal.isEmpty() ? token : (targetInternal + "#" + token);
             if (!targetInternal.isEmpty()) {
                 String match = findMatchingConflict(targetInternal, method, desc, conflicts);
                 if (!match.isEmpty()) {
-                    return new FailureClassification(CATEGORY_CONFLICT_METHOD, match, hint);
+                    return new FailureClassification(CATEGORY_CONFLICT_METHOD, match, quotedHint);
                 }
             }
-            return new FailureClassification(CATEGORY_OTHER, "", hint);
         }
 
-        return new FailureClassification(CATEGORY_OTHER, "", "");
+        String bestHint = !targetOwnerHint.isEmpty()
+                ? targetOwnerHint
+                : (!quotedHint.isEmpty() ? quotedHint : firstColonHint);
+        return new FailureClassification(CATEGORY_OTHER, "", bestHint);
     }
 
     private static String findMatchingConflict(
@@ -704,6 +784,29 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         return config.getName();
     }
 
+    private static boolean isAnnotationColonToken(String msg, int start) {
+        if (msg == null || start <= 0) {
+            return false;
+        }
+        int idx = start - 1;
+        if (msg.charAt(idx) == '@') {
+            return true;
+        }
+        if (msg.charAt(idx) == ']') {
+            int open = msg.lastIndexOf('[', idx);
+            if (open > 0) {
+                int p = open - 1;
+                while (p >= 0 && (Character.isLetterOrDigit(msg.charAt(p)) || msg.charAt(p) == '_' || msg.charAt(p) == '.')) {
+                    p--;
+                }
+                if (p >= 0 && msg.charAt(p) == '@') {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private static String extractTargetClass(String msg, IMixinInfo mixin) {
         if (msg != null) {
             Matcher m = TARGET_CLASS_NOT_FOUND_RE.matcher(msg);
@@ -711,7 +814,10 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                 return m.group(1).replace('/', '.');
             }
             Matcher m2 = CLASS_COLON_METHOD_RE.matcher(msg);
-            if (m2.find()) {
+            while (m2.find()) {
+                if (isAnnotationColonToken(msg, m2.start(1))) {
+                    continue;
+                }
                 return m2.group(1).replace('/', '.');
             }
         }
