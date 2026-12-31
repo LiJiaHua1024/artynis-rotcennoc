@@ -48,6 +48,7 @@ def _forge_compile_cp() -> str:
         CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "eventbus" / "6.2.33" / "eventbus-6.2.33.jar",
         CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "fmlcore" / "1.20.1-47.4.32" / "fmlcore-1.20.1-47.4.32.jar",
         CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "fmlloader" / "1.20.1-47.4.32" / "fmlloader-1.20.1-47.4.32.jar",
+        CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "javafmllanguage" / "1.20.1-47.4.32" / "javafmllanguage-1.20.1-47.4.32.jar",
         CACHE / "forge-client" / "libraries" / "net" / "minecraftforge" / "forgespi" / "7.0.1" / "forgespi-7.0.1.jar",
     ):
         if extra.is_file():
