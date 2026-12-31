@@ -690,6 +690,15 @@ def main() -> None:
     base_cp = resolve_jar_backed_test_classpath(low_priority=args.low_priority)
     full_cp = compile_sabotage_java_tools(base_cp, low_priority=args.low_priority)
 
+    # Pre-flight dry-run: verify all selected bytecode sabotages apply & pass BasicVerifier up front
+    print(f"[t25-sabotage] Pre-flight validating {len(selected_cases)} bytecode mutations...", flush=True)
+    dry_jar = SABOTAGE_WORK / "preflight-dryrun.jar"
+    for case in selected_cases:
+        src_jar = clean_dev_backup if case.kind == "junit" else clean_remap_backup
+        apply_bytecode_sabotage(full_cp, src_jar, dry_jar, case, SABOTAGE_WORK / f"{case.case_id}_preflight.json")
+    if dry_jar.exists():
+        dry_jar.unlink()
+
     # Clean baseline check across all unique JUnit selectors
     unique_junit_selectors = sorted({c.check_target for c in selected_cases if c.kind == "junit"})
     if unique_junit_selectors:

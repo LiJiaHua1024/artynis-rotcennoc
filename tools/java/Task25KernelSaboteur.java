@@ -102,10 +102,7 @@ public final class Task25KernelSaboteur {
                     MutationResult mr = applyMutation(cn, mn, op);
                     mutationDetail = mr.detail();
 
-                    int writerFlags = mr.recomputeFrames()
-                            ? (ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS)
-                            : ClassWriter.COMPUTE_MAXS;
-                    ClassWriter cw = new ClassWriter(writerFlags);
+                    ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
                     cn.accept(cw);
                     raw = cw.toByteArray();
 
