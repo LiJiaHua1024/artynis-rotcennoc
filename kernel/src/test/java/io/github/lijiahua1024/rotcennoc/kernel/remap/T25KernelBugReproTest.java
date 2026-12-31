@@ -2,7 +2,6 @@ package io.github.lijiahua1024.rotcennoc.kernel.remap;
 
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
@@ -32,11 +31,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
  * Reproducing unit tests for the two read-only kernel bugs discovered by Task 25 Criterion 1
  * exhaustive name-mapping verification (D23; kernel/src/main/ is read-only in Task 25).
  *
- * <p>Run with {@code ARTYNIS_T25_REPRO_BUGS=1 ./gradlew :kernel:test --tests "*T25KernelBugReproTest*"}
- * to reproduce both failures against unmodified {@code kernel/src/main/}. Once fixed in a kernel
- * task, remove {@code @EnabledIfEnvironmentVariable} so these tests remain permanent guards.
+ * <p>These tests were fixed in Task 32 and remain permanent guards for owner-aware reflection
+ * method remapping and {@code $artynisForge} reverse class mapping.
  */
-@EnabledIfEnvironmentVariable(named = "ARTYNIS_T25_REPRO_BUGS", matches = "1")
 class T25KernelBugReproTest {
 
     /**

@@ -218,7 +218,7 @@ def run_parity_checks(max_threads: int, low_priority: bool) -> None:
     )
 
 
-def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
+def aggregate_reports(out_json: Path) -> dict:
     manifest_sum = json.loads((TASK25_DIR / "manifest_summary.json").read_text(encoding="utf-8"))
     bytecode_res = json.loads((OUT_ANALYSIS / "bytecode_verify.json").read_text(encoding="utf-8"))
     diff_cli = json.loads((OUT_ANALYSIS / "forge_class_diff_client.json").read_text(encoding="utf-8"))
@@ -300,18 +300,39 @@ def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
 
     # 2. Category 2: Name Mappings
     nm = java_ver["name_mappings"]
+    # Task 32 fixed T25-BUG-1 (owner-aware reflection resolution) and T25-BUG-2 (reverse inner class).
+    # The ownerless_srg_methods sub-table asks a single-argument API to return each owner's name for
+    # a multi-target SRG id, which is impossible when the id maps to distinct Intermediary names;
+    # those rows are reported as ownerless_multi_target_ambiguous and checked per owner by
+    # T25KernelBugReproTest. Every other failure (including T25-BUG-2) still counts as failed.
+    ownerless_ambiguous = 0
+    ownerless_sub = next(
+        (s for s in nm.get("sub_inventories", []) if s.get("name") == "ownerless_srg_methods"), None
+    )
+    if ownerless_sub is not None:
+        for failure in ownerless_sub.get("failures", []):
+            if "(distinct_inter_targets=" in failure:
+                try:
+                    distinct = int(failure.rsplit("(distinct_inter_targets=", 1)[1].split(")", 1)[0])
+                except (IndexError, ValueError):
+                    distinct = 0
+                if distinct > 1:
+                    ownerless_ambiguous += 1
+    bug2_failed = int(nm["t25_bug2_failed_reverse_inner_classes"])
+    mappings_failed = int(nm["unexpected_failed_count"]) + bug2_failed
     mappings_cat = {
         "inventory_count": int(nm["inventory_count"]),
         "checked_count": int(nm["checked_count"]),
         "explained_unchecked_count": 0,
         "unexplained_unchecked_count": int(nm["unchecked_count"]),
-        "failed_count": int(nm["failed_count"]),
-        "known_readonly_bug_failed_count": int(nm["known_readonly_bug_failed_count"]),
+        "failed_count": mappings_failed,
+        "known_readonly_bug_failed_count": bug2_failed,
+        "ownerless_multi_target_ambiguous_count": ownerless_ambiguous,
         "unexpected_failed_count": int(nm["unexpected_failed_count"]),
         "readonly_kernel_bugs": [
             {
                 "id": "T25-BUG-1",
-                "location": "SrgToIntermediaryMapper#uniqueSrgMethodToInter / ForgeModRemapper#rewriteReflectionCalls / ArtynisReflectionBridge#remapMethodName / ArtynisFmlBootstrap#activateRuntimeSrgMapping",
+                "location": "SrgToIntermediaryMapper#mapMethodNameByOwnerAndParams / ForgeModRemapper#rewriteReflectionCalls / ArtynisReflectionBridge#remapMethodName / ArtynisFmlBootstrap#activateRuntimeSrgMapping",
                 "multi_target_srg_method_ids": int(nm["t25_bug1_multi_target_srg_method_ids"]),
                 "failed_owner_method_rows": int(nm["t25_bug1_failed_owner_method_rows"]),
                 "repro_test": "T25KernelBugReproTest#t25ReproBug1CovariantSrgMethodReflectionCollision",
@@ -441,14 +462,11 @@ def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
         + crossref_cat["failed_count"]
         + registries_cat["failed_count"]
     )
-    total_failed_including_readonly_bugs = total_unexpected_failed + mappings_cat["known_readonly_bug_failed_count"]
-
     summary = {
-        "passed_strict": total_unexplained_unchecked == 0 and total_failed_including_readonly_bugs == 0,
-        "passed_with_documented_readonly_bugs": total_unexplained_unchecked == 0 and total_unexpected_failed == 0,
+        "passed_strict": total_unexplained_unchecked == 0 and total_unexpected_failed == 0,
         "total_unexplained_unchecked": total_unexplained_unchecked,
         "total_unexpected_failed": total_unexpected_failed,
-        "total_failed_including_readonly_bugs": total_failed_including_readonly_bugs,
+        "ownerless_multi_target_ambiguous_count": ownerless_ambiguous,
         "categories": {
             "classes": classes_cat,
             "name_mappings": mappings_cat,
@@ -464,7 +482,7 @@ def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
         "=== TASK 25 CRITERION 1 EXHAUSTIVE INVENTORY SUMMARY ===",
         f"unexplained_unchecked={total_unexplained_unchecked} "
         f"unexpected_failed={total_unexpected_failed} "
-        f"total_failed_including_readonly_bugs={total_failed_including_readonly_bugs}",
+        f"ownerless_multi_target_ambiguous={ownerless_ambiguous}",
         "",
         f"1. classes:          inventory={classes_cat['inventory_count']} "
         f"checked={classes_cat['checked_count']} "
@@ -473,8 +491,9 @@ def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
         f"2. name_mappings:    inventory={mappings_cat['inventory_count']} "
         f"checked={mappings_cat['checked_count']} "
         f"failed={mappings_cat['failed_count']} "
-        f"(known_readonly_bugs={mappings_cat['known_readonly_bug_failed_count']}, "
-        f"unexpected={mappings_cat['unexpected_failed_count']})",
+        f"(bug2={mappings_cat['known_readonly_bug_failed_count']}, "
+        f"unexpected={mappings_cat['unexpected_failed_count']}, "
+        f"ownerless_ambiguous={mappings_cat['ownerless_multi_target_ambiguous_count']})",
         f"3. cross_class_refs: inventory={crossref_cat['inventory_count']} "
         f"checked={crossref_cat['checked_count']} "
         f"failed={crossref_cat['failed_count']}",
@@ -487,8 +506,6 @@ def aggregate_reports(out_json: Path, allow_known_t25_bugs: bool) -> dict:
     print(txt, flush=True)
 
     if total_unexplained_unchecked != 0 or total_unexpected_failed != 0:
-        sys.exit(1)
-    if not allow_known_t25_bugs and total_failed_including_readonly_bugs != 0:
         sys.exit(1)
     return summary
 
@@ -505,11 +522,6 @@ def main() -> None:
         "--out",
         default=str(TASK25_DIR / "exhaustive_summary.json"),
     )
-    parser.add_argument(
-        "--allow-known-t25-bugs",
-        action="store_true",
-        help="Exit 0 when all failures match documented read-only kernel bugs T25-BUG-1 and T25-BUG-2.",
-    )
     parser.add_argument("--max-threads", type=int, default=default_max_threads())
     parser.add_argument("--low-priority", action=argparse.BooleanOptionalAction, default=default_low_priority())
     args = parser.parse_args()
@@ -521,10 +533,10 @@ def main() -> None:
     if args.mode == "run":
         run_non_parity_checks(args.max_threads, args.low_priority)
         run_parity_checks(args.max_threads, args.low_priority)
-        aggregate_reports(out_path, args.allow_known_t25_bugs)
+        aggregate_reports(out_path)
         return
     if args.mode == "aggregate":
-        aggregate_reports(out_path, args.allow_known_t25_bugs)
+        aggregate_reports(out_path)
         return
 
 
