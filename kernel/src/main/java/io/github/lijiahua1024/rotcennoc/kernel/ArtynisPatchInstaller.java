@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
@@ -574,9 +575,11 @@ public final class ArtynisPatchInstaller {
             }
         }
         if (!newlyRevertedTargets.isEmpty()) {
-            evictStaleClassInfo(newlyRevertedTargets);
-            for (String targetInternal : newlyRevertedTargets) {
-                ClassInfo.forName(targetInternal);
+            synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+                evictStaleClassInfo(newlyRevertedTargets);
+                for (String targetInternal : newlyRevertedTargets) {
+                    ClassInfo.forName(targetInternal);
+                }
             }
         }
     }
@@ -1040,11 +1043,17 @@ public final class ArtynisPatchInstaller {
         return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
     }
 
-    @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
         }
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            return evictStaleClassInfoLocked(transformedInternal, latestBytesByDot);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int evictStaleClassInfoLocked(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
 
         // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
         // "<internalName>.<methodName><methodDesc>") independently of ClassInfo.cache so pre-patch
@@ -1229,17 +1238,21 @@ public final class ArtynisPatchInstaller {
         Files.createDirectories(outDir);
         Path mergedJar = outDir.resolve("d28-merged-collisions-" + hex + ".jar");
         if (!Files.isRegularFile(mergedJar)) {
-            Path tmp = outDir.resolve(mergedJar.getFileName().toString() + ".tmp." + ProcessHandle.current().pid());
-            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
-                for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
-                    ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
-                    ze.setTime(0L);
-                    zos.putNextEntry(ze);
-                    zos.write(e.getValue());
-                    zos.closeEntry();
+            Path tmp = CacheStamp.createTempSibling(mergedJar, ".tmp");
+            try {
+                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
+                    for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                        ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
+                        ze.setTime(0L);
+                        zos.putNextEntry(ze);
+                        zos.write(e.getValue());
+                        zos.closeEntry();
+                    }
                 }
+                CacheStamp.moveAtomically(tmp, mergedJar);
+            } finally {
+                Files.deleteIfExists(tmp);
             }
-            Files.move(tmp, mergedJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
 
         launcher.addToClassPath(mergedJar);

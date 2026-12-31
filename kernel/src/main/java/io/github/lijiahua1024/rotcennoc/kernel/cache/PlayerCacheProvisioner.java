@@ -367,9 +367,9 @@ public final class PlayerCacheProvisioner {
 
     private static long downloadFile(String url, Path dest) throws IOException {
         IOException last = null;
-        Path part = dest.resolveSibling(dest.getFileName() + ".part");
         for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
             HttpURLConnection conn = null;
+            Path part = null;
             try {
                 URL u = new URL(url);
                 conn = (HttpURLConnection) u.openConnection();
@@ -383,6 +383,7 @@ public final class PlayerCacheProvisioner {
                 }
                 long expected = conn.getContentLengthLong();
                 Files.createDirectories(dest.getParent());
+                part = CacheStamp.createTempSibling(dest, ".part");
                 long sum = 0;
                 try (InputStream in = conn.getInputStream(); OutputStream out = Files.newOutputStream(part)) {
                     byte[] buf = new byte[1 << 16];
@@ -398,14 +399,16 @@ public final class PlayerCacheProvisioner {
                 if (expected > 0 && sum != expected) {
                     throw new IOException("truncated download for " + url + " expected=" + expected + " actual=" + sum);
                 }
-                Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING);
+                CacheStamp.moveAtomically(part, dest);
                 return sum;
             } catch (IOException e) {
                 last = e;
-                try {
-                    Files.deleteIfExists(part);
-                } catch (IOException cleanupErr) {
-                    LOGGER.debug("[artynis-cache] Failed to delete partial download {}: {}", part, cleanupErr.toString());
+                if (part != null) {
+                    try {
+                        Files.deleteIfExists(part);
+                    } catch (IOException cleanupErr) {
+                        LOGGER.debug("[artynis-cache] Failed to delete partial download {}: {}", part, cleanupErr.toString());
+                    }
                 }
                 if (attempt < DOWNLOAD_ATTEMPTS) {
                     try {

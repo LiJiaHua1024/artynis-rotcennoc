@@ -37,10 +37,13 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.invoke.VarHandle;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -66,6 +69,7 @@ public final class ArtynisFmlBootstrap {
     private static volatile boolean backgroundScanStarted = false;
     private static volatile LoadingModList pendingScanModList;
     private static volatile List<ModFile> pendingScanModFiles;
+    private static final Map<ModFile, LazyOnDemandScanFuture> pendingLazyScanners = new IdentityHashMap<>();
 
     public record EarlyFmlEnv(
             Dist dist,
@@ -209,6 +213,7 @@ public final class ArtynisFmlBootstrap {
 
         // Attach synchronous on-demand scan futures so early IMixinConnector.connect() callers can
         // query ModFile.getScanResult() without spawning background threads during Mixins.addConfiguration().
+        pendingLazyScanners.clear();
         attachLazyOnDemandScanners(orderedModFiles);
         pendingScanModList = loadingModList;
         pendingScanModFiles = List.copyOf(orderedModFiles);
@@ -227,11 +232,12 @@ public final class ArtynisFmlBootstrap {
             List<ModFile> systemModFiles
     ) {
         if (finalized) return;
+        pendingLazyScanners.clear();
         attachLazyOnDemandScanners(systemModFiles);
         if (errorLoadingModList.getModFiles() != null) {
             for (ModFileInfo mfi : errorLoadingModList.getModFiles()) {
                 if (mfi != null && mfi.getFile() != null) {
-                    mfi.getFile().setFutureScanResult(new LazyOnDemandScanFuture(mfi.getFile()));
+                    attachLazyOnDemandScanner(mfi.getFile());
                 }
             }
         }
@@ -251,42 +257,178 @@ public final class ArtynisFmlBootstrap {
         if (modFiles == null) return;
         for (ModFile mf : modFiles) {
             if (mf != null) {
-                mf.setFutureScanResult(new LazyOnDemandScanFuture(mf));
+                attachLazyOnDemandScanner(mf);
             }
         }
     }
 
+    private static void attachLazyOnDemandScanner(ModFile mf) {
+        LazyOnDemandScanFuture lazy = new LazyOnDemandScanFuture(mf);
+        mf.setFutureScanResult(lazy);
+        pendingLazyScanners.put(mf, lazy);
+    }
+
+    private static final Field MOD_FILE_FUTURE_FIELD;
+    private static final Field MOD_FILE_SCAN_DATA_FIELD;
+    private static final Field MOD_FILE_SCAN_ERROR_FIELD;
+    private static final Field BG_ALL_FILES_FIELD;
+    private static final Field BG_SCANNED_FILES_FIELD;
+
+    static {
+        try {
+            MOD_FILE_FUTURE_FIELD = ModFile.class.getDeclaredField("futureScanResult");
+            MOD_FILE_FUTURE_FIELD.setAccessible(true);
+            MOD_FILE_SCAN_DATA_FIELD = ModFile.class.getDeclaredField("fileModFileScanData");
+            MOD_FILE_SCAN_DATA_FIELD.setAccessible(true);
+            MOD_FILE_SCAN_ERROR_FIELD = ModFile.class.getDeclaredField("scanError");
+            MOD_FILE_SCAN_ERROR_FIELD.setAccessible(true);
+            BG_ALL_FILES_FIELD = BackgroundScanHandler.class.getDeclaredField("allFiles");
+            BG_ALL_FILES_FIELD.setAccessible(true);
+            BG_SCANNED_FILES_FIELD = BackgroundScanHandler.class.getDeclaredField("scannedFiles");
+            BG_SCANNED_FILES_FIELD.setAccessible(true);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private static void publishScanResultSafely(ModFile modFile, ModFileScanData data, Throwable err) {
+        try {
+            // Write scanData/scanError and issue a release fence BEFORE setScanResult clears futureScanResult,
+            // preventing concurrent ModFile.getScanResult() readers from observing futureScanResult == null
+            // while fileModFileScanData is still unpopulated.
+            MOD_FILE_SCAN_DATA_FIELD.set(modFile, data);
+            MOD_FILE_SCAN_ERROR_FIELD.set(modFile, err);
+            VarHandle.releaseFence();
+        } catch (IllegalAccessException e) {
+            LOGGER.debug("Reflective pre-publish of ModFile scan result fell back to setScanResult: {}", e.toString());
+        }
+        modFile.setScanResult(data, err);
+    }
+
+    private static boolean isModFileAlreadyScanned(ModFile modFile) {
+        try {
+            return MOD_FILE_SCAN_DATA_FIELD.get(modFile) != null || MOD_FILE_SCAN_ERROR_FIELD.get(modFile) != null;
+        } catch (IllegalAccessException e) {
+            LOGGER.debug("Could not inspect ModFile scan fields: {}", e.toString());
+            return false;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void recordPreScannedFileInHandler(BackgroundScanHandler scanHandler, ModFile modFile) {
+        try {
+            List<ModFile> allFiles = (List<ModFile>) BG_ALL_FILES_FIELD.get(scanHandler);
+            if (allFiles != null && !allFiles.contains(modFile)) {
+                allFiles.add(modFile);
+            }
+            List<ModFile> scannedFiles = (List<ModFile>) BG_SCANNED_FILES_FIELD.get(scanHandler);
+            if (scannedFiles != null && !scannedFiles.contains(modFile)) {
+                scannedFiles.add(modFile);
+            }
+        } catch (IllegalAccessException e) {
+            LOGGER.debug("Could not record pre-scanned ModFile in BackgroundScanHandler lists: {}", e.toString());
+        }
+    }
+
     private static final class LazyOnDemandScanFuture extends CompletableFuture<ModFileScanData> {
+        private static final int STATE_UNCLAIMED = 0;
+        private static final int STATE_ON_DEMAND = 1;
+        private static final int STATE_BACKGROUND = 2;
+
         private final ModFile modFile;
-        private boolean executed = false;
+        private final Object stateLock = new Object();
+        private final Object onDemandExecLock = new Object();
+        private int state = STATE_UNCLAIMED;
 
         LazyOnDemandScanFuture(ModFile modFile) {
             this.modFile = modFile;
         }
 
-        private synchronized void runOnCallerThreadIfNeeded() {
-            if (executed) return;
-            executed = true;
-            try {
-                ModFileScanData data = modFile.compileContent();
-                modFile.setScanResult(data, null);
-                super.complete(data);
-            } catch (Throwable t) {
-                modFile.setScanResult(null, t);
-                super.completeExceptionally(t);
+        private void ensureCompletedOnCallerIfUnclaimed() {
+            boolean runOnCaller;
+            synchronized (stateLock) {
+                if (state == STATE_BACKGROUND) {
+                    runOnCaller = false;
+                } else {
+                    state = STATE_ON_DEMAND;
+                    runOnCaller = true;
+                }
+            }
+            if (!runOnCaller) {
+                return;
+            }
+            synchronized (onDemandExecLock) {
+                if (super.isDone()) {
+                    return;
+                }
+                try {
+                    ModFileScanData data = modFile.compileContent();
+                    publishScanResultSafely(modFile, data, null);
+                    super.complete(data);
+                } catch (Throwable t) {
+                    publishScanResultSafely(modFile, null, t);
+                    super.completeExceptionally(t);
+                }
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        void handOffOrSyncWithBackground(BackgroundScanHandler scanHandler) {
+            boolean submitAsync;
+            synchronized (stateLock) {
+                if (state == STATE_UNCLAIMED) {
+                    state = STATE_BACKGROUND;
+                    submitAsync = true;
+                } else {
+                    submitAsync = false;
+                }
+            }
+            if (submitAsync) {
+                scanHandler.submitForScanning(modFile);
+                try {
+                    Object installed = MOD_FILE_FUTURE_FIELD.get(modFile);
+                    if (installed instanceof CompletableFuture<?> cf && cf != this) {
+                        ((CompletableFuture<ModFileScanData>) cf).whenComplete((data, err) -> {
+                            if (err != null) {
+                                super.completeExceptionally(err);
+                            } else {
+                                super.complete(data);
+                            }
+                        });
+                    }
+                } catch (IllegalAccessException e) {
+                    LOGGER.debug("Could not bridge BackgroundScanHandler future back to lazy future: {}", e.toString());
+                }
+            } else {
+                synchronized (onDemandExecLock) {
+                    recordPreScannedFileInHandler(scanHandler, modFile);
+                }
             }
         }
 
         @Override
         public ModFileScanData get() throws InterruptedException, ExecutionException {
-            runOnCallerThreadIfNeeded();
+            ensureCompletedOnCallerIfUnclaimed();
             return super.get();
         }
 
         @Override
-        public ModFileScanData get(long timeout, TimeUnit unit) throws InterruptedException, ExecutionException {
-            runOnCallerThreadIfNeeded();
-            return super.get();
+        public ModFileScanData get(long timeout, TimeUnit unit)
+                throws InterruptedException, ExecutionException, java.util.concurrent.TimeoutException {
+            ensureCompletedOnCallerIfUnclaimed();
+            return super.get(timeout, unit);
+        }
+
+        @Override
+        public ModFileScanData join() {
+            ensureCompletedOnCallerIfUnclaimed();
+            return super.join();
+        }
+
+        @Override
+        public ModFileScanData getNow(ModFileScanData valueIfAbsent) {
+            ensureCompletedOnCallerIfUnclaimed();
+            return super.getNow(valueIfAbsent);
         }
     }
 
@@ -296,7 +438,25 @@ public final class ArtynisFmlBootstrap {
         }
         BackgroundScanHandler scanHandler = new BackgroundScanHandler(pendingScanModFiles);
         FMLLoader.backgroundScanHandler = scanHandler;
-        pendingScanModList.addForScanning(scanHandler);
+        scanHandler.setLoadingModList(pendingScanModList);
+        List<ModFileInfo> modFiles = pendingScanModList.getModFiles();
+        if (modFiles != null) {
+            for (ModFileInfo mfi : modFiles) {
+                if (mfi == null || mfi.getFile() == null) {
+                    continue;
+                }
+                ModFile mf = mfi.getFile();
+                LazyOnDemandScanFuture lazy = pendingLazyScanners.remove(mf);
+                if (lazy != null) {
+                    lazy.handOffOrSyncWithBackground(scanHandler);
+                } else if (!isModFileAlreadyScanned(mf)) {
+                    scanHandler.submitForScanning(mf);
+                } else {
+                    recordPreScannedFileInHandler(scanHandler, mf);
+                }
+            }
+        }
+        pendingLazyScanners.clear();
         backgroundScanStarted = true;
     }
 

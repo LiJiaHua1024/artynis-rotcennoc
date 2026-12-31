@@ -110,7 +110,22 @@ public final class VanillaFallbackManager {
      * reversion if the vanilla method references a Forge changed_field). Returns updated class bytes
      * or null if the target class/method cannot be reverted.
      */
-    public synchronized byte[] revertMethodToVanilla(
+    public byte[] revertMethodToVanilla(
+            String layer,
+            String modId,
+            String mixinClass,
+            String targetInter,
+            String methodSig,
+            String reason
+    ) {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            synchronized (this) {
+                return revertMethodToVanillaLocked(layer, modId, mixinClass, targetInter, methodSig, reason);
+            }
+        }
+    }
+
+    private byte[] revertMethodToVanillaLocked(
             String layer,
             String modId,
             String mixinClass,
@@ -184,7 +199,24 @@ public final class VanillaFallbackManager {
      * Reverts a Forge changed-descriptor field back to its vanilla field descriptor along with
      * every method in that class referencing that field, keeping unrelated Forge additions intact.
      */
-    public synchronized byte[] revertChangedFieldAndCoupledMethods(
+    public byte[] revertChangedFieldAndCoupledMethods(
+            String layer,
+            String modId,
+            String mixinClass,
+            String targetInter,
+            String fieldName,
+            String reason
+    ) {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            synchronized (this) {
+                return revertChangedFieldAndCoupledMethodsLocked(
+                        layer, modId, mixinClass, targetInter, fieldName, reason
+                );
+            }
+        }
+    }
+
+    private byte[] revertChangedFieldAndCoupledMethodsLocked(
             String layer,
             String modId,
             String mixinClass,
@@ -372,7 +404,15 @@ public final class VanillaFallbackManager {
      * Layer B reactive fallback called from ArtynisMixinErrorHandler's IMixinTransformer proxy
      * when Mixin transformation of a Forge-patched class throws an uncaught error.
      */
-    public synchronized byte[] tryReactiveFallback(String targetDot, Throwable ex, ClassLoader cl) {
+    public byte[] tryReactiveFallback(String targetDot, Throwable ex, ClassLoader cl) {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            synchronized (this) {
+                return tryReactiveFallbackLocked(targetDot, ex, cl);
+            }
+        }
+    }
+
+    private byte[] tryReactiveFallbackLocked(String targetDot, Throwable ex, ClassLoader cl) {
         if (!MixinAdaptationConfig.isFallbackEnabled() || targetDot == null || ex == null) {
             return null;
         }
@@ -759,6 +799,13 @@ public final class VanillaFallbackManager {
 
     @SuppressWarnings("unchecked")
     private static void evictClassInfo(String internalName, boolean repopulateCompressed) {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            evictClassInfoLocked(internalName, repopulateCompressed);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void evictClassInfoLocked(String internalName, boolean repopulateCompressed) {
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);

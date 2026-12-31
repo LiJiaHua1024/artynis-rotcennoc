@@ -53,7 +53,8 @@ public final class MixinAutoAdapter {
     private final Set<String> modifiedMixinInternals = new HashSet<>();
     private final Map<String, MixinMeta> adaptedMixinMeta = new LinkedHashMap<>();
     private final Map<String, Set<String>> mixinToAdaptedMethodKeys = new LinkedHashMap<>();
-    private volatile boolean inBatchPass = false;
+    private int activeBatchDepth = 0;
+    private boolean pendingExternalReconcile = false;
 
     private record MixinMeta(
             String modId,
@@ -86,22 +87,30 @@ public final class MixinAutoAdapter {
     }
 
     private void onExternalMethodsReverted(Set<String> newlyReverted) {
-        if (inBatchPass || newlyReverted == null || newlyReverted.isEmpty()) return;
-        // Reactive Layer B fallback occurred after batch adaptation: re-reconcile any adapted Mixin
-        // touching newly reverted methods from its original bytes so reverted target methods return
-        // to vanilla handlers while surviving Forge-patched methods keep their required adaptations.
+        if (newlyReverted == null || newlyReverted.isEmpty()) return;
         for (String key : newlyReverted) {
             int hash = key.indexOf('#');
             if (hash > 0) {
                 forgeNodes.remove(key.substring(0, hash));
             }
         }
-        boolean prevBatch = inBatchPass;
-        inBatchPass = true;
+        synchronized (stateLock) {
+            if (activeBatchDepth > 0) {
+                pendingExternalReconcile = true;
+                return;
+            }
+            activeBatchDepth++;
+        }
+        boolean drainedCleanly = false;
         try {
-            reconcileAdaptedWithFallbacks();
+            drainAndExitBatchPass();
+            drainedCleanly = true;
         } finally {
-            inBatchPass = prevBatch;
+            if (!drainedCleanly) {
+                synchronized (stateLock) {
+                    activeBatchDepth = Math.max(0, activeBatchDepth - 1);
+                }
+            }
         }
         report.writeIfConfigured();
     }
@@ -115,6 +124,12 @@ public final class MixinAutoAdapter {
      * 3) {@code Mixins.getConfigs()} (configs still pending selection).
      */
     public static List<IMixinConfig> collectAllRegisteredConfigs() {
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            return collectAllRegisteredConfigsLocked();
+        }
+    }
+
+    private static List<IMixinConfig> collectAllRegisteredConfigsLocked() {
         Map<String, IMixinConfig> byName = new LinkedHashMap<>();
         try {
             Object activeTransformer = MixinEnvironment.getCurrentEnvironment().getActiveTransformer();
@@ -191,6 +206,13 @@ public final class MixinAutoAdapter {
     @SuppressWarnings("unchecked")
     private static boolean isMixinAlreadyPrepared(String mixinInternal) {
         if (mixinInternal == null) return false;
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            return isMixinAlreadyPreparedLocked(mixinInternal);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isMixinAlreadyPreparedLocked(String mixinInternal) {
         try {
             java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);
@@ -207,9 +229,15 @@ public final class MixinAutoAdapter {
         reloadMixinInSponge(configName, mixinDot, updatedBytes);
     }
 
-    @SuppressWarnings("unchecked")
     private static void reloadMixinInSponge(String configName, String mixinDot, byte[] newBytes) {
         if (mixinDot == null || newBytes == null) return;
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            reloadMixinInSpongeLocked(configName, mixinDot, newBytes);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void reloadMixinInSpongeLocked(String configName, String mixinDot, byte[] newBytes) {
         String mixinInternal = mixinDot.replace('.', '/');
         try {
             ClassNode newCn = new ClassNode();
@@ -293,7 +321,10 @@ public final class MixinAutoAdapter {
         int beforeAdapted = report.adapted().size();
         int beforeFallbacks = report.fallbacks().size();
 
-        inBatchPass = true;
+        boolean drainedCleanly = false;
+        synchronized (stateLock) {
+            activeBatchDepth++;
+        }
         try {
             List<IMixinConfig> configs = collectAllRegisteredConfigs();
             for (IMixinConfig cfg : configs) {
@@ -370,9 +401,14 @@ public final class MixinAutoAdapter {
             // subsequently reverted to vanilla by another Mixin's Layer A fallback (including coupled
             // changed_field fallbacks), re-adapt that Mixin from its original bytes skipping all
             // reverted methods so no adapted @At ever targets reverted vanilla bytecode.
-            reconcileAdaptedWithFallbacks();
+            drainAndExitBatchPass();
+            drainedCleanly = true;
         } finally {
-            inBatchPass = false;
+            if (!drainedCleanly) {
+                synchronized (stateLock) {
+                    activeBatchDepth = Math.max(0, activeBatchDepth - 1);
+                }
+            }
         }
 
         report.writeIfConfigured();
@@ -385,8 +421,37 @@ public final class MixinAutoAdapter {
         );
     }
 
+    private boolean hasStaleAdaptedMixinsLocked(Set<String> reverted) {
+        if (reverted == null || reverted.isEmpty()) return false;
+        for (Set<String> deps : mixinToAdaptedMethodKeys.values()) {
+            for (String dep : deps) {
+                if (reverted.contains(dep)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private void drainAndExitBatchPass() {
+        while (true) {
+            reconcileAdaptedWithFallbacks();
+            synchronized (stateLock) {
+                if (!pendingExternalReconcile && !hasStaleAdaptedMixinsLocked(fallbackManager.revertedMethods())) {
+                    activeBatchDepth = Math.max(0, activeBatchDepth - 1);
+                    return;
+                }
+                pendingExternalReconcile = false;
+            }
+        }
+    }
+
     private void reconcileAdaptedWithFallbacks() {
-        for (int round = 0; round < 4; round++) {
+        int maxRounds;
+        synchronized (stateLock) {
+            maxRounds = Math.max(16, adaptedMixinMeta.size() * 2 + 8);
+        }
+        for (int round = 0; round < maxRounds; round++) {
             Set<String> reverted = fallbackManager.revertedMethods();
             if (reverted.isEmpty()) return;
 
@@ -1575,6 +1640,13 @@ public final class MixinAutoAdapter {
             if (b == null) return null;
             ClassNode cn = new ClassNode();
             new ClassReader(b).accept(cn, 0);
+            if (cn.methods != null) {
+                for (MethodNode mn : cn.methods) {
+                    if (mn.instructions != null) {
+                        mn.instructions.toArray();
+                    }
+                }
+            }
             return cn;
         });
     }

@@ -99,6 +99,29 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Object, IMixinTransformer> PROXY_TO_ORIGINAL =
+            Collections.synchronizedMap(new WeakHashMap<>());
+
+    /**
+     * Returns the shared monitor guarding Sponge Mixin's unsynchronized {@code MixinProcessor},
+     * {@code ClassInfo.cache}, and {@code Locals.calculatedLocalVariables} static maps: the unwrapped
+     * active {@link IMixinTransformer} instance when present, or {@code ClassInfo.class} otherwise.
+     */
+    public static Object resolveMixinMonitor() {
+        try {
+            Object active = org.spongepowered.asm.mixin.MixinEnvironment
+                    .getCurrentEnvironment()
+                    .getActiveTransformer();
+            if (active != null) {
+                IMixinTransformer unwrapped = PROXY_TO_ORIGINAL.get(active);
+                return unwrapped != null ? unwrapped : active;
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("MixinEnvironment active transformer unavailable while resolving Mixin monitor: {}",
+                    t.toString());
+        }
+        return org.spongepowered.asm.mixin.transformer.ClassInfo.class;
+    }
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
         activeConflictMethods = conflicts != null ? Set.copyOf(conflicts) : Collections.emptySet();
@@ -172,7 +195,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
             if (original == null) {
                 return;
             }
-            if (Proxy.isProxyClass(original.getClass()) || WRAPPED_DELEGATES.containsKey(delegate)) {
+            if (PROXY_TO_ORIGINAL.containsKey(original) || WRAPPED_DELEGATES.containsKey(delegate)) {
                 transformerWrapped = true;
                 return;
             }
@@ -182,6 +205,17 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     new Class<?>[]{IMixinTransformer.class},
                     (proxy, method, args) -> {
                         String mName = method.getName();
+                        if (method.getDeclaringClass() == Object.class) {
+                            if ("equals".equals(mName)) {
+                                return args != null && args.length == 1 && proxy == args[0];
+                            }
+                            if ("hashCode".equals(mName)) {
+                                return System.identityHashCode(proxy);
+                            }
+                            if ("toString".equals(mName)) {
+                                return "ArtynisWrappedMixinTransformer[" + original + "]";
+                            }
+                        }
                         String targetCls = null;
                         if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
                             targetCls = s;
@@ -190,10 +224,12 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         }
 
                         if (targetCls == null) {
-                            try {
-                                return method.invoke(original, args);
-                            } catch (InvocationTargetException ite) {
-                                throw ite.getTargetException();
+                            synchronized (original) {
+                                try {
+                                    return method.invoke(original, args);
+                                } catch (InvocationTargetException ite) {
+                                    throw ite.getTargetException();
+                                }
                             }
                         }
 
@@ -233,6 +269,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         }
                     }
             );
+            PROXY_TO_ORIGINAL.put(wrapped, original);
             mtField.set(delegate, wrapped);
             WRAPPED_DELEGATES.put(delegate, Boolean.TRUE);
             transformerWrapped = true;

@@ -5,6 +5,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
@@ -706,15 +707,19 @@ public final class CompatManager {
             Path outDir = KernelConfig.remappedCacheDir().resolve("compat-mixins");
             Files.createDirectories(outDir);
             Path outJar = outDir.resolve(isoCfgName.substring(0, isoCfgName.length() - 5) + ".jar");
-            Path tmpJar = outJar.resolveSibling(outJar.getFileName() + ".tmp");
-            try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(tmpJar))) {
-                for (Map.Entry<String, byte[]> e : jarEntries.entrySet()) {
-                    zos.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));
-                    zos.write(e.getValue());
-                    zos.closeEntry();
+            Path tmpJar = CacheStamp.createTempSibling(outJar, ".tmp");
+            try {
+                try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(Files.newOutputStream(tmpJar))) {
+                    for (Map.Entry<String, byte[]> e : jarEntries.entrySet()) {
+                        zos.putNextEntry(new java.util.zip.ZipEntry(e.getKey()));
+                        zos.write(e.getValue());
+                        zos.closeEntry();
+                    }
                 }
+                CacheStamp.moveAtomically(tmpJar, outJar);
+            } finally {
+                Files.deleteIfExists(tmpJar);
             }
-            Files.move(tmpJar, outJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             adder.accept(outJar);
             return isoCfgName;
         } catch (Exception e) {
