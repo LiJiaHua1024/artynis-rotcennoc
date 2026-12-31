@@ -706,7 +706,7 @@ public final class ArtynisForgeBootstrap {
      * DynamicRegistries.getDynamicRegistries()) loads all vanilla + Fabric + Forge datapack registries.
      */
     @SuppressWarnings("unchecked")
-    public static void syncDataPackRegistriesWithFabric() {
+    public static synchronized void syncDataPackRegistriesWithFabric() {
         if (!KernelConfig.isEnabled()) return;
         try {
             List<RegistryDataLoader.RegistryData<?>> forgeEntries =

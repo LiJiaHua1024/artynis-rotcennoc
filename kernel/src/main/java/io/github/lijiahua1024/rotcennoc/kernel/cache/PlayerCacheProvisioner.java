@@ -404,6 +404,7 @@ public final class PlayerCacheProvisioner {
                     throw new IOException("HTTP " + code + " for " + url);
                 }
                 long expected = conn.getContentLengthLong();
+                Files.createDirectories(dest.getParent());
                 part = CacheStamp.createTempSibling(dest, ".part");
                 long sum = 0;
                 try (InputStream in = conn.getInputStream(); OutputStream out = Files.newOutputStream(part)) {

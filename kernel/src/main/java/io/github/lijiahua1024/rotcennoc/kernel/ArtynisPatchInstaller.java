@@ -587,9 +587,11 @@ public final class ArtynisPatchInstaller {
             }
         }
         if (!newlyRevertedTargets.isEmpty()) {
-            evictStaleClassInfo(newlyRevertedTargets);
-            for (String targetInternal : newlyRevertedTargets) {
-                ClassInfo.forName(targetInternal);
+            synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+                evictStaleClassInfo(newlyRevertedTargets);
+                for (String targetInternal : newlyRevertedTargets) {
+                    ClassInfo.forName(targetInternal);
+                }
             }
         }
     }
@@ -1069,6 +1071,13 @@ public final class ArtynisPatchInstaller {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
         }
+        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
+            return evictStaleClassInfoLocked(transformedInternal, latestBytesByDot);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int evictStaleClassInfoLocked(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
 
         Set<String> invalidatedNames = new HashSet<>(transformedInternal);
         int removed = 0;

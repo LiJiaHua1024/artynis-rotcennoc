@@ -5,7 +5,6 @@ import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.commons.ClassRemapper;
 import org.objectweb.asm.commons.Remapper;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -345,20 +344,28 @@ public final class SyntheticLambdaResolver {
     }
 
     private Map<String, Integer> collectRemappedMemberRefs(MethodNode forgeLambda) {
-        ClassNode holder = new ClassNode();
-        holder.version = Opcodes.V17;
-        holder.name = "artynis/TempHolder";
-        holder.superName = "java/lang/Object";
-        holder.methods.add(forgeLambda);
-        ClassNode remappedHolder = new ClassNode();
-        holder.accept(new ClassRemapper(remappedHolder, remapper));
-        return remappedHolder.methods.isEmpty() ? Map.of() : collectDirectMemberRefs(remappedHolder.methods.get(0));
+        Map<String, Integer> refs = new HashMap<>();
+        if (forgeLambda == null || forgeLambda.instructions == null) return refs;
+        for (AbstractInsnNode insn : forgeLambda.instructions.toArray()) {
+            if (insn instanceof MethodInsnNode mi) {
+                String mappedOwner = remapper.mapType(mi.owner);
+                String mappedName = remapper.mapMethodName(mi.owner, mi.name, mi.desc);
+                String mappedDesc = remapper.mapMethodDesc(mi.desc);
+                refs.merge("M:" + mappedOwner + "#" + mappedName + mappedDesc, 1, Integer::sum);
+            } else if (insn instanceof FieldInsnNode fi) {
+                String mappedOwner = remapper.mapType(fi.owner);
+                String mappedName = remapper.mapFieldName(fi.owner, fi.name, fi.desc);
+                String mappedDesc = remapper.mapDesc(fi.desc);
+                refs.merge("F:" + mappedOwner + "." + mappedName + ":" + mappedDesc, 1, Integer::sum);
+            }
+        }
+        return refs;
     }
 
     private static Map<String, Integer> collectDirectMemberRefs(MethodNode mn) {
         Map<String, Integer> refs = new HashMap<>();
         if (mn == null || mn.instructions == null) return refs;
-        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+        for (AbstractInsnNode insn : mn.instructions.toArray()) {
             if (insn instanceof MethodInsnNode mi) {
                 refs.merge("M:" + mi.owner + "#" + mi.name + mi.desc, 1, Integer::sum);
             } else if (insn instanceof FieldInsnNode fi) {
@@ -393,12 +400,27 @@ public final class SyntheticLambdaResolver {
         return null;
     }
 
+    private static ClassNode prewarmClassNode(ClassNode cn) {
+        if (cn != null && cn.methods != null) {
+            for (MethodNode mn : cn.methods) {
+                if (mn.instructions != null) {
+                    mn.instructions.toArray();
+                }
+            }
+        }
+        return cn;
+    }
+
     private ClassNode loadForgeSrg(String mojOwner) {
-        return forgeCache.computeIfAbsent(mojOwner, k -> Optional.ofNullable(forgeSrgClassLoader.apply(k))).orElse(null);
+        return forgeCache.computeIfAbsent(
+                mojOwner, k -> Optional.ofNullable(prewarmClassNode(forgeSrgClassLoader.apply(k)))
+        ).orElse(null);
     }
 
     private ClassNode loadTargetInter(String interOwner) {
-        return targetCache.computeIfAbsent(interOwner, k -> Optional.ofNullable(targetInterClassLoader.apply(k))).orElse(null);
+        return targetCache.computeIfAbsent(
+                interOwner, k -> Optional.ofNullable(prewarmClassNode(targetInterClassLoader.apply(k)))
+        ).orElse(null);
     }
 
     private static boolean hasMethod(ClassNode cn, String name, String descOrNull) {
