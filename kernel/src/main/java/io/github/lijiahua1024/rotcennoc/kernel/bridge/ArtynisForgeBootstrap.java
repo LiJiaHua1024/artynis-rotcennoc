@@ -29,6 +29,7 @@ import org.slf4j.LoggerFactory;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -501,33 +502,122 @@ public final class ArtynisForgeBootstrap {
     }
 
     /**
-     * Intercepts duplicate mod-bus events on the built-in {@code "forge"} container that were
-     * already satisfied during D27 early registration ({@link #preRegisterForgeBuiltInRegistries()}),
-     * while preserving optional milk-fluid registration when {@code ForgeMod.enableMilkFluid()} was
-     * invoked by an external mod during {@code CONSTRUCT}.
+     * Posts mod-bus events to the built-in {@code "forge"} container exactly like real Forge, but
+     * skips the ForgeMod/DeferredRegister listeners whose registrations were already performed by
+     * D27 early registration ({@link #preRegisterForgeBuiltInRegistries()}). Optional milk-fluid
+     * registration is preserved by invoking ForgeMod#registerFluids before posting RegisterEvent.
      */
-    public static boolean handleForgeContainerModBusEvent(Object forgeModInstance, Object modBusEvent) {
-        if (!KernelConfig.isEnabled() || !forgeBuiltInsPreRegistered || modBusEvent == null) {
+    public static boolean postForgeContainerModBusEvent(Object forgeModInstance, Object eventBus, Object modBusEvent) {
+        if (!KernelConfig.isEnabled() || !forgeBuiltInsPreRegistered || eventBus == null || modBusEvent == null) {
             return false;
         }
         String evtClass = modBusEvent.getClass().getName();
-        if ("net.minecraftforge.registries.DataPackRegistryEvent$NewRegistry".equals(evtClass)) {
-            return true;
+        boolean isNewRegistry = "net.minecraftforge.registries.DataPackRegistryEvent$NewRegistry".equals(evtClass);
+        boolean isRegister = "net.minecraftforge.registries.RegisterEvent".equals(evtClass);
+        if (!isNewRegistry && !isRegister) {
+            return false;
         }
-        if ("net.minecraftforge.registries.RegisterEvent".equals(evtClass)) {
-            if (forgeModInstance != null) {
-                try {
-                    Method regFluids = forgeModInstance.getClass().getMethod("registerFluids", modBusEvent.getClass());
-                    regFluids.invoke(forgeModInstance, modBusEvent);
-                } catch (InvocationTargetException ite) {
-                    throw unwrap(ite.getCause());
-                } catch (Throwable t) {
-                    throw new RuntimeException("Failed to dispatch ForgeMod#registerFluids during RegisterEvent", t);
+        if (isRegister && forgeModInstance != null) {
+            try {
+                Method regFluids = forgeModInstance.getClass().getMethod("registerFluids", modBusEvent.getClass());
+                regFluids.invoke(forgeModInstance, modBusEvent);
+            } catch (InvocationTargetException ite) {
+                throw unwrap(ite.getCause());
+            } catch (Throwable t) {
+                throw new RuntimeException("Failed to dispatch ForgeMod#registerFluids during RegisterEvent", t);
+            }
+        }
+        try {
+            Set<Object> skipListeners = collectPreRegisteredForgeListeners(eventBus);
+            Class<?> dispatcherType = null;
+            Method postWithDispatcher = null;
+            for (Method m : eventBus.getClass().getMethods()) {
+                if (!"post".equals(m.getName()) || m.getParameterCount() != 2) continue;
+                Class<?>[] pts = m.getParameterTypes();
+                if (pts[1].isInterface()
+                        && "net.minecraftforge.eventbus.api.IEventBusInvokeDispatcher".equals(pts[1].getName())) {
+                    postWithDispatcher = m;
+                    dispatcherType = pts[1];
+                    break;
                 }
             }
+            if (postWithDispatcher == null || dispatcherType == null) {
+                throw new IllegalStateException("EventBus.post(Event, IEventBusInvokeDispatcher) not found on "
+                        + eventBus.getClass().getName());
+            }
+            ClassLoader cl = dispatcherType.getClassLoader();
+            Class<?> eventBase = Class.forName("net.minecraftforge.eventbus.api.Event", false, cl);
+            Class<?> listenerItf = Class.forName("net.minecraftforge.eventbus.api.IEventListener", false, cl);
+            Method listenerInvoke = listenerItf.getMethod("invoke", eventBase);
+            Object dispatcher = Proxy.newProxyInstance(cl, new Class<?>[]{dispatcherType}, (proxy, method, args) -> {
+                if (method.getDeclaringClass() == Object.class) {
+                    return switch (method.getName()) {
+                        case "equals" -> proxy == (args != null && args.length > 0 ? args[0] : null);
+                        case "hashCode" -> System.identityHashCode(proxy);
+                        case "toString" -> "ArtynisForgeContainerEventDispatcher";
+                        default -> null;
+                    };
+                }
+                if ("invoke".equals(method.getName()) && args != null && args.length == 2) {
+                    Object listener = args[0];
+                    Object event = args[1];
+                    if (listener != null && !skipListeners.contains(listener)) {
+                        try {
+                            listenerInvoke.invoke(listener, event);
+                        } catch (InvocationTargetException ite) {
+                            throw unwrap(ite.getCause());
+                        }
+                    }
+                    return null;
+                }
+                throw new UnsupportedOperationException("Unexpected dispatcher method: " + method);
+            });
+            postWithDispatcher.invoke(eventBus, modBusEvent, dispatcher);
             return true;
+        } catch (InvocationTargetException ite) {
+            throw unwrap(ite.getCause());
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to post " + evtClass + " to forge container mod bus", t);
         }
-        return false;
+    }
+
+    private static Set<Object> collectPreRegisteredForgeListeners(Object eventBus) throws Throwable {
+        Field f = findDeclaredField(eventBus.getClass(), "listeners");
+        if (f == null) {
+            throw new IllegalStateException("EventBus.listeners field not found on " + eventBus.getClass().getName());
+        }
+        f.setAccessible(true);
+        Object raw = f.get(eventBus);
+        if (!(raw instanceof Map<?, ?> map)) {
+            throw new IllegalStateException("EventBus.listeners is not a Map on " + eventBus.getClass().getName());
+        }
+        Set<Object> skip = new HashSet<>();
+        for (Map.Entry<?, ?> e : map.entrySet()) {
+            Object target = e.getKey();
+            if (target == null) continue;
+            String cn = target.getClass().getName();
+            boolean duplicateSource = cn.startsWith("net.minecraftforge.common.ForgeMod$$Lambda")
+                    || "net.minecraftforge.registries.DeferredRegister$EventDispatcher".equals(cn);
+            if (duplicateSource && e.getValue() instanceof Iterable<?> listeners) {
+                for (Object l : listeners) {
+                    if (l != null) skip.add(l);
+                }
+            }
+        }
+        return skip;
+    }
+
+    private static Field findDeclaredField(Class<?> cls, String name) {
+        for (Class<?> c = cls; c != null; c = c.getSuperclass()) {
+            try {
+                return c.getDeclaredField(name);
+            } catch (NoSuchFieldException nsfe) {
+                LOGGER.debug("Field {} not declared on {}, checking superclass", name, c.getName());
+            }
+        }
+        return null;
     }
 
     @FunctionalInterface

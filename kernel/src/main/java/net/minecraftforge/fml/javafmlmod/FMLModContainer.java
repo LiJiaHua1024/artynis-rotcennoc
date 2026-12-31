@@ -116,8 +116,8 @@ public class FMLModContainer extends ModContainer {
             LOGGER.trace(LOADING, "Firing event for modid {} : {}", getModId(), e);
             if ("forge".equals(getModId())
                     && io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisForgeBootstrap
-                            .handleForgeContainerModBusEvent(this.modInstance, e)) {
-                LOGGER.trace(LOADING, "Handled pre-registered D27 event for modid forge : {}", e);
+                            .postForgeContainerModBusEvent(this.modInstance, this.eventBus, e)) {
+                LOGGER.trace(LOADING, "Posted D27-filtered event for modid forge : {}", e);
                 return;
             }
             this.eventBus.post(e);
