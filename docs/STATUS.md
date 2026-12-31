@@ -13,7 +13,7 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/32-kernel-followups.md`（内核缺陷） | `task/32` | 可开 |
+| `tasks/32-kernel-followups.md`（内核缺陷） | `task/32` | 完成，待验收（`reports/32-kernel-followups.md`） |
 | `tasks/33-freeze-review-round2.md`（冻结审查第二轮，6 个方向） | `task/33-*` | 可开，每个方向一个会话 |
 
 用户说「验收 N」时验收任务 N。
@@ -26,8 +26,7 @@
 
 ## 已知的坑
 
-- `forge` 容器收不到注册事件，注册表对拍失败（任务 32）
-- 装 Architectury 时，用供应器构造的液体方块启动崩溃（任务 32）
+- 任务 32 已修：`forge` 容器注册事件、Architectury 液体方块重名 accessor（待验收）
 - 适配自动合并的开关 `COMPAT_AUTOMERGE` 没打开。开放贡献要做的几项完成前不开
 - `compat-pr.yml` 还没用 `main` 上的真实 PR 走过一遍
 - Forge 版 Embeddium 和 Oculus 装不了；Sodium 和 Embeddium 的画面显示没有完整验过

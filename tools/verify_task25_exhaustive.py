@@ -305,19 +305,12 @@ def aggregate_reports(out_json: Path) -> dict:
     # a multi-target SRG id, which is impossible when the id maps to distinct Intermediary names;
     # those rows are reported as ownerless_multi_target_ambiguous and checked per owner by
     # T25KernelBugReproTest. Every other failure (including T25-BUG-2) still counts as failed.
-    ownerless_ambiguous = 0
     ownerless_sub = next(
         (s for s in nm.get("sub_inventories", []) if s.get("name") == "ownerless_srg_methods"), None
     )
-    if ownerless_sub is not None:
-        for failure in ownerless_sub.get("failures", []):
-            if "(distinct_inter_targets=" in failure:
-                try:
-                    distinct = int(failure.rsplit("(distinct_inter_targets=", 1)[1].split(")", 1)[0])
-                except (IndexError, ValueError):
-                    distinct = 0
-                if distinct > 1:
-                    ownerless_ambiguous += 1
+    ownerless_ambiguous = (
+        int(ownerless_sub.get("known_readonly_bug_failed_count", 0)) if ownerless_sub is not None else 0
+    )
     bug2_failed = int(nm["t25_bug2_failed_reverse_inner_classes"])
     mappings_failed = int(nm["unexpected_failed_count"]) + bug2_failed
     mappings_cat = {
