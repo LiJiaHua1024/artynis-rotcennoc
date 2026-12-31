@@ -413,6 +413,17 @@ final class T33ThreadingFreezeReviewTest {
 
         ExecutorService joinPool = Executors.newSingleThreadExecutor();
         try {
+            if (FMLLoader.versionInfo() == null) {
+                Map<String, Object> versionArgs = Map.of(
+                        "forgeVersion", "47.4.32",
+                        "fmlVersion", "47.4.32",
+                        "mcVersion", "1.20.1",
+                        "mcpVersion", "20230612.114412",
+                        "forgeGroup", "net.minecraftforge",
+                        "launchTarget", "forgeserver"
+                );
+                FMLLoader.initForArtynis(Dist.DEDICATED_SERVER, tempDir, versionArgs, null, null);
+            }
             fFinalized.setBoolean(null, false);
             fBgStarted.setBoolean(null, false);
             fPendingList.set(null, null);
