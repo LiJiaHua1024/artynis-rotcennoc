@@ -395,9 +395,21 @@ final class KernelThreadingReviewTest {
         @Override public IExtensionRegistry getExtensions() { return null; }
     }
 
+    private static void ensureFabricLauncherPropertiesForUnitTest() throws Exception {
+        Class<?> flb = Class.forName("net.fabricmc.loader.impl.launch.FabricLauncherBase");
+        Method getProps = flb.getDeclaredMethod("getProperties");
+        if (getProps.invoke(null) == null) {
+            Method setProps = flb.getDeclaredMethod("setProperties", Map.class);
+            setProps.setAccessible(true);
+            setProps.invoke(null, new HashMap<String, Object>());
+        }
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void t26_threading_d2_mixinTransformerProxyMonitorDropCorruptsReactiveFallback() throws Exception {
+        // The wrapper now asks Mixin for unvisited configs, which reads Fabric's launcher properties.
+        ensureFabricLauncherPropertiesForUnitTest();
         Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals");
         Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
         lvtField.setAccessible(true);
