@@ -14,10 +14,15 @@ import java.io.IOException;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Field;
 import java.net.URL;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Deque;
 import java.util.Enumeration;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Runtime SRG/Mojang -> Intermediary reflection name remapper called from bytecode-rewritten
@@ -230,17 +235,44 @@ public final class ArtynisReflectionBridge {
         return m.remapUniqueSrgField(fieldName);
     }
 
+    private static List<Class<?>> collectRuntimeHierarchy(Class<?> root) {
+        if (root == null) {
+            return List.of();
+        }
+        List<Class<?>> order = new ArrayList<>(8);
+        Set<Class<?>> visited = Collections.newSetFromMap(new IdentityHashMap<>());
+        Deque<Class<?>> queue = new ArrayDeque<>(8);
+        visited.add(root);
+        queue.add(root);
+        while (!queue.isEmpty()) {
+            Class<?> cur = queue.poll();
+            order.add(cur);
+            Class<?> sup = cur.getSuperclass();
+            if (sup != null && visited.add(sup)) {
+                queue.add(sup);
+            }
+            for (Class<?> itf : cur.getInterfaces()) {
+                if (itf != null && visited.add(itf)) {
+                    queue.add(itf);
+                }
+            }
+        }
+        return order;
+    }
+
     public static String remapFieldName(Class<?> owner, String fieldName) {
         SrgToIntermediaryMapper m = mapper;
         if (m == null || fieldName == null || fieldName.isEmpty()) {
             return fieldName;
         }
         if (owner != null) {
-            String ownerInter = owner.getName().replace('.', '/');
-            String ownerMoj = m.interToMoj(ownerInter);
-            String mapped = m.mapFieldName(ownerMoj, fieldName);
-            if (!mapped.equals(fieldName)) {
-                return mapped;
+            for (Class<?> candidate : collectRuntimeHierarchy(owner)) {
+                String candInter = candidate.getName().replace('.', '/');
+                String candMoj = m.interToMoj(candInter);
+                String mapped = m.mapFieldName(candMoj, fieldName);
+                if (mapped != null && !mapped.equals(fieldName)) {
+                    return mapped;
+                }
             }
         }
         return m.remapUniqueSrgField(fieldName);
@@ -251,25 +283,29 @@ public final class ArtynisReflectionBridge {
         if (m == null || methodName == null || methodName.isEmpty()) {
             return methodName;
         }
-        // Resolve with owner + parameter types first: the same SRG id can map to different
-        // Intermediary names on covariant/generic subclasses.
-        if (owner != null && paramTypes != null) {
-            String ownerInter = owner.getName().replace('.', '/');
-            String ownerMoj = m.interToMoj(ownerInter);
+        // Resolve with owner hierarchy + parameter types first (treating null paramTypes as zero-arg "()").
+        if (owner != null) {
             StringBuilder paramPrefix = new StringBuilder("(");
             boolean complete = true;
-            for (Class<?> pt : paramTypes) {
-                if (pt == null) {
-                    complete = false;
-                    break;
+            if (paramTypes != null) {
+                for (Class<?> pt : paramTypes) {
+                    if (pt == null) {
+                        complete = false;
+                        break;
+                    }
+                    paramPrefix.append(interDescToMoj(m, Type.getDescriptor(pt)));
                 }
-                paramPrefix.append(interDescToMoj(m, Type.getDescriptor(pt)));
             }
             if (complete) {
                 paramPrefix.append(')');
-                String mapped = m.mapMethodNameByOwnerAndParams(ownerMoj, methodName, paramPrefix.toString());
-                if (mapped != null && !mapped.equals(methodName)) {
-                    return mapped;
+                String prefix = paramPrefix.toString();
+                for (Class<?> candidate : collectRuntimeHierarchy(owner)) {
+                    String candInter = candidate.getName().replace('.', '/');
+                    String candMoj = m.interToMoj(candInter);
+                    String mapped = m.mapMethodNameByOwnerAndParams(candMoj, methodName, prefix);
+                    if (mapped != null && !mapped.equals(methodName)) {
+                        return mapped;
+                    }
                 }
             }
         }
@@ -290,11 +326,21 @@ public final class ArtynisReflectionBridge {
             return methodName;
         }
         if (owner != null && methodType != null) {
-            String ownerMoj = m.interToMoj(owner.getName().replace('.', '/'));
             String mojDesc = interMethodDescToMoj(m, methodType.toMethodDescriptorString());
-            String mapped = m.mapMethodName(ownerMoj, methodName, mojDesc);
-            if (!mapped.equals(methodName)) {
-                return mapped;
+            int closeParen = mojDesc.indexOf(')');
+            String paramPrefix = closeParen >= 0 ? mojDesc.substring(0, closeParen + 1) : null;
+            for (Class<?> candidate : collectRuntimeHierarchy(owner)) {
+                String candMoj = m.interToMoj(candidate.getName().replace('.', '/'));
+                String mapped = m.mapMethodName(candMoj, methodName, mojDesc);
+                if (mapped != null && !mapped.equals(methodName)) {
+                    return mapped;
+                }
+                if (paramPrefix != null) {
+                    String byParams = m.mapMethodNameByOwnerAndParams(candMoj, methodName, paramPrefix);
+                    if (byParams != null && !byParams.equals(methodName)) {
+                        return byParams;
+                    }
+                }
             }
         }
         return m.remapUniqueSrgMethod(methodName);

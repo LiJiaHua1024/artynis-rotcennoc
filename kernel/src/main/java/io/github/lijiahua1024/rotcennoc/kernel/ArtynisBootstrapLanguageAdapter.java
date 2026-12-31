@@ -1,8 +1,10 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import net.fabricmc.loader.api.LanguageAdapter;
 import net.fabricmc.loader.api.LanguageAdapterException;
 import net.fabricmc.loader.api.ModContainer;
+import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.FabricLoaderImpl;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.slf4j.Logger;
@@ -10,14 +12,22 @@ import org.slf4j.LoggerFactory;
 import sun.misc.Unsafe;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
 /**
@@ -223,6 +233,7 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
     }
 
     static final class FrontingPreLaunchList extends ArrayList<Object> {
+        private static volatile Class<?> cachedEntryItf;
         private static volatile Method entryGetDefinitionMethod;
         private static volatile Method entryGetModContainerMethod;
 
@@ -241,30 +252,108 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
 
         @Override
         public boolean add(Object element) {
-            if (!isArtynisPreLaunchEntry(element)) {
-                return super.add(element);
+            Object raw = unwrapEntry(element);
+            if (!isArtynisPreLaunchEntry(raw)) {
+                return super.add(raw);
             }
             int insertAt = 0;
             while (insertAt < size() && isArtynisPreLaunchEntry(get(insertAt))) {
                 insertAt++;
             }
-            super.add(insertAt, element);
+            super.add(insertAt, raw);
             return true;
         }
 
+        @Override
+        public Iterator<Object> iterator() {
+            int n = size();
+            if (n == 0) {
+                return Collections.emptyIterator();
+            }
+            Class<?> entryItf = resolveEntryInterface(get(0));
+            if (entryItf == null) {
+                return super.iterator();
+            }
+            List<Object> snapshot = new ArrayList<>(n);
+            for (int i = 0; i < n; i++) {
+                snapshot.add(unwrapEntry(get(i)));
+            }
+            AtomicInteger remainingSlots = new AtomicInteger(n);
+            AtomicBoolean anyCreated = new AtomicBoolean(false);
+            return new Iterator<>() {
+                private int index = 0;
+
+                @Override
+                public boolean hasNext() {
+                    return index < snapshot.size();
+                }
+
+                @Override
+                public Object next() {
+                    if (index >= snapshot.size()) {
+                        throw new NoSuchElementException();
+                    }
+                    Object raw = snapshot.get(index++);
+                    if (raw == null || !entryItf.isInstance(raw)) {
+                        if (remainingSlots.decrementAndGet() == 0 && anyCreated.get()) {
+                            ArtynisFmlBootstrap.startBackgroundScan();
+                        }
+                        return raw;
+                    }
+                    return Proxy.newProxyInstance(
+                            entryItf.getClassLoader(),
+                            new Class<?>[]{entryItf},
+                            new PostPreLaunchEntryHandler(raw, remainingSlots, anyCreated)
+                    );
+                }
+            };
+        }
+
+        private static Object unwrapEntry(Object entry) {
+            if (entry != null && Proxy.isProxyClass(entry.getClass())) {
+                InvocationHandler ih = Proxy.getInvocationHandler(entry);
+                if (ih instanceof PostPreLaunchEntryHandler h) {
+                    return h.rawEntry;
+                }
+            }
+            return entry;
+        }
+
+        private static Class<?> resolveEntryInterface(Object sample) {
+            Class<?> itf = cachedEntryItf;
+            if (itf != null) {
+                return itf;
+            }
+            if (sample == null) {
+                return null;
+            }
+            try {
+                itf = Class.forName(
+                        "net.fabricmc.loader.impl.entrypoint.EntrypointStorage$Entry",
+                        false,
+                        sample.getClass().getClassLoader()
+                );
+                cachedEntryItf = itf;
+                return itf;
+            } catch (ClassNotFoundException e) {
+                LOGGER.debug("Could not resolve EntrypointStorage$Entry interface: {}", e.toString());
+                return null;
+            }
+        }
+
         private static boolean isArtynisPreLaunchEntry(Object entry) {
-            if (entry == null) {
+            Object raw = unwrapEntry(entry);
+            if (raw == null) {
                 return false;
             }
             try {
                 Method getDef = entryGetDefinitionMethod;
                 Method getMod = entryGetModContainerMethod;
                 if (getDef == null || getMod == null) {
-                    Class<?> entryItf = Class.forName(
-                            "net.fabricmc.loader.impl.entrypoint.EntrypointStorage$Entry",
-                            false,
-                            entry.getClass().getClassLoader()
-                    );
+                    Class<?> entryItf = resolveEntryInterface(raw);
+                    if (entryItf == null) {
+                        return false;
+                    }
                     getDef = entryItf.getDeclaredMethod("getDefinition");
                     getDef.setAccessible(true);
                     getMod = entryItf.getDeclaredMethod("getModContainer");
@@ -272,20 +361,87 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
                     entryGetDefinitionMethod = getDef;
                     entryGetModContainerMethod = getMod;
                 }
-                Object def = getDef.invoke(entry);
+                Object def = getDef.invoke(raw);
                 if (ArtynisPreLaunch.class.getName().equals(def)) {
                     return true;
                 }
-                Object modObj = getMod.invoke(entry);
+                Object modObj = getMod.invoke(raw);
                 if (modObj instanceof ModContainer mc
                         && mc.getMetadata() != null
                         && ARTYNIS_MOD_ID.equals(mc.getMetadata().getId())) {
                     return true;
                 }
             } catch (ReflectiveOperationException e) {
-                LOGGER.debug("Could not inspect EntrypointStorage$Entry metadata on {}: {}", entry.getClass().getName(), e.toString());
+                LOGGER.debug("Could not inspect EntrypointStorage$Entry metadata on {}: {}", raw.getClass().getName(), e.toString());
             }
             return false;
+        }
+
+        private static final class PostPreLaunchEntryHandler implements InvocationHandler {
+            final Object rawEntry;
+            private final AtomicInteger remainingSlots;
+            private final AtomicBoolean anyCreated;
+
+            PostPreLaunchEntryHandler(Object rawEntry, AtomicInteger remainingSlots, AtomicBoolean anyCreated) {
+                this.rawEntry = rawEntry;
+                this.remainingSlots = remainingSlots;
+                this.anyCreated = anyCreated;
+            }
+
+            @Override
+            public Object invoke(Object proxy, Method method, Object[] args) throws Throwable {
+                String mName = method.getName();
+                if (method.getDeclaringClass() == Object.class) {
+                    if ("equals".equals(mName)) {
+                        Object other = args != null && args.length == 1 ? unwrapEntry(args[0]) : null;
+                        return Objects.equals(rawEntry, other);
+                    }
+                    if ("hashCode".equals(mName)) {
+                        return Objects.hashCode(rawEntry);
+                    }
+                    if ("toString".equals(mName)) {
+                        return String.valueOf(rawEntry);
+                    }
+                }
+                method.setAccessible(true);
+                if (!"getOrCreate".equals(mName)) {
+                    try {
+                        return method.invoke(rawEntry, args);
+                    } catch (InvocationTargetException ite) {
+                        throw ite.getTargetException();
+                    }
+                }
+                AtomicBoolean slotConsumed = new AtomicBoolean(false);
+                Object created;
+                try {
+                    created = method.invoke(rawEntry, args);
+                } catch (InvocationTargetException ite) {
+                    if (slotConsumed.compareAndSet(false, true)
+                            && remainingSlots.decrementAndGet() == 0
+                            && anyCreated.get()) {
+                        ArtynisFmlBootstrap.startBackgroundScan();
+                    }
+                    throw ite.getTargetException();
+                }
+                if (!(created instanceof PreLaunchEntrypoint ep)) {
+                    if (slotConsumed.compareAndSet(false, true)
+                            && remainingSlots.decrementAndGet() == 0
+                            && anyCreated.get()) {
+                        ArtynisFmlBootstrap.startBackgroundScan();
+                    }
+                    return created;
+                }
+                anyCreated.set(true);
+                return (PreLaunchEntrypoint) () -> {
+                    try {
+                        ep.onPreLaunch();
+                    } finally {
+                        if (slotConsumed.compareAndSet(false, true) && remainingSlots.decrementAndGet() == 0) {
+                            ArtynisFmlBootstrap.startBackgroundScan();
+                        }
+                    }
+                };
+            }
         }
     }
 
@@ -299,24 +455,139 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
         }
 
         @Override
-        public boolean add(Object element) {
+        public synchronized boolean add(Object element) {
             if (!isTargetConfig(element)) {
                 return super.add(element);
             }
-            if (isEmpty()) {
+            if (super.isEmpty()) {
                 return super.add(element);
             }
-            Object first = iterator().next();
+            Object first = super.iterator().next();
             if (Objects.equals(first, element)) {
                 return false;
             }
-            boolean wasAbsent = !contains(element);
-            List<Object> remaining = new ArrayList<>(this);
-            remaining.remove(element);
+            boolean wasAbsent = !super.contains(element);
+            List<Object> remaining = new ArrayList<>(super.size());
+            for (Iterator<Object> it = super.iterator(); it.hasNext(); ) {
+                Object item = it.next();
+                if (!Objects.equals(item, element)) {
+                    remaining.add(item);
+                }
+            }
             super.clear();
             super.add(element);
             super.addAll(remaining);
             return wasAbsent;
+        }
+
+        @Override
+        public synchronized boolean addAll(Collection<?> c) {
+            boolean modified = false;
+            if (c != null) {
+                for (Object item : c) {
+                    if (add(item)) {
+                        modified = true;
+                    }
+                }
+            }
+            return modified;
+        }
+
+        @Override
+        public synchronized boolean remove(Object o) {
+            return super.remove(o);
+        }
+
+        @Override
+        public synchronized boolean removeAll(Collection<?> c) {
+            return super.removeAll(c);
+        }
+
+        @Override
+        public synchronized boolean retainAll(Collection<?> c) {
+            return super.retainAll(c);
+        }
+
+        @Override
+        public synchronized void clear() {
+            super.clear();
+        }
+
+        @Override
+        public synchronized boolean contains(Object o) {
+            return super.contains(o);
+        }
+
+        @Override
+        public synchronized boolean containsAll(Collection<?> c) {
+            return super.containsAll(c);
+        }
+
+        @Override
+        public synchronized int size() {
+            return super.size();
+        }
+
+        @Override
+        public synchronized boolean isEmpty() {
+            return super.isEmpty();
+        }
+
+        @Override
+        public synchronized Object[] toArray() {
+            List<Object> snap = snapshotListLocked();
+            return snap.toArray();
+        }
+
+        @Override
+        public synchronized <T> T[] toArray(T[] a) {
+            List<Object> snap = snapshotListLocked();
+            return snap.toArray(a);
+        }
+
+        @Override
+        public Iterator<Object> iterator() {
+            final List<Object> snap;
+            synchronized (this) {
+                snap = snapshotListLocked();
+            }
+            return new Iterator<>() {
+                private int cursor = 0;
+                private Object lastReturned;
+                private boolean canRemove = false;
+
+                @Override
+                public boolean hasNext() {
+                    return cursor < snap.size();
+                }
+
+                @Override
+                public Object next() {
+                    if (cursor >= snap.size()) {
+                        throw new NoSuchElementException();
+                    }
+                    lastReturned = snap.get(cursor++);
+                    canRemove = true;
+                    return lastReturned;
+                }
+
+                @Override
+                public void remove() {
+                    if (!canRemove) {
+                        throw new IllegalStateException();
+                    }
+                    canRemove = false;
+                    FrontingMixinConfigSet.this.remove(lastReturned);
+                }
+            };
+        }
+
+        private List<Object> snapshotListLocked() {
+            List<Object> snap = new ArrayList<>(super.size());
+            for (Iterator<Object> it = super.iterator(); it.hasNext(); ) {
+                snap.add(it.next());
+            }
+            return snap;
         }
 
         private boolean isTargetConfig(Object element) {
@@ -339,7 +610,7 @@ public final class ArtynisBootstrapLanguageAdapter implements LanguageAdapter {
                     return true;
                 }
             } catch (ReflectiveOperationException ignored) {
-                // Fall back to toString comparison for non-Config elements
+                LOGGER.trace("Config element {} does not expose getName(): {}", cls.getName(), ignored.toString());
             }
             return targetConfigName.equals(element.toString());
         }
