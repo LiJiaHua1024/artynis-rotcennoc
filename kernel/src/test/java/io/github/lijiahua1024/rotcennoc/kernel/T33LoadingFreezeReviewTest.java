@@ -154,7 +154,7 @@ class T33LoadingFreezeReviewTest {
             String[] interfaces,
             boolean isInterface
     ) {
-        ClassWriter cw = new ClassWriter(0);
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         int access = Opcodes.ACC_PUBLIC | (isInterface ? (Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT) : Opcodes.ACC_SUPER);
         cw.visit(Opcodes.V17, access, internalName, null, superName, interfaces);
         if (!isInterface) {
@@ -171,7 +171,7 @@ class T33LoadingFreezeReviewTest {
     }
 
     private static byte[] buildComputeClass(String internalName, String superName, int delta) {
-        ClassWriter cw = new ClassWriter(0);
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, internalName, null, superName, null);
 
         MethodVisitor init = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
@@ -381,7 +381,7 @@ class T33LoadingFreezeReviewTest {
                     null,
                     null,
                     SafeClassWriter.fromMapAndClassLoader(patchedByDot, getClass().getClassLoader()),
-                    new AdaptModels.AdaptReport("")
+                    new AdaptModels.AdaptReport()
             );
 
             byte[] reverted = vfm.revertMethodToVanilla(
@@ -425,7 +425,7 @@ class T33LoadingFreezeReviewTest {
     void test_t33_loading_d3_preLanguageReferenceOrderPlacesCalleeBeforeCaller(@TempDir Path tempDir) throws Exception {
         Path callerLibJar = tempDir.resolve("aaa_t33_caller_lib.jar");
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(callerLibJar))) {
-            ClassWriter cw = new ClassWriter(0);
+            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
             cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
                     "com/t33loading/d3/CallerBootstrap", null, "java/lang/Object", null);
             MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "boot", "()I", null, null);
@@ -443,7 +443,7 @@ class T33LoadingFreezeReviewTest {
 
         Path calleeLibJar = tempDir.resolve("zzz_t33_callee_gamelib.jar");
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(calleeLibJar))) {
-            ClassWriter cw = new ClassWriter(0);
+            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
             cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
                     "com/t33loading/d3/CalleeHelper", null, "java/lang/Object", null);
             MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "ping", "()I", null, null);
@@ -461,7 +461,7 @@ class T33LoadingFreezeReviewTest {
 
         Path langJar = tempDir.resolve("mmm_t33_lang_provider.jar");
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(langJar))) {
-            ClassWriter cw = new ClassWriter(0);
+            ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
             cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
                     "com/t33loading/d3/SampleLangProvider", null, "java/lang/Object", null);
             MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "initLang", "()I", null, null);
@@ -656,7 +656,7 @@ class T33LoadingFreezeReviewTest {
         byte[] baseClsBytes = buildSimpleClass(baseCls, "java/lang/Object", null, false);
         byte[] implClsBytes = buildSimpleClass(implCls, baseCls, new String[]{subItf}, false);
 
-        ClassWriter rawCw = new ClassWriter(0);
+        ClassWriter rawCw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         rawCw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, hostCls, null, "java/lang/Object", null);
 
         MethodVisitor mv = rawCw.visitMethod(
@@ -794,7 +794,7 @@ class T33LoadingFreezeReviewTest {
     void test_t33_loading_clean2_collisionDispatchInvalidatesFabricCallerCacheOnRegisterForgeCodeSource(@TempDir Path tempDir) throws Exception {
         Path jar = tempDir.resolve("t33-loading-clean2-caller.jar");
         String internal = "com/t33loading/clean2/CallerProbe";
-        ClassWriter cw = new ClassWriter(0);
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal, null, "java/lang/Object", null);
         MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "isFabric", "()Z", null, null);
         mv.visitCode();
