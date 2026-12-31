@@ -494,6 +494,11 @@ public final class MixinAutoAdapter {
         }
 
         boolean mixinModified = false;
+        if (MixinAdaptationConfig.isAdaptEnabled()) {
+            mixinModified = preserveForgeAddedMembersOverAccessors(
+                    modId, configName, mixinDot, mixinCn, targetClasses
+            );
+        }
         Set<String> adaptedKeysForThisMixin = new LinkedHashSet<>();
         // Snapshot methods list so synthetic bridge methods added during adaptation are not re-scanned
         List<MethodNode> origMethods = new ArrayList<>(mixinCn.methods);
@@ -546,6 +551,85 @@ public final class MixinAutoAdapter {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
         mixinCn.accept(cw);
         return cw.toByteArray();
+    }
+
+    /**
+     * When a Fabric mixin's @Accessor/@Invoker would generate a method with the same name and
+     * descriptor as a Forge-added method on the target (or its hierarchy), keep the Forge
+     * implementation: convert the accessor/invoker into @Shadow so Mixin attaches to the existing
+     * Forge method instead of merging an overriding generated method.
+     */
+    private boolean preserveForgeAddedMembersOverAccessors(
+            String modId,
+            String configName,
+            String mixinDot,
+            ClassNode mixinCn,
+            List<String> targetClasses
+    ) {
+        if (manifest == null || mixinCn.methods == null || mixinCn.methods.isEmpty()) return false;
+        Map<String, String> forgeAdded = new HashMap<>();
+        for (String targetInter : targetClasses) {
+            Deque<String> q = new ArrayDeque<>();
+            Set<String> seen = new HashSet<>();
+            q.add(targetInter);
+            while (!q.isEmpty()) {
+                String cur = q.poll();
+                if (!seen.add(cur)) continue;
+                PatchManifest.ClassPatch cp = manifest.classesByInter().get(cur);
+                if (cp != null) {
+                    for (PatchManifest.MethodEntry me : cp.methods()) {
+                        if (!"add".equals(me.action())) continue;
+                        if ("<init>".equals(me.inter()) || "<clinit>".equals(me.inter())) continue;
+                        forgeAdded.putIfAbsent(me.inter() + me.descInter(), cur + "#" + me.inter() + me.descInter());
+                    }
+                }
+                List<String> parents = hierarchyParents.get(cur);
+                if (parents != null) q.addAll(parents);
+            }
+        }
+        if (forgeAdded.isEmpty()) return false;
+        boolean modified = false;
+        for (MethodNode mn : new ArrayList<>(mixinCn.methods)) {
+            AnnotationNode acc = AdaptModels.findAnnotation(mn.visibleAnnotations, mn.invisibleAnnotations, AdaptModels.ACCESSOR_DESC);
+            AnnotationNode inv = AdaptModels.findAnnotation(mn.visibleAnnotations, mn.invisibleAnnotations, AdaptModels.INVOKER_DESC);
+            AnnotationNode special = acc != null ? acc : inv;
+            if (special == null) continue;
+            String ownerSig = forgeAdded.get(mn.name + mn.desc);
+            if (ownerSig == null) continue;
+            boolean removed = removeAnnotationNode(mn.visibleAnnotations, special)
+                    | removeAnnotationNode(mn.invisibleAnnotations, special);
+            if (!removed) continue;
+            AnnotationNode shadow = new AnnotationNode(AdaptModels.SHADOW_DESC);
+            shadow.values = new ArrayList<>();
+            shadow.values.add("remap");
+            shadow.values.add(Boolean.FALSE);
+            if (mn.visibleAnnotations == null) mn.visibleAnnotations = new ArrayList<>();
+            mn.visibleAnnotations.add(shadow);
+            modified = true;
+            String kind = acc != null ? "@Accessor" : "@Invoker";
+            String detail = kind + " " + mn.name + mn.desc + " collides with Forge-added " + ownerSig
+                    + "; kept Forge implementation via @Shadow";
+            int hash = ownerSig.indexOf('#');
+            report.addAdapted(new AdaptModels.AdaptedRecord(
+                    modId, configName, mixinDot, mn.name, mn.desc, mn.name, mn.desc,
+                    hash > 0 ? ownerSig.substring(0, hash) : ownerSig, mn.name + mn.desc,
+                    "R7_FORGE_ADDED_MEMBER_SHADOW", detail, ""
+            ));
+            LOGGER.info("[ArtynisAdapt] Preserved Forge-added method over {} in {}: {}", kind, mixinDot, detail);
+        }
+        return modified;
+    }
+
+    private static boolean removeAnnotationNode(List<AnnotationNode> annotations, AnnotationNode target) {
+        if (annotations == null) return false;
+        boolean removed = false;
+        for (Iterator<AnnotationNode> it = annotations.iterator(); it.hasNext();) {
+            if (it.next() == target) {
+                it.remove();
+                removed = true;
+            }
+        }
+        return removed;
     }
 
     private void checkChangedFieldAccessorsAndShadows(
