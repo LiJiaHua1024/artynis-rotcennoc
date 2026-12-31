@@ -132,6 +132,7 @@ public final class CompatRuleEngine {
     private final Set<Path> scannedRefmapContainers = new HashSet<>();
     private ClassLoader indexedClassLoader;
     private final List<StashedRetarget> stashedRetargets = new ArrayList<>();
+    private final Map<String, List<StashedRetarget>> committedRetargetsByMixin = new LinkedHashMap<>();
     private final List<RuleActionRecord> records = new ArrayList<>();
 
     public CompatRuleEngine(
@@ -428,9 +429,10 @@ public final class CompatRuleEngine {
                     continue;
                 }
                 AnnotationNode mutated = mutateInjectorAnnotation(
-                        st.resolvedAnnotation(), mn, st.rule(), defaultTargetOwnerMoj
+                    AdaptModels.cloneAnnotation(st.resolvedAnnotation()), mn, st.rule(), defaultTargetOwnerMoj
                 );
                 AdaptModels.addAnnotation(mn, mutated, st.visible());
+                committedRetargetsByMixin.computeIfAbsent(mixinInternal, k -> new ArrayList<>()).add(st);
                 changed = true;
                 String tgt = mixinInternal + "#" + mn.name + mn.desc;
                 records.add(new RuleActionRecord(
@@ -448,6 +450,53 @@ public final class CompatRuleEngine {
                 modifiedInternals.add(mixinInternal);
             }
         }
+    }
+
+    /**
+     * Re-applies previously committed {@code retarget_injection} annotations onto a Mixin class
+     * byte array if fallback reconciliation rebuilt that Mixin from its Phase-1 detached snapshot.
+     */
+    public byte[] replayCommittedRetargets(String mixinInternal, byte[] mixinBytes) {
+        if (mixinInternal == null || mixinBytes == null) {
+            return mixinBytes;
+        }
+        List<StashedRetarget> committed = committedRetargetsByMixin.get(mixinInternal);
+        if (committed == null || committed.isEmpty()) {
+            return mixinBytes;
+        }
+        ClassNode cn = new ClassNode();
+        new ClassReader(mixinBytes).accept(cn, 0);
+        String defaultTargetOwnerMoj = inferSingleTargetOwnerMoj(cn);
+        boolean changed = false;
+        for (StashedRetarget st : committed) {
+            MethodNode mn = AdaptModels.findMethod(cn, st.methodName(), st.methodDesc());
+            if (mn == null) continue;
+            AnnotationNode mutated = mutateInjectorAnnotation(
+                AdaptModels.cloneAnnotation(st.resolvedAnnotation()), mn, st.rule(), defaultTargetOwnerMoj
+            );
+            if (!hasEquivalentAnnotation(mn, mutated, st.visible())) {
+                AdaptModels.addAnnotation(mn, mutated, st.visible());
+                changed = true;
+            }
+        }
+        if (!changed) {
+            return mixinBytes;
+        }
+        ClassWriter cw = new ClassWriter(0);
+        cn.accept(cw);
+        return cw.toByteArray();
+    }
+
+    private static boolean hasEquivalentAnnotation(MethodNode mn, AnnotationNode target, boolean visible) {
+        List<AnnotationNode> list = visible ? mn.visibleAnnotations : mn.invisibleAnnotations;
+        if (list == null) return false;
+        for (AnnotationNode existing : list) {
+            if (existing != null && java.util.Objects.equals(existing.desc, target.desc)
+                    && java.util.Objects.equals(existing.values, target.values)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

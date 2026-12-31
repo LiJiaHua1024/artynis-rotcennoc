@@ -1,8 +1,23 @@
 package io.github.lijiahua1024.rotcennoc.kernel.remap;
 
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import net.fabricmc.loader.impl.launch.FabricLauncher;
+import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import org.objectweb.asm.Type;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.Mixins;
+import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+import org.spongepowered.asm.mixin.transformer.Config;
 
+import java.io.IOException;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Field;
+import java.net.URL;
+import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Runtime SRG/Mojang -> Intermediary reflection name remapper called from bytecode-rewritten
@@ -14,6 +29,7 @@ import java.lang.invoke.MethodType;
  * Intermediary or non-Minecraft names.
  */
 public final class ArtynisReflectionBridge {
+    private static final Logger LOGGER = LoggerFactory.getLogger("artynis-reflection-bridge");
     private static volatile SrgToIntermediaryMapper mapper;
 
     private ArtynisReflectionBridge() {}
@@ -69,6 +85,141 @@ public final class ArtynisReflectionBridge {
             idx++;
         }
         return name.substring(idx);
+    }
+
+    /**
+     * Resolves a Mixin configuration resource name passed to {@code Mixins.addConfiguration} by an
+     * external Forge mod (such as an {@code IMixinConnector}) to its per-jar isolated alias whenever
+     * another mod on the flat {@code KnotClassLoader} already registered or also bundles that same
+     * config resource path.
+     */
+    public static String resolveForgeMixinConfig(String rawConfigPath, String jarSha256, Class<?> caller) {
+        if (rawConfigPath == null || rawConfigPath.isEmpty() || jarSha256 == null || jarSha256.isEmpty()) {
+            return rawConfigPath;
+        }
+        String norm = normalizeClassLoaderResourcePath(rawConfigPath);
+        if (norm.isEmpty()) {
+            return rawConfigPath;
+        }
+        String isoCfg = ForgeModRemapper.isolatedMixinConfigName(jarSha256, norm);
+        ClassLoader cl = resolveActiveClassLoader(caller, isoCfg);
+        if (cl == null || cl.getResource(isoCfg) == null) {
+            return rawConfigPath;
+        }
+        if (isSpongeMixinConfigAlreadyRegistered(rawConfigPath, norm) || hasMultipleClasspathResources(cl, norm)) {
+            LOGGER.info("[ArtynisRemap] Redirecting Forge connector Mixin config '{}' -> '{}' to prevent flat-classpath collision",
+                rawConfigPath, isoCfg);
+            return isoCfg;
+        }
+        return rawConfigPath;
+    }
+
+    public static String[] resolveForgeMixinConfigs(String[] rawConfigs, String jarSha256, Class<?> caller) {
+        if (rawConfigs == null || rawConfigs.length == 0 || jarSha256 == null || jarSha256.isEmpty()) {
+            return rawConfigs;
+        }
+        String[] out = null;
+        for (int i = 0; i < rawConfigs.length; i++) {
+            String resolved = resolveForgeMixinConfig(rawConfigs[i], jarSha256, caller);
+            if (resolved != null && !resolved.equals(rawConfigs[i])) {
+                if (out == null) {
+                    out = rawConfigs.clone();
+                }
+                out[i] = resolved;
+            }
+        }
+        return out != null ? out : rawConfigs;
+    }
+
+    private static ClassLoader resolveActiveClassLoader(Class<?> caller, String isoCfg) {
+        List<ClassLoader> candidates = new ArrayList<>(4);
+        if (caller != null && caller.getClassLoader() != null) {
+            candidates.add(caller.getClassLoader());
+        }
+        try {
+            FabricLauncher launcher = FabricLauncherBase.getLauncher();
+            if (launcher != null && launcher.getTargetClassLoader() != null) {
+                candidates.add(launcher.getTargetClassLoader());
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("FabricLauncher unavailable while resolving Mixin connector ClassLoader: {}", t.toString());
+        }
+        ClassLoader ctx = Thread.currentThread().getContextClassLoader();
+        if (ctx != null) {
+            candidates.add(ctx);
+        }
+        ClassLoader own = ArtynisReflectionBridge.class.getClassLoader();
+        if (own != null) {
+            candidates.add(own);
+        }
+        for (ClassLoader cl : candidates) {
+            if (cl.getResource(isoCfg) != null) {
+                return cl;
+            }
+        }
+        return candidates.isEmpty() ? null : candidates.get(0);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static boolean isSpongeMixinConfigAlreadyRegistered(String rawCfg, String normCfg) {
+        try {
+            for (IMixinConfig ic : MixinAutoAdapter.collectAllRegisteredConfigs()) {
+                if (ic != null && matchesConfigName(ic.getName(), rawCfg, normCfg)) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not inspect registered IMixinConfigs: {}", t.toString());
+        }
+        try {
+            for (Config c : Mixins.getConfigs()) {
+                if (c != null && matchesConfigName(c.getName(), rawCfg, normCfg)) {
+                    return true;
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not inspect Mixins.getConfigs(): {}", t.toString());
+        }
+        try {
+            Field allField = Config.class.getDeclaredField("allConfigs");
+            allField.setAccessible(true);
+            Map<String, Config> allMap = (Map<String, Config>) allField.get(null);
+            if (allMap != null) {
+                for (String k : allMap.keySet()) {
+                    if (matchesConfigName(k, rawCfg, normCfg)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not inspect Sponge Config.allConfigs: {}", t.toString());
+        }
+        return false;
+    }
+
+    private static boolean matchesConfigName(String candidate, String rawCfg, String normCfg) {
+        if (candidate == null) return false;
+        if (candidate.equals(rawCfg) || candidate.equals(normCfg)) return true;
+        String candNorm = normalizeClassLoaderResourcePath(candidate);
+        return candNorm.equals(normCfg);
+    }
+
+    private static boolean hasMultipleClasspathResources(ClassLoader cl, String resourcePath) {
+        try {
+            Enumeration<URL> en = cl.getResources(resourcePath);
+            int count = 0;
+            while (en.hasMoreElements()) {
+                en.nextElement();
+                count++;
+                if (count > 1) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IOException e) {
+            LOGGER.debug("Could not enumerate classpath resources for {}: {}", resourcePath, e.toString());
+            return false;
+        }
     }
 
     public static String remapFieldNameSimple(String fieldName) {

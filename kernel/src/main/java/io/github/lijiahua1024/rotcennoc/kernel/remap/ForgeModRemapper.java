@@ -585,11 +585,17 @@ public final class ForgeModRemapper {
                 needsMaxs = true;
             }
 
-            // Normalize leading '/' on ClassLoader.getResource* calls (Forge ModuleClassLoader compatibility)
-            int resSlashCount = rewriteClassLoaderResourceCalls(cn);
-            if (resSlashCount > 0) {
-                needsMaxs = true;
-            }
+                // Normalize leading '/' on ClassLoader.getResource* calls (Forge ModuleClassLoader compatibility)
+                int resSlashCount = rewriteClassLoaderResourceCalls(cn);
+                if (resSlashCount > 0) {
+                    needsMaxs = true;
+                }
+
+                // Route programmatic Mixins.addConfiguration(s) calls (e.g. IMixinConnector) through per-jar collision resolution
+                int mixinConnCount = rewriteMixinConnectorConfigCalls(cn, srcSha256);
+                if (mixinConnCount > 0) {
+                    needsMaxs = true;
+                }
 
             // Remap Mixin annotations and un-refmapped @Shadow/@Overwrite members
             if (isMixin) {
@@ -895,6 +901,61 @@ public final class ForgeModRemapper {
                     mn.instructions.insertBefore(min, new MethodInsnNode(
                             Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
                             "normalizeClassLoaderResourcePath", "(Ljava/lang/String;)Ljava/lang/String;", false));
+                    rewrites++;
+                }
+            }
+        }
+        return rewrites;
+    }
+
+    static int rewriteMixinConnectorConfigCalls(ClassNode cn, String srcSha256) {
+        if (cn.methods == null || srcSha256 == null || srcSha256.isEmpty()) return 0;
+        int rewrites = 0;
+        org.objectweb.asm.Type callerType = org.objectweb.asm.Type.getObjectType(cn.name);
+        for (MethodNode mn : cn.methods) {
+            if (mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (!(insn instanceof MethodInsnNode min)) continue;
+                if (min.getOpcode() != Opcodes.INVOKESTATIC || !"org/spongepowered/asm/mixin/Mixins".equals(min.owner)) {
+                    continue;
+                }
+                if ("addConfiguration".equals(min.name) && "(Ljava/lang/String;)V".equals(min.desc)) {
+                    InsnList patch = new InsnList();
+                    patch.add(new LdcInsnNode(srcSha256));
+                    patch.add(new LdcInsnNode(callerType));
+                    patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                        "resolveForgeMixinConfig", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/String;", false));
+                    mn.instructions.insertBefore(min, patch);
+                    rewrites++;
+                } else if ("addConfiguration".equals(min.name)
+                        && "(Ljava/lang/String;Lorg/spongepowered/asm/mixin/extensibility/IMixinConfigSource;)V".equals(min.desc)) {
+                    InsnList patch = new InsnList();
+                    patch.add(new InsnNode(Opcodes.SWAP));
+                    patch.add(new LdcInsnNode(srcSha256));
+                    patch.add(new LdcInsnNode(callerType));
+                    patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                        "resolveForgeMixinConfig", "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/String;", false));
+                    patch.add(new InsnNode(Opcodes.SWAP));
+                    mn.instructions.insertBefore(min, patch);
+                    rewrites++;
+                } else if ("addConfigurations".equals(min.name) && "([Ljava/lang/String;)V".equals(min.desc)) {
+                    InsnList patch = new InsnList();
+                    patch.add(new LdcInsnNode(srcSha256));
+                    patch.add(new LdcInsnNode(callerType));
+                    patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                        "resolveForgeMixinConfigs", "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)[Ljava/lang/String;", false));
+                    mn.instructions.insertBefore(min, patch);
+                    rewrites++;
+                } else if ("addConfigurations".equals(min.name)
+                        && "([Ljava/lang/String;Lorg/spongepowered/asm/mixin/extensibility/IMixinConfigSource;)V".equals(min.desc)) {
+                    InsnList patch = new InsnList();
+                    patch.add(new InsnNode(Opcodes.SWAP));
+                    patch.add(new LdcInsnNode(srcSha256));
+                    patch.add(new LdcInsnNode(callerType));
+                    patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                        "resolveForgeMixinConfigs", "([Ljava/lang/String;Ljava/lang/String;Ljava/lang/Class;)[Ljava/lang/String;", false));
+                    patch.add(new InsnNode(Opcodes.SWAP));
+                    mn.instructions.insertBefore(min, patch);
                     rewrites++;
                 }
             }

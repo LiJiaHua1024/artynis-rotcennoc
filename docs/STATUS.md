@@ -14,7 +14,7 @@
 | 任务 | 分支 | 状态 |
 |---|---|---|
 | `tasks/32-kernel-followups.md`（内核缺陷） | `task/32` | 可开 |
-| `tasks/33-freeze-review-round2.md`（`interplay` 方向） | `task/33-interplay` | 已推送 5 个互操作缺陷复现测试与工作流，待记录失败运行号后提交内核修复 |
+| `tasks/33-freeze-review-round2.md`（`interplay` 方向） | `task/33-interplay` | 复现失败运行 `52912440190` 已确认；已提交 5 项内核修复，等待绿灯与任务 07 条件 1–5 回归 |
 
 用户说「验收 N」时验收任务 N。
 

@@ -39,6 +39,8 @@ public final class PatchEngine {
     private final Map<String, ClassNode> remappedForgeClasses = new HashMap<>();
     private final Map<String, Map<String, MethodNode>> remappedCoreModVanillaMethods = new HashMap<>();
     private final Map<String, List<FieldNode>> remappedCoreModAddedFields = new HashMap<>();
+    private final Map<String, List<String>> remappedCoreModAddedInterfaces = new HashMap<>();
+    private final Map<String, Integer> remappedCoreModClassAccess = new HashMap<>();
     private final Set<String> externalCoreModTargetInterClasses = new HashSet<>();
     private final Set<String> targetInterClasses = new LinkedHashSet<>();
     private final Map<String, List<String>> addedNestMembers = new HashMap<>();
@@ -166,7 +168,8 @@ public final class PatchEngine {
                 if (manifestCp != null && !manifestCp.methods().isEmpty()) {
                     skipExtMethodSigs = new HashSet<>();
                     for (PatchManifest.MethodEntry me : manifestCp.methods()) {
-                        if ("replace".equals(me.action()) || "add".equals(me.action())) {
+                        if (("replace".equals(me.action()) || "add".equals(me.action()))
+                                && !"coremod".equals(me.source())) {
                             skipExtMethodSigs.add(me.srg() + me.descMoj());
                         }
                     }
@@ -197,8 +200,18 @@ public final class PatchEngine {
                         addedSrgFieldKeys.add(fk);
                     }
                 }
+                Set<String> origIfaces = vOrig.interfaces != null ? new HashSet<>(vOrig.interfaces) : Collections.emptySet();
+                List<String> addedSrgIfaces = new ArrayList<>();
+                if (vWork.interfaces != null) {
+                    for (String iface : vWork.interfaces) {
+                        if (!origIfaces.contains(iface)) {
+                            addedSrgIfaces.add(iface);
+                        }
+                    }
+                }
+                boolean classAccessChanged = vWork.access != vOrig.access;
 
-                if (!changedSrgSigs.isEmpty() || !addedSrgFieldKeys.isEmpty()) {
+                if (!changedSrgSigs.isEmpty() || !addedSrgFieldKeys.isEmpty() || !addedSrgIfaces.isEmpty() || classAccessChanged) {
                     ClassNode remappedVanilla = remapClassNode(vWork);
                     if (!changedSrgSigs.isEmpty()) {
                         Map<String, MethodNode> changedInter = new LinkedHashMap<>();
@@ -234,6 +247,16 @@ public final class PatchEngine {
                         if (!addedInterFields.isEmpty()) {
                             remappedCoreModAddedFields.put(remappedVanilla.name, addedInterFields);
                         }
+                    }
+                    if (!addedSrgIfaces.isEmpty()) {
+                        List<String> addedInterIfaces = new ArrayList<>(addedSrgIfaces.size());
+                        for (String srgIface : addedSrgIfaces) {
+                            addedInterIfaces.add(remapper.mapType(srgIface));
+                        }
+                        remappedCoreModAddedInterfaces.put(remappedVanilla.name, addedInterIfaces);
+                    }
+                    if (classAccessChanged) {
+                        remappedCoreModClassAccess.put(remappedVanilla.name, remappedVanilla.access);
                     }
                 }
             }
@@ -505,6 +528,24 @@ public final class PatchEngine {
                     target.fields.add(cloneField(fn));
                     changed = true;
                 }
+            }
+        }
+        List<String> cmAddedIfaces = remappedCoreModAddedInterfaces.get(interName);
+        if (cmAddedIfaces != null && !cmAddedIfaces.isEmpty()) {
+            if (target.interfaces == null) target.interfaces = new ArrayList<>();
+            for (String iface : cmAddedIfaces) {
+                if (!target.interfaces.contains(iface)) {
+                    target.interfaces.add(iface);
+                    changed = true;
+                }
+            }
+        }
+        Integer cmClassAccess = remappedCoreModClassAccess.get(interName);
+        if (cmClassAccess != null) {
+            int mergedAccess = mergeClassAccess(target.access, cmClassAccess);
+            if (mergedAccess != target.access) {
+                target.access = mergedAccess;
+                changed = true;
             }
         }
         if (hasExternalCoreMod && changed) {
