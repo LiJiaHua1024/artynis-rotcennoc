@@ -133,18 +133,18 @@ public final class T34aProbeHelper {
         try {
             ClassLoader cl = T34aProbeHelper.class.getClassLoader();
             try {
-                Class.forName("net.minecraft.class_1838", false, cl);
+                Class.forName("net.minecraft.class_1856$class_1858", false, cl);
             } catch (Throwable expected) {
                 // Expected: unadaptable broken injector on AT-only class surfaces Mixin error
             }
             Class<?> vfmCls = Class.forName("io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager", false, cl);
             Object vfm = vfmCls.getMethod("active").invoke(null);
             Method isRev = vfmCls.getMethod("isMethodReverted", String.class);
-            wholeReverted = Boolean.TRUE.equals(isRev.invoke(vfm, "net/minecraft/class_1838#<class>"));
+            wholeReverted = Boolean.TRUE.equals(isRev.invoke(vfm, "net/minecraft/class_1856$class_1858#<class>"));
 
             Class<?> instCls = Class.forName("io.github.lijiahua1024.rotcennoc.kernel.ArtynisPatchInstaller", false, cl);
             byte[] curBytes = (byte[]) instCls.getMethod("getCurrentPatchedClassBytes", String.class)
-                    .invoke(null, "net.minecraft.class_1838");
+                    .invoke(null, "net.minecraft.class_1856$class_1858");
             if (curBytes != null) {
                 Class<?> crCls = Class.forName("org.objectweb.asm.ClassReader", false, cl);
                 Class<?> cnCls = Class.forName("org.objectweb.asm.tree.ClassNode", false, cl);
@@ -157,7 +157,7 @@ public final class T34aProbeHelper {
                     String mname = (String) mn.getClass().getField("name").get(mn);
                     String mdesc = (String) mn.getClass().getField("desc").get(mn);
                     int macc = mn.getClass().getField("access").getInt(mn);
-                    if ("<init>".equals(mname) && "(Lnet/minecraft/class_1937;Lnet/minecraft/class_1657;Lnet/minecraft/class_1268;Lnet/minecraft/class_1799;Lnet/minecraft/class_3965;)V".equals(mdesc)) {
+                    if ("<init>".equals(mname) && "(Lnet/minecraft/class_6862;)V".equals(mdesc)) {
                         ctorPublic = (macc & 1) != 0;
                     }
                 }
@@ -550,8 +550,8 @@ public final class T34aProbeJarBuilder implements Opcodes {
                 "t34a_rt2b_at_fabric",
                 "t34a_rt2b.mixins.json",
                 "com/t34a/rt2b",
-                "T34aUseOnContextBadMixin",
-                "net/minecraft/class_1838",
+                "T34aTagValueBadMixin",
+                "net/minecraft/class_1856$class_1858",
                 helperBytes
         );
     }
@@ -1320,7 +1320,7 @@ def run_rt2_whole_class_fallback_scenario(max_threads: int) -> dict:
     )
     text_b = chr(10).join(lines_b)
     payload_b = json.loads(out_b.read_text(encoding="utf-8")) if out_b.is_file() else {}
-    whole_reverted_b = ("net/minecraft/class_1838#<class>" in text_b) or bool(payload_b.get("whole_reverted", True))
+    whole_reverted_b = ("net/minecraft/class_1856$class_1858#<class>" in text_b) or bool(payload_b.get("whole_reverted", True))
     ctor_public_b = bool(payload_b.get("ctor_public", False))
     ok_b = (not to_b) and rc_b == 0 and (not whole_reverted_b) and ctor_public_b
 
