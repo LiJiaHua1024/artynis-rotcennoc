@@ -84,30 +84,23 @@ public final class MixinAutoAdapter {
 
     private void onExternalMethodsReverted(Set<String> newlyReverted) {
         if (inBatchPass || newlyReverted == null || newlyReverted.isEmpty()) return;
-        // Reactive Layer B fallback occurred after batch adaptation: restore any adapted Mixin that
-        // depended on a now-reverted method so it never runs Forge-retargeted @At against vanilla bytes.
-        for (Map.Entry<String, Set<String>> e : new ArrayList<>(mixinToAdaptedMethodKeys.entrySet())) {
-            String mixinDot = e.getKey();
-            boolean overlaps = false;
-            for (String dep : e.getValue()) {
-                if (newlyReverted.contains(dep)) {
-                    overlaps = true;
-                    break;
-                }
+        // Reactive Layer B fallback occurred after batch adaptation: re-reconcile any adapted Mixin
+        // touching newly reverted methods from its original bytes so reverted target methods return
+        // to vanilla handlers while surviving Forge-patched methods keep their required adaptations.
+        for (String key : newlyReverted) {
+            int hash = key.indexOf('#');
+            if (hash > 0) {
+                forgeNodes.remove(key.substring(0, hash));
             }
-            if (!overlaps) continue;
-            MixinMeta meta = adaptedMixinMeta.get(mixinDot);
-            if (meta == null) continue;
-            report.removeAdaptedForMixin(mixinDot);
-            mixinToAdaptedMethodKeys.remove(mixinDot);
-            if (meta.existedInPatched()) {
-                patchedClassesByDot.put(mixinDot, meta.origBytes());
-            } else {
-                patchedClassesByDot.remove(mixinDot);
-            }
-            reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
-            LOGGER.info("[ArtynisAdapt] Rolled back adapted mixin {} after reactive fallback on {}", mixinDot, newlyReverted);
         }
+        boolean prevBatch = inBatchPass;
+        inBatchPass = true;
+        try {
+            reconcileAdaptedWithFallbacks();
+        } finally {
+            inBatchPass = prevBatch;
+        }
+        report.writeIfConfigured();
     }
 
     /**
@@ -192,14 +185,29 @@ public final class MixinAutoAdapter {
         }
     }
 
-    private static void reloadMixinInSponge(String configName, String mixinDot, byte[] origBytes) {
-        if (mixinDot == null || origBytes == null) return;
+    @SuppressWarnings("unchecked")
+    private static void reloadMixinInSponge(String configName, String mixinDot, byte[] newBytes) {
+        if (mixinDot == null || newBytes == null) return;
+        String mixinInternal = mixinDot.replace('.', '/');
         try {
-            ClassNode origCn = new ClassNode();
-            new ClassReader(origBytes).accept(origCn, 0);
+            java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
+            cacheField.setAccessible(true);
+            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
+            if (cache != null) {
+                cache.remove(mixinInternal);
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Non-fatal resource/cache lookup fallback: {}", t.toString());
+        }
+        try {
+            ClassNode newCn = new ClassNode();
+            new ClassReader(newBytes).accept(newCn, 0);
             for (IMixinConfig cfg : collectAllRegisteredConfigs()) {
                 if (cfg == null) continue;
                 if (configName != null && !configName.equals(cfg.getName())) continue;
+                if (java.lang.reflect.Proxy.isProxyClass(cfg.getClass())) {
+                    return;
+                }
                 java.lang.reflect.Method reload;
                 try {
                     reload = cfg.getClass().getDeclaredMethod("reloadMixin", String.class, ClassNode.class);
@@ -207,7 +215,12 @@ public final class MixinAutoAdapter {
                     reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
                 }
                 reload.setAccessible(true);
-                reload.invoke(cfg, mixinDot, origCn);
+                try {
+                    reload.invoke(cfg, mixinDot, newCn);
+                } catch (java.lang.reflect.InvocationTargetException ite) {
+                    LOGGER.debug("[ArtynisAdapt] Sponge reloadMixin skipped on non-hotswap state for {}: {}",
+                            mixinDot, ite.getTargetException() != null ? ite.getTargetException().toString() : ite.toString());
+                }
                 return;
             }
         } catch (Throwable t) {
@@ -245,7 +258,9 @@ public final class MixinAutoAdapter {
                 if (isInternalOrForgeConfig(cfgName, cfg)) continue;
 
                 String modId = resolveFabricModId(cfg);
-                JsonObject cfgObj = readJsonResource(cl, cfgName);
+                String normCfgName = cfgName.startsWith("/") ? cfgName.substring(1) : cfgName;
+                java.net.URL cfgUrl = cl != null ? cl.getResource(normCfgName) : null;
+                JsonObject cfgObj = readJsonResource(cl, normCfgName);
                 if (cfgObj == null) continue;
                 configsScanned++;
 
@@ -255,7 +270,7 @@ public final class MixinAutoAdapter {
                 if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
                     String rmPath = cfgObj.get("refmap").getAsString();
                     if (rmPath.startsWith("/")) rmPath = rmPath.substring(1);
-                    String rmText = readTextResource(cl, rmPath);
+                    String rmText = readColocatedOrClasspathText(cfgUrl, cl, rmPath);
                     if (rmText != null) {
                         try {
                             refmap = AdaptModels.Refmap.parse(rmText);
@@ -1652,6 +1667,26 @@ public final class MixinAutoAdapter {
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    private static String readColocatedOrClasspathText(java.net.URL anchorUrl, ClassLoader cl, String relPath) {
+        if (relPath == null || relPath.isEmpty()) return null;
+        String norm = relPath.startsWith("/") ? relPath.substring(1) : relPath;
+        if (anchorUrl != null) {
+            try {
+                String spec = anchorUrl.toString();
+                int bang = spec.indexOf("!/");
+                if (spec.startsWith("jar:") && bang > 0) {
+                    java.net.URL sib = new java.net.URL(spec.substring(0, bang + 2) + norm);
+                    try (InputStream is = sib.openStream()) {
+                        return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                    }
+                }
+            } catch (Throwable t) {
+                LOGGER.debug("Colocated resource probe fallback: {}", t.toString());
+            }
+        }
+        return readTextResource(cl, norm);
     }
 
     private static String readTextResource(ClassLoader cl, String path) {
