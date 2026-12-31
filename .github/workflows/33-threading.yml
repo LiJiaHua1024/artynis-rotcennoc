@@ -30,6 +30,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Configure Google Maven Central mirror for runner resilience
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'GRADLE_EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          GRADLE_EOF
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Run Task 33 threading freeze review tests
@@ -61,6 +77,22 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - name: Configure Google Maven Central mirror for runner resilience
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'GRADLE_EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          GRADLE_EOF
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Restore MC/Forge/Fabric cache
@@ -130,6 +162,22 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - name: Configure Google Maven Central mirror for runner resilience
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'GRADLE_EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          GRADLE_EOF
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Restore MC/Forge/Fabric/Verifier cache
@@ -192,6 +240,22 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+      - name: Configure Google Maven Central mirror for runner resilience
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'GRADLE_EOF' > ~/.gradle/init.d/maven-central-mirror.gradle
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+                  }
+              }
+              repositories {
+                  maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }
+              }
+          }
+          GRADLE_EOF
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Restore MC/Forge/Fabric/Mod cache

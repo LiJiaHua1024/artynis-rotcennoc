@@ -1462,7 +1462,6 @@ final class T33ThreadingFreezeReviewTest {
             throws Exception {
         IModProvider provider = new IModProvider() {
             @Override public String name() { return "t33_provider"; }
-            @Override public Stream<IModFile> scanCandidates() { return Stream.empty(); }
             @Override public void initArguments(Map<String, ?> arguments) {}
             @Override public boolean isValid(IModFile modFile) { return true; }
             @Override public void scanFile(IModFile modFile, Consumer<Path> pathConsumer) {}
