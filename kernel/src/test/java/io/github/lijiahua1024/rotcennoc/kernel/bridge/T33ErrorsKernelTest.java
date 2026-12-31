@@ -1,7 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel.bridge;
 
-import cpw.mods.modlauncher.Environment;
 import cpw.mods.modlauncher.api.IEnvironment;
+import net.minecraftforge.forgespi.Environment;
 import io.github.lijiahua1024.rotcennoc.kernel.ArtynisMixinErrorHandler;
 import io.github.lijiahua1024.rotcennoc.kernel.ArtynisPatchInstaller;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.AdaptModels;
@@ -199,11 +199,13 @@ public final class T33ErrorsKernelTest {
     void t33_errors_d2_frapiSingleRenderLayerReturnsNullWhenOptionalHandleAbsent() throws Exception {
         Field fInit = FrapiClientModelHelper.class.getDeclaredField("initialized");
         fInit.setAccessible(true);
+        Field fGetLayers = FrapiClientModelHelper.class.getDeclaredField("mItemBlockRenderTypesGetLayers");
+        fGetLayers.setAccessible(true);
         boolean prevInit = fInit.getBoolean(null);
-        Method prevGetLayers = FrapiClientModelHelper.mItemBlockRenderTypesGetLayers;
+        Object prevGetLayers = fGetLayers.get(null);
         try {
             fInit.setBoolean(null, true);
-            FrapiClientModelHelper.mItemBlockRenderTypesGetLayers = null;
+            fGetLayers.set(null, null);
             BlockState probeState = allocateBlockStateWithoutInit();
             Object layer = assertDoesNotThrow(
                     () -> ArtynisFrapiBridge.getSingleForgeRenderLayerOrNull(probeState),
@@ -211,7 +213,7 @@ public final class T33ErrorsKernelTest {
             );
             assertNull(layer);
         } finally {
-            FrapiClientModelHelper.mItemBlockRenderTypesGetLayers = prevGetLayers;
+            fGetLayers.set(null, prevGetLayers);
             fInit.setBoolean(null, prevInit);
         }
     }
@@ -258,7 +260,7 @@ public final class T33ErrorsKernelTest {
                     "ForgeModDiscoverer must isolate corrupt jars and malformed jarjar metadata into EarlyLoadingException data"
             );
             assertTrue(result.hasErrors(), "DiscoveryResult must report hasErrors=true when broken jars are encountered");
-            List<EarlyLoadingException> errors = result.loadingModList().getErrors();
+            List<EarlyLoadingException> errors = result.sortedOrErrorList().getErrors();
             assertFalse(errors.isEmpty(), "LoadingModList must carry EarlyLoadingException entries for broken files");
             int totalErrorItems = errors.stream().mapToInt(e -> e.getAllData().size()).sum();
             assertTrue(totalErrorItems >= 3,
@@ -542,7 +544,10 @@ public final class T33ErrorsKernelTest {
         cn.superName = "java/lang/Object";
         assertFalse(AccessTransformerApplier.apply(cn, List.of()));
         assertFalse(AccessTransformerApplier.apply(cn, List.of(
-                new PatchManifest.AccessTransformerEntry("public", "field", cn.name, "nonExistentField", "")
+                new PatchManifest.AccessTransformerEntry(
+                        "public t33.errors.CleanAtProbe nonExistentField",
+                        "public", cn.name, cn.name, "field", "nonExistentField", "nonExistentField", "I", "apply"
+                )
         )));
         assertEquals(Opcodes.ACC_PRIVATE, cn.access);
     }
