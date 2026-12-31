@@ -9,11 +9,15 @@ import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper;
+import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -39,18 +43,127 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Task 25 permanent unit tests closing kernel coverage gaps discovered during sabotage review:
  *   1. ForgeModDiscoverer#extractAndSelectJarInJar highest-version selection & disjoint range error.
- *   2. AccessTransformerApplier#transformAccess -f ACC_FINAL stripping & INVOKESPECIAL -> INVOKEVIRTUAL upgrade.
- *   3. CacheStamp#matches same-size bit-flip and truncation invalidation.
- *   4. PlayerCacheProvisioner#verifyManifest same-size SHA-256 mismatch and ".." path segment rejection.
- *   5. ForgeModRemapper#kernelFingerprint artifact digest suffix and jar-content sensitivity.
+ *   2. SrgToIntermediaryMapper#createRemapper owner-qualified bytecode method and field remapping.
+ *   3. AccessTransformerApplier#transformAccess -f ACC_FINAL stripping & INVOKESPECIAL -> INVOKEVIRTUAL upgrade.
+ *   4. CacheStamp#matches same-size bit-flip and truncation invalidation.
+ *   5. PlayerCacheProvisioner#verifyManifest same-size SHA-256 mismatch and ".." path segment rejection.
+ *   6. ForgeModRemapper#kernelFingerprint artifact digest suffix and jar-content sensitivity.
  */
 class T25KernelFreezeCoverageTest {
+
+    @Test
+    void t25BytecodeClassRemapperRemapsOwnerQualifiedMethods(@TempDir Path tempDir) throws Exception {
+        SrgToIntermediaryMapper mapper = createT25SyntheticMapper(tempDir);
+
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(
+                Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                "com/example/t25/T25SrgMethodCaller",
+                null,
+                "net/minecraft/world/entity/LivingEntity",
+                null
+        );
+        MethodVisitor mv = cw.visitMethod(
+                Opcodes.ACC_PROTECTED,
+                "m_6475_",
+                "(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+                null,
+                null
+        );
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitVarInsn(Opcodes.FLOAD, 2);
+        mv.visitMethodInsn(
+                Opcodes.INVOKESPECIAL,
+                "net/minecraft/world/entity/LivingEntity",
+                "m_6475_",
+                "(Lnet/minecraft/world/damagesource/DamageSource;F)V",
+                false
+        );
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(3, 3);
+        mv.visitEnd();
+        cw.visitEnd();
+
+        ClassNode remapped = mapper.remapClassToNode(cw.toByteArray(), mapper.createRemapper());
+        assertEquals("net/minecraft/class_1309", remapped.superName);
+        assertEquals(1, remapped.methods.size());
+        MethodNode mn = remapped.methods.get(0);
+        assertEquals("method_6074", mn.name, "Overridden SRG method must be remapped via mapMethodName");
+        assertEquals("(Lnet/minecraft/class_1282;F)V", mn.desc);
+
+        MethodInsnNode callSite = null;
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode min) {
+                callSite = min;
+                break;
+            }
+        }
+        assertNotNull(callSite, "Expected INVOKESPECIAL instruction in remapped method");
+        assertEquals("net/minecraft/class_1309", callSite.owner);
+        assertEquals("method_6074", callSite.name, "SRG method call must be remapped via mapMethodName");
+        assertEquals("(Lnet/minecraft/class_1282;F)V", callSite.desc);
+    }
+
+    @Test
+    void t25BytecodeClassRemapperRemapsOwnerQualifiedFields(@TempDir Path tempDir) throws Exception {
+        SrgToIntermediaryMapper mapper = createT25SyntheticMapper(tempDir);
+
+        ClassWriter cw = new ClassWriter(0);
+        cw.visit(
+                Opcodes.V17,
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER,
+                "com/example/t25/T25SrgFieldCaller",
+                null,
+                "java/lang/Object",
+                null
+        );
+        MethodVisitor mv = cw.visitMethod(
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                "readSpeed",
+                "(Lnet/minecraft/world/entity/LivingEntity;)F",
+                null,
+                null
+        );
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(
+                Opcodes.GETFIELD,
+                "net/minecraft/world/entity/LivingEntity",
+                "f_20898_",
+                "F"
+        );
+        mv.visitInsn(Opcodes.FRETURN);
+        mv.visitMaxs(1, 1);
+        mv.visitEnd();
+        cw.visitEnd();
+
+        ClassNode remapped = mapper.remapClassToNode(cw.toByteArray(), mapper.createRemapper());
+        assertEquals(1, remapped.methods.size());
+        MethodNode mn = remapped.methods.get(0);
+        assertEquals("(Lnet/minecraft/class_1309;)F", mn.desc);
+
+        FieldInsnNode fieldSite = null;
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof FieldInsnNode fin) {
+                fieldSite = fin;
+                break;
+            }
+        }
+        assertNotNull(fieldSite, "Expected GETFIELD instruction in remapped method");
+        assertEquals("net/minecraft/class_1309", fieldSite.owner);
+        assertEquals("field_6253", fieldSite.name, "SRG field access must be remapped via mapFieldName");
+        assertEquals("F", fieldSite.desc);
+    }
 
     @Test
     void t25JarInJarVersionRangeSelectsHighestCompatibleAndRejectsDisjoint(@TempDir Path tempDir) throws Exception {
@@ -301,6 +414,43 @@ class T25KernelFreezeCoverageTest {
         assertTrue(fpA.matches("modremap-v9-47\\.4\\.32\\|[0-9a-f]{16}"), "Unexpected jar fpA: " + fpA);
         assertTrue(fpB.matches("modremap-v9-47\\.4\\.32\\|[0-9a-f]{16}"), "Unexpected jar fpB: " + fpB);
         assertNotEquals(fpA, fpB, "Modifying kernel jar content must change kernelFingerprint()");
+    }
+
+    private static SrgToIntermediaryMapper createT25SyntheticMapper(Path tempDir) throws IOException {
+        Path mojMap = tempDir.resolve("t25_mojang.txt");
+        Files.writeString(
+                mojMap,
+                "net.minecraft.world.entity.LivingEntity -> aab:\n"
+                        + "net.minecraft.world.damagesource.DamageSource -> aac:\n",
+                StandardCharsets.UTF_8
+        );
+
+        Path mcpZip = tempDir.resolve("t25_mcp.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(mcpZip))) {
+            zos.putNextEntry(new ZipEntry("config/joined.tsrg"));
+            String tsrg = "tsrg2 left right id\n"
+                    + "aab aab\n"
+                    + "\ta f_20898_ 0\n"
+                    + "\tb (Laac;F)V m_6475_ 0\n";
+            zos.write(tsrg.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        Path interJar = tempDir.resolve("t25_intermediary.jar");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(interJar))) {
+            zos.putNextEntry(new ZipEntry("mappings/mappings.tiny"));
+            String tiny = "tiny\t2\t0\tofficial\tintermediary\n"
+                    + "c\taab\tnet/minecraft/class_1309\n"
+                    + "\tf\tF\ta\tfield_6253\n"
+                    + "\tm\t(Laac;F)V\tb\tmethod_6074\n"
+                    + "c\taac\tnet/minecraft/class_1282\n";
+            zos.write(tiny.getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+
+        SrgToIntermediaryMapper mapper = new SrgToIntermediaryMapper();
+        mapper.load(mojMap, mcpZip, interJar);
+        return mapper;
     }
 
     private static String invokeKernelFingerprintInIsolatedJar(Path jarPath) throws Exception {
