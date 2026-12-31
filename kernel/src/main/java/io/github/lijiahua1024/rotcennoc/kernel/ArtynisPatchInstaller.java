@@ -807,18 +807,6 @@ public final class ArtynisPatchInstaller {
         sb.append("java=").append(Runtime.version().feature()).append(';');
         sb.append("frapi=").append(frapiAvail).append(';');
         sb.append("fbm=").append(fbmAvail).append(';');
-        try {
-            List<String> fabricMods = new ArrayList<>();
-            for (ModContainer mc : FabricLoader.getInstance().getAllMods()) {
-                fabricMods.add(mc.getMetadata().getId() + "@" + mc.getMetadata().getVersion().getFriendlyString());
-            }
-            Collections.sort(fabricMods);
-            for (String fm : fabricMods) {
-                sb.append("fab=").append(fm).append(';');
-            }
-        } catch (Throwable ignored) {
-            // FabricLoader may be uninitialized in isolated unit tests
-        }
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }
