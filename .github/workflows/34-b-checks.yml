@@ -1,0 +1,126 @@
+name: Task 34-b Checks
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Which task 34-b check to run (c5)'
+        type: choice
+        default: c5
+        options:
+          - c5
+
+concurrency:
+  group: task34b-${{ github.ref }}-${{ inputs.suite || 'c5' }}
+  cancel-in-progress: false
+
+jobs:
+  c5-top100:
+    if: (inputs.suite || 'c5') == 'c5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup cache, build kernel + patches, and run Criterion 5 shard ${{ matrix.shard }}/5
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+              --shard ${{ matrix.shard }}/5 \
+              --ticks 1200 \
+              --out .cache/analysis/task34b-c5-shards/shard-${{ matrix.shard }}-of-5.json
+
+      - name: Upload Criterion 5 shard ${{ matrix.shard }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task34b-c5-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task34b-c5-shards/shard-${{ matrix.shard }}-of-5.json
+            .cache/logs/task07-c5/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c5-merge:
+    needs: c5-top100
+    if: always() && (inputs.suite || 'c5') == 'c5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Download Criterion 5 shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: task34b-c5-shard-*
+          merge-multiple: true
+          path: collected-c5
+        continue-on-error: true
+
+      - name: Merge Criterion 5 shards
+        run: |
+          mkdir -p collected-c5/shards
+          find collected-c5 -name 'shard-*-of-5.json' -exec cp {} collected-c5/shards/ \;
+          uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+            --merge-dir collected-c5/shards \
+            --expected-shards 5 \
+            --out .cache/analysis/task34b-c5-top100.json
+
+      - name: Upload merged Criterion 5 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task34b-c5-merged
+          path: .cache/analysis/task34b-c5-top100.json
+          retention-days: 14
