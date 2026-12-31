@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
@@ -190,6 +191,7 @@ public final class ArtynisPatchInstaller {
             Map<String, List<String>> earlyLangInterfacesMap = new HashMap<>();
             FmlBytecodeTransforms earlyLangFml = new FmlBytecodeTransforms();
             Set<Path> earlyInstalledLibraryPaths = new HashSet<>();
+            StringBuilder earlyChainAcc = new StringBuilder();
             ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discoverWithLanguageInstaller(
                     earlyEnv.gameDir(),
                     earlyEnv.dist(),
@@ -223,7 +225,9 @@ public final class ArtynisPatchInstaller {
                                 earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
                                 return;
                             }
-                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
+                            earlyChainAcc.append(lpEntry.primaryModId()).append(':').append(lpEntry.jarSha256(), 0, 12).append(';');
+                            String chainDigest = CacheStamp.sha256Bytes(earlyChainAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + chainDigest;
                             ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                                     lpEntry.originalJarPath(),
                                     lpEntry.jarSha256(),
@@ -559,17 +563,26 @@ public final class ArtynisPatchInstaller {
         if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
         ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
-        Set<String> revertedBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
+        Set<String> revertedMethodsBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
+        Set<String> revertedFieldsBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedFields());
         installedAutoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
         if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
             evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
         Set<String> newlyRevertedTargets = new LinkedHashSet<>();
         for (String methodKey : installedAutoAdapter.fallbackManager().revertedMethods()) {
-            if (!revertedBefore.contains(methodKey)) {
+            if (!revertedMethodsBefore.contains(methodKey)) {
                 int hash = methodKey.indexOf('#');
                 if (hash > 0) {
                     newlyRevertedTargets.add(methodKey.substring(0, hash));
+                }
+            }
+        }
+        for (String fieldKey : installedAutoAdapter.fallbackManager().revertedFields()) {
+            if (!revertedFieldsBefore.contains(fieldKey)) {
+                int hash = fieldKey.indexOf('#');
+                if (hash > 0) {
+                    newlyRevertedTargets.add(fieldKey.substring(0, hash));
                 }
             }
         }
@@ -790,9 +803,13 @@ public final class ArtynisPatchInstaller {
         boolean frapiAvail = ArtynisFrapiBridge.isFrapiAvailable(
                 cl, dist == net.minecraftforge.api.distmarker.Dist.DEDICATED_SERVER
         );
+        boolean fbmAvail = cl != null
+                && cl.getResource("net/fabricmc/fabric/api/renderer/v1/model/FabricBakedModel.class") != null;
         StringBuilder sb = new StringBuilder();
         sb.append("dist=").append(dist != null ? dist.name() : "ANY").append(';');
+        sb.append("java=").append(Runtime.version().feature()).append(';');
         sb.append("frapi=").append(frapiAvail).append(';');
+        sb.append("fbm=").append(fbmAvail).append(';');
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }
@@ -1043,35 +1060,23 @@ public final class ArtynisPatchInstaller {
         return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
     }
 
+    public static int evictStaleClassInfoHierarchy(Set<String> transformedInternal) {
+        return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
+    }
+
     @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
         }
 
-        // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
-        // "<internalName>.<methodName><methodDesc>") independently of ClassInfo.cache so pre-patch
-        // LocalVariableNodes with dead LabelNodes never poison post-patch @ModifyVariable / LocalCapture.
-        try {
-            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
-            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
-            lvtField.setAccessible(true);
-            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
-            if (lvtCache != null && !lvtCache.isEmpty()) {
-                for (String internal : transformedInternal) {
-                    if (internal == null || internal.isEmpty()) continue;
-                    String prefix = internal + ".";
-                    lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
-                }
-            }
-        } catch (ReflectiveOperationException e) {
-            LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
-        }
+        Set<String> invalidatedNames = new HashSet<>(transformedInternal);
+        int removed = 0;
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);
             Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
-            if (cache == null || cache.isEmpty()) return 0;
+            if (cache != null && !cache.isEmpty()) {
 
             Field superNameField = ClassInfo.class.getDeclaredField("superName");
             superNameField.setAccessible(true);
@@ -1084,9 +1089,7 @@ public final class ArtynisPatchInstaller {
             Field outerClassField = ClassInfo.class.getDeclaredField("outerClass");
             outerClassField.setAccessible(true);
 
-            Set<String> invalidatedNames = new HashSet<>(transformedInternal);
             Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
-            int removed = 0;
 
             // A prepared Mixin class keeps its ClassInfo, so hand it the new bytes instead of dropping it.
             if (latestBytesByDot != null) {
@@ -1167,11 +1170,30 @@ public final class ArtynisPatchInstaller {
                     }
                 }
             }
-            return removed;
+            }
         } catch (Throwable t) {
             LOGGER.warn("Could not inspect ClassInfo.cache for stale entries: {}", t.toString());
-            return 0;
         }
+
+        // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
+        // "<internalName>.<methodName><methodDesc>") for all directly and transitively invalidated
+        // classes independently of ClassInfo.cache so stale LocalVariableNodes never survive.
+        try {
+            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
+            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
+            lvtField.setAccessible(true);
+            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
+            if (lvtCache != null && !lvtCache.isEmpty()) {
+                for (String internal : invalidatedNames) {
+                    if (internal == null || internal.isEmpty()) continue;
+                    String prefix = internal + ".";
+                    lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
+        }
+        return removed;
     }
 
     public static void initializeFml() {
@@ -1224,25 +1246,37 @@ public final class ArtynisPatchInstaller {
             md.update((byte) 0);
         }
         byte[] digest = md.digest();
-        StringBuilder hex = new StringBuilder(16);
-        for (int i = 0; i < 8; i++) {
-            hex.append(String.format("%02x", digest[i] & 0xff));
+        StringBuilder fullHex = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            fullHex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            fullHex.append(Character.forDigit(b & 0xF, 16));
         }
+        String hex = fullHex.substring(0, 16);
         Path outDir = KernelConfig.remappedCacheDir();
         Files.createDirectories(outDir);
         Path mergedJar = outDir.resolve("d28-merged-collisions-" + hex + ".jar");
-        if (!Files.isRegularFile(mergedJar)) {
-            Path tmp = outDir.resolve(mergedJar.getFileName().toString() + ".tmp." + ProcessHandle.current().pid());
-            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
-                for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
-                    ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
-                    ze.setTime(0L);
-                    zos.putNextEntry(ze);
-                    zos.write(e.getValue());
-                    zos.closeEntry();
+        Path stampFile = outDir.resolve("d28-merged-collisions-" + hex + ".jar.stamp");
+        String expectedPrefix = CacheStamp.kernelFingerprint("d28-merge-v1")
+                + "|classes=" + sorted.size()
+                + "|content=" + fullHex;
+        if (!CacheStamp.matches(stampFile, expectedPrefix, mergedJar)) {
+            Path tmp = CacheStamp.createTempSibling(mergedJar, ".tmp");
+            try {
+                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
+                    for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                        ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
+                        ze.setTime(0L);
+                        zos.putNextEntry(ze);
+                        zos.write(e.getValue());
+                        zos.closeEntry();
+                    }
                 }
+                CacheStamp.moveAtomically(tmp, mergedJar);
+                CacheStamp.writeAtomically(stampFile, CacheStamp.stampFor(expectedPrefix, mergedJar));
+            } catch (IOException | RuntimeException writeErr) {
+                Files.deleteIfExists(tmp);
+                throw writeErr;
             }
-            Files.move(tmp, mergedJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
 
         launcher.addToClassPath(mergedJar);

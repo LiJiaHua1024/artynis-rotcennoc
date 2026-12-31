@@ -68,29 +68,11 @@ public final class CacheStamp {
             CodeSource cs = CacheStamp.class.getProtectionDomain() != null
                     ? CacheStamp.class.getProtectionDomain().getCodeSource() : null;
             URL loc = cs != null ? cs.getLocation() : null;
-            if (loc != null) {
-                URI uri = loc.toURI();
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    Path p = Path.of(uri);
-                    if (Files.isRegularFile(p)) {
-                        computed = sha256File(p).substring(0, 16);
-                    } else if (Files.isDirectory(p)) {
-                        List<Path> classFiles;
-                        try (Stream<Path> walk = Files.walk(p)) {
-                            classFiles = walk.filter(f -> Files.isRegularFile(f) && f.getFileName().toString().endsWith(".class"))
-                                    .sorted(Comparator.comparing(f -> p.relativize(f).toString().replace('\\', '/')))
-                                    .toList();
-                        }
-                        if (!classFiles.isEmpty()) {
-                            StringBuilder dirAcc = new StringBuilder();
-                            for (Path cf : classFiles) {
-                                dirAcc.append(p.relativize(cf).toString().replace('\\', '/'))
-                                        .append(':')
-                                        .append(sha256File(cf))
-                                        .append('\n');
-                            }
-                            computed = "dir-" + sha256Bytes(dirAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
-                        }
+            computed = computeLocationDigest(loc);
+            if (computed.isEmpty()) {
+                try (InputStream is = CacheStamp.class.getResourceAsStream("CacheStamp.class")) {
+                    if (is != null) {
+                        computed = "cls-" + sha256Bytes(is.readAllBytes()).substring(0, 16);
                     }
                 }
             }
@@ -99,6 +81,98 @@ public final class CacheStamp {
         }
         cachedCodeSourceDigest = computed;
         return computed;
+    }
+
+    static String computeLocationDigest(URL loc) throws Exception {
+        if (loc == null) {
+            return "";
+        }
+        Path p = resolveCodeSourceFile(loc);
+        if (p == null) {
+            return "";
+        }
+        if (Files.isRegularFile(p)) {
+            String baseHex = sha256File(p);
+            String nestedEntry = resolveCodeSourceNestedArchiveEntry(loc);
+            if (nestedEntry != null && !nestedEntry.isEmpty()) {
+                return sha256Bytes((baseHex + "!" + nestedEntry).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+            }
+            return baseHex.substring(0, 16);
+        }
+        if (Files.isDirectory(p)) {
+            List<Path> classFiles;
+            try (Stream<Path> walk = Files.walk(p)) {
+                classFiles = walk.filter(f -> Files.isRegularFile(f) && f.getFileName().toString().endsWith(".class"))
+                        .sorted(Comparator.comparing(f -> p.relativize(f).toString().replace('\\', '/')))
+                        .toList();
+            }
+            if (!classFiles.isEmpty()) {
+                StringBuilder dirAcc = new StringBuilder();
+                for (Path cf : classFiles) {
+                    dirAcc.append(p.relativize(cf).toString().replace('\\', '/'))
+                            .append(':')
+                            .append(sha256File(cf))
+                            .append('\n');
+                }
+                return "dir-" + sha256Bytes(dirAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+            }
+        }
+        return "";
+    }
+
+    public static Path resolveCodeSourceFile(URL loc) {
+        if (loc == null) {
+            return null;
+        }
+        try {
+            URI uri = loc.toURI();
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                return Path.of(uri);
+            }
+        } catch (Exception ignored) {
+            // Fall through to jar:file:...!/ unwrapping
+        }
+        String raw = loc.toExternalForm();
+        while (raw.regionMatches(true, 0, "jar:", 0, 4)) {
+            raw = raw.substring(4);
+        }
+        int bang = raw.indexOf("!/");
+        if (bang >= 0) {
+            raw = raw.substring(0, bang);
+        }
+        try {
+            URI fileUri = new URL(raw).toURI();
+            if ("file".equalsIgnoreCase(fileUri.getScheme())) {
+                return Path.of(fileUri);
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    public static String resolveCodeSourceNestedArchiveEntry(URL loc) {
+        if (loc == null) {
+            return null;
+        }
+        String raw = loc.toExternalForm();
+        while (raw.regionMatches(true, 0, "jar:", 0, 4)) {
+            raw = raw.substring(4);
+        }
+        int bang = raw.indexOf("!/");
+        if (bang < 0) {
+            return null;
+        }
+        String afterFirst = raw.substring(bang + 2);
+        if (afterFirst.isEmpty()) {
+            return null;
+        }
+        int secondBang = afterFirst.indexOf("!/");
+        String candidate = secondBang >= 0 ? afterFirst.substring(0, secondBang) : afterFirst;
+        if (candidate.endsWith(".jar") || candidate.endsWith(".zip")) {
+            return candidate;
+        }
+        return null;
     }
 
     public static Path createTempSibling(Path target, String suffix) throws IOException {

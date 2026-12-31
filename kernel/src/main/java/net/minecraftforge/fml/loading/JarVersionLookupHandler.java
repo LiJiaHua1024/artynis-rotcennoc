@@ -12,7 +12,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.jar.Attributes;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.jar.JarInputStream;
 import java.util.jar.Manifest;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -104,13 +106,13 @@ public class JarVersionLookupHandler {
         if (location == null) {
             return EMPTY_MANIFEST;
         }
-        return MANIFEST_CACHE.computeIfAbsent(location.toString(), key -> {
+        return MANIFEST_CACHE.computeIfAbsent(location.toExternalForm(), key -> {
             try {
-                URI uri = location.toURI();
-                if (!"file".equalsIgnoreCase(uri.getScheme())) {
+                Path path = CacheStamp.resolveCodeSourceFile(location);
+                if (path == null) {
                     return EMPTY_MANIFEST;
                 }
-                Path path = Path.of(uri);
+                String nestedEntry = CacheStamp.resolveCodeSourceNestedArchiveEntry(location);
                 if (Files.isDirectory(path)) {
                     Path mfPath = path.resolve(JarFile.MANIFEST_NAME);
                     if (Files.isRegularFile(mfPath)) {
@@ -122,6 +124,23 @@ public class JarVersionLookupHandler {
                 }
                 if (Files.isRegularFile(path)) {
                     try (JarFile jf = new JarFile(path.toFile())) {
+                        if (nestedEntry != null && !nestedEntry.isEmpty()) {
+                            JarEntry nestedJe = jf.getJarEntry(nestedEntry);
+                            if (nestedJe != null) {
+                                try (JarInputStream jis = new JarInputStream(jf.getInputStream(nestedJe))) {
+                                    Manifest nestedMf = jis.getManifest();
+                                    if (nestedMf != null) {
+                                        return nestedMf;
+                                    }
+                                    JarEntry entry;
+                                    while ((entry = jis.getNextJarEntry()) != null) {
+                                        if (JarFile.MANIFEST_NAME.equalsIgnoreCase(entry.getName())) {
+                                            return new Manifest(jis);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Manifest m = jf.getManifest();
                         if (m != null) {
                             return m;

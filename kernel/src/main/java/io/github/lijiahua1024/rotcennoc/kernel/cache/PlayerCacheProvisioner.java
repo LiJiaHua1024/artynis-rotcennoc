@@ -13,20 +13,23 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -55,6 +58,7 @@ public final class PlayerCacheProvisioner {
     private static final String USER_AGENT = "artynis-rotcennoc/0.1";
     private static final String MANIFEST_NAME = ".artynis-cache-manifest.json";
     private static final String IN_PROGRESS_NAME = ".artynis-cache-in-progress";
+    private static final String LOCK_NAME = ".artynis-cache.lock";
     private static final int DOWNLOAD_ATTEMPTS = 4;
     private static final long INSTALLER_TIMEOUT_MINUTES = 20L;
 
@@ -84,36 +88,45 @@ public final class PlayerCacheProvisioner {
         Path absCache = cacheDir.toAbsolutePath().normalize();
         Path manifest = absCache.resolve(MANIFEST_NAME);
         Path inProgress = absCache.resolve(IN_PROGRESS_NAME);
+        Path lockFile = absCache.resolve(LOCK_NAME);
         try {
-            if (Files.exists(inProgress)) {
-                LOGGER.warn("[artynis-cache] INTERRUPTED_DETECTED marker={} regenerating=true", inProgress);
-                cleanManaged(absCache);
-                provision(absCache, side);
-                return;
-            }
-            if (Files.exists(manifest)) {
-                long t0 = System.currentTimeMillis();
-                Verification v = verifyManifest(absCache, manifest);
-                long elapsed = System.currentTimeMillis() - t0;
-                if (v.valid()) {
-                    LOGGER.info("[artynis-cache] VERIFY_OK files={} bytes={} elapsed_ms={} no_regeneration=true cache={}",
-                            v.fileCount(), v.totalBytes(), elapsed, absCache);
+            Files.createDirectories(absCache);
+            try (FileChannel lockChannel = FileChannel.open(
+                    lockFile,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.READ,
+                    StandardOpenOption.WRITE
+            ); FileLock ignored = lockChannel.lock()) {
+                if (Files.exists(inProgress)) {
+                    LOGGER.warn("[artynis-cache] INTERRUPTED_DETECTED marker={} regenerating=true", inProgress);
+                    cleanManaged(absCache);
+                    provision(absCache, side);
                     return;
                 }
-                LOGGER.warn("[artynis-cache] VERIFY_FAILED reason={} elapsed_ms={} regenerating=true cache={}",
-                        v.reason(), elapsed, absCache);
+                if (Files.exists(manifest)) {
+                    long t0 = System.currentTimeMillis();
+                    Verification v = verifyManifest(absCache, manifest);
+                    long elapsed = System.currentTimeMillis() - t0;
+                    if (v.valid()) {
+                        LOGGER.info("[artynis-cache] VERIFY_OK files={} bytes={} elapsed_ms={} no_regeneration=true cache={}",
+                                v.fileCount(), v.totalBytes(), elapsed, absCache);
+                        return;
+                    }
+                    LOGGER.warn("[artynis-cache] VERIFY_FAILED reason={} elapsed_ms={} regenerating=true cache={}",
+                            v.reason(), elapsed, absCache);
+                    cleanManaged(absCache);
+                    provision(absCache, side);
+                    return;
+                }
+                List<String> missing = missingRequiredInputs(absCache);
+                if (missing.isEmpty()) {
+                    LOGGER.info("[artynis-cache] EXTERNAL_CACHE_COMPLETE path={} provisioning_skipped=true", absCache);
+                    return;
+                }
+                LOGGER_start(absCache, side, missing);
                 cleanManaged(absCache);
                 provision(absCache, side);
-                return;
             }
-            List<String> missing = missingRequiredInputs(absCache);
-            if (missing.isEmpty()) {
-                LOGGER.info("[artynis-cache] EXTERNAL_CACHE_COMPLETE path={} provisioning_skipped=true", absCache);
-                return;
-            }
-            LOGGER_start(absCache, side, missing);
-            cleanManaged(absCache);
-            provision(absCache, side);
         } catch (IOException e) {
             LOGGER.error("[artynis-cache] PROVISION_FAILED cache={} reason={}", absCache, e.toString(), e);
             throw new IllegalStateException("[artynis-cache] PROVISION_FAILED cache=" + absCache + ": " + e.getMessage(), e);
@@ -162,6 +175,7 @@ public final class PlayerCacheProvisioner {
             }
             int count = 0;
             long total = 0;
+            Set<String> verifiedPaths = new LinkedHashSet<>();
             for (JsonElement el : files) {
                 if (el == null || !el.isJsonObject()) {
                     return new Verification(false, "manifest files entry is not an object", count, total);
@@ -189,6 +203,10 @@ public final class PlayerCacheProvisioner {
                 if (relParsed.isAbsolute() || relPath.contains("..") || !file.startsWith(cacheDir)) {
                     return new Verification(false, "unsafe manifest path " + relPath, count, total);
                 }
+                String normRel = cacheDir.relativize(file).toString().replace('\\', '/');
+                if (!verifiedPaths.add(normRel)) {
+                    return new Verification(false, "duplicate manifest entry " + normRel, count, total);
+                }
                 if (!Files.isRegularFile(file)) {
                     return new Verification(false, "missing file " + relPath, count, total);
                 }
@@ -205,9 +223,20 @@ public final class PlayerCacheProvisioner {
                 count++;
                 total += actualSize;
             }
+            for (String req : requiredInputs()) {
+                if (!verifiedPaths.contains(req)) {
+                    return new Verification(false, "manifest omits required input " + req, count, total);
+                }
+            }
             List<String> missingInputs = missingRequiredInputs(cacheDir);
             if (!missingInputs.isEmpty()) {
                 return new Verification(false, "missing required input " + missingInputs.get(0), count, total);
+            }
+            for (Path f : listActualManagedPaths(cacheDir)) {
+                String actualRel = cacheDir.relativize(f).toString().replace('\\', '/');
+                if (!verifiedPaths.contains(actualRel)) {
+                    return new Verification(false, "unmanaged file in cache " + actualRel, count, total);
+                }
             }
             return new Verification(true, "", count, total);
         } catch (IOException | RuntimeException e) {
@@ -278,14 +307,7 @@ public final class PlayerCacheProvisioner {
         root.addProperty("generated_at", Instant.now().toString());
         root.add("files", arr);
         Path manifest = cacheDir.resolve(MANIFEST_NAME);
-        Path tmp = cacheDir.resolve(MANIFEST_NAME + ".tmp");
-        Files.writeString(tmp, root.toString(), StandardCharsets.UTF_8);
-        try {
-            Files.move(tmp, manifest, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (AtomicMoveNotSupportedException e) {
-            LOGGER.warn("[artynis-cache] Atomic move unsupported for {}; using replace move: {}", manifest, e.toString());
-            Files.move(tmp, manifest, StandardCopyOption.REPLACE_EXISTING);
-        }
+        CacheStamp.writeAtomically(manifest, root.toString());
         Files.deleteIfExists(inProgress);
         LOGGER.info("[artynis-cache] PROVISION_DONE files={} bytes={} direct_download_bytes={} elapsed_ms={} cache={}",
                 managed.size(), totalBytes, directBytes, System.currentTimeMillis() - t0, cacheDir);
@@ -367,9 +389,9 @@ public final class PlayerCacheProvisioner {
 
     private static long downloadFile(String url, Path dest) throws IOException {
         IOException last = null;
-        Path part = dest.resolveSibling(dest.getFileName() + ".part");
         for (int attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
             HttpURLConnection conn = null;
+            Path part = null;
             try {
                 URL u = new URL(url);
                 conn = (HttpURLConnection) u.openConnection();
@@ -382,7 +404,7 @@ public final class PlayerCacheProvisioner {
                     throw new IOException("HTTP " + code + " for " + url);
                 }
                 long expected = conn.getContentLengthLong();
-                Files.createDirectories(dest.getParent());
+                part = CacheStamp.createTempSibling(dest, ".part");
                 long sum = 0;
                 try (InputStream in = conn.getInputStream(); OutputStream out = Files.newOutputStream(part)) {
                     byte[] buf = new byte[1 << 16];
@@ -398,12 +420,14 @@ public final class PlayerCacheProvisioner {
                 if (expected > 0 && sum != expected) {
                     throw new IOException("truncated download for " + url + " expected=" + expected + " actual=" + sum);
                 }
-                Files.move(part, dest, StandardCopyOption.REPLACE_EXISTING);
+                CacheStamp.moveAtomically(part, dest);
                 return sum;
             } catch (IOException e) {
                 last = e;
                 try {
-                    Files.deleteIfExists(part);
+                    if (part != null) {
+                        Files.deleteIfExists(part);
+                    }
                 } catch (IOException cleanupErr) {
                     LOGGER.debug("[artynis-cache] Failed to delete partial download {}: {}", part, cleanupErr.toString());
                 }
@@ -435,6 +459,28 @@ public final class PlayerCacheProvisioner {
         for (String rel : DIRECT_DOWNLOADS.keySet()) {
             deleteWithRetry(cacheDir.resolve(rel));
             deleteWithRetry(cacheDir.resolve(rel + ".part"));
+        }
+        Path downloadsDir = cacheDir.resolve("downloads");
+        if (Files.isDirectory(downloadsDir)) {
+            List<Path> staleParts;
+            try (Stream<Path> ds = Files.list(downloadsDir)) {
+                staleParts = ds.filter(p -> p.getFileName().toString().endsWith(".part")).collect(Collectors.toList());
+            }
+            for (Path sp : staleParts) {
+                deleteWithRetry(sp);
+            }
+        }
+        if (Files.isDirectory(cacheDir)) {
+            List<Path> staleTmps;
+            try (Stream<Path> cs = Files.list(cacheDir)) {
+                staleTmps = cs.filter(p -> {
+                    String fn = p.getFileName().toString();
+                    return fn.startsWith(MANIFEST_NAME + ".") && fn.endsWith(".tmp");
+                }).collect(Collectors.toList());
+            }
+            for (Path st : staleTmps) {
+                deleteWithRetry(st);
+            }
         }
     }
 
@@ -518,7 +564,7 @@ public final class PlayerCacheProvisioner {
         return missing;
     }
 
-    private static List<ManagedFile> collectManagedFiles(Path cacheDir) throws IOException {
+    private static List<Path> listActualManagedPaths(Path cacheDir) throws IOException {
         List<Path> files = new ArrayList<>();
         for (String rel : DIRECT_DOWNLOADS.keySet()) {
             Path p = cacheDir.resolve(rel);
@@ -536,6 +582,11 @@ public final class PlayerCacheProvisioner {
             }
         }
         files.sort(Comparator.comparing(p -> cacheDir.relativize(p).toString().replace('\\', '/')));
+        return files;
+    }
+
+    private static List<ManagedFile> collectManagedFiles(Path cacheDir) throws IOException {
+        List<Path> files = listActualManagedPaths(cacheDir);
         List<ManagedFile> out = new ArrayList<>();
         for (Path f : files) {
             String rel = cacheDir.relativize(f).toString().replace('\\', '/');
