@@ -591,7 +591,13 @@ public final class VanillaFallbackManager {
             revertedMethods.add(mk);
             revertedList.add(mk);
         }
-        patchedClassesByDot.put(targetDot, vanillaBytes);
+        ClassNode currentCn = new ClassNode();
+        new ClassReader(currentBytes).accept(currentCn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
+        preserveForgeAccessAndNesting(vanillaCn, currentCn);
+        ClassWriter cw = new ClassWriter(0);
+        vanillaCn.accept(cw);
+        byte[] restoredBytes = cw.toByteArray();
+        patchedClassesByDot.put(targetDot, restoredBytes);
         evictClassInfo(targetInter, "REACTIVE".equals(layer));
         String mojClass = mapper != null ? mapper.interToMoj(targetInter) : targetInter;
         logAndRecordFallback(
@@ -600,7 +606,44 @@ public final class VanillaFallbackManager {
                 Collections.singletonList("All Forge patches on " + mojClass)
         );
         notifyReverted(revertedList);
-        return vanillaBytes;
+        return restoredBytes;
+    }
+
+    /**
+     * Restores vanilla method bodies but keeps class-level access widening (Forge AT/patch) and
+     * access flags of matched methods/fields/nest members so reverting does not silently strip
+     * Forge's public/protected API additions or nested-class linkage.
+     */
+    private static void preserveForgeAccessAndNesting(ClassNode vanillaCn, ClassNode currentCn) {
+        vanillaCn.access = currentCn.access;
+        Map<String, Integer> currentMethodAccess = new HashMap<>();
+        for (MethodNode mn : currentCn.methods) {
+            currentMethodAccess.put(mn.name + mn.desc, mn.access);
+        }
+        for (MethodNode vmn : vanillaCn.methods) {
+            Integer acc = currentMethodAccess.get(vmn.name + vmn.desc);
+            if (acc != null) vmn.access = acc;
+        }
+        Map<String, Integer> currentFieldAccess = new HashMap<>();
+        for (FieldNode fn : currentCn.fields) {
+            currentFieldAccess.put(fn.name + ":" + fn.desc, fn.access);
+        }
+        for (FieldNode vfn : vanillaCn.fields) {
+            Integer acc = currentFieldAccess.get(vfn.name + ":" + vfn.desc);
+            if (acc != null) vfn.access = acc;
+        }
+        if (currentCn.nestMembers != null && !currentCn.nestMembers.isEmpty()) {
+            if (vanillaCn.nestMembers == null) vanillaCn.nestMembers = new ArrayList<>();
+            for (String member : currentCn.nestMembers) {
+                if (!vanillaCn.nestMembers.contains(member)) vanillaCn.nestMembers.add(member);
+            }
+        }
+        if (currentCn.permittedSubclasses != null && !currentCn.permittedSubclasses.isEmpty()) {
+            if (vanillaCn.permittedSubclasses == null) vanillaCn.permittedSubclasses = new ArrayList<>();
+            for (String sub : currentCn.permittedSubclasses) {
+                if (!vanillaCn.permittedSubclasses.contains(sub)) vanillaCn.permittedSubclasses.add(sub);
+            }
+        }
     }
 
     private static List<String> forgeAddedVisibleMembers(byte[] currentBytes, ClassNode vanillaCn) {
