@@ -20,6 +20,7 @@ import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
+import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 
@@ -46,7 +47,7 @@ public final class MixinAutoAdapter {
     private final VanillaFallbackManager fallbackManager;
     private final AdaptModels.AdaptReport report;
     private final boolean mixinExtrasAvailable;
-    private final Set<String> processedConfigs = new HashSet<>();
+    private final Set<String> processedConfigMixins = new HashSet<>();
     private final Set<String> modifiedMixinInternals = new HashSet<>();
     private final Map<String, MixinMeta> adaptedMixinMeta = new LinkedHashMap<>();
     private final Map<String, Set<String>> mixinToAdaptedMethodKeys = new LinkedHashMap<>();
@@ -154,6 +155,21 @@ public final class MixinAutoAdapter {
         return null;
     }
 
+    private static void collectPreparedMixinInternals(IMixinConfig cfg, Set<String> out) {
+        for (String fieldName : new String[]{"mixins", "pendingMixins"}) {
+            Object listObj = readReflectField(cfg, fieldName);
+            if (!(listObj instanceof Iterable<?> iterable)) continue;
+            for (Object item : iterable) {
+                if (item instanceof IMixinInfo info) {
+                    String clsName = info.getClassName();
+                    if (clsName != null && !clsName.isBlank()) {
+                        out.add(clsName.replace('.', '/'));
+                    }
+                }
+            }
+        }
+    }
+
     private static void addConfigsFromReflectList(Object processor, String fieldName, Map<String, IMixinConfig> out) {
         Object listObj = readReflectField(processor, fieldName);
         if (!(listObj instanceof Iterable<?> iterable)) return;
@@ -254,18 +270,39 @@ public final class MixinAutoAdapter {
             for (IMixinConfig cfg : configs) {
                 if (cfg == null) continue;
                 String cfgName = cfg.getName();
-                if (cfgName == null || !processedConfigs.add(cfgName)) continue;
-                if (isInternalOrForgeConfig(cfgName, cfg)) continue;
+                if (cfgName == null || isInternalOrForgeConfig(cfgName, cfg)) continue;
 
                 String modId = resolveFabricModId(cfg);
                 String normCfgName = cfgName.startsWith("/") ? cfgName.substring(1) : cfgName;
                 java.net.URL cfgUrl = cl != null ? cl.getResource(normCfgName) : null;
                 JsonObject cfgObj = readJsonResource(cl, normCfgName);
                 if (cfgObj == null) continue;
-                configsScanned++;
 
                 String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
                         ? cfgObj.get("package").getAsString().replace('.', '/') : "";
+
+                List<String> relMixins = new ArrayList<>();
+                collectConfigSection(cfgObj, "mixins", relMixins);
+                if (envType == EnvType.CLIENT) collectConfigSection(cfgObj, "client", relMixins);
+                else if (envType == EnvType.SERVER) collectConfigSection(cfgObj, "server", relMixins);
+
+                Set<String> candidateInternals = new LinkedHashSet<>();
+                for (String rel : relMixins) {
+                    candidateInternals.add((pkg.isEmpty() ? "" : pkg + "/") + rel.replace('.', '/'));
+                }
+                collectPreparedMixinInternals(cfg, candidateInternals);
+
+                List<String> pendingMixinInternals = new ArrayList<>();
+                for (String candidate : candidateInternals) {
+                    if (processedConfigMixins.add(cfgName + "::" + candidate)) {
+                        pendingMixinInternals.add(candidate);
+                    }
+                }
+                if (pendingMixinInternals.isEmpty()) continue;
+
+                String modId = resolveFabricModId(cfg);
+                configsScanned++;
+
                 AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
                 if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
                     String rmPath = cfgObj.get("refmap").getAsString();
@@ -280,13 +317,7 @@ public final class MixinAutoAdapter {
                     }
                 }
 
-                List<String> relMixins = new ArrayList<>();
-                collectConfigSection(cfgObj, "mixins", relMixins);
-                if (envType == EnvType.CLIENT) collectConfigSection(cfgObj, "client", relMixins);
-                else if (envType == EnvType.SERVER) collectConfigSection(cfgObj, "server", relMixins);
-
-                for (String rel : relMixins) {
-                    String mixinInternal = (pkg.isEmpty() ? "" : pkg + "/") + rel.replace('.', '/');
+                for (String mixinInternal : pendingMixinInternals) {
                     String mixinDot = mixinInternal.replace('/', '.');
                     boolean existedInPatched = patchedClassesByDot.containsKey(mixinDot);
                     byte[] mixinBytes = existedInPatched ? patchedClassesByDot.get(mixinDot) : readClassBytes(cl, mixinInternal);

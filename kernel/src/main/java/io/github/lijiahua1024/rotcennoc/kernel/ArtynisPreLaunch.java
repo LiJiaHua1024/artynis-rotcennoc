@@ -11,12 +11,14 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
     @Override
     public void onPreLaunch() {
-        ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
-        ArtynisPatchInstaller.adaptLateFabricMixins();
-        ArtynisPatchInstaller.registerCompatMixinsAndPreLaunch();
-        ArtynisPatchInstaller.registerExternalModMixins();
-        ArtynisFmlBootstrap.startBackgroundScan();
         ArtynisMixinErrorHandler.installTransformerWrapper(FabricLauncherBase.getLauncher().getTargetClassLoader());
+        ArtynisPatchInstaller.installOnce("PreLaunchEntrypoint");
+        ArtynisMixinErrorHandler.installTransformerWrapper(FabricLauncherBase.getLauncher().getTargetClassLoader());
+        ArtynisPatchInstaller.adaptLateFabricMixins();
+        ArtynisPatchInstaller.registerCompatMixins();
+        ArtynisPatchInstaller.registerExternalModMixins();
+        ArtynisPatchInstaller.invokeCompatPreLaunch();
+        ArtynisFmlBootstrap.startBackgroundScan();
         ArtynisPatchInstaller.runOptionalBytecodeVerification();
         ArtynisPatchInstaller.runOptionalCrossRefVerification();
         ArtynisPatchInstaller.initializeFml();

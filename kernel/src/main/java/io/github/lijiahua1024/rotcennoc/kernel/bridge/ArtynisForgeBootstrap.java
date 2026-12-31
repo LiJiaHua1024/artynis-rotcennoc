@@ -3,7 +3,9 @@ package io.github.lijiahua1024.rotcennoc.kernel.bridge;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import net.fabricmc.api.EnvType;
 import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.Util;
 import net.minecraft.core.DefaultedRegistry;
 import net.minecraft.core.MappedRegistry;
@@ -13,8 +15,13 @@ import net.minecraft.resources.RegistryDataLoader;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeSerializer;
 import net.minecraft.world.level.storage.LevelStorageSource;
 import net.minecraft.world.level.storage.loot.LootDataType;
+import net.minecraft.world.level.storage.loot.predicates.LootItemConditionType;
 import org.apache.commons.lang3.Validate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -84,11 +91,26 @@ public final class ArtynisForgeBootstrap {
      */
     public static void unlockRegistriesForFabricInit() {
         if (!KernelConfig.isEnabled() || forgeModLoadingStarted) return;
+        if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) {
+            markClientModLoaderLoadingEarly();
+        }
         int count = setNamespacedWrapperLocked(false);
         preRegisterForgeBuiltInRegistries();
         int unlockedAfter = setNamespacedWrapperLocked(false);
         LOGGER.info("Unlocked {} Forge NamespacedWrapper registries ({} after D27 early registration) for Fabric mod initialization",
                 count, unlockedAfter);
+    }
+
+    private static void markClientModLoaderLoadingEarly() {
+        try {
+            ClassLoader cl = ArtynisForgeBootstrap.class.getClassLoader();
+            Class<?> cmlCls = Class.forName("net.minecraftforge.client.loading.ClientModLoader", true, cl);
+            Field loadingField = cmlCls.getDeclaredField("loading");
+            loadingField.setAccessible(true);
+            loadingField.setBoolean(null, true);
+        } catch (Throwable t) {
+            throw new IllegalStateException("Failed to set ClientModLoader.loading=true before Fabric client initialization", t);
+        }
     }
 
     /**
@@ -173,6 +195,8 @@ public final class ArtynisForgeBootstrap {
                 entriesRegistered += populateDeferredRegisterEarly(deferred, "forge", cl);
             }
 
+            preRegisterForgeModBuiltInExtras(cl, forgeRegistriesCls);
+
             forgeBuiltInsPreRegistered = true;
             LOGGER.info("D27 pre-registered {} Forge custom registries and {} ForgeMod built-in entries before Fabric mod init",
                     registriesCreated, entriesRegistered);
@@ -226,10 +250,16 @@ public final class ArtynisForgeBootstrap {
     @SuppressWarnings("unchecked")
     private static int populateDeferredRegisterEarly(Object deferredRegister, String ownerModId, ClassLoader cl) throws Throwable {
         Class<?> drCls = deferredRegister.getClass();
+        Field seenField = drCls.getDeclaredField("seenRegisterEvent");
+        seenField.setAccessible(true);
+        if (seenField.getBoolean(deferredRegister)) {
+            return 0;
+        }
         Field entriesField = drCls.getDeclaredField("entries");
         entriesField.setAccessible(true);
         Map<Object, Supplier<?>> entries = (Map<Object, Supplier<?>>) entriesField.get(deferredRegister);
         if (entries.isEmpty()) {
+            seenField.setBoolean(deferredRegister, true);
             return 0;
         }
 
@@ -292,9 +322,212 @@ public final class ArtynisForgeBootstrap {
             }
         }
 
-        // Clear entries so ForgeMod.<init> RegisterEvent dispatch will not double-register or replace instances
-        entries.clear();
+        seenField.setBoolean(deferredRegister, true);
         return count;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void preRegisterForgeModBuiltInExtras(ClassLoader cl, Class<?> forgeRegistriesCls) throws Throwable {
+        // 1. CraftingHelper built-in IConditionSerializers and IIngredientSerializers (including minecraft:item)
+        Class<?> chCls = Class.forName("net.minecraftforge.common.crafting.CraftingHelper", true, cl);
+        Class<?> condSerItf = Class.forName("net.minecraftforge.common.crafting.conditions.IConditionSerializer", true, cl);
+        Class<?> ingSerItf = Class.forName("net.minecraftforge.common.crafting.IIngredientSerializer", true, cl);
+        Method regCond = chCls.getMethod("register", condSerItf);
+        Method regIng = chCls.getMethod("register", ResourceLocation.class, ingSerItf);
+        Method getCondId = condSerItf.getMethod("getID");
+        Field condMapField = chCls.getDeclaredField("conditions");
+        condMapField.setAccessible(true);
+        Map<ResourceLocation, ?> condMap = (Map<ResourceLocation, ?>) condMapField.get(null);
+        Field ingMapField = chCls.getDeclaredField("ingredients");
+        ingMapField.setAccessible(true);
+        Map<ResourceLocation, ?> ingMap = (Map<ResourceLocation, ?>) ingMapField.get(null);
+
+        String[] condSerializerClasses = {
+                "net.minecraftforge.common.crafting.conditions.AndCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.FalseCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.ItemExistsCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.ModLoadedCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.NotCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.OrCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.TrueCondition$Serializer",
+                "net.minecraftforge.common.crafting.conditions.TagEmptyCondition$Serializer"
+        };
+        for (String clsName : condSerializerClasses) {
+            Object inst = Class.forName(clsName, true, cl).getField("INSTANCE").get(null);
+            ResourceLocation id = (ResourceLocation) getCondId.invoke(inst);
+            if (!condMap.containsKey(id)) {
+                regCond.invoke(null, inst);
+            }
+        }
+
+        Object[][] ingSerializers = {
+                {new ResourceLocation("forge", "compound"), "net.minecraftforge.common.crafting.CompoundIngredient$Serializer"},
+                {new ResourceLocation("forge", "nbt"), "net.minecraftforge.common.crafting.StrictNBTIngredient$Serializer"},
+                {new ResourceLocation("forge", "partial_nbt"), "net.minecraftforge.common.crafting.PartialNBTIngredient$Serializer"},
+                {new ResourceLocation("forge", "difference"), "net.minecraftforge.common.crafting.DifferenceIngredient$Serializer"},
+                {new ResourceLocation("forge", "intersection"), "net.minecraftforge.common.crafting.IntersectionIngredient$Serializer"},
+                {new ResourceLocation("minecraft", "item"), "net.minecraftforge.common.crafting.VanillaIngredientSerializer"}
+        };
+        for (Object[] pair : ingSerializers) {
+            ResourceLocation id = (ResourceLocation) pair[0];
+            if (!ingMap.containsKey(id)) {
+                Object inst = Class.forName((String) pair[1], true, cl).getField("INSTANCE").get(null);
+                regIng.invoke(null, id, inst);
+            }
+        }
+
+        // 2. forge:conditional RecipeSerializer into ForgeRegistries.RECIPE_SERIALIZERS
+        Class<?> frCls = Class.forName("net.minecraftforge.registries.ForgeRegistry", true, cl);
+        Class<?> iForgeRegCls = Class.forName("net.minecraftforge.registries.IForgeRegistry", true, cl);
+        Method isLockedMethod = frCls.getMethod("isLocked");
+        Method unfreezeMethod = frCls.getMethod("unfreeze");
+        Method freezeMethod = frCls.getMethod("freeze");
+        Method addMethod = frCls.getDeclaredMethod("add", int.class, ResourceLocation.class, Object.class, String.class);
+        addMethod.setAccessible(true);
+
+        ResourceLocation condRecipeId = new ResourceLocation("forge", "conditional");
+        if (!BuiltInRegistries.RECIPE_SERIALIZER.containsKey(condRecipeId)) {
+            Class<?> condSerCls = Class.forName("net.minecraftforge.common.crafting.ConditionalRecipe$Serializer", true, cl);
+            Object condSerializer = condSerCls.getDeclaredConstructor().newInstance();
+            Object recipeSerReg = forgeRegistriesCls.getField("RECIPE_SERIALIZERS").get(null);
+            if (frCls.isInstance(recipeSerReg)) {
+                boolean wasLocked = (boolean) isLockedMethod.invoke(recipeSerReg);
+                if (wasLocked) unfreezeMethod.invoke(recipeSerReg);
+                try {
+                    addMethod.invoke(recipeSerReg, -1, condRecipeId, condSerializer, "forge");
+                } finally {
+                    if (wasLocked) freezeMethod.invoke(recipeSerReg);
+                }
+            } else {
+                RecipeSerializer<?> ser = (RecipeSerializer<?>) condSerializer;
+                invokeWithMappedRegistryUnfreezeIfNeeded(BuiltInRegistries.RECIPE_SERIALIZER,
+                        () -> Registry.register(BuiltInRegistries.RECIPE_SERIALIZER, condRecipeId, ser));
+            }
+        }
+
+        // 3. Forge built-in LootItemConditionTypes (forge:loot_table_id, forge:can_tool_perform_action)
+        ResourceLocation lootTableIdKey = new ResourceLocation("forge", "loot_table_id");
+        if (!BuiltInRegistries.LOOT_CONDITION_TYPE.containsKey(lootTableIdKey)) {
+            LootItemConditionType lootIdType = (LootItemConditionType) Class.forName(
+                    "net.minecraftforge.common.loot.LootTableIdCondition", true, cl
+            ).getField("LOOT_TABLE_ID").get(null);
+            invokeWithMappedRegistryUnfreezeIfNeeded(BuiltInRegistries.LOOT_CONDITION_TYPE,
+                    () -> Registry.register(BuiltInRegistries.LOOT_CONDITION_TYPE, lootTableIdKey, lootIdType));
+        }
+        ResourceLocation canToolKey = new ResourceLocation("forge", "can_tool_perform_action");
+        if (!BuiltInRegistries.LOOT_CONDITION_TYPE.containsKey(canToolKey)) {
+            LootItemConditionType canToolType = (LootItemConditionType) Class.forName(
+                    "net.minecraftforge.common.loot.CanToolPerformAction", true, cl
+            ).getField("LOOT_CONDITION_TYPE").get(null);
+            invokeWithMappedRegistryUnfreezeIfNeeded(BuiltInRegistries.LOOT_CONDITION_TYPE,
+                    () -> Registry.register(BuiltInRegistries.LOOT_CONDITION_TYPE, canToolKey, canToolType));
+        }
+
+        // 4. Vanilla ItemDisplayContexts into ForgeRegistries.DISPLAY_CONTEXTS
+        Object dispReg = forgeRegistriesCls.getField("DISPLAY_CONTEXTS").get(null);
+        if (dispReg instanceof Supplier<?> dispSupplier) {
+            dispReg = dispSupplier.get();
+        }
+        Class<?> internalRegItf = Class.forName("net.minecraftforge.registries.IForgeRegistryInternal", true, cl);
+        Method internalRegister = internalRegItf.getMethod("register", int.class, ResourceLocation.class, Object.class);
+        Method containsKey = iForgeRegCls.getMethod("containsKey", ResourceLocation.class);
+        Method isModdedMethod = ItemDisplayContext.class.getMethod("isModded");
+        boolean dispWasLocked = (boolean) isLockedMethod.invoke(dispReg);
+        if (dispWasLocked) unfreezeMethod.invoke(dispReg);
+        try {
+            for (ItemDisplayContext ctx : ItemDisplayContext.values()) {
+                if (!(boolean) isModdedMethod.invoke(ctx)) {
+                    ResourceLocation ctxKey = new ResourceLocation("minecraft", ctx.getSerializedName());
+                    if (!(boolean) containsKey.invoke(dispReg, ctxKey)) {
+                        internalRegister.invoke(dispReg, (int) ctx.getId(), ctxKey, ctx);
+                    }
+                }
+            }
+        } finally {
+            if (dispWasLocked) freezeMethod.invoke(dispReg);
+        }
+
+        // 5. Tags.Items.ENCHANTING_FUELS optional tag default (Items.LAPIS_LAZULI) & ATTRIBUTES legacy aliases
+        Object itemsReg = forgeRegistriesCls.getField("ITEMS").get(null);
+        Object tagMgr = iForgeRegCls.getMethod("tags").invoke(itemsReg);
+        if (tagMgr != null) {
+            Object enchantingFuelsTag = Class.forName("net.minecraftforge.common.Tags$Items", true, cl)
+                    .getField("ENCHANTING_FUELS").get(null);
+            Object lapisHolder = iForgeRegCls.getMethod("getDelegateOrThrow", Object.class)
+                    .invoke(itemsReg, Items.LAPIS_LAZULI);
+            Class<?> tagMgrItf = Class.forName("net.minecraftforge.registries.tags.ITagManager", true, cl);
+            tagMgrItf.getMethod("addOptionalTagDefaults", TagKey.class, Set.class)
+                    .invoke(tagMgr, enchantingFuelsTag, Set.of(lapisHolder));
+        }
+
+        Object attrReg = forgeRegistriesCls.getField("ATTRIBUTES").get(null);
+        Method addAlias = frCls.getMethod("addAlias", ResourceLocation.class, ResourceLocation.class);
+        addAlias.invoke(attrReg, new ResourceLocation("forge", "reach_distance"), new ResourceLocation("forge", "block_reach"));
+        addAlias.invoke(attrReg, new ResourceLocation("forge", "attack_range"), new ResourceLocation("forge", "entity_reach"));
+
+        // 6. ForgeMod built-in datapack registries (forge:biome_modifier, forge:structure_modifier) + Fabric sync
+        Class<?> keysCls = Class.forName("net.minecraftforge.registries.ForgeRegistries$Keys", true, cl);
+        ResourceKey<?> biomeModifiersKey = (ResourceKey<?>) keysCls.getField("BIOME_MODIFIERS").get(null);
+        ResourceKey<?> structureModifiersKey = (ResourceKey<?>) keysCls.getField("STRUCTURE_MODIFIERS").get(null);
+        List<RegistryDataLoader.RegistryData<?>> existingDp =
+                (List<RegistryDataLoader.RegistryData<?>>) invokeStatic(
+                        "net.minecraftforge.registries.DataPackRegistriesHooks", "getDataPackRegistries"
+                );
+        Set<ResourceKey<?>> existingDpKeys = new HashSet<>();
+        for (RegistryDataLoader.RegistryData<?> rd : existingDp) {
+            existingDpKeys.add(rd.key());
+        }
+        if (!existingDpKeys.contains(biomeModifiersKey) || !existingDpKeys.contains(structureModifiersKey)) {
+            Class<?> newRegCls = Class.forName("net.minecraftforge.registries.DataPackRegistryEvent$NewRegistry", true, cl);
+            var ctor = newRegCls.getDeclaredConstructor();
+            ctor.setAccessible(true);
+            Object newRegEvt = ctor.newInstance();
+            Method dpRegMethod = newRegCls.getMethod("dataPackRegistry", ResourceKey.class, Codec.class);
+            if (!existingDpKeys.contains(biomeModifiersKey)) {
+                Object bmCodec = Class.forName("net.minecraftforge.common.world.BiomeModifier", true, cl)
+                        .getField("DIRECT_CODEC").get(null);
+                dpRegMethod.invoke(newRegEvt, biomeModifiersKey, bmCodec);
+            }
+            if (!existingDpKeys.contains(structureModifiersKey)) {
+                Object smCodec = Class.forName("net.minecraftforge.common.world.StructureModifier", true, cl)
+                        .getField("DIRECT_CODEC").get(null);
+                dpRegMethod.invoke(newRegEvt, structureModifiersKey, smCodec);
+            }
+            Method processMethod = newRegCls.getDeclaredMethod("process");
+            processMethod.setAccessible(true);
+            processMethod.invoke(newRegEvt);
+        }
+        syncDataPackRegistriesWithFabric();
+    }
+
+    /**
+     * Intercepts duplicate mod-bus events on the built-in {@code "forge"} container that were
+     * already satisfied during D27 early registration ({@link #preRegisterForgeBuiltInRegistries()}),
+     * while preserving optional milk-fluid registration when {@code ForgeMod.enableMilkFluid()} was
+     * invoked by an external mod during {@code CONSTRUCT}.
+     */
+    public static boolean handleForgeContainerModBusEvent(Object forgeModInstance, Object modBusEvent) {
+        if (!KernelConfig.isEnabled() || !forgeBuiltInsPreRegistered || modBusEvent == null) {
+            return false;
+        }
+        String evtClass = modBusEvent.getClass().getName();
+        if ("net.minecraftforge.registries.DataPackRegistryEvent$NewRegistry".equals(evtClass)) {
+            return true;
+        }
+        if ("net.minecraftforge.registries.RegisterEvent".equals(evtClass)) {
+            if (forgeModInstance != null) {
+                try {
+                    Method regFluids = forgeModInstance.getClass().getMethod("registerFluids", modBusEvent.getClass());
+                    regFluids.invoke(forgeModInstance, modBusEvent);
+                } catch (InvocationTargetException ite) {
+                    throw unwrap(ite.getCause());
+                } catch (Throwable t) {
+                    throw new RuntimeException("Failed to dispatch ForgeMod#registerFluids during RegisterEvent", t);
+                }
+            }
+            return true;
+        }
+        return false;
     }
 
     @FunctionalInterface

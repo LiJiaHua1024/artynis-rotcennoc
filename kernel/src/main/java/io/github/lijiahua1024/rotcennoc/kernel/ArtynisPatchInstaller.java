@@ -535,6 +535,7 @@ public final class ArtynisPatchInstaller {
             installedCompatManager = compatManager;
             installedRemappedForgeUniversal = prepared.remappedForgeUniversal();
             installedRemappedAddedMc = prepared.remappedAddedMcClasses();
+            ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
             installed = true;
 
             LOGGER.info("[{}] Installed pre-Mixin Forge+D17 patches on {} classes ({} COMPUTE_FRAMES, {} absent on this side, {} stale ClassInfo evicted, {} pending external Mixin configs) in {}ms",
@@ -555,21 +556,47 @@ public final class ArtynisPatchInstaller {
     public static synchronized void adaptLateFabricMixins() {
         if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
+        ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
+        Set<String> revertedBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
         installedAutoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
         if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
             evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
+        Set<String> newlyRevertedTargets = new LinkedHashSet<>();
+        for (String methodKey : installedAutoAdapter.fallbackManager().revertedMethods()) {
+            if (!revertedBefore.contains(methodKey)) {
+                int hash = methodKey.indexOf('#');
+                if (hash > 0) {
+                    newlyRevertedTargets.add(methodKey.substring(0, hash));
+                }
+            }
+        }
+        if (!newlyRevertedTargets.isEmpty()) {
+            evictStaleClassInfo(newlyRevertedTargets);
+            for (String targetInternal : newlyRevertedTargets) {
+                ClassInfo.forName(targetInternal);
+            }
+        }
+    }
+
+    public static synchronized void registerCompatMixins() {
+        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
+        installedCompatManager.registerMixins();
+    }
+
+    public static synchronized void invokeCompatPreLaunch() {
+        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
+        installedCompatManager.invokePreLaunch();
+        installedCompatManager.writeReportIfConfigured();
     }
 
     /**
      * Phase 4 of the D30 compatibility layer: registers conditional Mixin configs declared by
-     * active compat packs and invokes {@code CompatAdapter#onPreLaunch} after late Fabric Mixin
-     * auto-adaptation and before external Forge mod Mixin configs are added.
+     * active compat packs and invokes {@code CompatAdapter#onPreLaunch}.
      */
     public static synchronized void registerCompatMixinsAndPreLaunch() {
-        if (!KernelConfig.isEnabled() || installedCompatManager == null) return;
-        installedCompatManager.registerMixinsAndPreLaunch();
-        installedCompatManager.writeReportIfConfigured();
+        registerCompatMixins();
+        invokeCompatPreLaunch();
     }
 
     /**
@@ -613,10 +640,9 @@ public final class ArtynisPatchInstaller {
             ArtynisMixinErrorHandler.registerForgeMixinConfig(targetCfg, decl.modId());
             ArtynisMixinErrorHandler.registerForgeMixinConfig(rawCfg, decl.modId());
             Mixins.addConfiguration(targetCfg);
-            for (Config cfg : Mixins.getConfigs()) {
+            for (Config cfg : allKnownSpongeConfigs()) {
                 if (targetCfg.equals(cfg.getName())) {
-                    cfg.getConfig().decorate("modId", decl.modId());
-                    cfg.getConfig().decorate("fabric-modId", decl.modId());
+                    decorateMixinConfigModId(cfg, decl.modId());
                 }
             }
             LOGGER.info("Registered Forge mod Mixin config '{}' (declared '{}') for mod '{}'",
@@ -627,7 +653,7 @@ public final class ArtynisPatchInstaller {
             String connectorClass = connDecl.configPath();
             if (!connected.add(connectorClass)) continue;
             Set<String> beforeConfigs = new HashSet<>();
-            for (Config cfg : Mixins.getConfigs()) {
+            for (Config cfg : allKnownSpongeConfigs()) {
                 beforeConfigs.add(cfg.getName());
             }
             try {
@@ -635,11 +661,10 @@ public final class ArtynisPatchInstaller {
                 if (IMixinConnector.class.isAssignableFrom(cls)) {
                     IMixinConnector conn = (IMixinConnector) cls.getDeclaredConstructor().newInstance();
                     conn.connect();
-                    for (Config cfg : Mixins.getConfigs()) {
+                    for (Config cfg : allKnownSpongeConfigs()) {
                         if (beforeConfigs.add(cfg.getName())) {
                             ArtynisMixinErrorHandler.registerForgeMixinConfig(cfg.getName(), connDecl.modId());
-                            cfg.getConfig().decorate("modId", connDecl.modId());
-                            cfg.getConfig().decorate("fabric-modId", connDecl.modId());
+                            decorateMixinConfigModId(cfg, connDecl.modId());
                         }
                     }
                     LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
@@ -647,6 +672,40 @@ public final class ArtynisPatchInstaller {
             } catch (Throwable t) {
                 throw new RuntimeException("Failed to invoke external Forge IMixinConnector " + connectorClass, t);
             }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Collection<Config> allKnownSpongeConfigs() {
+        Map<String, Config> out = new LinkedHashMap<>();
+        for (Config cfg : Mixins.getConfigs()) {
+            if (cfg != null) {
+                out.put(cfg.getName(), cfg);
+            }
+        }
+        try {
+            Field allField = Config.class.getDeclaredField("allConfigs");
+            allField.setAccessible(true);
+            Map<String, Config> allMap = (Map<String, Config>) allField.get(null);
+            if (allMap != null) {
+                for (Config cfg : allMap.values()) {
+                    if (cfg != null) {
+                        out.putIfAbsent(cfg.getName(), cfg);
+                    }
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to inspect Sponge Mixin Config.allConfigs", e);
+        }
+        return out.values();
+    }
+
+    private static void decorateMixinConfigModId(Config cfg, String modId) {
+        if (!cfg.getConfig().hasDecoration("modId")) {
+            cfg.getConfig().decorate("modId", modId);
+        }
+        if (!cfg.getConfig().hasDecoration("fabric-modId")) {
+            cfg.getConfig().decorate("fabric-modId", modId);
         }
     }
 
