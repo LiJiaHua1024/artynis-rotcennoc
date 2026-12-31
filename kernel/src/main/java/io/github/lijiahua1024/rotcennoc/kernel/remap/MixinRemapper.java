@@ -67,6 +67,14 @@ public final class MixinRemapper {
     private final SrgToIntermediaryMapper mapper;
     private final Remapper remapper;
     private final SyntheticLambdaResolver lambdaResolver;
+    private final Map<String, LambdaResolution> recordedLambdaResolutions = new java.util.TreeMap<>();
+
+    public record LambdaResolution(
+            String ownerMoj,
+            String lambdaName,
+            String mojDesc,
+            String resolved
+    ) {}
 
     public record RemappedRefmap(
             String jsonText,
@@ -81,6 +89,19 @@ public final class MixinRemapper {
         this.mapper = mapper;
         this.remapper = remapper;
         this.lambdaResolver = lambdaResolver;
+    }
+
+    public List<LambdaResolution> recordedLambdaResolutions() {
+        return List.copyOf(recordedLambdaResolutions.values());
+    }
+
+    private String queryAndRecordLambda(String ownerMoj, String lambdaName, String mojDesc) {
+        String resolved = lambdaResolver.resolve(ownerMoj, lambdaName, mojDesc);
+        String normDesc = mojDesc != null ? mojDesc : "";
+        String normResolved = resolved != null ? resolved : "";
+        String key = ownerMoj + "\u0000" + lambdaName + "\u0000" + normDesc;
+        recordedLambdaResolutions.put(key, new LambdaResolution(ownerMoj, lambdaName, normDesc, normResolved));
+        return resolved;
     }
 
     /**
@@ -495,7 +516,7 @@ public final class MixinRemapper {
 
     private String mapMethodForOwner(String ownerMoj, String mName, String mojDesc) {
         if (mName.startsWith("lambda$") && lambdaResolver != null) {
-            String resolved = lambdaResolver.resolve(ownerMoj, mName, mojDesc);
+            String resolved = queryAndRecordLambda(ownerMoj, mName, mojDesc);
             if (resolved != null && !resolved.equals(mName)) {
                 return resolved;
             }
@@ -537,7 +558,7 @@ public final class MixinRemapper {
         }
         if (srgName.startsWith("lambda$") && lambdaResolver != null && contextMojOwners != null) {
             for (String owner : contextMojOwners) {
-                String resolved = lambdaResolver.resolve(owner, srgName, mojDesc);
+                String resolved = queryAndRecordLambda(owner, srgName, mojDesc);
                 if (resolved != null && !resolved.equals(srgName)) {
                     return resolved;
                 }

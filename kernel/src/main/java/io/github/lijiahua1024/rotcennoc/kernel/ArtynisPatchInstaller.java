@@ -171,7 +171,7 @@ public final class ArtynisPatchInstaller {
                         ArtynisCollisionDispatch.registerMergedClass(e.getKey());
                     }
                     patchedField.set(transformer, withD28);
-                    evictStaleClassInfo(d28Internal);
+                    evictStaleClassInfo(d28Internal, withD28);
                     prependD28MergedJarToClassLoader(launcher, mergedColliding);
                 } else {
                     detectPreExistingForgeApiShadowing(launcher.getTargetClassLoader());
@@ -372,7 +372,7 @@ public final class ArtynisPatchInstaller {
 
             patchedField.set(transformer, merged);
 
-            int evicted = evictStaleClassInfo(transformedInternal);
+            int evicted = evictStaleClassInfo(transformedInternal, merged);
 
             // 6. Activate runtime SRG -> Intermediary mapping on FMLLoader for ObfuscationReflectionHelper
             ArtynisFmlBootstrap.activateRuntimeSrgMapping(mapper);
@@ -524,7 +524,7 @@ public final class ArtynisPatchInstaller {
             //      external Forge mod classes and write optional compat diagnostics report.
             Set<String> postForgeCompatModified = compatManager.applyPostForgeRemap();
             if (!postForgeCompatModified.isEmpty()) {
-                evictStaleClassInfo(postForgeCompatModified);
+                evictStaleClassInfo(postForgeCompatModified, merged);
             }
             compatManager.writeReportIfConfigured();
 
@@ -1023,10 +1023,33 @@ public final class ArtynisPatchInstaller {
         return ordered;
     }
 
-    @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal) {
+        return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
+        }
+
+        // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
+        // "<internalName>.<methodName><methodDesc>") independently of ClassInfo.cache so pre-patch
+        // LocalVariableNodes with dead LabelNodes never poison post-patch @ModifyVariable / LocalCapture.
+        try {
+            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
+            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
+            lvtField.setAccessible(true);
+            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
+            if (lvtCache != null && !lvtCache.isEmpty()) {
+                for (String internal : transformedInternal) {
+                    if (internal == null || internal.isEmpty()) continue;
+                    String prefix = internal + ".";
+                    lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
         }
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
@@ -1048,6 +1071,21 @@ public final class ArtynisPatchInstaller {
             Set<String> invalidatedNames = new HashSet<>(transformedInternal);
             Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
             int removed = 0;
+
+            // A prepared Mixin class keeps its ClassInfo, so hand it the new bytes instead of dropping it.
+            if (latestBytesByDot != null) {
+                for (String internal : transformedInternal) {
+                    ClassInfo existing = cache.get(internal);
+                    if (existing == null || !shouldPreserveMixinClassInfo(existing)) {
+                        continue;
+                    }
+                    String dot = internal.replace('/', '.');
+                    byte[] updatedBytes = latestBytesByDot.get(dot);
+                    if (updatedBytes != null) {
+                        MixinAutoAdapter.reloadPreparedMixinBytes(null, dot, updatedBytes);
+                    }
+                }
+            }
 
             boolean progressed = true;
             while (progressed) {

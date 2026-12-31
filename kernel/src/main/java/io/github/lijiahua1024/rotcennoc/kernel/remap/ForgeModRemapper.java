@@ -6,7 +6,6 @@ import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisFrapiBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
-import io.github.lijiahua1024.rotcennoc.kernel.mod.ForgeModDiscoverer;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.AccessTransformerApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.EventSubclassApplier;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.FmlBytecodeTransforms;
@@ -238,28 +237,7 @@ public final class ForgeModRemapper {
     public static String kernelFingerprint() {
         String existing = cachedKernelFingerprint;
         if (existing != null) return existing;
-        String fp = MOD_REMAP_SCHEMA_VERSION;
-        try {
-            CodeSource cs = ForgeModRemapper.class.getProtectionDomain() != null
-                    ? ForgeModRemapper.class.getProtectionDomain().getCodeSource() : null;
-            URL loc = cs != null ? cs.getLocation() : null;
-            if (loc != null) {
-                URI uri = loc.toURI();
-                if ("file".equalsIgnoreCase(uri.getScheme())) {
-                    Path p = Path.of(uri);
-                    if (Files.isRegularFile(p)) {
-                        fp = MOD_REMAP_SCHEMA_VERSION + "|" + ForgeModDiscoverer.sha256File(p).substring(0, 16);
-                    } else if (Files.isDirectory(p)) {
-                        Path selfCls = p.resolve(ForgeModRemapper.class.getName().replace('.', '/') + ".class");
-                        if (Files.isRegularFile(selfCls)) {
-                            fp = MOD_REMAP_SCHEMA_VERSION + "|dir-" + Files.getLastModifiedTime(selfCls).toMillis();
-                        }
-                    }
-                }
-            }
-        } catch (Throwable t) {
-            LOGGER.warn("Could not hash kernel CodeSource for mod cache key; using schema version only: {}", t.toString());
-        }
+        String fp = CacheStamp.kernelFingerprint(MOD_REMAP_SCHEMA_VERSION);
         cachedKernelFingerprint = fp;
         return fp;
     }
@@ -351,13 +329,16 @@ public final class ForgeModRemapper {
         boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(
                 hierarchyLoader, targetDist == Dist.DEDICATED_SERVER
         );
+        String cfgAtDigest = computeConfigAndAtDigest(declaredMixinConfigs, modClassAts);
         String expectedStamp = kernelFingerprint()
                 + "|" + srcSha256
                 + "|" + (targetDist != null ? targetDist.name() : "ANY")
                 + "|frapi=" + frapiAvailable
+                + "|hasLambda=" + (lambdaResolver != null)
+                + "|cfgAt=" + cfgAtDigest
                 + "|" + (contextDigest != null ? contextDigest : "");
 
-        if (CacheStamp.matches(stampFile, expectedStamp, outJar)) {
+        if (modStampMatches(stampFile, expectedStamp, outJar, lambdaResolver)) {
             LOGGER.debug("Mod remap cache HIT for {} -> {}", srcJar.getFileName(), outJar.getFileName());
             return new RemapSummary(outJar, true, 0, 0, 0, 0, 0);
         }
@@ -650,7 +631,7 @@ public final class ForgeModRemapper {
         SafeClassWriter.MetaSource metaSource = SafeClassWriter.fromMetaMapAndClassLoader(localMetas, hierarchyLoader);
         int capTokens = 0, objHolders = 0, eventAts = 0, eventSubs = 0, extEnums = 0, distCleaned = 0;
 
-        Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
+        Path tmp = CacheStamp.createTempSibling(outJar, ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
             byte[] manifestBytes = rawResources.get(java.util.jar.JarFile.MANIFEST_NAME);
             if (manifestBytes != null) {
@@ -715,8 +696,8 @@ public final class ForgeModRemapper {
             }
         }
 
-        Files.move(tmp, outJar, StandardCopyOption.REPLACE_EXISTING);
-        Files.writeString(stampFile, CacheStamp.stampFor(expectedStamp, outJar), StandardCharsets.UTF_8);
+        CacheStamp.moveAtomically(tmp, outJar);
+        CacheStamp.writeAtomically(stampFile, formatModStampContent(expectedStamp, outJar, mixinRemapper.recordedLambdaResolutions()));
         LOGGER.info("Remapped mod jar {} ({} classes, {} strings, {} reflCalls, {} refmaps, {} mixins, D17: dist={} cap={} oh={} eat={} esub={} enum={}) in {}ms -> {}",
                 srcJar.getFileName(), remappedEntries.size(), totalRemappedStrings, totalReflectionRewrites,
                 remappedRefmaps, totalMixinClasses, distCleaned, capTokens, objHolders, eventAts, eventSubs, extEnums,
@@ -973,6 +954,101 @@ public final class ForgeModRemapper {
             }
             dst.put(e.getKey(), e.getValue());
         }
+    }
+
+    private static String computeConfigAndAtDigest(
+            List<String> declaredMixinConfigs,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts
+    ) {
+        StringBuilder sb = new StringBuilder();
+        if (declaredMixinConfigs != null && !declaredMixinConfigs.isEmpty()) {
+            List<String> sortedCfgs = new ArrayList<>();
+            for (String c : declaredMixinConfigs) {
+                if (c != null) {
+                    sortedCfgs.add(c.startsWith("/") ? c.substring(1) : c);
+                }
+            }
+            Collections.sort(sortedCfgs);
+            for (String c : sortedCfgs) {
+                sb.append("cfg:").append(c).append('\n');
+            }
+        }
+        if (modClassAts != null && !modClassAts.isEmpty()) {
+            List<String> sortedTargets = new ArrayList<>(modClassAts.keySet());
+            Collections.sort(sortedTargets);
+            for (String target : sortedTargets) {
+                List<PatchManifest.AccessTransformerEntry> entries = modClassAts.get(target);
+                if (entries == null || entries.isEmpty()) continue;
+                List<String> raws = new ArrayList<>(entries.size());
+                for (PatchManifest.AccessTransformerEntry e : entries) {
+                    raws.add(e.raw());
+                }
+                Collections.sort(raws);
+                for (String r : raws) {
+                    sb.append("at:").append(target).append(':').append(r).append('\n');
+                }
+            }
+        }
+        return CacheStamp.sha256Bytes(sb.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+    }
+
+    private static String formatModStampContent(
+            String expectedStamp,
+            Path outJar,
+            List<MixinRemapper.LambdaResolution> lambdaResolutions
+    ) throws IOException {
+        StringBuilder sb = new StringBuilder(CacheStamp.stampFor(expectedStamp, outJar));
+        for (MixinRemapper.LambdaResolution lr : lambdaResolutions) {
+            sb.append('\n')
+                    .append("LAMBDA\t")
+                    .append(lr.ownerMoj()).append('\t')
+                    .append(lr.lambdaName()).append('\t')
+                    .append(lr.mojDesc()).append('\t')
+                    .append(lr.resolved());
+        }
+        return sb.toString();
+    }
+
+    private static boolean modStampMatches(
+            Path stampFile,
+            String expectedStamp,
+            Path outJar,
+            SyntheticLambdaResolver lambdaResolver
+    ) throws IOException {
+        if (!Files.isRegularFile(stampFile) || !Files.isRegularFile(outJar)) {
+            return false;
+        }
+        List<String> lines;
+        try {
+            lines = Files.readAllLines(stampFile, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            return false;
+        }
+        if (lines.isEmpty()) {
+            return false;
+        }
+        String expectedHeader = CacheStamp.stampFor(expectedStamp, outJar);
+        if (!expectedHeader.equals(lines.get(0).trim())) {
+            return false;
+        }
+        for (int i = 1; i < lines.size(); i++) {
+            String line = lines.get(i);
+            if (line.isBlank()) continue;
+            String[] parts = line.split("\t", -1);
+            if (parts.length != 5 || !"LAMBDA".equals(parts[0])) {
+                return false;
+            }
+            String ownerMoj = parts[1];
+            String lambdaName = parts[2];
+            String mojDesc = parts[3].isEmpty() ? null : parts[3];
+            String expectedResolved = parts[4];
+            String actualResolved = lambdaResolver != null ? lambdaResolver.resolve(ownerMoj, lambdaName, mojDesc) : null;
+            String normActual = actualResolved != null ? actualResolved : "";
+            if (!expectedResolved.equals(normActual)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     static boolean injectForgeModelFrapiBridge(

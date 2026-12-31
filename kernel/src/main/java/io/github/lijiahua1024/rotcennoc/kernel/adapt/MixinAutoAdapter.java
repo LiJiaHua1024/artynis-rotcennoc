@@ -201,43 +201,66 @@ public final class MixinAutoAdapter {
         }
     }
 
+    public static void reloadPreparedMixinBytes(String configName, String mixinDot, byte[] updatedBytes) {
+        reloadMixinInSponge(configName, mixinDot, updatedBytes);
+    }
+
     @SuppressWarnings("unchecked")
     private static void reloadMixinInSponge(String configName, String mixinDot, byte[] newBytes) {
         if (mixinDot == null || newBytes == null) return;
         String mixinInternal = mixinDot.replace('.', '/');
         try {
-            java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
-            cacheField.setAccessible(true);
-            Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
+            ClassNode newCn = new ClassNode();
+            new ClassReader(newBytes).accept(newCn, 0);
+
+            // An already prepared MixinInfo is reloaded in place; its ClassInfo stays cached.
+            Map<String, ClassInfo> cache = null;
+            try {
+                java.lang.reflect.Field cacheField = ClassInfo.class.getDeclaredField("cache");
+                cacheField.setAccessible(true);
+                cache = (Map<String, ClassInfo>) cacheField.get(null);
+                ClassInfo info = cache != null ? cache.get(mixinInternal) : null;
+                if (info != null && info.isMixin()) {
+                    java.lang.reflect.Field mixinField = ClassInfo.class.getDeclaredField("mixin");
+                    mixinField.setAccessible(true);
+                    Object mixinInfo = mixinField.get(info);
+                    if (mixinInfo != null) {
+                        java.lang.reflect.Method infoReload =
+                                mixinInfo.getClass().getDeclaredMethod("reloadMixin", ClassNode.class);
+                        infoReload.setAccessible(true);
+                        infoReload.invoke(mixinInfo, newCn);
+                        return;
+                    }
+                }
+            } catch (ReflectiveOperationException e) {
+                LOGGER.debug("[ArtynisAdapt] Direct MixinInfo reload unavailable for {}: {}", mixinDot, e.toString());
+            }
+            // Otherwise drop the stale entry and go through the registered configs.
             if (cache != null) {
                 cache.remove(mixinInternal);
             }
-        } catch (Throwable t) {
-            LOGGER.debug("Non-fatal resource/cache lookup fallback: {}", t.toString());
-        }
-        try {
-            ClassNode newCn = new ClassNode();
-            new ClassReader(newBytes).accept(newCn, 0);
+
             for (IMixinConfig cfg : collectAllRegisteredConfigs()) {
                 if (cfg == null) continue;
                 if (configName != null && !configName.equals(cfg.getName())) continue;
-                if (java.lang.reflect.Proxy.isProxyClass(cfg.getClass())) {
-                    return;
-                }
-                java.lang.reflect.Method reload;
+                if (java.lang.reflect.Proxy.isProxyClass(cfg.getClass())) continue;
                 try {
-                    reload = cfg.getClass().getDeclaredMethod("reloadMixin", String.class, ClassNode.class);
-                } catch (NoSuchMethodException nsme) {
-                    reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                    java.lang.reflect.Method reload;
+                    try {
+                        reload = cfg.getClass().getDeclaredMethod("reloadMixin", String.class, ClassNode.class);
+                    } catch (NoSuchMethodException nsme) {
+                        reload = cfg.getClass().getMethod("reloadMixin", String.class, ClassNode.class);
+                    }
+                    reload.setAccessible(true);
+                    Object res = reload.invoke(cfg, mixinDot, newCn);
+                    if (configName != null || (res instanceof List<?> list && !list.isEmpty())) {
+                        return;
+                    }
+                } catch (ReflectiveOperationException e) {
+                    // Not prepared yet, or Sponge refuses a structural change: the config reads the bytes later.
+                    LOGGER.debug("[ArtynisAdapt] Skipping config {} during reloadMixin {}: {}",
+                            cfg.getName(), mixinDot, e.toString());
                 }
-                reload.setAccessible(true);
-                try {
-                    reload.invoke(cfg, mixinDot, newCn);
-                } catch (java.lang.reflect.InvocationTargetException ite) {
-                    LOGGER.debug("[ArtynisAdapt] Sponge reloadMixin skipped on non-hotswap state for {}: {}",
-                            mixinDot, ite.getTargetException() != null ? ite.getTargetException().toString() : ite.toString());
-                }
-                return;
             }
         } catch (Throwable t) {
             LOGGER.warn("[ArtynisAdapt] Could not reloadMixin {} in config {}: {}", mixinDot, configName, t.toString());
