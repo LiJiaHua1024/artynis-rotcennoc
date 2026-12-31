@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class MixinAutoAdapter {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-adapt");
+    private static final String GROUP_DESC = "Lorg/spongepowered/asm/mixin/injection/Group;";
 
     private final Map<String, byte[]> vanillaBytesByInter;
     private final Map<String, byte[]> patchedClassesByDot;
@@ -629,6 +630,79 @@ public final class MixinAutoAdapter {
         }
     }
 
+
+    private boolean isSatisfiedBySiblingGroupMember(
+            ClassNode mixinCn,
+            MethodNode handlerMn,
+            List<String> targetClasses,
+            AdaptModels.Refmap refmap,
+            boolean defaultRemap
+    ) {
+        if (mixinCn == null || mixinCn.methods == null || handlerMn == null
+                || targetClasses == null || targetClasses.isEmpty()) {
+            return false;
+        }
+        AnnotationNode groupAnn = AdaptModels.findAnnotation(
+                handlerMn.visibleAnnotations, handlerMn.invisibleAnnotations, GROUP_DESC
+        );
+        if (groupAnn == null) return false;
+        String rawName = (String) AdaptModels.getAnnValue(groupAnn, "name");
+        String groupName = (rawName == null || rawName.isEmpty()) ? "" : rawName;
+
+        List<ClassNode> forgeTargetNodes = new ArrayList<>();
+        for (String targetInter : targetClasses) {
+            ClassNode fcn = getCurrentForgeClassNode(targetInter);
+            if (fcn != null) {
+                forgeTargetNodes.add(fcn);
+            }
+        }
+        if (forgeTargetNodes.isEmpty()) return false;
+
+        for (ClassNode fcn : forgeTargetNodes) {
+            boolean satisfiedOnFcn = false;
+            for (MethodNode otherMn : mixinCn.methods) {
+                if (otherMn == null || otherMn == handlerMn) continue;
+                AnnotationNode otherGroup = AdaptModels.findAnnotation(
+                        otherMn.visibleAnnotations, otherMn.invisibleAnnotations, GROUP_DESC
+                );
+                if (otherGroup == null) continue;
+                String otherRawName = (String) AdaptModels.getAnnValue(otherGroup, "name");
+                String otherGroupName = (otherRawName == null || otherRawName.isEmpty()) ? "" : otherRawName;
+                if (!groupName.equals(otherGroupName)) continue;
+
+                for (AnnotationNode otherInj : AdaptModels.allAnnotations(otherMn)) {
+                    String otherAnnType = AdaptModels.MIXIN_ANNS.get(otherInj.desc);
+                    if (otherAnnType == null) continue;
+                    Boolean omRemapObj = (Boolean) AdaptModels.getAnnValue(otherInj, "remap");
+                    boolean omRemap = omRemapObj != null ? omRemapObj : defaultRemap;
+                    List<String> otherSels = extractRawTargetMethods(
+                            otherInj, otherAnnType, otherMn, refmap, mixinCn.name, omRemap
+                    );
+                    for (String sel : otherSels) {
+                        List<MethodNode> fms = AdaptModels.resolveTargetMethods(
+                                fcn, sel, "@Overwrite".equals(otherAnnType) ? otherMn.desc : null
+                        );
+                        for (MethodNode fmn : fms) {
+                            if (validateAdaptedOnTarget(
+                                    otherMn, otherInj, otherAnnType, fcn, fmn, refmap, mixinCn.name, defaultRemap
+                            )) {
+                                satisfiedOnFcn = true;
+                                break;
+                            }
+                        }
+                        if (satisfiedOnFcn) break;
+                    }
+                    if (satisfiedOnFcn) break;
+                }
+                if (satisfiedOnFcn) break;
+            }
+            if (!satisfiedOnFcn) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     private boolean processInjector(
             String modId,
             String configName,
@@ -642,6 +716,10 @@ public final class MixinAutoAdapter {
             boolean defaultRemap,
             Set<String> adaptedKeysOut
     ) {
+        if (isSatisfiedBySiblingGroupMember(mixinCn, handlerMn, targetClasses, refmap, defaultRemap)) {
+            return false;
+        }
+
         Boolean mRemapObj = (Boolean) AdaptModels.getAnnValue(injectorAnn, "remap");
         boolean mRemap = mRemapObj != null ? mRemapObj : defaultRemap;
 
