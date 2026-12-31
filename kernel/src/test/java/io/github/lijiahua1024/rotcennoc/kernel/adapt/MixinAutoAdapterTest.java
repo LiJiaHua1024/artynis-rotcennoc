@@ -1444,6 +1444,8 @@ final class MixinAutoAdapterTest {
         AnnotationNode shadow = AdaptModels.findAnnotation(resAccessor.visibleAnnotations, resAccessor.invisibleAnnotations, AdaptModels.SHADOW_DESC);
         assertNotNull(shadow, "Colliding accessor must become @Shadow to keep the Forge implementation");
         assertEquals(Boolean.FALSE, AdaptModels.getAnnValue(shadow, "remap"));
+        assertEquals(Opcodes.ACC_SYNTHETIC, resAccessor.access & Opcodes.ACC_SYNTHETIC,
+                "Interface mixin must keep Variant.ACCESSOR after @Accessor -> @Shadow conversion");
         assertEquals(1, adapter.report().adapted().size());
         assertEquals("R7_FORGE_ADDED_MEMBER_SHADOW", adapter.report().adapted().get(0).ruleId());
     }

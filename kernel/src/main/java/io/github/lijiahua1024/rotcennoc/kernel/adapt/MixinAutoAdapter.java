@@ -605,6 +605,12 @@ public final class MixinAutoAdapter {
             shadow.values.add(Boolean.FALSE);
             if (mn.visibleAnnotations == null) mn.visibleAnnotations = new ArrayList<>();
             mn.visibleAnnotations.add(shadow);
+            // Mixin classifies an interface mixin as Variant.ACCESSOR only while every method is an
+            // accessor or synthetic; keep that variant so class targets stay valid after the
+            // @Accessor -> @Shadow conversion (shadow methods are stripped, not merged).
+            if ((mixinCn.access & Opcodes.ACC_INTERFACE) != 0) {
+                mn.access |= Opcodes.ACC_SYNTHETIC;
+            }
             modified = true;
             String kind = acc != null ? "@Accessor" : "@Invoker";
             String detail = kind + " " + mn.name + mn.desc + " collides with Forge-added " + ownerSig
