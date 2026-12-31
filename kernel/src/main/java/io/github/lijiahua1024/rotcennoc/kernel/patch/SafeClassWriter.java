@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.*;
 
 /**
@@ -90,13 +91,13 @@ public final class SafeClassWriter extends ClassWriter {
             try (InputStream is = cl.getResourceAsStream(res)) {
                 if (is != null) return is.readAllBytes();
             } catch (IOException e) {
-                LOGGER.debug("Failed to read {} from classloader {}: {}", res, cl, e.toString());
+                throw new UncheckedIOException("Failed to read " + res + " from classloader " + cl, e);
             }
         }
         try (InputStream is = ClassLoader.getSystemResourceAsStream(res)) {
             if (is != null) return is.readAllBytes();
         } catch (IOException e) {
-            LOGGER.debug("Failed to read {} from system classloader: {}", res, e.toString());
+            throw new UncheckedIOException("Failed to read " + res + " from system classloader", e);
         }
         return null;
     }

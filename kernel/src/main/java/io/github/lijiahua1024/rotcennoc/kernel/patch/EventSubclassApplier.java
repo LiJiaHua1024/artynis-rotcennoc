@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
@@ -123,8 +124,7 @@ public final class EventSubclassApplier {
             if (is == null) return null;
             return new ClassReader(is).getSuperName();
         } catch (IOException e) {
-            LOGGER.debug("Failed to read superclass bytecode for {}: {}", internalName, e.toString());
-            return null;
+            throw new UncheckedIOException("Failed to read superclass bytecode for " + internalName, e);
         }
     }
 

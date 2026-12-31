@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "artynis_fabric_t26_errors_repro",
+  "version": "${version}",
+  "name": "Artynis Task 26 Errors FRAPI Probe",
+  "description": "Self-written Fabric client probe verifying error exposure in ArtynisFrapiBridge, FrapiClientModelHelper, and FrapiEmitterImpl.",
+  "license": "LGPL-2.1-only",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "io.github.lijiahua1024.rotcennoc.testmods.t26errors.FabricT26ErrorsReproClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*"
+  }
+}

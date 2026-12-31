@@ -34,6 +34,7 @@ import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -612,8 +613,18 @@ public final class CompatManager {
                         + " in adapter '" + adapterId + "' does not implement " + CompatAdapter.class.getName());
             }
             return (CompatAdapter) cls.getDeclaredConstructor().newInstance();
-        } catch (RuntimeException re) {
-            throw re;
+        } catch (InvocationTargetException ite) {
+            Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
+            if (cause instanceof RuntimeException re) {
+                throw re;
+            }
+            if (cause instanceof Error err) {
+                throw err;
+            }
+            throw new RuntimeException("Failed to instantiate CompatAdapter '" + className
+                    + "' for adapter '" + adapterId + "'", cause);
+        } catch (RuntimeException | Error e) {
+            throw e;
         } catch (Throwable t) {
             throw new RuntimeException("Failed to instantiate CompatAdapter '" + className
                     + "' for adapter '" + adapterId + "'", t);

@@ -380,10 +380,13 @@ public final class ForgeModRemapper {
 
         // Parse declared Mixin config JSONs AND auto-discover any additional Mixin config JSONs
         // bundled inside the jar (e.g. configs registered dynamically via IMixinConnector).
+        Set<String> declaredMixinConfigSet = new LinkedHashSet<>();
         Set<String> candidateMixinConfigs = new LinkedHashSet<>();
         if (declaredMixinConfigs != null) {
             for (String cfgPath : declaredMixinConfigs) {
-                candidateMixinConfigs.add(cfgPath.startsWith("/") ? cfgPath.substring(1) : cfgPath);
+                String norm = cfgPath.startsWith("/") ? cfgPath.substring(1) : cfgPath;
+                declaredMixinConfigSet.add(norm);
+                candidateMixinConfigs.add(norm);
             }
         }
         for (Map.Entry<String, byte[]> re : rawResources.entrySet()) {
@@ -431,7 +434,10 @@ public final class ForgeModRemapper {
                     }
                 }
             } catch (Exception e) {
-                LOGGER.warn("Failed to parse Mixin config {} in {}: {}", normCfg, srcJar.getFileName(), e.toString());
+                if (declaredMixinConfigSet.contains(normCfg)) {
+                    throw new IOException("Failed to parse declared Mixin config " + normCfg + " in " + srcJar.getFileName(), e);
+                }
+                LOGGER.warn("Failed to parse auto-discovered Mixin config {} in {}: {}", normCfg, srcJar.getFileName(), e.toString());
             }
         }
 

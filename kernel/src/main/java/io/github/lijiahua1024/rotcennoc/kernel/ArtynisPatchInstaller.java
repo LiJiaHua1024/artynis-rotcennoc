@@ -45,6 +45,7 @@ import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -670,6 +671,17 @@ public final class ArtynisPatchInstaller {
                     }
                     LOGGER.info("Invoked external Forge IMixinConnector '{}' for mod '{}'", connectorClass, connDecl.modId());
                 }
+            } catch (InvocationTargetException ite) {
+                Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
+                if (cause instanceof RuntimeException re) {
+                    throw re;
+                }
+                if (cause instanceof Error err) {
+                    throw err;
+                }
+                throw new RuntimeException("Failed to invoke external Forge IMixinConnector " + connectorClass, cause);
+            } catch (RuntimeException | Error e) {
+                throw e;
             } catch (Throwable t) {
                 throw new RuntimeException("Failed to invoke external Forge IMixinConnector " + connectorClass, t);
             }

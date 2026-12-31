@@ -1,0 +1,9 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="LGPL-2.1-only"
+
+[[mods]]
+modId="artynis_forge_t26_errors_repro"
+version="0.1.0"
+displayName="Artynis Task 26 Errors Forge Repro"
+description="Self-written Forge mod testing error propagation across ModelDataManager, ItemBlockRenderTypes, and IForgeBakedModel FRAPI bridging."

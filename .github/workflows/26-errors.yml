@@ -1,0 +1,232 @@
+name: Task 26 Errors Kernel Review
+
+on:
+  push:
+    branches:
+      - task/26-errors
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Execution mode (errors, task07-c5)'
+        type: choice
+        default: errors
+        options:
+          - errors
+          - task07-c5
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: task26-errors-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  verify-errors:
+    if: (inputs.mode || 'errors') == 'errors'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Assemble kernel & patches and run both JUnit and in-game T26 errors verifiers
+        id: run_checks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:assemble :patches:build
+          uv run --project tools python tools/verify_task19_release_scan.py \
+            --jars kernel/build/libs/artynis-rotcennoc-kernel-0.1.0.jar patches/build/libs/artynis-rotcennoc-patches-0.1.0.jar \
+            --out .cache/analysis/task26-errors/t26_errors_release_scan.json
+
+          set +e
+          ./gradlew --no-daemon :kernel:test --rerun-tasks
+          JUNIT_RC=$?
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task26_errors.py \
+              --include-nofrapi \
+              --out .cache/analysis/task26-errors/task26_errors.json
+          INGAME_RC=$?
+          set -e
+
+          echo "JUNIT_RC=$JUNIT_RC INGAME_RC=$INGAME_RC"
+          python3 - <<PY
+          import json
+          from pathlib import Path
+          p = Path(".cache/analysis/task26-errors/gate_exit_codes.json")
+          p.parent.mkdir(parents=True, exist_ok=True)
+          p.write_text(json.dumps({"junit_rc": $JUNIT_RC, "ingame_rc": $INGAME_RC}, indent=2) + "\n")
+          PY
+          echo "junit_rc=$JUNIT_RC" >> "$GITHUB_OUTPUT"
+          echo "ingame_rc=$INGAME_RC" >> "$GITHUB_OUTPUT"
+
+      - name: Upload Task 26 errors artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task26-errors-artifacts
+          path: |
+            kernel/build/test-results/test/*.xml
+            .cache/analysis/task26-errors/*.json
+            .cache/analysis/task24/t24_nofrapi_*.json
+            .cache/logs/task26-errors/*.log
+            .cache/logs/task24-repros/nofrapi_*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce JUnit and in-game T26 errors pass gate
+        run: |
+          echo "Gate results: junit_rc=${{ steps.run_checks.outputs.junit_rc }}, ingame_rc=${{ steps.run_checks.outputs.ingame_rc }}"
+          if [ "${{ steps.run_checks.outputs.junit_rc }}" -ne 0 ] || [ "${{ steps.run_checks.outputs.ingame_rc }}" -ne 0 ]; then
+            exit 1
+          fi
+
+  t07-c5-top100:
+    if: inputs.mode == 'task07-c5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup cache, build kernel + patches, and run Criterion 5 shard ${{ matrix.shard }}/5
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+              --shard ${{ matrix.shard }}/5 \
+              --ticks 1200 \
+              --out .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
+
+      - name: Upload Criterion 5 shard ${{ matrix.shard }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task26-errors-c5-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
+            .cache/logs/task07-c5/*.log
+          if-no-files-found: warn
+          retention-days: 7
+
+  t07-c5-merge:
+    needs: t07-c5-top100
+    if: always() && inputs.mode == 'task07-c5'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Download Criterion 5 shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: task26-errors-c5-shard-*
+          merge-multiple: true
+          path: collected-c5
+        continue-on-error: true
+
+      - name: Merge Criterion 5 shards
+        run: |
+          mkdir -p collected-c5/shards
+          find collected-c5 -name 'shard-*-of-5.json' -exec cp {} collected-c5/shards/ \;
+          uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+            --merge-dir collected-c5/shards \
+            --expected-shards 5 \
+            --out .cache/analysis/task07_c5_top100_worldrun.json
+
+      - name: Upload merged Criterion 5 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task26-errors-c5-merged
+          path: .cache/analysis/task07_c5_top100_worldrun.json
+          if-no-files-found: warn
+          retention-days: 14

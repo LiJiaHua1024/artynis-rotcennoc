@@ -8,7 +8,9 @@ import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
 
+import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
@@ -280,8 +282,8 @@ public final class ForgeModelFrapiSynthesizer {
                     cr.getSuperName(),
                     itfs != null && itfs.length > 0 ? List.of(itfs) : Collections.emptyList()
             );
-        } catch (Throwable ignored) {
-            return null;
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read class header bytecode for " + internalName, e);
         }
     }
 }
