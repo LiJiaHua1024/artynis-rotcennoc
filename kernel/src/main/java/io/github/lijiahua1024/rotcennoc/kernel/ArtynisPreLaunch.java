@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
 import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 
@@ -17,6 +18,7 @@ public final class ArtynisPreLaunch implements PreLaunchEntrypoint {
         ArtynisPatchInstaller.registerCompatMixins();
         ArtynisPatchInstaller.registerExternalModMixins();
         ArtynisPatchInstaller.invokeCompatPreLaunch();
+        ArtynisFmlBootstrap.startBackgroundScan();
         ArtynisPatchInstaller.runOptionalBytecodeVerification();
         ArtynisPatchInstaller.runOptionalCrossRefVerification();
         ArtynisPatchInstaller.initializeFml();

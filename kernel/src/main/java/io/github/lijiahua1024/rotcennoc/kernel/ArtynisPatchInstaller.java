@@ -1293,38 +1293,35 @@ public final class ArtynisPatchInstaller {
 
                 if (!toRepopulate.isEmpty()) {
                     java.lang.reflect.Constructor<ClassInfo> ciCtor = null;
-                    Field mixinTargetClassesField = null;
-                    boolean mixinTargetClassesResolved = false;
                     for (String target : toRepopulate) {
                         ClassInfo existingNow = cache.get(target);
                         if (existingNow != null && shouldPreserveMixinClassInfo(existingNow)) {
                             continue;
                         }
                         ClassInfo refreshed = null;
-                        byte[] latestBytes = null;
-                        if (latestBytesByDot != null) {
-                            latestBytes = latestBytesByDot.get(target.replace('/', '.'));
-                            if (latestBytes == null) {
-                                latestBytes = latestBytesByDot.get(target);
-                            }
-                        }
-                        if (latestBytes != null) {
-                            cache.remove(target);
-                            if (ciCtor == null) {
-                                ciCtor = ClassInfo.class.getDeclaredConstructor(ClassNode.class);
-                                ciCtor.setAccessible(true);
-                            }
-                            ClassNode cn = new ClassNode();
-                            new ClassReader(latestBytes).accept(cn, 0);
-                            refreshed = ciCtor.newInstance(cn);
-                            cache.put(target, refreshed);
+                        try {
+                            refreshed = ClassInfo.forName(target);
+                        } catch (Throwable ignored) {
+                            refreshed = null;
                         }
                         if (refreshed == null) {
-                            try {
-                                refreshed = ClassInfo.forName(target);
-                            } catch (Throwable t) {
-                                LOGGER.debug("ClassInfo.forName fallback unavailable for {}: {}", target, t.toString());
-                                refreshed = null;
+                            cache.remove(target);
+                            byte[] latestBytes = null;
+                            if (latestBytesByDot != null) {
+                                latestBytes = latestBytesByDot.get(target.replace('/', '.'));
+                                if (latestBytes == null) {
+                                    latestBytes = latestBytesByDot.get(target);
+                                }
+                            }
+                            if (latestBytes != null) {
+                                if (ciCtor == null) {
+                                    ciCtor = ClassInfo.class.getDeclaredConstructor(ClassNode.class);
+                                    ciCtor.setAccessible(true);
+                                }
+                                ClassNode cn = new ClassNode();
+                                new ClassReader(latestBytes).accept(cn, 0);
+                                refreshed = ciCtor.newInstance(cn);
+                                cache.put(target, refreshed);
                             }
                         }
                         if (refreshed != null) {
@@ -1333,34 +1330,6 @@ public final class ArtynisPatchInstaller {
                                 Set<Object> refreshedMixins = (Set<Object>) mixinsField.get(refreshed);
                                 if (refreshedMixins != null) {
                                     refreshedMixins.addAll(savedMixins);
-                                }
-                                for (Object mi : savedMixins) {
-                                    if (mi == null) continue;
-                                    if (!mixinTargetClassesResolved) {
-                                        mixinTargetClassesResolved = true;
-                                        try {
-                                            mixinTargetClassesField = mi.getClass().getDeclaredField("targetClasses");
-                                            mixinTargetClassesField.setAccessible(true);
-                                        } catch (ReflectiveOperationException e) {
-                                            LOGGER.debug("Could not access MixinInfo.targetClasses: {}", e.toString());
-                                            mixinTargetClassesField = null;
-                                        }
-                                    }
-                                    if (mixinTargetClassesField != null) {
-                                        try {
-                                            List<ClassInfo> tcs = (List<ClassInfo>) mixinTargetClassesField.get(mi);
-                                            if (tcs != null) {
-                                                for (int idx = 0; idx < tcs.size(); idx++) {
-                                                    ClassInfo tc = tcs.get(idx);
-                                                    if (tc != null && target.equals(tc.getName())) {
-                                                        tcs.set(idx, refreshed);
-                                                    }
-                                                }
-                                            }
-                                        } catch (ReflectiveOperationException e) {
-                                            LOGGER.debug("Could not refresh MixinInfo.targetClasses for {}: {}", target, e.toString());
-                                        }
-                                    }
                                 }
                             }
                         }

@@ -77,6 +77,11 @@ public final class T34aFreezeReviewTest {
 
     public static class T34aFabricCustomBlockEntitySub extends T34aBaseBlockEntityStub {}
 
+    @org.junit.jupiter.api.BeforeEach
+    void setUp() throws Exception {
+        ensureFabricLauncherPropertiesForUnitTest();
+    }
+
     @AfterEach
     void tearDown() {
         ArtynisMixinErrorHandler.clearRecorded();
@@ -118,12 +123,16 @@ public final class T34aFreezeReviewTest {
                 if ("getResourceAsStream".equals(mname) && args != null && args.length == 1 && args[0] instanceof String rname) {
                     return cl.getResourceAsStream(rname);
                 }
+                if ("getClassPath".equals(mname)) return List.of();
+                if (method.getReturnType() == boolean.class) return Boolean.FALSE;
+                if (method.getReturnType() == int.class) return 0;
                 return null;
             });
             Method setLauncher = flb.getDeclaredMethod("setLauncher", flItf);
             setLauncher.setAccessible(true);
             setLauncher.invoke(null, proxyLauncher);
         }
+        org.spongepowered.asm.launch.MixinBootstrap.init();
     }
 
     /**

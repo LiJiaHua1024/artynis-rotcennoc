@@ -199,9 +199,6 @@ public final class VanillaFallbackManager {
 
         ClassNode currentCn = new ClassNode();
         new ClassReader(currentBytes).accept(currentCn, 0);
-        if ("<init>".equals(mName) && !Objects.equals(currentCn.superName, vanillaCn.superName)) {
-            return null;
-        }
         MethodNode forgeMn = AdaptModels.findMethod(currentCn, mName, mDesc);
         if (forgeMn == null) return null;
 
@@ -296,13 +293,9 @@ public final class VanillaFallbackManager {
             currentCn.fields.add(cloneField(vanillaFn));
 
             // Revert all coupled methods (restoring vanilla bodies or removing Forge-only methods that reference the old field)
-            boolean superChanged = !Objects.equals(currentCn.superName, vanillaCn.superName);
             for (String sig : coupledSigs) {
                 int p = sig.indexOf('(');
                 String n = sig.substring(0, p);
-                if (superChanged && "<init>".equals(n)) {
-                    continue;
-                }
                 String d = sig.substring(p);
                 MethodNode vmn = AdaptModels.findMethod(vanillaCn, n, d);
                 MethodNode fmn = AdaptModels.findMethod(currentCn, n, d);
@@ -587,17 +580,10 @@ public final class VanillaFallbackManager {
                     modId, mixinClass, targetInter, addedMembers.get(0), reason);
             return null;
         }
-        ClassNode currentCn = new ClassNode();
-        new ClassReader(currentBytes).accept(currentCn, 0);
-        preserveWidenedAccessOnClassNode(vanillaCn, currentCn);
-        if (!hasNonAccessDifferences(vanillaCn, currentCn)) {
-            return null;
-        }
         String wholeKey = targetInter + "#<class>";
         if (!revertedMethods.add(wholeKey)) {
             return null;
         }
-        byte[] revertedBytes = writeClassBytes(vanillaCn, false);
         List<String> revertedList = new ArrayList<>();
         revertedList.add(wholeKey);
         for (MethodNode vmn : vanillaCn.methods) {
@@ -605,7 +591,7 @@ public final class VanillaFallbackManager {
             revertedMethods.add(mk);
             revertedList.add(mk);
         }
-        patchedClassesByDot.put(targetDot, revertedBytes);
+        patchedClassesByDot.put(targetDot, vanillaBytes);
         evictClassInfo(targetInter, "REACTIVE".equals(layer));
         String mojClass = mapper != null ? mapper.interToMoj(targetInter) : targetInter;
         logAndRecordFallback(
@@ -614,103 +600,18 @@ public final class VanillaFallbackManager {
                 Collections.singletonList("All Forge patches on " + mojClass)
         );
         notifyReverted(revertedList);
-        return revertedBytes;
-    }
-
-    private static void preserveWidenedAccessOnClassNode(ClassNode targetVanillaCn, ClassNode currentCn) {
-        targetVanillaCn.access = mergeWidenedAccess(targetVanillaCn.access, currentCn.access);
-        if (targetVanillaCn.fields != null && currentCn.fields != null) {
-            Map<String, FieldNode> curFields = new HashMap<>(currentCn.fields.size() * 2);
-            for (FieldNode fn : currentCn.fields) {
-                curFields.put(fn.name + ":" + fn.desc, fn);
-            }
-            for (FieldNode vfn : targetVanillaCn.fields) {
-                FieldNode cfn = curFields.get(vfn.name + ":" + vfn.desc);
-                if (cfn != null) {
-                    vfn.access = mergeWidenedAccess(vfn.access, cfn.access);
-                }
-            }
-        }
-        if (targetVanillaCn.methods != null && currentCn.methods != null) {
-            Map<String, MethodNode> curMethods = new HashMap<>(currentCn.methods.size() * 2);
-            for (MethodNode mn : currentCn.methods) {
-                curMethods.put(mn.name + mn.desc, mn);
-            }
-            for (MethodNode vmn : targetVanillaCn.methods) {
-                MethodNode cmn = curMethods.get(vmn.name + vmn.desc);
-                if (cmn != null) {
-                    vmn.access = mergeWidenedAccess(vmn.access, cmn.access);
-                }
-            }
-        }
-        if (targetVanillaCn.innerClasses != null && currentCn.innerClasses != null) {
-            Map<String, InnerClassNode> curInners = new HashMap<>(currentCn.innerClasses.size() * 2);
-            for (InnerClassNode icn : currentCn.innerClasses) {
-                curInners.put(icn.name, icn);
-            }
-            for (InnerClassNode vicn : targetVanillaCn.innerClasses) {
-                InnerClassNode cicn = curInners.get(vicn.name);
-                if (cicn != null) {
-                    vicn.access = mergeWidenedAccess(vicn.access, cicn.access);
-                }
-            }
-        }
-    }
-
-    private static boolean hasNonAccessDifferences(ClassNode widenedVanillaCn, ClassNode currentCn) {
-        if (!Objects.equals(widenedVanillaCn.superName, currentCn.superName)) {
-            return true;
-        }
-        List<String> vItfs = widenedVanillaCn.interfaces != null ? widenedVanillaCn.interfaces : List.of();
-        List<String> cItfs = currentCn.interfaces != null ? currentCn.interfaces : List.of();
-        if (!vItfs.equals(cItfs)) {
-            return true;
-        }
-        List<FieldNode> vFields = widenedVanillaCn.fields != null ? widenedVanillaCn.fields : List.of();
-        List<FieldNode> cFields = currentCn.fields != null ? currentCn.fields : List.of();
-        if (vFields.size() != cFields.size()) {
-            return true;
-        }
-        Map<String, FieldNode> vFieldMap = new HashMap<>(vFields.size() * 2);
-        for (FieldNode fn : vFields) {
-            vFieldMap.put(fn.name + ":" + fn.desc, fn);
-        }
-        for (FieldNode cfn : cFields) {
-            FieldNode vfn = vFieldMap.get(cfn.name + ":" + cfn.desc);
-            if (vfn == null || vfn.access != cfn.access || !Objects.equals(vfn.value, cfn.value)) {
-                return true;
-            }
-        }
-        List<MethodNode> vMethods = widenedVanillaCn.methods != null ? widenedVanillaCn.methods : List.of();
-        List<MethodNode> cMethods = currentCn.methods != null ? currentCn.methods : List.of();
-        if (vMethods.size() != cMethods.size()) {
-            return true;
-        }
-        Map<String, MethodNode> vMethodMap = new HashMap<>(vMethods.size() * 2);
-        for (MethodNode mn : vMethods) {
-            vMethodMap.put(mn.name + mn.desc, mn);
-        }
-        for (MethodNode cmn : cMethods) {
-            MethodNode vmn = vMethodMap.get(cmn.name + cmn.desc);
-            if (vmn == null || vmn.access != cmn.access || !AdaptModels.sameInsnList(vmn, cmn)) {
-                return true;
-            }
-        }
-        return false;
+        return vanillaBytes;
     }
 
     private static List<String> forgeAddedVisibleMembers(byte[] currentBytes, ClassNode vanillaCn) {
         ClassNode current = new ClassNode();
         new ClassReader(currentBytes).accept(current, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
-        Set<String> vanilla = new HashSet<>(vanillaCn.interfaces != null ? vanillaCn.interfaces : List.of());
+        Set<String> vanilla = new HashSet<>(vanillaCn.interfaces);
         for (MethodNode mn : vanillaCn.methods) vanilla.add(mn.name + mn.desc);
         for (var fn : vanillaCn.fields) vanilla.add(fn.name + ":" + fn.desc);
         List<String> added = new ArrayList<>();
-        if (!Objects.equals(current.superName, vanillaCn.superName)) {
-            added.add("super " + current.superName);
-        }
         for (MethodNode mn : current.methods) {
-            if ((mn.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0 && !"<clinit>".equals(mn.name)
+            if ((mn.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0 && !mn.name.startsWith("<")
                     && !vanilla.contains(mn.name + mn.desc)) {
                 added.add(mn.name + mn.desc);
             }
@@ -721,10 +622,8 @@ public final class VanillaFallbackManager {
                 added.add(fn.name + ":" + fn.desc);
             }
         }
-        if (current.interfaces != null) {
-            for (String itf : current.interfaces) {
-                if (!vanilla.contains(itf)) added.add("interface " + itf);
-            }
+        for (String itf : current.interfaces) {
+            if (!vanilla.contains(itf)) added.add("interface " + itf);
         }
         return added;
     }
@@ -763,11 +662,7 @@ public final class VanillaFallbackManager {
 
         List<String> revertedList = new ArrayList<>();
         Set<String> missingFeatures = new LinkedHashSet<>();
-        boolean superChanged = !Objects.equals(currentCn.superName, vanillaCn.superName);
         for (MethodNode vmn : vanillaCn.methods) {
-            if (superChanged && "<init>".equals(vmn.name)) {
-                continue;
-            }
             String sig = vmn.name + vmn.desc;
             MethodNode fmn = AdaptModels.findMethod(currentCn, vmn.name, vmn.desc);
             if (fmn != null && !AdaptModels.sameInsnList(vmn, fmn)) {
@@ -1022,9 +917,6 @@ public final class VanillaFallbackManager {
             out = (out & ~(Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED)) | Opcodes.ACC_PUBLIC;
         } else if ((currentAccess & Opcodes.ACC_PROTECTED) != 0 && (out & Opcodes.ACC_PUBLIC) == 0) {
             out = (out & ~Opcodes.ACC_PRIVATE) | Opcodes.ACC_PROTECTED;
-        } else if ((out & Opcodes.ACC_PRIVATE) != 0
-                && (currentAccess & (Opcodes.ACC_PRIVATE | Opcodes.ACC_PROTECTED | Opcodes.ACC_PUBLIC)) == 0) {
-            out &= ~Opcodes.ACC_PRIVATE;
         }
         if ((currentAccess & Opcodes.ACC_FINAL) == 0) {
             out &= ~Opcodes.ACC_FINAL;
