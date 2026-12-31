@@ -148,7 +148,11 @@ public final class Task33InterplayJarBuilder {
                 var Opcodes = Java.type('org.objectweb.asm.Opcodes');
                 var InsnList = Java.type('org.objectweb.asm.tree.InsnList');
                 var IntInsnNode = Java.type('org.objectweb.asm.tree.IntInsnNode');
+                var Type = Java.type('org.objectweb.asm.Type');
                 var InsnNode = Java.type('org.objectweb.asm.tree.InsnNode');
+                var LdcInsnNode = Java.type('org.objectweb.asm.tree.LdcInsnNode');
+                var VarInsnNode = Java.type('org.objectweb.asm.tree.VarInsnNode');
+                var MethodInsnNode = Java.type('org.objectweb.asm.tree.MethodInsnNode');
                 function initializeCoreMod() {
                   return {
                     't33_method_hash': {
@@ -164,7 +168,11 @@ public final class Task33InterplayJarBuilder {
                           var n = insns.get(i);
                           if (n.getOpcode() === Opcodes.IRETURN) {
                             var add = new InsnList();
+                            add.add(new LdcInsnNode(Type.getObjectType('java/io/Serializable')));
+                            add.add(new VarInsnNode(Opcodes.ALOAD, 0));
+                            add.add(new MethodInsnNode(Opcodes.INVOKEVIRTUAL, 'java/lang/Class', 'isInstance', '(Ljava/lang/Object;)Z', false));
                             add.add(new IntInsnNode(Opcodes.BIPUSH, 17));
+                            add.add(new InsnNode(Opcodes.IMUL));
                             add.add(new InsnNode(Opcodes.IADD));
                             insns.insertBefore(n, add);
                             break;
@@ -196,7 +204,8 @@ public final class Task33InterplayJarBuilder {
         d5Mod.put("META-INF/coremods.json", coremodsJson.getBytes(StandardCharsets.UTF_8));
         d5Mod.put("coremods/t33_effect_cm.js", jsScript.getBytes(StandardCharsets.UTF_8));
         d5Mod.put("META-INF/accesstransformer.cfg", atCfg.getBytes(StandardCharsets.UTF_8));
-        d5Mod.put("t33/interplay/d5mod/SubEffectProbe.class", buildSubEffectProbeClass("t33/interplay/d5mod/SubEffectProbe"));
+        d5Mod.put("t33/interplay/d5mod/SubEffectProbe.class", buildSubEffectProbeClass("t33/interplay/d5mod/SubEffectProbe", false));
+        d5Mod.put("t33/interplay/d5mod/SubEffectSerProbe.class", buildSubEffectProbeClass("t33/interplay/d5mod/SubEffectSerProbe", true));
         d5Mod.put("t33/interplay/d5mod/D5ProbeMod.class", buildD5ProbeModClass("t33/interplay/d5mod/D5ProbeMod"));
         writeJar(outDir.resolve("t33_interplay_d5_mod.jar"), Map.of(), d5Mod);
     }
@@ -578,9 +587,10 @@ public final class Task33InterplayJarBuilder {
         return cw.toByteArray();
     }
 
-    private static byte[] buildSubEffectProbeClass(String internal) {
+    private static byte[] buildSubEffectProbeClass(String internal, boolean serializable) {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
-        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal, null, "net/minecraft/world/effect/MobEffectInstance", null);
+        String[] ifaces = serializable ? new String[]{"java/io/Serializable"} : null;
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal, null, "net/minecraft/world/effect/MobEffectInstance", ifaces);
         MethodVisitor ctor = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(Lnet/minecraft/world/effect/MobEffect;II)V", null, null);
         ctor.visitCode();
         ctor.visitVarInsn(Opcodes.ALOAD, 0);
@@ -624,39 +634,16 @@ public final class Task33InterplayJarBuilder {
                 "(Lnet/minecraft/world/effect/MobEffect;II)V", false);
         ctor.visitVarInsn(Opcodes.ASTORE, 1);
 
-        ctor.visitTypeInsn(Opcodes.NEW, "net/minecraft/world/effect/MobEffectInstance");
+        ctor.visitTypeInsn(Opcodes.NEW, "t33/interplay/d5mod/SubEffectSerProbe");
         ctor.visitInsn(Opcodes.DUP);
-        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19605_", "Lnet/minecraft/world/effect/MobEffect;");
+        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19596_", "Lnet/minecraft/world/effect/MobEffect;");
         ctor.visitIntInsn(Opcodes.BIPUSH, 40);
         ctor.visitInsn(Opcodes.ICONST_1);
-        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/world/effect/MobEffectInstance", "<init>",
-                "(Lnet/minecraft/world/effect/MobEffect;II)V", false);
-        ctor.visitVarInsn(Opcodes.ASTORE, 2);
-
-        ctor.visitVarInsn(Opcodes.ALOAD, 1);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "t33/interplay/d5mod/SubEffectSerProbe", "<init>",
+            "(Lnet/minecraft/world/effect/MobEffect;II)V", false);
         ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
-        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
         ctor.visitVarInsn(Opcodes.ALOAD, 2);
         ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
-        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
-        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z", false);
-        ctor.visitVarInsn(Opcodes.ISTORE, 3);
-
-        ctor.visitTypeInsn(Opcodes.NEW, "net/minecraft/world/effect/MobEffectInstance");
-        ctor.visitInsn(Opcodes.DUP);
-        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19605_", "Lnet/minecraft/world/effect/MobEffect;");
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/world/effect/MobEffectInstance", "<init>",
-                "(Lnet/minecraft/world/effect/MobEffect;IIZZZ)V", false);
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
-        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19605_", "Lnet/minecraft/world/effect/MobEffect;");
-        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Object", "hashCode", "()I", false);
-        ctor.visitLdcInsn(923521);
-        ctor.visitInsn(Opcodes.IMUL);
         ctor.visitInsn(Opcodes.ISUB);
         ctor.visitVarInsn(Opcodes.ISTORE, 4);
 
