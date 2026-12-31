@@ -360,6 +360,9 @@ def build_t33_init_jars(syms: dict[str, str], low_priority: bool) -> list[Path]:
     def dot(internal: str) -> str:
         return internal.replace("/", ".")
 
+    def java_type(internal: str) -> str:
+        return internal.replace("/", ".").replace("$", ".")
+
     item_is_target = f"L{syms['ItemStack']};{syms['ItemStack_is']}(L{syms['Item']};)Z"
     pumpkin_use_sig = (
         f"{syms['BlockBehaviour_use']}("
@@ -606,7 +609,7 @@ def build_t33_init_jars(syms: dict[str, str], low_priority: bool) -> list[Path]:
             '            boolean vanillaFrozen = (boolean) frCls.getMethod("isFrozen").invoke(vanillaItemReg);',
             '            boolean activeFrozen = (boolean) frCls.getMethod("isFrozen").invoke(activeItemReg);',
             f'            {dot(syms["ResourceLocation"])} probeId = new {dot(syms["ResourceLocation"])}("z_t33_init_post_fabric", "t33_init_fabric_item");',
-            f'            {dot(syms["Item"])} probeItem = new {dot(syms["Item"])}(new {dot(syms["Item_Properties"])}());',
+            f'            {dot(syms["Item"])} probeItem = new {dot(syms["Item"])}(new {java_type(syms["Item_Properties"])}());',
             f'            {dot(syms["Registry"])}.{syms["Registry_register"]}({dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]}, probeId, probeItem);',
             f'            boolean inBuiltIn = (({dot(syms["Registry"])}<?>) {dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]}).{syms["Registry_containsKey"]}(probeId);',
             '            REPORT.put("clean_c3_vanilla_snapshot_frozen", vanillaFrozen);',

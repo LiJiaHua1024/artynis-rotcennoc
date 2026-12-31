@@ -230,7 +230,7 @@ public final class Task33InitTimingTest {
                 patchedMap, name -> patchedMap.get(name.replace('/', '.')), fallbackMgr, null
         );
 
-        // Phase 1b: stash retarget_injection targeting Forge's 2nd IRETURN (ordinal = 1)
+        // Phase 1b: stash retarget_injection targeting Forge's newly inserted early-cancel IRETURN (ordinal = 0)
         Set<String> modified = new HashSet<>();
         CompatDescriptor.RetargetInjectionRule rtRule = new CompatDescriptor.RetargetInjectionRule(
                 mixinInternal,
@@ -238,7 +238,7 @@ public final class Task33InitTimingTest {
                 null,
                 "@Inject",
                 null,
-                List.of(new CompatDescriptor.AtData("RETURN", null, 1, null, null, null, null, List.of())),
+                List.of(new CompatDescriptor.AtData("RETURN", null, 0, null, null, null, null, List.of())),
                 null, null, null, null, null, null, null, 1
         );
         assertTrue(ruleEngine.stashRetargetInjection("t33_init_compat_adapter", rtRule, modified));
