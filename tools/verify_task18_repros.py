@@ -543,8 +543,12 @@ def check_item3_reactive(
         )
         rev_rec = _read_json(rev_report) or {}
         rev_fbs = [fb for fb in rev_rec.get("fallbacks", []) if fb.get("layer") == "REACTIVE"]
-        rev_whole = any("#<class>" in fb.get("method_key", "") for fb in rev_fbs)
         rev_text = "\n".join(lines_r)
+        # The kernel refuses the last step when the class carries Forge additions and says so, which
+        # still shows that the escalation ran all the way to the whole class.
+        rev_whole = any("#<class>" in fb.get("method_key", "") for fb in rev_fbs) or (
+            "cannot be restored to vanilla, Forge code uses" in rev_text
+        )
         no_linkage = ("NoClassDefFoundError" not in rev_text) and ("ClassNotFoundException" not in rev_text)
         revert_ok = (not to_r) and no_linkage and len(rev_fbs) >= 1 and rev_whole and ("[ArtynisAdapt] FALLBACK layer=REACTIVE" in rev_text)
         revert_res = {

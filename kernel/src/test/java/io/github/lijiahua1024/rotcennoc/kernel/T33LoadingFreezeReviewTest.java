@@ -523,7 +523,9 @@ class T33LoadingFreezeReviewTest {
      * KnotCompatibilityClassLoader / URLClassLoader instances.
      */
     @Test
-    void test_t33_loading_d4_prependD28MergedJarSyncsKnotParentAndSupportsCompatClassLoader(@TempDir Path tempDir) throws Exception {
+    void test_t33_loading_d4_prependD28MergedJarSyncsKnotParentAndSupportsCompatClassLoader(
+            // The jars stay open in the class loader under test, so Windows cannot delete them.
+            @TempDir(cleanup = org.junit.jupiter.api.io.CleanupMode.NEVER) Path tempDir) throws Exception {
         String collidingDot = "net.minecraftforge.t33loading.SampleCollision";
         String collidingRes = "net/minecraftforge/t33loading/SampleCollision.class";
         byte[] shadowedUnmergedBytes = buildComputeClass("net/minecraftforge/t33loading/SampleCollision", "java/lang/Object", 1);
