@@ -271,7 +271,7 @@ public class T33CacheFreezeReviewTest {
                     mapper, remapper, fml, superV1, metasV1, Map.of(), Map.of(),
                     getClass().getClassLoader(), null, Dist.DEDICATED_SERVER
             );
-            assertFalse(sum1.cachedHit());
+            assertFalse(sum1.cacheHit());
             assertFalse(jarClassHasMethod(sum1.remappedJarPath(), "com/t33cache/d2/T33ChildEvent.class", "getListenerList"));
 
             Map<String, String> superV2 = Map.of(
@@ -288,7 +288,7 @@ public class T33CacheFreezeReviewTest {
                     getClass().getClassLoader(), null, Dist.DEDICATED_SERVER
             );
             assertFalse(
-                    sum2.cachedHit(),
+                    sum2.cacheHit(),
                     "Changing sharedSuperMap/sharedMetas (ParentBase -> Event) must invalidate ForgeModRemapper cache"
             );
             assertTrue(
@@ -335,7 +335,7 @@ public class T33CacheFreezeReviewTest {
                     mapper, remapper, fml, Map.of(), Map.of(), Map.of(), Map.of(),
                     loaderWithoutFbm, null, Dist.CLIENT
             );
-            assertFalse(mSum1.cachedHit());
+            assertFalse(mSum1.cacheHit());
             assertFalse(jarClassHasInterface(
                     mSum1.remappedJarPath(),
                     "com/t33cache/d2/T33CustomBakedModel.class",
@@ -348,7 +348,7 @@ public class T33CacheFreezeReviewTest {
                     loaderWithFbm, null, Dist.CLIENT
             );
             assertFalse(
-                    mSum2.cachedHit(),
+                    mSum2.cacheHit(),
                     "FabricBakedModel.class resource availability change must invalidate ForgeModRemapper stamp"
             );
             assertTrue(jarClassHasInterface(
@@ -686,7 +686,7 @@ public class T33CacheFreezeReviewTest {
         };
 
         VanillaFallbackManager fallbackMgr = new VanillaFallbackManager(
-                vanillaMap, patchedMap, patchManifest, null, byteSource, new AdaptModels.AdaptReport(null)
+                vanillaMap, patchedMap, patchManifest, null, byteSource, null
         );
         AtomicReference<Set<String>> lastNotified = new AtomicReference<>(Set.of());
         fallbackMgr.setOnMethodsRevertedListener(lastNotified::set);
@@ -702,7 +702,9 @@ public class T33CacheFreezeReviewTest {
 
             // Resolve superClass chain before fallback so childInfo.superClass points to pre-fallback TargetBase
             assertNotNull(grandChildInfo.findMethodInHierarchy(
-                    "forgeOnlyReadField", "()J", ClassInfo.SearchType.ALL_CLASSES
+                    new MethodNode(Opcodes.ACC_PUBLIC, "forgeOnlyReadField", "()J", null, null),
+                    ClassInfo.SearchType.ALL_CLASSES,
+                    0
             ));
 
             byte[] reverted1 = fallbackMgr.revertChangedFieldAndCoupledMethods(
@@ -724,7 +726,11 @@ public class T33CacheFreezeReviewTest {
             ClassInfo reloadedGrandChild = ciCtor.newInstance(grandChildCn);
             ciCache.put(grandChildSub, reloadedGrandChild);
             assertNull(
-                    reloadedGrandChild.findMethodInHierarchy("forgeOnlyReadField", "()J", ClassInfo.SearchType.ALL_CLASSES),
+                    reloadedGrandChild.findMethodInHierarchy(
+                            new MethodNode(Opcodes.ACC_PUBLIC, "forgeOnlyReadField", "()J", null, null),
+                            ClassInfo.SearchType.ALL_CLASSES,
+                            0
+                    ),
                     "Reloaded descendant ClassInfo must not see pre-fallback Forge method removed during field reversion"
             );
 
@@ -763,9 +769,9 @@ public class T33CacheFreezeReviewTest {
         Remapper remapper = mapper.createRemapper();
 
         // 1. SrgToIntermediaryMapper active mapping & hierarchy inheritance lookup
-        assertEquals("net/minecraft/class_1309", mapper.srgClassToInter("net/minecraft/world/entity/LivingEntity"));
-        assertEquals("method_6074", mapper.mapMethod("net/minecraft/world/entity/LivingEntity", "m_6475_", "(Laac;F)V"));
-        assertEquals("field_6253", mapper.mapField("net/minecraft/world/entity/LivingEntity", "f_20898_"));
+        assertEquals("net/minecraft/class_1309", remapper.map("net/minecraft/world/entity/LivingEntity"));
+        assertEquals("method_6074", remapper.mapMethodName("net/minecraft/world/entity/LivingEntity", "m_6475_", "(Laac;F)V"));
+        assertEquals("field_6253", remapper.mapFieldName("net/minecraft/world/entity/LivingEntity", "f_20898_", "F"));
 
         // 2. SyntheticLambdaResolver + ForgeModRemapper LAMBDA stamp invalidation when target lambda shifts
         String prevCache = System.getProperty("artynis.cache.dir");
