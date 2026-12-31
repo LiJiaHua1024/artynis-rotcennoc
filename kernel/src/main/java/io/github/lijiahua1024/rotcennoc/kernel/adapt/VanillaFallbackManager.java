@@ -569,12 +569,21 @@ public final class VanillaFallbackManager {
         if (vanillaBytes == null || currentBytes == null || Arrays.equals(currentBytes, vanillaBytes)) {
             return null;
         }
+        ClassNode vanillaCn = new ClassNode();
+        new ClassReader(vanillaBytes).accept(vanillaCn, 0);
+        // Other patched classes call Forge's added members, so dropping them only moves the crash to a
+        // later thread where the game can hang. Let the Mixin error surface instead.
+        List<String> addedMembers = forgeAddedVisibleMembers(currentBytes, vanillaCn);
+        if (!addedMembers.isEmpty()) {
+            LOGGER.error("[ArtynisAdapt] mod={} mixin={}: {} cannot be restored to vanilla, Forge code uses "
+                            + "members added to it (for example {}). Reason: {}",
+                    modId, mixinClass, targetInter, addedMembers.get(0), reason);
+            return null;
+        }
         String wholeKey = targetInter + "#<class>";
         if (!revertedMethods.add(wholeKey)) {
             return null;
         }
-        ClassNode vanillaCn = new ClassNode();
-        new ClassReader(vanillaBytes).accept(vanillaCn, 0);
         List<String> revertedList = new ArrayList<>();
         revertedList.add(wholeKey);
         for (MethodNode vmn : vanillaCn.methods) {
@@ -592,6 +601,31 @@ public final class VanillaFallbackManager {
         );
         notifyReverted(revertedList);
         return vanillaBytes;
+    }
+
+    private static List<String> forgeAddedVisibleMembers(byte[] currentBytes, ClassNode vanillaCn) {
+        ClassNode current = new ClassNode();
+        new ClassReader(currentBytes).accept(current, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG);
+        Set<String> vanilla = new HashSet<>(vanillaCn.interfaces);
+        for (MethodNode mn : vanillaCn.methods) vanilla.add(mn.name + mn.desc);
+        for (var fn : vanillaCn.fields) vanilla.add(fn.name + ":" + fn.desc);
+        List<String> added = new ArrayList<>();
+        for (MethodNode mn : current.methods) {
+            if ((mn.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0 && !mn.name.startsWith("<")
+                    && !vanilla.contains(mn.name + mn.desc)) {
+                added.add(mn.name + mn.desc);
+            }
+        }
+        for (var fn : current.fields) {
+            if ((fn.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) == 0
+                    && !vanilla.contains(fn.name + ":" + fn.desc)) {
+                added.add(fn.name + ":" + fn.desc);
+            }
+        }
+        for (String itf : current.interfaces) {
+            if (!vanilla.contains(itf)) added.add("interface " + itf);
+        }
+        return added;
     }
 
     private byte[] revertAllReplacedMethodsInClass(
