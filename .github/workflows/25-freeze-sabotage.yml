@@ -1,0 +1,317 @@
+name: Task 25 Pre-Freeze Exhaustive & Sabotage Review
+
+on:
+  push:
+    branches:
+      - task/25
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Task 25 mode (exhaustive, sabotage, all)'
+        type: choice
+        default: all
+        options:
+          - all
+          - exhaustive
+          - sabotage
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: task25-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          mode = os.environ.get('INPUT_MODE', '').strip()
+          if not mode:
+              cfg = json.loads(open('tools/task25_trigger.json', encoding='utf-8').read())
+              mode = cfg.get('mode', 'exhaustive').strip()
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'mode={mode}\n')
+          print(f'Resolved Task 25 mode: {mode}')
+          PY
+
+  exhaustive-classes-mappings-refs:
+    needs: plan
+    if: needs.plan.outputs.mode == 'exhaustive' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Verify T25 read-only kernel bug repro tests fail against unmodified kernel
+        run: |
+          mkdir -p .cache/analysis/task25/repro-junit
+          set +e
+          ARTYNIS_T25_REPRO_BUGS=1 ./gradlew --no-daemon :kernel:test --tests "*T25KernelBugReproTest*" --rerun-tasks > .cache/analysis/task25/repro-junit/gradle_repro.log 2>&1
+          rc=$?
+          set -e
+          cp kernel/build/test-results/test/TEST-*T25KernelBugReproTest*.xml .cache/analysis/task25/repro-junit/
+          if [ "$rc" -eq 0 ]; then
+            echo "[FAIL] Expected T25KernelBugReproTest to fail on unmodified read-only kernel, but it exited 0"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          files = glob.glob('.cache/analysis/task25/repro-junit/TEST-*T25KernelBugReproTest*.xml')
+          assert files, 'Missing T25KernelBugReproTest JUnit XML'
+          root = ET.parse(files[0]).getroot()
+          tests = int(root.attrib['tests'])
+          bad = int(root.attrib['failures']) + int(root.attrib['errors'])
+          print(f'T25KernelBugReproTest executed: tests={tests} failures+errors={bad}')
+          assert tests == 2 and bad == 2, f'Expected 2/2 repro tests to fail, got tests={tests} bad={bad}'
+          PY
+      - name: Run exhaustive manifest, bytecode, pre-Mixin class diff, cross-ref, and mapping checks
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py --skip-mods && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task25_exhaustive.py run-non-parity
+      - name: Upload exhaustive non-parity artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task25-exhaustive-non-parity
+          path: |
+            .cache/analysis/bytecode_verify.json
+            .cache/analysis/forge_class_diff_client.json
+            .cache/analysis/forge_class_diff_server.json
+            .cache/analysis/crossref_classification.json
+            .cache/analysis/crossref_verify_client.json
+            .cache/analysis/crossref_verify_server.json
+            .cache/analysis/task25/manifest_summary.json
+            .cache/analysis/task25/java_mappings_and_forge_jars.json
+            .cache/analysis/task25/repro-junit/*
+          if-no-files-found: error
+          retention-days: 14
+
+  exhaustive-registries:
+    needs: plan
+    if: needs.plan.outputs.mode == 'exhaustive' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run exhaustive server & client registry parity verification vs Real Forge
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py --skip-mods && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
+          ./gradlew --no-daemon :kernel:build :patches:build
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_forge_parity.py --side both
+      - name: Upload exhaustive registry parity artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task25-exhaustive-registries
+          path: |
+            .cache/analysis/forge_parity_report.json
+            .cache/probe/forge_parity_report.txt
+            .cache/logs/parity/*.log
+          if-no-files-found: error
+          retention-days: 14
+
+  exhaustive-summary:
+    needs: [plan, exhaustive-classes-mappings-refs, exhaustive-registries]
+    if: needs.plan.outputs.mode == 'exhaustive' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Download exhaustive non-parity artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: task25-exhaustive-non-parity
+          path: .cache/analysis
+      - name: Download exhaustive registry artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: task25-exhaustive-registries
+          path: .cache
+      - name: Aggregate Task 25 Criterion 1 exhaustive summary
+        run: |
+          uv run --project tools python tools/verify_task25_exhaustive.py aggregate \
+            --allow-known-t25-bugs \
+            --out .cache/analysis/task25/exhaustive_summary.json
+      - name: Upload Task 25 exhaustive summary artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task25-exhaustive-summary
+          path: |
+            .cache/analysis/task25/exhaustive_summary.json
+            .cache/analysis/task25/exhaustive_summary.txt
+            .cache/analysis/task25/java_mappings_and_forge_jars.json
+            .cache/analysis/task25/manifest_summary.json
+            .cache/analysis/task25/repro-junit/*
+          if-no-files-found: error
+          retention-days: 14
+  sabotage:
+    needs: plan
+    if: needs.plan.outputs.mode == 'sabotage' || needs.plan.outputs.mode == 'all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Gradle cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run Task 25 Criteria 2 & 3 one-command kernel sabotage suite
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py --skip-mods && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task25_sabotage.py \
+              --skip-setup-cache \
+              --actions-run-id "${GITHUB_RUN_ID}" \
+              --out .cache/analysis/task25/sabotage_summary.json
+      - name: Upload Task 25 sabotage summary artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task25-sabotage-summary
+          path: |
+            .cache/analysis/task25/sabotage_summary.json
+            .cache/analysis/task25/sabotage_summary.txt
+            .cache/analysis/task25/sabotage-work/*.json
+            .cache/analysis/task25/sabotage-work/*.log
+          if-no-files-found: error
+          retention-days: 14
