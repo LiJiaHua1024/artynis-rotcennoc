@@ -494,7 +494,7 @@ def resolve_jar_backed_test_classpath(low_priority: bool) -> list[str]:
     init_gradle.write_text(
         "\n".join([
             "gradle.projectsEvaluated {",
-            "    project(':kernel') {",
+            "    rootProject.project(':kernel') {",
             "        tasks.register('t25PrintTestClasspath') {",
             "            doLast {",
             f"                def out = new File('{cp_out_groovy}')",
