@@ -51,6 +51,40 @@ public final class BridgeEmitter {
             String renamedOrigName,
             AnnotationNode movedInjectorAnn
     ) {
+        demoteOriginalToUniqueHelper(null, origMn, renamedOrigName, movedInjectorAnn);
+    }
+
+    public static void demoteOriginalToUniqueHelper(
+            ClassNode mixinCn,
+            MethodNode origMn,
+            String renamedOrigName,
+            AnnotationNode movedInjectorAnn
+    ) {
+        String oldName = origMn.name;
+        String oldDesc = origMn.desc;
+        if (mixinCn != null && mixinCn.methods != null && oldName != null && !oldName.equals(renamedOrigName)) {
+            for (MethodNode mn : mixinCn.methods) {
+                if (mn.instructions == null) continue;
+                for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof MethodInsnNode min) {
+                        if (mixinCn.name.equals(min.owner) && oldName.equals(min.name) && oldDesc.equals(min.desc)) {
+                            min.name = renamedOrigName;
+                        }
+                    } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                        for (int i = 0; i < indy.bsmArgs.length; i++) {
+                            if (indy.bsmArgs[i] instanceof org.objectweb.asm.Handle h
+                                    && mixinCn.name.equals(h.getOwner())
+                                    && oldName.equals(h.getName())
+                                    && oldDesc.equals(h.getDesc())) {
+                                indy.bsmArgs[i] = new org.objectweb.asm.Handle(
+                                        h.getTag(), h.getOwner(), renamedOrigName, h.getDesc(), h.isInterface()
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
         origMn.name = renamedOrigName;
         // Keep static flag; make private so Sponge Mixin merges it cleanly with unique naming
         int isStatic = origMn.access & Opcodes.ACC_STATIC;
