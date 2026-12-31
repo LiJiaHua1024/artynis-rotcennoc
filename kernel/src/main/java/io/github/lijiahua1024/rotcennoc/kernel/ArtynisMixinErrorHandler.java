@@ -103,6 +103,8 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
+    private static final ThreadLocal<Boolean> ADAPTING_LATE_MIXINS = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final Set<String> SEEN_LATE_UNVISITED_CONFIGS = ConcurrentHashMap.newKeySet();
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
     private static final Map<Object, IMixinTransformer> PROXY_TO_ORIGINAL =
             Collections.synchronizedMap(new WeakHashMap<>());
@@ -161,6 +163,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static void clearForgeRegistrationsForTest() {
         CONFIG_TO_MOD_ID.clear();
         FORGE_MOD_IDS.clear();
+        SEEN_LATE_UNVISITED_CONFIGS.clear();
     }
 
     public static List<MixinFailureRecord> recordedFailures() {

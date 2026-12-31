@@ -558,7 +558,7 @@ public final class Rule1InvokeSameSiteRetarget {
         }
 
         // Demote original method to private @Unique helper and allocate bridge name
-        BridgeEmitter.demoteOriginalToUniqueHelper(handlerMn, renamedOrig, injectorAnn);
+        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, renamedOrig, injectorAnn);
         bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
         AdaptModels.addAnnotation(bridge, injectorAnn, annVisible);
 

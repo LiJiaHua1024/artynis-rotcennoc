@@ -206,7 +206,8 @@ public final class Rule3DelegateAndOverload {
         // 3A: Thin delegate redirect when Forge turned a single matched vanillaMn into a thin wrapper calling an overload
         if (vanillaMatchedSigs.size() <= 1) {
             DelegateInfo del = findThinDelegate(forgeCn, vanillaMn, forgeMn);
-            if (del != null) {
+            if (del != null && !hasExistingSiblingInjectorOnDelegate(
+                    mixinCn, handlerMn, forgeCn, del.delegateMethod(), refmap, defaultRemap)) {
                 boolean needsDelegate = needsDelegateRedirect(
                         forgeCn, vanillaMn, forgeMn, del.delegateMethod(), injectorAnn, annType, handlerMn, refmap, mixinCn.name, remap
                 );
@@ -397,7 +398,7 @@ public final class Rule3DelegateAndOverload {
                 handlerMn.exceptions != null ? handlerMn.exceptions.toArray(new String[0]) : null);
         int[] b2o = bridgeToOrig.stream().mapToInt(Integer::intValue).toArray();
         BridgeEmitter.copyParameterAnnotations(handlerMn, bridge, b2o);
-        BridgeEmitter.demoteOriginalToUniqueHelper(handlerMn, renamedOrig, injectorAnn);
+        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, renamedOrig, injectorAnn);
         bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
         AdaptModels.addAnnotation(bridge, injectorAnn, annVisible);
 
@@ -433,6 +434,58 @@ public final class Rule3DelegateAndOverload {
                 bridge.name,
                 bridge.desc
         );
+    }
+
+    private static boolean hasExistingSiblingInjectorOnDelegate(
+            ClassNode mixinCn,
+            MethodNode currentHandler,
+            ClassNode forgeCn,
+            MethodNode delegateMn,
+            AdaptModels.Refmap refmap,
+            boolean defaultRemap
+    ) {
+        if (mixinCn == null || mixinCn.methods == null || currentHandler == null
+                || forgeCn == null || delegateMn == null) {
+            return false;
+        }
+        for (MethodNode otherMn : mixinCn.methods) {
+            if (otherMn == null || otherMn == currentHandler) continue;
+            if (!methodInvokesIntraClassTarget(otherMn, mixinCn.name, currentHandler.name, currentHandler.desc)) {
+                continue;
+            }
+            for (AnnotationNode otherAnn : AdaptModels.allAnnotations(otherMn)) {
+                if (!AdaptModels.MIXIN_ANNS.containsKey(otherAnn.desc)) continue;
+                Boolean otherRemapObj = (Boolean) AdaptModels.getAnnValue(otherAnn, "remap");
+                boolean otherRemap = otherRemapObj != null ? otherRemapObj : defaultRemap;
+                for (String raw : extractRawMethods(otherAnn)) {
+                    String sel = otherRemap ? refmap.remap(mixinCn.name, raw) : raw;
+                    for (MethodNode fm : AdaptModels.resolveTargetMethods(forgeCn, sel, null)) {
+                        if (delegateMn.name.equals(fm.name) && delegateMn.desc.equals(fm.desc)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean methodInvokesIntraClassTarget(
+            MethodNode callerMn,
+            String ownerInternal,
+            String targetName,
+            String targetDesc
+    ) {
+        if (callerMn.instructions == null) return false;
+        for (AbstractInsnNode insn = callerMn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof MethodInsnNode min
+                    && ownerInternal.equals(min.owner)
+                    && targetName.equals(min.name)
+                    && targetDesc.equals(min.desc)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static int findCallbackInfoIdx(Type[] args) {

@@ -831,24 +831,15 @@ public final class VanillaFallbackManager {
         return cw.toByteArray();
     }
 
-    private static void evictClassInfo(String internalName, boolean repopulateCompressed) {
+    private void evictClassInfo(String internalName, boolean repopulateCompressed) {
         if (internalName == null || internalName.isEmpty()) {
             return;
         }
-        synchronized (ArtynisMixinErrorHandler.resolveMixinMonitor()) {
-            ArtynisPatchInstaller.evictStaleClassInfoHierarchy(Set.of(internalName));
-            // During REACTIVE retries, immediately repopulate ClassInfo via ClassInfo.forName() which
-            // reads bytes with flags=0 (preserving compressed F_CHOP / F_APPEND FrameData). Without
-            // this, TargetClassContext calls ClassInfo.fromClassNode(expandedClassNode) on the retry,
-            // turning every frame into F_NEW and breaking Locals.getLocalsAt F_CHOP pruning!
-            if (repopulateCompressed) {
-                try {
-                    ClassInfo.forName(internalName);
-                } catch (Throwable t) {
-                    LOGGER.debug("Failed to repopulate compressed ClassInfo for {}: {}", internalName, t.toString());
-                }
-            }
-        }
+        ArtynisPatchInstaller.evictStaleClassInfoHierarchy(
+                Set.of(internalName),
+                this.patchedClassesByDot,
+                repopulateCompressed
+        );
     }
 
     private static Set<String> referencedOwnFields(MethodNode mn, String ownerInter) {

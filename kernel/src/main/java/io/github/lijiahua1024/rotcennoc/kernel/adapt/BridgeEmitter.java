@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.kernel.adapt;
 
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
@@ -46,6 +47,61 @@ public final class BridgeEmitter {
      * {@code renamedOrigName} and strips the moved injector annotation + MixinExtras parameter
      * annotations (which are transferred onto the bridge method instead).
      */
+    public static void demoteOriginalToUniqueHelper(
+            ClassNode mixinCn,
+            MethodNode origMn,
+            String renamedOrigName,
+            AnnotationNode movedInjectorAnn
+    ) {
+        String oldName = origMn.name;
+        String oldDesc = origMn.desc;
+        demoteOriginalToUniqueHelper(origMn, renamedOrigName, movedInjectorAnn);
+        if (mixinCn != null && oldName != null && !oldName.equals(renamedOrigName)) {
+            rewriteIntraClassHelperReferences(
+                    mixinCn,
+                    oldName,
+                    oldDesc,
+                    renamedOrigName,
+                    (origMn.access & Opcodes.ACC_STATIC) != 0,
+                    (mixinCn.access & Opcodes.ACC_INTERFACE) != 0
+            );
+        }
+    }
+
+    private static void rewriteIntraClassHelperReferences(
+            ClassNode mixinCn,
+            String oldName,
+            String oldDesc,
+            String newName,
+            boolean isStatic,
+            boolean isItf
+    ) {
+        if (mixinCn.methods == null) return;
+        int callOpcode = isStatic ? Opcodes.INVOKESTATIC : Opcodes.INVOKESPECIAL;
+        int handleTag = isStatic ? Opcodes.H_INVOKESTATIC : Opcodes.H_INVOKESPECIAL;
+        for (MethodNode mn : mixinCn.methods) {
+            if (mn == null || mn.instructions == null) continue;
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min) {
+                    if (mixinCn.name.equals(min.owner) && oldName.equals(min.name) && oldDesc.equals(min.desc)) {
+                        min.name = newName;
+                        min.setOpcode(callOpcode);
+                        min.itf = isItf;
+                    }
+                } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                    for (int i = 0; i < indy.bsmArgs.length; i++) {
+                        if (indy.bsmArgs[i] instanceof Handle h
+                                && mixinCn.name.equals(h.getOwner())
+                                && oldName.equals(h.getName())
+                                && oldDesc.equals(h.getDesc())) {
+                            indy.bsmArgs[i] = new Handle(handleTag, h.getOwner(), newName, h.getDesc(), isItf);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public static void demoteOriginalToUniqueHelper(
             MethodNode origMn,
             String renamedOrigName,
