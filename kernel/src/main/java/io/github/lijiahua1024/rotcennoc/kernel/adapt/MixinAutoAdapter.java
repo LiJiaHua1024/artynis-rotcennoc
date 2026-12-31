@@ -329,7 +329,6 @@ public final class MixinAutoAdapter {
                 }
                 if (pendingMixinInternals.isEmpty()) continue;
 
-                String modId = resolveFabricModId(cfg);
                 configsScanned++;
 
                 AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
@@ -1757,7 +1756,9 @@ public final class MixinAutoAdapter {
                 int bang = spec.indexOf("!/");
                 if (spec.startsWith("jar:") && bang > 0) {
                     java.net.URL sib = new java.net.URL(spec.substring(0, bang + 2) + norm);
-                    try (InputStream is = sib.openStream()) {
+                    java.net.URLConnection connection = sib.openConnection();
+                    connection.setUseCaches(false);
+                    try (InputStream is = connection.getInputStream()) {
                         return new String(is.readAllBytes(), StandardCharsets.UTF_8);
                     }
                 }

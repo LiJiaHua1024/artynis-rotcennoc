@@ -1115,8 +1115,12 @@ public final class CompatRuleEngine {
 
     private static String readTextFromUrlOrClasspath(java.net.URL url, ClassLoader cl, String fallbackPath) {
         if (url != null) {
-            try (InputStream is = url.openStream()) {
-                return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+            try {
+                java.net.URLConnection urlConnection = url.openConnection();
+                urlConnection.setUseCaches(false);
+                try (InputStream is = urlConnection.getInputStream()) {
+                    return new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                }
             } catch (Throwable t) {
                 LOGGER.debug("Colocated resource probe fallback: {}", t.toString());
             }
@@ -1132,7 +1136,9 @@ public final class CompatRuleEngine {
                 int bang = spec.indexOf("!/");
                 if (spec.startsWith("jar:") && bang > 0) {
                     java.net.URL sib = new java.net.URL(spec.substring(0, bang + 2) + norm);
-                    try (InputStream is = sib.openStream()) {
+                    java.net.URLConnection sibConnection = sib.openConnection();
+                    sibConnection.setUseCaches(false);
+                    try (InputStream is = sibConnection.getInputStream()) {
                         return new String(is.readAllBytes(), StandardCharsets.UTF_8);
                     }
                 } else if ("file".equalsIgnoreCase(anchorUrl.getProtocol())) {

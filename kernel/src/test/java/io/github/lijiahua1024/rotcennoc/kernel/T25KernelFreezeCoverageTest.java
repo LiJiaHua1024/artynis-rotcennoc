@@ -346,6 +346,15 @@ class T25KernelFreezeCoverageTest {
             Path p = cacheDir.resolve(rel);
             Files.createDirectories(p.getParent());
             byte[] payload = ("t25-managed-file-" + i + "-" + rel).getBytes(StandardCharsets.UTF_8);
+            if (rel.endsWith(".jar") || rel.endsWith(".zip")) {
+                java.io.ByteArrayOutputStream archive = new java.io.ByteArrayOutputStream();
+                try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(archive)) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry("entry.txt"));
+                    zip.write(payload);
+                    zip.closeEntry();
+                }
+                payload = archive.toByteArray();
+            }
             Files.write(p, payload);
 
             JsonObject entry = new JsonObject();
@@ -408,7 +417,8 @@ class T25KernelFreezeCoverageTest {
         String activeFp = ForgeModRemapper.kernelFingerprint();
         assertNotNull(activeFp);
         assertTrue(
-                activeFp.startsWith("modremap-v9-47.4.32|") && activeFp.length() > "modremap-v9-47.4.32|".length(),
+                activeFp.startsWith(ForgeModRemapper.MOD_REMAP_SCHEMA_VERSION + "|")
+                        && activeFp.length() > ForgeModRemapper.MOD_REMAP_SCHEMA_VERSION.length() + 1,
                 "kernelFingerprint() must append artifact digest/timestamp suffix beyond bare schema version, got: " + activeFp
         );
 
@@ -420,8 +430,8 @@ class T25KernelFreezeCoverageTest {
 
         String fpA = invokeKernelFingerprintInIsolatedJar(jarA);
         String fpB = invokeKernelFingerprintInIsolatedJar(jarB);
-        assertTrue(fpA.matches("modremap-v9-47\\.4\\.32\\|[0-9a-f]{16}"), "Unexpected jar fpA: " + fpA);
-        assertTrue(fpB.matches("modremap-v9-47\\.4\\.32\\|[0-9a-f]{16}"), "Unexpected jar fpB: " + fpB);
+        assertTrue(fpA.matches(java.util.regex.Pattern.quote(ForgeModRemapper.MOD_REMAP_SCHEMA_VERSION + "|") + "[0-9a-f]{16}"), "Unexpected jar fpA: " + fpA);
+        assertTrue(fpB.matches(java.util.regex.Pattern.quote(ForgeModRemapper.MOD_REMAP_SCHEMA_VERSION + "|") + "[0-9a-f]{16}"), "Unexpected jar fpB: " + fpB);
         assertNotEquals(fpA, fpB, "Modifying kernel jar content must change kernelFingerprint()");
     }
 
@@ -467,7 +477,8 @@ class T25KernelFreezeCoverageTest {
         try (URLClassLoader childFirst = new URLClassLoader(new URL[]{jarPath.toUri().toURL()}, parent) {
             @Override
             protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-                if ("io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper".equals(name)) {
+                if ("io.github.lijiahua1024.rotcennoc.kernel.remap.ForgeModRemapper".equals(name)
+                        || name.startsWith("io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp")) {
                     synchronized (getClassLoadingLock(name)) {
                         Class<?> c = findLoadedClass(name);
                         if (c == null) {
@@ -496,6 +507,7 @@ class T25KernelFreezeCoverageTest {
         String[] classes = {
                 "io/github/lijiahua1024/rotcennoc/kernel/remap/ForgeModRemapper.class",
                 "io/github/lijiahua1024/rotcennoc/kernel/mod/ForgeModDiscoverer.class",
+                "io/github/lijiahua1024/rotcennoc/kernel/cache/CacheStamp.class",
         };
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(dstJar))) {
             for (String entryName : classes) {

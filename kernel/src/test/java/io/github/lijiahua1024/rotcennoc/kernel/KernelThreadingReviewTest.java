@@ -271,7 +271,7 @@ final class KernelThreadingReviewTest {
         }
         assertNotNull(installMn, "ArtynisPatchInstaller.installOnce must exist");
 
-        Set<Integer> patchedMapSlots = new LinkedHashSet<>();
+        Set<String> mapTypes = new LinkedHashSet<>();
         for (AbstractInsnNode insn = installMn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
             if (insn instanceof MethodInsnNode mi
                 && "java/lang/reflect/Field".equals(mi.owner)
@@ -279,29 +279,29 @@ final class KernelThreadingReviewTest {
                 && "(Ljava/lang/Object;Ljava/lang/Object;)V".equals(mi.desc)) {
                 AbstractInsnNode prev = previousRealInsn(insn);
                 if (prev instanceof VarInsnNode vi && vi.getOpcode() == Opcodes.ALOAD) {
-                    patchedMapSlots.add(vi.var);
+                    collectMapAllocations(insn, vi.var, mapTypes);
                 }
             }
         }
 
-        Set<String> mapTypes = new LinkedHashSet<>();
-        for (AbstractInsnNode insn = installMn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
-            if (insn instanceof VarInsnNode vi && vi.getOpcode() == Opcodes.ASTORE && patchedMapSlots.contains(vi.var)) {
-                AbstractInsnNode cur = previousRealInsn(insn);
-                int steps = 0;
-                while (cur != null && steps < 25) {
-                    if (cur instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.NEW) {
-                        Class<?> cand = Class.forName(ti.desc.replace('/', '.'));
-                        if (Map.class.isAssignableFrom(cand)) {
-                            mapTypes.add(ti.desc);
-                        }
-                    }
-                    cur = previousRealInsn(cur);
-                    steps++;
+        return mapTypes;
+    }
+
+    private static void collectMapAllocations(AbstractInsnNode use, int slot, Set<String> mapTypes)
+            throws ClassNotFoundException {
+        AbstractInsnNode cur = previousRealInsn(use);
+        while (cur != null && !(cur instanceof VarInsnNode def && def.getOpcode() == Opcodes.ASTORE && def.var == slot)) {
+            cur = previousRealInsn(cur);
+        }
+        if (cur == null) return;
+        for (cur = previousRealInsn(cur); cur != null && cur.getOpcode() != Opcodes.ASTORE; cur = previousRealInsn(cur)) {
+            if (cur instanceof TypeInsnNode ti && ti.getOpcode() == Opcodes.NEW) {
+                Class<?> cand = Class.forName(ti.desc.replace('/', '.'));
+                if (Map.class.isAssignableFrom(cand)) {
+                    mapTypes.add(ti.desc);
                 }
             }
         }
-        return mapTypes;
     }
 
     private static AbstractInsnNode previousRealInsn(AbstractInsnNode node) {
@@ -1350,7 +1350,7 @@ final class KernelThreadingReviewTest {
         try {
             for (int t = 0; t < threads; t++) {
                 jars[t] = tempDir.resolve("dispatch-caller-" + t + ".jar");
-                String callerInternal = "io/github/lijiahua1024/rotcennoc/kernel/t26/disp/Caller" + t;
+                String callerInternal = "t26ext/disp/Caller" + t;
                 try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(jars[t]))) {
                     writeZipClass(zos, callerInternal, buildCollisionCallerBytes(callerInternal));
                 }

@@ -96,7 +96,12 @@ final class FrapiClientModelHelper {
                 mModelGetRenderPasses = BakedModel.class.getMethod("getRenderPasses", ItemStack.class, boolean.class);
                 mModelGetItemRenderTypes = BakedModel.class.getMethod("getRenderTypes", ItemStack.class, boolean.class);
                 mBakedQuadHasAo = BakedQuad.class.getMethod("hasAmbientOcclusion");
-                mItemBlockRenderTypesGetLayers = ItemBlockRenderTypes.class.getMethod("getRenderLayers", BlockState.class);
+                try {
+                    mItemBlockRenderTypesGetLayers = ItemBlockRenderTypes.class.getMethod("getRenderLayers", BlockState.class);
+                } catch (NoSuchMethodException absent) {
+                    // Optional: getSingleForgeRenderLayerOrNull answers null without it.
+                    mItemBlockRenderTypesGetLayers = null;
+                }
                 initialized = true;
             } catch (Throwable t) {
                 throw propagateReflectiveFailure("[ArtynisFrapiBridge] Client Forge model reflection init failed", t);
