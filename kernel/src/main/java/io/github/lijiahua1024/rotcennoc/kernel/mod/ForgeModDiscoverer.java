@@ -37,7 +37,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -754,7 +753,7 @@ public final class ForgeModDiscoverer {
             LOGGER.error("Corrupt or unreadable mods.toml in {}: {}", jarPath.getFileName(), mfle.getMessage());
             discoveryErrors.add(new EarlyLoadingException.ExceptionData("fml.modloading.brokenfile", jarPath.getFileName().toString()));
             return null;
-        } catch (UncheckedIOException | RuntimeException ex) {
+        } catch (RuntimeException ex) {
             LOGGER.error("Corrupt or unreadable Forge mod jar {}: {}", jarPath.getFileName(), ex.toString());
             discoveryErrors.add(new EarlyLoadingException.ExceptionData("fml.modloading.brokenfile", jarPath.getFileName().toString()));
             return null;
