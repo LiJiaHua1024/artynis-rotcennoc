@@ -44,9 +44,21 @@ public final class Task25JUnitSabotageRunner {
             if (sel.isEmpty()) continue;
             int hash = sel.indexOf('#');
             if (hash > 0) {
-                builder.selectors(DiscoverySelectors.selectMethod(sel.substring(0, hash), sel.substring(hash + 1)));
+                String clsName = sel.substring(0, hash);
+                String methName = sel.substring(hash + 1);
+                Class<?> testCls = Class.forName(clsName);
+                int matchedMethods = 0;
+                for (java.lang.reflect.Method m : testCls.getDeclaredMethods()) {
+                    if (methName.equals(m.getName())) {
+                        builder.selectors(DiscoverySelectors.selectMethod(testCls, m));
+                        matchedMethods++;
+                    }
+                }
+                if (matchedMethods == 0) {
+                    throw new NoSuchMethodException(clsName + "#" + methName);
+                }
             } else {
-                builder.selectors(DiscoverySelectors.selectClass(sel));
+                builder.selectors(DiscoverySelectors.selectClass(Class.forName(sel)));
             }
         }
         LauncherDiscoveryRequest request = builder.build();
