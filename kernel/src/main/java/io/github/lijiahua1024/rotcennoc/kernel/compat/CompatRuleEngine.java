@@ -52,6 +52,7 @@ import java.util.Set;
  * </ul>
  */
 public final class CompatRuleEngine {
+    public static final String COMPAT_RETARGETED_DESC = "Lio/github/lijiahua1024/rotcennoc/kernel/compat/ArtynisCompatRetargeted;";
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-compat");
 
     private static final String SLICE_DESC = "Lorg/spongepowered/asm/mixin/injection/Slice;";
@@ -431,6 +432,7 @@ public final class CompatRuleEngine {
                         st.resolvedAnnotation(), mn, st.rule(), defaultTargetOwnerMoj
                 );
                 AdaptModels.addAnnotation(mn, mutated, st.visible());
+                markHandlerCompatRetargeted(mn, mutated.desc);
                 changed = true;
                 String tgt = mixinInternal + "#" + mn.name + mn.desc;
                 records.add(new RuleActionRecord(
@@ -1164,6 +1166,43 @@ public final class CompatRuleEngine {
             LOGGER.debug("[ArtynisCompat] Failed reading resource {}: {}", norm, t.toString());
             return null;
         }
+    }
+
+    private static void markHandlerCompatRetargeted(MethodNode mn, String injectorAnnDesc) {
+        if (mn == null || injectorAnnDesc == null) return;
+        AnnotationNode existing = AdaptModels.findAnnotation(null, mn.invisibleAnnotations, COMPAT_RETARGETED_DESC);
+        if (existing == null) {
+            AnnotationNode marker = new AnnotationNode(Opcodes.ASM9, COMPAT_RETARGETED_DESC);
+            List<String> descs = new ArrayList<>();
+            descs.add(injectorAnnDesc);
+            AdaptModels.setAnnValue(marker, "value", descs);
+            AdaptModels.addAnnotation(mn, marker, false);
+        } else {
+            Object cur = AdaptModels.getAnnValue(existing, "value");
+            List<String> descs = new ArrayList<>();
+            if (cur instanceof List<?> list) {
+                for (Object o : list) {
+                    if (o instanceof String s && !descs.contains(s)) descs.add(s);
+                }
+            }
+            if (!descs.contains(injectorAnnDesc)) {
+                descs.add(injectorAnnDesc);
+            }
+            AdaptModels.setAnnValue(existing, "value", descs);
+        }
+    }
+
+    public static boolean isCompatRetargetedInjector(MethodNode mn, String injectorAnnDesc) {
+        if (mn == null || injectorAnnDesc == null || mn.invisibleAnnotations == null) return false;
+        AnnotationNode existing = AdaptModels.findAnnotation(null, mn.invisibleAnnotations, COMPAT_RETARGETED_DESC);
+        if (existing == null) return false;
+        Object cur = AdaptModels.getAnnValue(existing, "value");
+        if (cur instanceof List<?> list) {
+            for (Object o : list) {
+                if (injectorAnnDesc.equals(o)) return true;
+            }
+        }
+        return false;
     }
 
     public static String normalizeInternal(String name) {

@@ -11,6 +11,7 @@ import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.spongepowered.asm.mixin.MixinEnvironment;
 import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.extensibility.IMixinErrorHandler;
@@ -21,6 +22,8 @@ import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.util.LinkedHashSet;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -98,6 +101,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Map<String, String> CONFIG_TO_MOD_ID = new ConcurrentHashMap<>();
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
+    private static final ThreadLocal<Boolean> ADAPTING_UNVISITED = ThreadLocal.withInitial(() -> Boolean.FALSE);
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
@@ -202,6 +206,26 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
                         synchronized (original) {
                             Object[] curArgs = args;
+                            Set<String> newlyRevertedPreSelect = adaptUnvisitedFabricMixinsBeforeSelect(original);
+                            if (!newlyRevertedPreSelect.isEmpty()
+                                    && newlyRevertedPreSelect.contains(targetCls.replace('.', '/'))) {
+                                byte[] freshTargetBytes = ArtynisPatchInstaller.getCurrentPatchedClassBytes(targetCls);
+                                if (freshTargetBytes != null) {
+                                    if ("transformClassBytes".equals(mName)) {
+                                        curArgs = new Object[]{curArgs[0], curArgs[1], freshTargetBytes};
+                                    } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
+                                        ClassNode fresh = new ClassNode();
+                                        new ClassReader(freshTargetBytes).accept(fresh, 0);
+                                        cn.access = fresh.access;
+                                        cn.superName = fresh.superName;
+                                        cn.signature = fresh.signature;
+                                        cn.interfaces = fresh.interfaces;
+                                        cn.fields = fresh.fields;
+                                        cn.methods = fresh.methods;
+                                        cn.innerClasses = fresh.innerClasses;
+                                    }
+                                }
+                            }
                             while (true) {
                                 try {
                                     return method.invoke(original, curArgs);
@@ -240,6 +264,86 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         } catch (Throwable t) {
             LOGGER.warn("Failed to install IMixinTransformer diagnostic wrapper: {}", t.toString());
         }
+    }
+
+    private static Set<String> adaptUnvisitedFabricMixinsBeforeSelect(IMixinTransformer original) {
+        if (Boolean.TRUE.equals(ADAPTING_UNVISITED.get()) || Mixins.getUnvisitedCount() <= 0) {
+            return Collections.emptySet();
+        }
+        Object processor = null;
+        try {
+            Field procField = findField(original.getClass(), "processor");
+            if (procField != null) {
+                procField.setAccessible(true);
+                processor = procField.get(original);
+            }
+            if (processor != null && isProcessorReEntranceLocked(processor)) {
+                return Collections.emptySet();
+            }
+        } catch (Throwable t) {
+            LOGGER.debug("Could not inspect MixinTransformer.processor before select: {}", t.toString());
+        }
+
+        ADAPTING_UNVISITED.set(Boolean.TRUE);
+        try {
+            Set<String> reverted = new LinkedHashSet<>(ArtynisPatchInstaller.adaptLateFabricMixinsAndGetReverted());
+            if (processor != null && Mixins.getUnvisitedCount() > 0) {
+                Method checkSelect = findCheckSelectMethod(processor.getClass());
+                Field transformedCountField = findField(processor.getClass(), "transformedCount");
+                if (transformedCountField != null) {
+                    transformedCountField.setAccessible(true);
+                }
+                if (checkSelect != null) {
+                    checkSelect.setAccessible(true);
+                    for (int round = 0; round < 4 && Mixins.getUnvisitedCount() > 0; round++) {
+                        if (isProcessorReEntranceLocked(processor)) break;
+                        if (transformedCountField != null && transformedCountField.getInt(processor) != 0) break;
+                        checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+                        reverted.addAll(ArtynisPatchInstaller.adaptLateFabricMixinsAndGetReverted());
+                    }
+                }
+            }
+            return reverted;
+        } catch (InvocationTargetException ite) {
+            Throwable cause = ite.getTargetException() != null ? ite.getTargetException() : ite;
+            if (cause instanceof RuntimeException re) throw re;
+            if (cause instanceof Error err) throw err;
+            throw new RuntimeException("Failed during pre-select late Mixin adaptation", cause);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Throwable t) {
+            LOGGER.warn("Failed to run pre-select late Mixin adaptation: {}", t.toString());
+            return Collections.emptySet();
+        } finally {
+            ADAPTING_UNVISITED.set(Boolean.FALSE);
+        }
+    }
+
+    private static boolean isProcessorReEntranceLocked(Object processor) {
+        try {
+            Field lockField = findField(processor.getClass(), "lock");
+            if (lockField == null) return false;
+            lockField.setAccessible(true);
+            Object lock = lockField.get(processor);
+            if (lock == null) return false;
+            Method getDepth = lock.getClass().getMethod("getDepth");
+            Object depth = getDepth.invoke(lock);
+            return depth instanceof Integer d && d > 0;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    private static Method findCheckSelectMethod(Class<?> cls) {
+        Class<?> cur = cls;
+        while (cur != null) {
+            try {
+                return cur.getDeclaredMethod("checkSelect", MixinEnvironment.class);
+            } catch (NoSuchMethodException e) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private static Field findField(Class<?> cls, String name) {

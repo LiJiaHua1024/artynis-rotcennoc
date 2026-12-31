@@ -555,8 +555,18 @@ public final class ArtynisPatchInstaller {
      * Runs an incremental Mixin auto-adaptation pass during PreLaunch for any Fabric Mixin configs
      * added dynamically after IMixinConfigPlugin.onLoad() (strictly before Forge mod Mixins register).
      */
+    public static byte[] getCurrentPatchedClassBytes(String dotOrInternalName) {
+        Map<String, byte[]> map = installedPatchedClasses;
+        if (map == null || dotOrInternalName == null) return null;
+        return map.get(dotOrInternalName.replace('/', '.'));
+    }
+
     public static synchronized void adaptLateFabricMixins() {
-        if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
+        adaptLateFabricMixinsAndGetReverted();
+    }
+
+    public static synchronized Set<String> adaptLateFabricMixinsAndGetReverted() {
+        if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return Collections.emptySet();
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
         ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
         Set<String> revertedBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
@@ -579,6 +589,7 @@ public final class ArtynisPatchInstaller {
                 ClassInfo.forName(targetInternal);
             }
         }
+        return Collections.unmodifiableSet(newlyRevertedTargets);
     }
 
     public static synchronized void registerCompatMixins() {

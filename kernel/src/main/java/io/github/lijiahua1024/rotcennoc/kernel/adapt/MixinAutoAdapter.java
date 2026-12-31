@@ -503,6 +503,9 @@ public final class MixinAutoAdapter {
             for (AnnotationNode ann : anns) {
                 String annType = AdaptModels.MIXIN_ANNS.get(ann.desc);
                 if (annType == null) continue;
+                if (io.github.lijiahua1024.rotcennoc.kernel.compat.CompatRuleEngine.isCompatRetargetedInjector(handlerMn, ann.desc)) {
+                    continue;
+                }
 
                 boolean changed = processInjector(
                         modId, configName, mixinDot, mixinCn, handlerMn, ann, annType,
@@ -1711,10 +1714,16 @@ public final class MixinAutoAdapter {
     }
 
     private static boolean isInternalOrForgeConfig(String cfgName, IMixinConfig cfg) {
-        if (cfgName.startsWith("artynis_rotcennoc") || cfgName.startsWith("artynis-rotcennoc")) return true;
+        if (cfgName.startsWith("artynis_rotcennoc")
+                || cfgName.startsWith("artynis-rotcennoc")
+                || cfgName.startsWith("artynis_compat_")) {
+            return true;
+        }
         if (ArtynisMixinErrorHandler.isForgeMixinConfig(cfgName)) return true;
         String modId = resolveFabricModId(cfg);
-        return "artynis_rotcennoc".equals(modId) || "artynis_rotcennoc_patches".equals(modId);
+        return "artynis_rotcennoc".equals(modId)
+                || "artynis_rotcennoc_patches".equals(modId)
+                || (modId != null && modId.startsWith("artynis-compat:"));
     }
 
     private static String resolveFabricModId(IMixinConfig cfg) {
