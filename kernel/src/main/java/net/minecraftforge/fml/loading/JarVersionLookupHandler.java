@@ -108,11 +108,11 @@ public class JarVersionLookupHandler {
         }
         return MANIFEST_CACHE.computeIfAbsent(location.toExternalForm(), key -> {
             try {
-                CacheStamp.ResolvedCodeSource rcs = CacheStamp.resolveCodeSourcePath(location);
-                if (rcs == null || rcs.path() == null) {
+                Path path = CacheStamp.resolveCodeSourceFile(location);
+                if (path == null) {
                     return EMPTY_MANIFEST;
                 }
-                Path path = rcs.path();
+                String nestedEntry = CacheStamp.resolveCodeSourceNestedArchiveEntry(location);
                 if (Files.isDirectory(path)) {
                     Path mfPath = path.resolve(JarFile.MANIFEST_NAME);
                     if (Files.isRegularFile(mfPath)) {
@@ -124,8 +124,8 @@ public class JarVersionLookupHandler {
                 }
                 if (Files.isRegularFile(path)) {
                     try (JarFile jf = new JarFile(path.toFile())) {
-                        if (rcs.nestedEntry() != null && !rcs.nestedEntry().isEmpty()) {
-                            JarEntry nestedJe = jf.getJarEntry(rcs.nestedEntry());
+                        if (nestedEntry != null && !nestedEntry.isEmpty()) {
+                            JarEntry nestedJe = jf.getJarEntry(nestedEntry);
                             if (nestedJe != null) {
                                 try (JarInputStream jis = new JarInputStream(jf.getInputStream(nestedJe))) {
                                     Manifest nestedMf = jis.getManifest();

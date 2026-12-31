@@ -87,15 +87,15 @@ public final class CacheStamp {
         if (loc == null) {
             return "";
         }
-        ResolvedCodeSource rcs = resolveCodeSourcePath(loc);
-        if (rcs == null || rcs.path() == null) {
+        Path p = resolveCodeSourceFile(loc);
+        if (p == null) {
             return "";
         }
-        Path p = rcs.path();
         if (Files.isRegularFile(p)) {
             String baseHex = sha256File(p);
-            if (rcs.nestedEntry() != null && !rcs.nestedEntry().isEmpty()) {
-                return sha256Bytes((baseHex + "!" + rcs.nestedEntry()).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+            String nestedEntry = resolveCodeSourceNestedArchiveEntry(loc);
+            if (nestedEntry != null && !nestedEntry.isEmpty()) {
+                return sha256Bytes((baseHex + "!" + nestedEntry).getBytes(StandardCharsets.UTF_8)).substring(0, 16);
             }
             return baseHex.substring(0, 16);
         }
@@ -120,44 +120,57 @@ public final class CacheStamp {
         return "";
     }
 
-    public record ResolvedCodeSource(Path path, String nestedEntry) {}
-
-    public static ResolvedCodeSource resolveCodeSourcePath(URL loc) {
+    public static Path resolveCodeSourceFile(URL loc) {
         if (loc == null) {
             return null;
         }
         try {
             URI uri = loc.toURI();
             if ("file".equalsIgnoreCase(uri.getScheme())) {
-                return new ResolvedCodeSource(Path.of(uri), null);
+                return Path.of(uri);
             }
         } catch (Exception ignored) {
-            // Fall through to string-based jar:file:...!/ unwrapping
+            // Fall through to jar:file:...!/ unwrapping
         }
         String raw = loc.toExternalForm();
         while (raw.regionMatches(true, 0, "jar:", 0, 4)) {
             raw = raw.substring(4);
         }
-        String nestedEntry = null;
         int bang = raw.indexOf("!/");
         if (bang >= 0) {
-            String afterFirst = raw.substring(bang + 2);
             raw = raw.substring(0, bang);
-            if (!afterFirst.isEmpty()) {
-                int secondBang = afterFirst.indexOf("!/");
-                String candidate = secondBang >= 0 ? afterFirst.substring(0, secondBang) : afterFirst;
-                if (candidate.endsWith(".jar") || candidate.endsWith(".zip")) {
-                    nestedEntry = candidate;
-                }
-            }
         }
         try {
             URI fileUri = new URL(raw).toURI();
             if ("file".equalsIgnoreCase(fileUri.getScheme())) {
-                return new ResolvedCodeSource(Path.of(fileUri), nestedEntry);
+                return Path.of(fileUri);
             }
         } catch (Exception ignored) {
             return null;
+        }
+        return null;
+    }
+
+    public static String resolveCodeSourceNestedArchiveEntry(URL loc) {
+        if (loc == null) {
+            return null;
+        }
+        String raw = loc.toExternalForm();
+        while (raw.regionMatches(true, 0, "jar:", 0, 4)) {
+            raw = raw.substring(4);
+        }
+        int bang = raw.indexOf("!/");
+        if (bang < 0) {
+            return null;
+        }
+        String afterFirst = raw.substring(bang + 2);
+        if (afterFirst.isEmpty()) {
+            return null;
+        }
+        int secondBang = afterFirst.indexOf("!/");
+        String candidate = secondBang >= 0 ? afterFirst.substring(0, secondBang) : afterFirst;
+        if (candidate.endsWith(".jar") || candidate.endsWith(".zip")) {
+            return candidate;
         }
         return null;
     }
