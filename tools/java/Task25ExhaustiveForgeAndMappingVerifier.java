@@ -307,7 +307,30 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
             }
         }
 
+        // Task 32 resolves ambiguous SRG ids at runtime from the owner and parameter types, so every
+        // method row is checked through that path too. Rows that differ only in return type share a key.
+        Map<String, Set<String>> ownerParamTargets = new TreeMap<>();
+        Map<String, MethodRow> ownerParamRows = new TreeMap<>();
+        for (MethodRow row : ref.methodRows) {
+            if (!row.srgName().startsWith("m_")) continue;
+            String params = row.mojDesc().substring(0, row.mojDesc().indexOf(')') + 1);
+            String key = row.mojOwner() + "#" + row.srgName() + params;
+            ownerParamTargets.computeIfAbsent(key, k -> new TreeSet<>()).add(row.interName());
+            ownerParamRows.put(key, row);
+        }
+        List<String> ownerParamFailures = new ArrayList<>();
+        for (Map.Entry<String, MethodRow> e : ownerParamRows.entrySet()) {
+            MethodRow row = e.getValue();
+            String params = row.mojDesc().substring(0, row.mojDesc().indexOf(')') + 1);
+            String got = kernelMapper.mapMethodNameByOwnerAndParams(row.mojOwner(), row.srgName(), params);
+            if (!ownerParamTargets.get(e.getKey()).contains(got)) {
+                ownerParamFailures.add(e.getKey() + " expected=" + ownerParamTargets.get(e.getKey()) + " got=" + got);
+            }
+        }
+
         JsonArray subTables = new JsonArray();
+        subTables.add(buildTableJson("owner_params_srg_methods", ownerParamRows.size(), ownerParamRows.size(),
+                ownerParamFailures.size(), 0, ownerParamFailures));
         subTables.add(buildTableJson("forward_classes", fwdInv, fwdChecked, fwdFailures.size(), 0, fwdFailures));
         subTables.add(buildTableJson("reverse_classes", revInv, revChecked,
                 revKnownBug2Failures.size() + revUnexpectedFailures.size(),
@@ -321,11 +344,14 @@ public final class Task25ExhaustiveForgeAndMappingVerifier {
                 uniqMethodKnownBug1Failures.size(),
                 concatLists(uniqMethodUnexpectedFailures, uniqMethodKnownBug1Failures)));
 
-        int totalInv = fwdInv + revInv + ownFieldInv + uniqFieldInv + ownMethodInv + uniqMethodInv;
-        int totalChecked = fwdChecked + revChecked + ownFieldChecked + uniqFieldChecked + ownMethodChecked + uniqMethodChecked;
+        int totalInv = fwdInv + revInv + ownFieldInv + uniqFieldInv + ownMethodInv + uniqMethodInv
+                + ownerParamRows.size();
+        int totalChecked = fwdChecked + revChecked + ownFieldChecked + uniqFieldChecked + ownMethodChecked
+                + uniqMethodChecked + ownerParamRows.size();
         int knownBugFailed = revKnownBug2Failures.size() + uniqMethodKnownBug1Failures.size();
         int unexpectedFailed = fwdFailures.size() + revUnexpectedFailures.size() + ownFieldFailures.size()
-                + uniqFieldFailures.size() + ownMethodFailures.size() + uniqMethodUnexpectedFailures.size();
+                + uniqFieldFailures.size() + ownMethodFailures.size() + uniqMethodUnexpectedFailures.size()
+                + ownerParamFailures.size();
 
         JsonObject res = new JsonObject();
         res.addProperty("inventory_count", totalInv);
