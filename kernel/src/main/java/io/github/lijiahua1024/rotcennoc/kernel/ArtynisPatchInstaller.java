@@ -1241,25 +1241,37 @@ public final class ArtynisPatchInstaller {
             md.update((byte) 0);
         }
         byte[] digest = md.digest();
-        StringBuilder hex = new StringBuilder(16);
-        for (int i = 0; i < 8; i++) {
-            hex.append(String.format("%02x", digest[i] & 0xff));
+        StringBuilder fullHex = new StringBuilder(digest.length * 2);
+        for (byte b : digest) {
+            fullHex.append(Character.forDigit((b >> 4) & 0xF, 16));
+            fullHex.append(Character.forDigit(b & 0xF, 16));
         }
+        String hex = fullHex.substring(0, 16);
         Path outDir = KernelConfig.remappedCacheDir();
         Files.createDirectories(outDir);
         Path mergedJar = outDir.resolve("d28-merged-collisions-" + hex + ".jar");
-        if (!Files.isRegularFile(mergedJar)) {
-            Path tmp = outDir.resolve(mergedJar.getFileName().toString() + ".tmp." + ProcessHandle.current().pid());
-            try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
-                for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
-                    ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
-                    ze.setTime(0L);
-                    zos.putNextEntry(ze);
-                    zos.write(e.getValue());
-                    zos.closeEntry();
+        Path stampFile = outDir.resolve("d28-merged-collisions-" + hex + ".jar.stamp");
+        String expectedPrefix = CacheStamp.kernelFingerprint("d28-merge-v1")
+                + "|classes=" + sorted.size()
+                + "|content=" + fullHex;
+        if (!CacheStamp.matches(stampFile, expectedPrefix, mergedJar)) {
+            Path tmp = CacheStamp.createTempSibling(mergedJar, ".tmp");
+            try {
+                try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(tmp))) {
+                    for (Map.Entry<String, byte[]> e : sorted.entrySet()) {
+                        ZipEntry ze = new ZipEntry(e.getKey().replace('.', '/') + ".class");
+                        ze.setTime(0L);
+                        zos.putNextEntry(ze);
+                        zos.write(e.getValue());
+                        zos.closeEntry();
+                    }
                 }
+                CacheStamp.moveAtomically(tmp, mergedJar);
+                CacheStamp.writeAtomically(stampFile, CacheStamp.stampFor(expectedPrefix, mergedJar));
+            } catch (IOException | RuntimeException writeErr) {
+                Files.deleteIfExists(tmp);
+                throw writeErr;
             }
-            Files.move(tmp, mergedJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
 
         launcher.addToClassPath(mergedJar);
