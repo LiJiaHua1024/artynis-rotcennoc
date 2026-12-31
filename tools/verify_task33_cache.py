@@ -148,19 +148,21 @@ def build_e2_prelang_hierarchy_jars(work_dir: Path) -> tuple[Path, Path, Path, P
         """package com.t33cache.e2mod;
 
 import com.t33cache.e2.T33SubEvent;
-import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.eventbus.api.BusBuilder;
 import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod("t33_cache_e2_mod")
 public final class T33EventConsumerMod {
     public T33EventConsumerMod() {
-        MinecraftForge.EVENT_BUS.addListener(EventPriority.NORMAL, false, T33SubEvent.class, ev -> ev.setCanceled(true));
+        IEventBus bus = BusBuilder.builder().build();
+        bus.addListener(EventPriority.NORMAL, false, T33SubEvent.class, ev -> ev.setCanceled(true));
         T33SubEvent ev = new T33SubEvent();
         if (!ev.isCancelable()) {
             throw new IllegalStateException("T33_E2_STALE_CACHE: T33SubEvent.isCancelable() returned false");
         }
-        boolean canceled = MinecraftForge.EVENT_BUS.post(ev);
+        boolean canceled = bus.post(ev);
         if (!canceled || !ev.isCanceled()) {
             throw new IllegalStateException("T33_E2_STALE_CACHE: T33SubEvent cancellation did not propagate");
         }
