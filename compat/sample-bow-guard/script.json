@@ -15,10 +15,6 @@
     {"op": "start_using", "ref": "guard", "hand": "main"},
     {"op": "start_using", "ref": "eater", "hand": "main"},
     {"op": "use_item", "ref": "bowman", "hand": "main"},
-    {"op": "tick", "count": 10},
-    {"op": "read_entity", "label": "archer", "ref": "archer"},
-    {"op": "read_entity", "label": "guard", "ref": "guard"},
-    {"op": "read_entity", "label": "eater", "ref": "eater"},
-    {"op": "read_entity", "label": "bowman", "ref": "bowman"}
+    {"op": "tick", "count": 10}
   ]
 }

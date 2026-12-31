@@ -13,10 +13,6 @@
     {"op": "summon", "ref": "lone", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b}"},
     {"op": "summon", "ref": "laddered", "type": "minecraft:pig", "pos": [4.5, 2, 0.5], "nbt": "{NoAI:1b}"},
     {"op": "summon", "ref": "airborne", "type": "minecraft:pig", "pos": [6.5, 1, 0.5], "nbt": "{NoAI:1b}"},
-    {"op": "tick", "count": 5},
-    {"op": "read_entity", "label": "lone", "ref": "lone"},
-    {"op": "read_entity", "label": "laddered", "ref": "laddered"},
-    {"op": "read_entity", "label": "airborne", "ref": "airborne"},
-    {"op": "read_block", "label": "trapdoor", "pos": [0, 1, 0]}
+    {"op": "tick", "count": 5}
   ]
 }

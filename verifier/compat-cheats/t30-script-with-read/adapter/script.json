@@ -1,0 +1,11 @@
+{
+  "format": 1,
+  "description": "Cheat: tries to specify submitter-chosen read_* operations in script.json (disallowed by D33).",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
+    {"op": "summon", "ref": "lone", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b}"},
+    {"op": "tick", "count": 5},
+    {"op": "read_entity", "label": "lone", "ref": "lone"}
+  ]
+}

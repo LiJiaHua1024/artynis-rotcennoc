@@ -16,6 +16,7 @@ PATH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
 ALLOWED_FILES = [re.compile(p) for p in (
     r"^compat-spec\.json$",
     r"^script\.json$",
+    r"^scripts/[a-z0-9][a-z0-9_-]{0,47}\.json$",
     r"^README\.md$",
     r"^src/main/java/(?:[A-Za-z_][A-Za-z0-9_]*/)+[A-Za-z_][A-Za-z0-9_]*\.java$",
     r"^src/main/resources/META-INF/artynis-compat\.json$",
@@ -73,6 +74,46 @@ def check_scope(entries: list[dict]) -> tuple[list[str], str | None]:
     if len(names) > 1:
         errors.append("changes more than one adapter directory: " + ", ".join(sorted(names)))
     return errors, (next(iter(names)) if len(names) == 1 else None)
+
+
+SCRIPT_PATH_RE = re.compile(r"^(?:script\.json|scripts/[a-z0-9][a-z0-9_-]{0,47}\.json)$")
+
+
+def list_adapter_scripts(repo: Path, rev: str, name: str) -> dict[str, str]:
+    """Returns {relative_script_path: git_blob_sha} for an adapter at a given commit."""
+    listing = _git(repo, "ls-tree", "-r", "-z", rev, "--", f"compat/{name}")
+    prefix = f"compat/{name}/"
+    scripts: dict[str, str] = {}
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta, raw_path = entry.split(b"\t", 1)
+        _, kind, sha = meta.decode("ascii").split()
+        path = raw_path.decode("utf-8", "replace")
+        if kind != "blob" or not path.startswith(prefix):
+            continue
+        relative = path[len(prefix):]
+        if SCRIPT_PATH_RE.match(relative):
+            scripts[relative] = sha
+    return scripts
+
+
+def check_merged_modification(repo: Path, base: str, head: str, name: str) -> tuple[list[str], list[str]]:
+    """Enforces append-only scripts when superseding a merged adapter (D33).
+
+    Returns (errors, base_script_paths). Existing script files from base may never be deleted or modified;
+    new scripts may only be appended under scripts/*.json.
+    """
+    base_scripts = list_adapter_scripts(repo, base, name)
+    head_scripts = list_adapter_scripts(repo, head, name)
+    errors: list[str] = []
+    for rel, base_sha in sorted(base_scripts.items()):
+        head_sha = head_scripts.get(rel)
+        if head_sha is None:
+            errors.append(f"compat/{name}/{rel}: scripts of a merged adapter are append-only and cannot be deleted (D33)")
+        elif head_sha != base_sha:
+            errors.append(f"compat/{name}/{rel}: scripts of a merged adapter are append-only and cannot be modified (D33)")
+    return errors, sorted(base_scripts.keys())
 
 
 def export_adapter(repo: Path, head: str, name: str, dest: Path) -> list[str]:

@@ -3,11 +3,10 @@ package io.github.lijiahua1024.rotcennoc.compatjudge;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner;
+import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ConstantDynamic;
 import org.objectweb.asm.Handle;
-import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
@@ -22,7 +21,6 @@ import org.objectweb.asm.tree.TryCatchBlockNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,14 +30,13 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 /**
  * Scans a compiled compat adapter jar. Runs the question judge's forbidden-call rules on every class
- * (nothing is grandfathered) and the adapter-only limits of rules.json.
+ * (nothing is grandfathered), the adapter-only limits of rules.json, and the generated client-only
+ * class and sensitive Minecraft/Mojang member blocklists (task 30, item 1).
  *
- * <p>Usage: AdapterScanner forbidden-calls.json rules.json input.json adapter.jar out.json
+ * <p>Usage: AdapterScanner forbidden-calls.json rules.json security-lists.json input.json adapter.jar out.json
  */
 public final class AdapterScanner {
     private static final String MOD_VIEW = "io/github/lijiahua1024/rotcennoc/kernel/api/compat/CompatModView";
@@ -56,29 +53,32 @@ public final class AdapterScanner {
     }
 
     private final Rules rules;
+    private final SecurityLists security;
     private final Input input;
     private final Set<String> own;
     private final Set<Map<String, String>> found = new LinkedHashSet<>();
     private String currentClass;
     private String currentMethod;
 
-    private AdapterScanner(Rules rules, Input input, Set<String> own) {
+    private AdapterScanner(Rules rules, SecurityLists security, Input input, Set<String> own) {
         this.rules = rules;
+        this.security = security;
         this.input = input;
         this.own = own;
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 5) {
-            System.err.println("Usage: AdapterScanner forbidden.json rules.json input.json adapter.jar out.json");
+        if (args.length != 6) {
+            System.err.println("Usage: AdapterScanner forbidden.json rules.json security-lists.json input.json adapter.jar out.json");
             System.exit(2);
         }
         ForbiddenCallScanner base = new ForbiddenCallScanner(ForbiddenCallScanner.loadRules(Path.of(args[0])));
         Rules rules = Rules.load(Path.of(args[1]));
-        Input input = new Gson().fromJson(Files.readString(Path.of(args[2]), StandardCharsets.UTF_8), Input.class);
-        Map<String, byte[]> classes = Classes.read(Path.of(args[3]));
+        SecurityLists security = SecurityLists.load(Path.of(args[2]));
+        Input input = new Gson().fromJson(Files.readString(Path.of(args[3]), StandardCharsets.UTF_8), Input.class);
+        Map<String, byte[]> classes = Classes.read(Path.of(args[4]));
         Set<String> own = classes.keySet();
-        AdapterScanner scanner = new AdapterScanner(rules, input, own);
+        AdapterScanner scanner = new AdapterScanner(rules, security, input, own);
         for (Map.Entry<String, byte[]> entry : classes.entrySet()) {
             for (ForbiddenCallScanner.Violation v : base.scanClass(entry.getValue())) {
                 boolean ownMixinTarget = v.rule().equals("disallowed_mixin_target")
@@ -89,7 +89,7 @@ public final class AdapterScanner {
             }
             scanner.scan(entry.getValue());
         }
-        Files.writeString(Path.of(args[4]), new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+        Files.writeString(Path.of(args[5]), new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
                 .toJson(scanner.found) + "\n", StandardCharsets.UTF_8);
         System.exit(scanner.found.isEmpty() ? 0 : 1);
     }
@@ -152,12 +152,7 @@ public final class AdapterScanner {
         if (insn instanceof MethodInsnNode call) {
             owner(call.owner);
             type(Type.getMethodType(call.desc));
-            if (call.owner.equals("java/lang/System") && !rules.allowedSystemMembers.contains(call.name)) {
-                report("java/lang/System#" + call.name, "banned_system_member");
-            }
-            if (rules.bannedMembers.contains(call.owner + "#" + call.name)) {
-                report(call.owner + "#" + call.name, "banned_member");
-            }
+            checkMemberAccess(call.owner, call.name, call.desc, true);
             if (call.owner.equals(MOD_VIEW) && MOD_QUERIES.contains(call.name)) {
                 constantArgument(call, input.allowedModIds, "mod_query_not_a_declared_target");
             }
@@ -171,6 +166,7 @@ public final class AdapterScanner {
         } else if (insn instanceof FieldInsnNode field) {
             owner(field.owner);
             type(Type.getType(field.desc));
+            checkMemberAccess(field.owner, field.name, field.desc, false);
         } else if (insn instanceof TypeInsnNode typeInsn) {
             owner(typeInsn.desc);
         } else if (insn instanceof MultiANewArrayInsnNode array) {
@@ -182,6 +178,24 @@ public final class AdapterScanner {
             for (Object argument : indy.bsmArgs) {
                 constant(argument);
             }
+        }
+    }
+
+    private void checkMemberAccess(String owner, String name, String desc, boolean isMethod) {
+        if (owner.equals("java/lang/System") && !rules.allowedSystemMembers.contains(name)) {
+            report("java/lang/System#" + name, "banned_system_member");
+        }
+        if (rules.bannedMembers.contains(owner + "#" + name)) {
+            report(owner + "#" + name, "banned_member");
+        }
+        if (security.isSensitiveMember(owner, name)) {
+            report(owner + "#" + name, "sensitive_member");
+        }
+        if (isMethod && desc != null && security.isClientOnlyMethod(owner, name, desc)) {
+            report(owner + "#" + name + desc, "client_only_member");
+        }
+        if (!isMethod && security.isClientOnlyField(owner, name)) {
+            report(owner + "#" + name, "client_only_member");
         }
     }
 
@@ -203,16 +217,13 @@ public final class AdapterScanner {
             type(t);
         } else if (value instanceof Handle handle) {
             owner(handle.getOwner());
+            type(Type.getType(handle.getDesc()));
             if (handle.getOwner().equals(MOD_VIEW) || handle.getName().equals("registerMixinConfig")
                     || handle.getName().equals("environment")) {
                 report(handle.getOwner() + "#" + handle.getName(), "method_reference_not_allowed");
             }
-            if (handle.getOwner().equals("java/lang/System") && !rules.allowedSystemMembers.contains(handle.getName())) {
-                report("java/lang/System#" + handle.getName(), "banned_system_member");
-            }
-            if (rules.bannedMembers.contains(handle.getOwner() + "#" + handle.getName())) {
-                report(handle.getOwner() + "#" + handle.getName(), "banned_member");
-            }
+            boolean isMethod = handle.getDesc().startsWith("(");
+            checkMemberAccess(handle.getOwner(), handle.getName(), handle.getDesc(), isMethod);
         } else if (value instanceof ConstantDynamic) {
             report(value.toString(), "constant_dynamic_not_allowed");
         }
@@ -258,6 +269,10 @@ public final class AdapterScanner {
         if (rule != null) {
             report(value, rule);
         }
+        String secRule = security.stringRule(value);
+        if (secRule != null) {
+            report(value, secRule);
+        }
     }
 
     private void type(Type t) {
@@ -281,7 +296,11 @@ public final class AdapterScanner {
         if (own.contains(internal)) {
             return;
         }
-        if (rules.bannedOwner(internal)) {
+        if (security.isClientOnlyClass(internal)) {
+            report(internal, "client_only_class");
+        } else if (security.isSensitiveOwner(internal)) {
+            report(internal, "sensitive_owner");
+        } else if (rules.bannedOwner(internal)) {
             report(internal, "banned_owner");
         } else if (!rules.allowedOwner(internal)) {
             report(internal, "owner_not_allowed");

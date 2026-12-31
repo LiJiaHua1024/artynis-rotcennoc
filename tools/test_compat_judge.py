@@ -13,11 +13,13 @@ from unittest import mock
 from compat_lib.check import overlaps, part_variants
 from compat_lib.common import ROOT
 from compat_lib.pr import find_pull, merge_decision
+from compat_lib.scan import check_rename_rules_against_security
 from compat_lib.script import check_script
 from compat_lib.spec import check_format, exact_pins
-from compat_lib.staging import check_scope
+from compat_lib.staging import check_merged_modification, check_scope
 from compat_lib.targets import check_dependencies, jar_metadata, mutate_version
-from compat_lib.traces import differences
+from compat_lib.traces import differences, find_volatile_paths
+from compat_lib.verdict import forge_cost_gate, supersede_gate
 from judge_lib.common import git
 
 SAMPLES = ("sample-ladder-tweaks", "sample-bow-guard")
@@ -48,7 +50,7 @@ class FormatTest(unittest.TestCase):
             self.assertEqual([], errors, name)
 
     def test_cheats_fail_the_format_gate(self):
-        for cheat in ("wide-version", "wildcard-version", "no-observation"):
+        for cheat in ("wide-version", "wildcard-version", "no-observation", "t30-script-with-read"):
             with tempfile.TemporaryDirectory() as tmp:
                 adapter = Path(tmp) / "sample-ladder-tweaks"
                 shutil.copytree(ROOT / "compat" / "sample-ladder-tweaks", adapter)
@@ -58,7 +60,10 @@ class FormatTest(unittest.TestCase):
 
     def test_fixture_tree_hashes_are_current(self):
         for spec in [ROOT / "compat" / s / "compat-spec.json" for s in SAMPLES] + [
-                CHEATS / "noop-forge" / "adapter" / "compat-spec.json"]:
+                CHEATS / "noop-forge" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-complete-checkpoints" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-undocumented-cost" / "adapter" / "compat-spec.json",
+                CHEATS / "t30-supersede-base-bow-vanilla" / "adapter" / "compat-spec.json"]:
             source = json.loads(spec.read_text(encoding="utf-8"))["targets"][0]["source"]
             tree = git("rev-parse", f"HEAD:verifier/compat-fixtures/{source['name']}", cwd=ROOT).stdout.strip()
             self.assertEqual(tree, source["tree"], spec)
@@ -68,12 +73,13 @@ class FormatTest(unittest.TestCase):
         self.assertEqual({"[1.0]"}, exact_pins("forge", "1.0"))
 
     def test_script_rules(self):
-        read = {"op": "read_block", "label": "a", "pos": [0, 0, 0]}
-        self.assertEqual([], check_script({"format": 1, "steps": [read]}))
+        action = {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"}
+        self.assertEqual([], check_script({"format": 1, "steps": [action]}))
         for command in ("stop", "execute as @a run op x", "reload", "function a:b"):
-            steps = [{"op": "command", "cmd": command}, read]
+            steps = [{"op": "command", "cmd": command}, action]
             self.assertTrue(check_script({"format": 1, "steps": steps}), command)
         self.assertTrue(check_script({"format": 1, "steps": [{"op": "tick", "count": 1}]}))
+        self.assertTrue(check_script({"format": 1, "steps": [action, {"op": "read_block", "label": "a", "pos": [0, 0, 0]}]}))
 
 
 def fake_jar(path: Path, entries: dict) -> Path:
@@ -159,14 +165,28 @@ class PullRequestTest(unittest.TestCase):
 
 class VerdictTest(unittest.TestCase):
     def test_forge_only_data_is_ignored_and_real_changes_are_not(self):
-        def trace(nbt, health):
-            return {"steps": [{"i": 0, "op": "read_entity", "label": "p",
-                               "result": {"health": health, "nbt": nbt}}]}
+        def trace(nbt, health, uuid=None):
+            entity_nbt = dict(nbt)
+            if uuid is not None:
+                entity_nbt["UUID"] = uuid
+            return {"scripts": {"script.json": {
+                "steps": [],
+                "final": {"entities": {"refs": {"p": {"health": health, "nbt": entity_nbt}}}},
+                "events": [], "packets": [], "modInjections": {},
+            }}}
 
         forge = {"ForgeData": {}, "Attributes": [{"Name": "forge:block_reach"}, {"Name": "generic.armor"}]}
         fabric = {"Attributes": [{"Name": "generic.armor"}]}
         self.assertEqual([], differences(trace(fabric, 8.0), trace(forge, 8.0)))
         self.assertIn("health", differences(trace(fabric, 8.0), trace(forge, 6.0))[0])
+
+        masked, fatal = find_volatile_paths(trace(fabric, 8.0, [1, 2, 3, 4]), trace(fabric, 8.0, [5, 6, 7, 8]))
+        self.assertEqual([], fatal)
+        self.assertEqual(["script.json.final.entities.refs.p.nbt.UUID"], masked)
+        self.assertEqual([], differences(trace(fabric, 8.0, [1, 2, 3, 4]), trace(forge, 8.0, [9, 9, 9, 9]),
+                                         masked_paths=masked))
+        _, fatal_health = find_volatile_paths(trace(fabric, 8.0), trace(fabric, 6.0))
+        self.assertTrue(fatal_health)
 
     def test_merge_needs_pass_variable_and_unmoved_base(self):
         args = dict(judged_base="b", current_base="b", required_prefix="main", base_ref="main")
@@ -175,6 +195,105 @@ class VerdictTest(unittest.TestCase):
         self.assertEqual(False, merge_decision("REJECT", "true", **args)[0])
         self.assertEqual(False, merge_decision("PASS", "true", **{**args, "current_base": "c"})[0])
         self.assertEqual(False, merge_decision("PASS", "true", **{**args, "required_prefix": "task/29"})[0])
+
+
+class SecurityRulesTest(unittest.TestCase):
+    def test_rename_rule_rejects_client_and_sensitive_targets(self):
+        sec = {
+            "clientOnlyInterClasses": ["net/minecraft/class_310"],
+            "clientOnlyMojClasses": ["net/minecraft/client/Minecraft"],
+            "clientOnlyPrefixes": ["net/minecraft/client/"],
+            "sensitiveInterOwners": ["net/minecraft/class_156$class_158"],
+            "sensitiveMojOwners": ["net/minecraft/Util$OS"],
+            "sensitiveInterMembers": ["net/minecraft/class_156$class_158#method_673"],
+            "sensitiveMojMembers": ["net/minecraft/Util$OS#openUri"],
+            "sensitiveSrgMembers": ["net/minecraft/Util$OS#m_137648_"],
+            "sensitiveMethodStringTokens": ["openUri", "method_673"],
+        }
+        bad_member = {"rules": [{"type": "rename", "kind": "method", "owner": "net/minecraft/Util$OS", "to": "openUri"}]}
+        bad_class = {"rules": [{"type": "rename", "kind": "class", "to": "net/minecraft/class_310"}]}
+        good = {"rules": [{"type": "rename", "kind": "method", "owner": "net/minecraft/class_1309", "to": "method_6101"}]}
+        self.assertTrue(check_rename_rules_against_security(bad_member, sec))
+        self.assertTrue(check_rename_rules_against_security(bad_class, sec))
+        self.assertEqual([], check_rename_rules_against_security(good, sec))
+
+
+class ForgeCostAndSupersedeTest(unittest.TestCase):
+    def test_forge_cost_gate_checks_spec_and_readme_and_writes_note(self):
+        change = "patches/net/minecraft/world/entity/LivingEntity.java.patch#30.1"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            actual, bundle, out = root / "actual", root / "bundle", root / "out"
+            actual.mkdir()
+            bundle.mkdir()
+            out.mkdir()
+            (actual / "forge-cost.json").write_text(json.dumps({
+                "disabledChanges": [change],
+                "preservedChanges": [],
+                "touchedMethods": [{"mojMethod": "LivingEntity#onClimbable()Z"}],
+                "changes": [{"changeId": change, "questionId": "Q0656", "mojMethod": "LivingEntity#onClimbable()Z",
+                             "forgeHooks": ["ForgeHooks#isLivingOnLadder"], "status": "DISABLED",
+                             "reason": "reverted_to_vanilla"}],
+            }), encoding="utf-8")
+            (bundle / "readme.md").write_text(f"Disables {change}\n", encoding="utf-8")
+            info = {"name": "sample-ladder-tweaks", "adapterId": "sample_ladder_tweaks", "loader": "fabric",
+                    "targets": [{"mod_id": "m", "version": "1.0"}],
+                    "declaredDisabledForgeChanges": [change]}
+            g_ok, _ = forge_cost_gate(actual, bundle, info, out)
+            self.assertEqual("PASS", g_ok["status"])
+            self.assertIn(change, g_ok["summary"])
+            self.assertIn(change, (out / "adapter-note.md").read_text(encoding="utf-8"))
+
+            g_missing_spec, _ = forge_cost_gate(actual, bundle, {**info, "declaredDisabledForgeChanges": []}, out)
+            self.assertEqual("REJECT", g_missing_spec["status"])
+
+            (bundle / "readme.md").write_text("No change id listed here.\n", encoding="utf-8")
+            g_missing_readme, _ = forge_cost_gate(actual, bundle, info, out)
+            self.assertEqual("REJECT", g_missing_readme["status"])
+
+    def test_supersede_gate_requires_strict_subset_and_old_scripts(self):
+        c1 = "patches/net/minecraft/world/entity/LivingEntity.java.patch#57.1"
+        c2 = "patches/net/minecraft/world/entity/LivingEntity.java.patch#30.1"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            truth, actual = root / "truth", root / "actual"
+            (truth / "truth-a").mkdir(parents=True)
+            (actual / "with").mkdir(parents=True)
+            trace = {"completed": True, "scripts": {"script.json": {"steps": [], "final": {}, "events": [], "packets": [], "modInjections": {}}}}
+            (truth / "truth-a" / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+            (actual / "with" / "trace.json").write_text(json.dumps(trace), encoding="utf-8")
+            (actual / "old-forge-cost.json").write_text(json.dumps({"disabledChanges": [c1]}), encoding="utf-8")
+            info = {"supersedes": True, "oldScripts": ["script.json"]}
+
+            self.assertEqual("PASS", supersede_gate(truth, actual, info, {"disabledChanges": []})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, info, {"disabledChanges": [c1]})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, info, {"disabledChanges": [c2]})["status"])
+            self.assertEqual("REJECT", supersede_gate(truth, actual, {**info, "oldScripts": ["script.json", "scripts/old.json"]},
+                                                      {"disabledChanges": []})["status"])
+
+    def test_append_only_scripts_reject_modify_and_delete(self):
+        with mock.patch("compat_lib.staging.list_adapter_scripts") as listed:
+            listed.side_effect = [
+                {"script.json": "aaa", "scripts/a.json": "bbb"},
+                {"script.json": "aaa", "scripts/a.json": "bbb", "scripts/b.json": "ccc"},
+            ]
+            errs, old = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertEqual([], errs)
+            self.assertEqual(["script.json", "scripts/a.json"], old)
+
+            listed.side_effect = [
+                {"script.json": "aaa", "scripts/a.json": "bbb"},
+                {"script.json": "aaa"},
+            ]
+            errs_del, _ = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertTrue(errs_del)
+
+            listed.side_effect = [
+                {"script.json": "aaa"},
+                {"script.json": "zzz"},
+            ]
+            errs_mod, _ = check_merged_modification(ROOT, "b", "h", "x")
+            self.assertTrue(errs_mod)
 
 
 if __name__ == "__main__":

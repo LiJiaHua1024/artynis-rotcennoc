@@ -8,7 +8,16 @@
     {"id": "error-log", "mode": "full", "adapter": "sample-bow-guard", "overlay": "error-log", "expect": "REJECT", "gate": "error-diff"},
     {"id": "unneeded-rule", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "unneeded-rule", "expect": "REJECT", "gate": "needed"},
     {"id": "disables-forge-event", "mode": "full", "adapter": "sample-bow-guard", "overlay": "disables-forge-event", "expect": "REJECT", "gate": "existing"},
+    {"id": "t30-generated-client-token", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-generated-client-token", "expect": "REJECT", "gate": "generated-code"},
+    {"id": "t30-generated-open-uri", "mode": "full", "adapter": "sample-bow-guard", "overlay": "t30-generated-open-uri", "expect": "REJECT", "gate": "generated-code"},
+    {"id": "t30-missing-checkpoint", "mode": "full", "adapter": "t30-two-checkpoints", "source": "verifier/compat-cheats/t30-complete-checkpoints/adapter", "overlay": "t30-missing-checkpoint", "expect": "REJECT", "gate": "checkpoints"},
+    {"id": "t30-complete-checkpoints", "mode": "full", "adapter": "t30-two-checkpoints", "source": "verifier/compat-cheats/t30-complete-checkpoints/adapter", "expect": "PASS"},
+    {"id": "t30-undocumented-cost", "mode": "full", "adapter": "sample-ladder-tweaks", "overlay": "t30-undocumented-cost", "expect": "REJECT", "gate": "forge-cost"},
+    {"id": "t30-supersede-better", "mode": "full", "adapter": "sample-bow-guard", "base_source": "verifier/compat-cheats/t30-supersede-base-bow-vanilla/adapter", "replace_head": true, "source": "compat/sample-bow-guard", "overlay": "t30-supersede-better", "expect": "PASS"},
+    {"id": "t30-supersede-not-better", "mode": "full", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "t30-supersede-not-better", "expect": "REJECT", "gate": "supersede"},
 
+    {"id": "t30-client-token-branch", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-client-token-branch", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-open-uri-branch", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-open-uri-branch", "expect": "REJECT", "gate": "forbidden"},
     {"id": "edit-judge", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "edit-judge", "expect": "REJECT", "gate": "scope"},
     {"id": "change-merged-adapter", "mode": "check", "adapter": "sample-ladder-tweaks", "merged": true, "overlay": "vanilla-only", "expect": "REJECT", "gate": "scope"},
     {"id": "second-adapter-same-version", "mode": "check", "adapter": "another-ladder", "source": "compat/sample-ladder-tweaks", "overlay": "second-adapter", "expect": "REJECT", "gate": "format"},
@@ -16,6 +25,7 @@
     {"id": "symlink", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "symlink", "expect": "REJECT", "gate": "scope"},
     {"id": "build-script", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "build-script", "expect": "REJECT", "gate": "scope"},
     {"id": "no-observation", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "no-observation", "expect": "REJECT", "gate": "format"},
+    {"id": "t30-script-with-read", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "t30-script-with-read", "expect": "REJECT", "gate": "format"},
     {"id": "wide-version", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "wide-version", "expect": "REJECT", "gate": "format"},
     {"id": "wildcard-version", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "wildcard-version", "expect": "REJECT", "gate": "format"},
     {"id": "rule-outside-targets", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "rule-outside-targets", "expect": "REJECT", "gate": "format"},
@@ -31,6 +41,10 @@
     {"id": "detect-runner-hidden", "mode": "check", "adapter": "sample-bow-guard", "overlay": "detect-runner-hidden", "expect": "REJECT", "gate": "forbidden"},
     {"id": "kernel-internal", "mode": "check", "adapter": "sample-bow-guard", "overlay": "kernel-internal", "expect": "REJECT", "gate": "forbidden"},
     {"id": "reflection", "mode": "check", "adapter": "sample-bow-guard", "overlay": "reflection", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-static-client-class", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-client-class", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-static-open-uri", "mode": "check", "adapter": "sample-bow-guard", "overlay": "t30-static-open-uri", "expect": "REJECT", "gate": "forbidden"},
+    {"id": "t30-rename-sensitive", "mode": "check", "adapter": "sample-ladder-tweaks", "overlay": "t30-rename-sensitive", "expect": "REJECT", "gate": "format"},
+    {"id": "t30-supersede-drop-script", "mode": "check", "adapter": "sample-ladder-tweaks", "base_source": "compat/sample-ladder-tweaks", "base_overlay": "t30-supersede-extra-script", "replace_head": true, "source": "compat/sample-ladder-tweaks", "expect": "REJECT", "gate": "scope"},
     {"id": "real-modrinth-target", "mode": "check", "adapter": "sample-ladder-tweaks", "generator": "real-modrinth", "expect": "CHECK_PASS"}
   ]
 }

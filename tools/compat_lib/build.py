@@ -72,6 +72,46 @@ def judge_tools() -> str:
     return os.pathsep.join([str(out), classpath])
 
 
+@functools.lru_cache(maxsize=None)
+def probe_agent_jars() -> tuple[Path, Path]:
+    """Compiles and packages the zero-dep bootstrap runtime and ASM probe agent jars."""
+    agent_root = JUDGE_DIR / "agent"
+    boot_classes = CACHE / "compat" / "probe-boot-classes"
+    agent_classes = CACHE / "compat" / "probe-agent-classes"
+    boot_jar = CACHE / "compat" / "compat-probe-boot.jar"
+    agent_jar = CACHE / "compat" / "compat-probe-agent.jar"
+    for d in (boot_classes, agent_classes):
+        if d.exists():
+            shutil.rmtree(d)
+        d.mkdir(parents=True)
+    boot_sources = [str(p) for p in sorted((agent_root / "boot" / "src").rglob("*.java"))]
+    _run([javac17_exe(), "--release", "17", "-encoding", "utf-8", "-d", str(boot_classes), *boot_sources], ROOT)
+    with zipfile.ZipFile(boot_jar, "w", zipfile.ZIP_DEFLATED) as zout:
+        zout.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)),
+                      b"Manifest-Version: 1.0\r\n\r\n")
+        for path in sorted(boot_classes.rglob("*.class")):
+            rel = path.relative_to(boot_classes).as_posix()
+            zout.writestr(zipfile.ZipInfo(rel, (1980, 1, 1, 0, 0, 0)), path.read_bytes())
+
+    agent_sources = [str(p) for p in sorted((agent_root / "src").rglob("*.java"))]
+    agent_cp = os.pathsep.join([str(boot_jar), *(str(p) for p in asm_jars())])
+    _run([javac17_exe(), "--release", "17", "-encoding", "utf-8", "-d", str(agent_classes),
+          "-cp", agent_cp, *agent_sources], ROOT)
+    manifest = (
+        "Manifest-Version: 1.0\r\n"
+        "Premain-Class: io.github.lijiahua1024.rotcennoc.compatprobe.CompatProbeAgent\r\n"
+        "Can-Redefine-Classes: false\r\n"
+        "Can-Retransform-Classes: false\r\n"
+        f"Boot-Class-Path: {boot_jar.name}\r\n\r\n"
+    ).encode("utf-8")
+    with zipfile.ZipFile(agent_jar, "w", zipfile.ZIP_DEFLATED) as zout:
+        zout.writestr(zipfile.ZipInfo("META-INF/MANIFEST.MF", (1980, 1, 1, 0, 0, 0)), manifest)
+        for path in sorted(agent_classes.rglob("*.class")):
+            rel = path.relative_to(agent_classes).as_posix()
+            zout.writestr(zipfile.ZipInfo(rel, (1980, 1, 1, 0, 0, 0)), path.read_bytes())
+    return agent_jar, boot_jar
+
+
 def adapter_classpath() -> list[Path]:
     """The only things adapter code may compile against (D15)."""
     fabric = (CACHE / "fabric-server" / "libraries", CACHE / "fabric-client" / "libraries")

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "id": "sample_bow_guard",
+  "version": "0.1.0",
+  "description": "Worse baseline adapter: keeps LivingEntity#isBlocking vanilla (disables Forge ToolActions.SHIELD_BLOCK).",
+  "environment": "*",
+  "targets": [
+    {
+      "mod_id": "compat_fixture_bowguard",
+      "loader": "fabric",
+      "version_range": "=0.1.0"
+    }
+  ],
+  "rules": [
+    {
+      "type": "keep_vanilla",
+      "target_class": "net/minecraft/world/entity/LivingEntity",
+      "method": "m_21254_()Z",
+      "reason": "Temporary keep_vanilla workaround that disables Forge SHIELD_BLOCK action check"
+    }
+  ]
+}

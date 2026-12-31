@@ -1,0 +1,129 @@
+name: Task 30 Compat Judge Hardening
+
+on:
+  push:
+    branches:
+      - task/30
+    paths:
+      - 'compat/**'
+      - 'tools/compat_judge.py'
+      - 'tools/compat_lib/**'
+      - 'tools/test_compat_judge.py'
+      - 'verifier/compat-judge/**'
+      - 'verifier/compat-runner/**'
+      - 'verifier/compat-fixtures/**'
+      - 'verifier/compat-cheats/**'
+      - '.github/actions/compat-setup/**'
+      - '.github/workflows/30-compat-judge.yml'
+      - '.github/workflows/compat-*.yml'
+  workflow_dispatch:
+    inputs:
+      static:
+        description: 'Run static selftest and unit tests (true/false)'
+        default: 'true'
+      runtime:
+        description: 'all, none, or comma separated runtime case ids'
+        default: 'all'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat30-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      static: ${{ steps.plan.outputs.static }}
+      runtime: ${{ steps.plan.outputs.runtime }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read trigger configuration
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DISPATCH_STATIC: ${{ inputs.static }}
+          DISPATCH_RUNTIME: ${{ inputs.runtime }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'EOF'
+          import json, os
+          trigger = json.load(open("verifier/compat-judge/trigger.json"))
+          if os.environ.get("EVENT_NAME") == "workflow_dispatch":
+              rt = os.environ.get("DISPATCH_RUNTIME", "all").strip()
+              trigger = {
+                  "static": os.environ.get("DISPATCH_STATIC", "true").strip().lower() == "true",
+                  "runtime": [] if rt in ("", "none") else (rt if rt == "all" else [x.strip() for x in rt.split(",") if x.strip()]),
+              }
+          cases = json.load(open("verifier/compat-judge/selftest.json"))["cases"]
+          full = [c["id"] for c in cases if c["mode"] == "full"]
+          wanted = full if trigger["runtime"] == "all" else [c for c in full if c in trigger["runtime"]]
+          print("static=" + ("true" if trigger["static"] else "false"))
+          print("runtime=" + json.dumps(wanted))
+          EOF
+
+  static:
+    needs: plan
+    if: needs.plan.outputs.static == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compat-setup
+      - name: Unit tests
+        run: uv run --project tools python -m unittest discover -s tools -p 'test_compat_judge.py' -v
+      - name: Static cheat samples
+        run: uv run --project tools python tools/compat_judge.py selftest --cases static --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t30-selftest-static
+          path: |
+            .cache/compat/selftest/selftest-results.json
+            .cache/compat/selftest/*/result.json
+            .cache/compat/selftest/*/check/check.json
+            .cache/compat/selftest/*/check/compile.log
+            .cache/compat/selftest/*/check/scan/forbidden.json
+            .cache/compat/security-lists.json
+          include-hidden-files: true
+          retention-days: 14
+
+  # At most 4 concurrent runtime cases (+ 1 fast-check <= 5 <= 8 cap).
+  runtime:
+    needs: plan
+    if: needs.plan.outputs.runtime != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        case: ${{ fromJSON(needs.plan.outputs.runtime) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/compat-setup
+      - name: Run runtime case
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          docker pull --quiet ubuntu:24.04
+          uv run --project tools python tools/compat_judge.py selftest --cases "$CASE" --isolate docker
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: t30-selftest-${{ matrix.case }}
+          path: |
+            .cache/compat/selftest/*/result.json
+            .cache/compat/selftest/*/verdict/*
+            .cache/compat/selftest/*/check/check.json
+            .cache/compat/selftest/*/check/bundle/checkpoints.json
+            .cache/compat/selftest/*/truth/**
+            .cache/compat/selftest/*/actual/**
+          include-hidden-files: true
+          retention-days: 14

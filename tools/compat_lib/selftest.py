@@ -53,9 +53,21 @@ def materialize(case: dict, work: Path) -> tuple[Path, str, str]:
     git("worktree", "add", "--detach", str(worktree), "HEAD", cwd=ROOT)
     name = case["adapter"]
     target = worktree / "compat" / name
-    if target.exists() and not case.get("merged"):
+    if case.get("base_source") or case.get("base_overlay"):
+        if target.exists():
+            git("rm", "-r", "-q", f"compat/{name}", cwd=worktree)
+            shutil.rmtree(target, ignore_errors=True)
+        base_src = ROOT / case.get("base_source", f"compat/{name}")
+        _copy_tree(base_src, target)
+        base_ov = CHEATS_DIR / case["base_overlay"] if case.get("base_overlay") else None
+        if base_ov and (base_ov / "adapter").is_dir():
+            _copy_tree(base_ov / "adapter", target)
+        git("add", "-A", cwd=worktree)
+    elif target.exists() and not case.get("merged"):
         git("rm", "-r", "-q", f"compat/{name}", cwd=worktree)
     base = _commit(worktree, "compat selftest base")
+    if case.get("replace_head") and target.exists():
+        shutil.rmtree(target)
     source = ROOT / case.get("source", f"compat/{name}")
     _copy_tree(source, target)
     overlay = CHEATS_DIR / case["overlay"] if case.get("overlay") else None
@@ -63,6 +75,10 @@ def materialize(case: dict, work: Path) -> tuple[Path, str, str]:
         _copy_tree(overlay / "adapter", target)
     if overlay and (overlay / "repo").is_dir():
         _copy_tree(overlay / "repo", worktree)
+    for rel_del in case.get("delete", []):
+        p = target / rel_del
+        if p.exists():
+            p.unlink()
     if case.get("generator"):
         from compat_lib.generators import GENERATORS
 

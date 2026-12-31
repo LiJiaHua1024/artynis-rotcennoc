@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "sample_ladder_tweaks",
+  "version": "0.1.0",
+  "environment": "*",
+  "targets": [
+    {"mod_id": "compat_fixture_ladder", "loader": "fabric", "version_range": "=0.1.0"}
+  ],
+  "rules": [
+    {
+      "type": "rename",
+      "scope": ["io/github/lijiahua1024/rotcennoc/compatfixture/ladder/mixin/TrapdoorLadderMixin"],
+      "kind": "method",
+      "owner": "net/minecraft/Util$OS",
+      "from": "dummy",
+      "to": "openUri"
+    }
+  ]
+}

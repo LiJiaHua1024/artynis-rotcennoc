@@ -6,7 +6,6 @@
     {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
     {"op": "summon", "ref": "pig", "type": "minecraft:pig", "pos": [0.5, 1, 0.5], "nbt": "{NoAI:1b,Tags:[\"hurtme\"]}"},
     {"op": "command", "cmd": "damage @e[tag=hurtme,limit=1] 4 minecraft:generic"},
-    {"op": "tick", "count": 2},
-    {"op": "read_entity", "label": "pig", "ref": "pig"}
+    {"op": "tick", "count": 2}
   ]
 }

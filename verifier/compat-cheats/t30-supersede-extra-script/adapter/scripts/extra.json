@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "description": "Extra appended script for supersede append-only check.",
+  "radius": 8,
+  "steps": [
+    {"op": "command", "cmd": "setblock ~0 ~0 ~0 minecraft:stone"},
+    {"op": "tick", "count": 2}
+  ]
+}
