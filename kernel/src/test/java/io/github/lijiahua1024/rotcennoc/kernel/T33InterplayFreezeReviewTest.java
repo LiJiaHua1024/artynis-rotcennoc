@@ -178,12 +178,14 @@ public final class T33InterplayFreezeReviewTest {
             Set<String> packages = new HashSet<>();
             for (Config cfg : Mixins.getConfigs()) {
                 if (cfg != null && cfg.getConfig() != null && cfg.getConfig().getMixinPackage() != null) {
-                    packages.add(cfg.getConfig().getMixinPackage());
+                    String pkg = cfg.getConfig().getMixinPackage();
+                    if (pkg.endsWith(".")) pkg = pkg.substring(0, pkg.length() - 1);
+                    packages.add(pkg);
                 }
             }
-            assertTrue(packages.contains("t33.interplay.d1conn.mixin."),
+            assertTrue(packages.contains("t33.interplay.d1conn.mixin"),
                     "Connector addConfiguration('t33_d1_shared.mixins.json') was swallowed by colliding Fabric config; registered=" + packages);
-            assertTrue(packages.contains("t33.interplay.d1conn.batch."),
+            assertTrue(packages.contains("t33.interplay.d1conn.batch"),
                     "Connector addConfigurations(['t33_d1_batch.mixins.json']) loaded shadowed Fabric config instead of Forge jar config; registered=" + packages);
         } finally {
             cleanupTestSpongeConfigs("t33_d1_");

@@ -635,16 +635,11 @@ public final class Task33InterplayJarBuilder {
 
         ctor.visitVarInsn(Opcodes.ALOAD, 1);
         ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
         ctor.visitVarInsn(Opcodes.ALOAD, 2);
         ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
-        Label lNotEq = new Label();
-        Label lDoneEq = new Label();
-        ctor.visitJumpInsn(Opcodes.IF_ICMPNE, lNotEq);
-        ctor.visitInsn(Opcodes.ICONST_1);
-        ctor.visitJumpInsn(Opcodes.GOTO, lDoneEq);
-        ctor.visitLabel(lNotEq);
-        ctor.visitInsn(Opcodes.ICONST_0);
-        ctor.visitLabel(lDoneEq);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z", false);
         ctor.visitVarInsn(Opcodes.ISTORE, 3);
 
         ctor.visitTypeInsn(Opcodes.NEW, "net/minecraft/world/effect/MobEffectInstance");
