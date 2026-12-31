@@ -90,13 +90,26 @@ public final class PlayerCacheProvisioner {
         Path inProgress = absCache.resolve(IN_PROGRESS_NAME);
         Path lockFile = absCache.resolve(LOCK_NAME);
         try {
-            Files.createDirectories(absCache);
-            try (FileChannel lockChannel = FileChannel.open(
-                    lockFile,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.READ,
-                    StandardOpenOption.WRITE
-            ); FileLock ignored = lockChannel.lock()) {
+            FileChannel opened;
+            try {
+                Files.createDirectories(absCache);
+                opened = FileChannel.open(
+                        lockFile,
+                        StandardOpenOption.CREATE,
+                        StandardOpenOption.READ,
+                        StandardOpenOption.WRITE);
+            } catch (IOException cannotWrite) {
+                // A read-only cache (the sandboxed judge, a shared install) can be neither locked nor
+                // regenerated. Use it as it is when it is already complete.
+                if (!Files.exists(inProgress) && (Files.exists(manifest)
+                        ? verifyManifest(absCache, manifest).valid()
+                        : missingRequiredInputs(absCache).isEmpty())) {
+                    LOGGER.info("[artynis-cache] READ_ONLY_CACHE_COMPLETE path={}", absCache);
+                    return;
+                }
+                throw cannotWrite;
+            }
+            try (FileChannel lockChannel = opened; FileLock ignored = lockChannel.lock()) {
                 if (Files.exists(inProgress)) {
                     LOGGER.warn("[artynis-cache] INTERRUPTED_DETECTED marker={} regenerating=true", inProgress);
                     cleanManaged(absCache);
