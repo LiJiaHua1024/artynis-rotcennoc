@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.kernel.bridge;
 import com.google.gson.JsonElement;
 import com.mojang.serialization.Codec;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
+import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.fabric.api.event.registry.DynamicRegistries;
 import net.fabricmc.loader.api.FabricLoader;
@@ -92,6 +93,7 @@ public final class ArtynisForgeBootstrap {
      */
     public static void unlockRegistriesForFabricInit() {
         if (!KernelConfig.isEnabled() || forgeModLoadingStarted) return;
+        ArtynisFmlBootstrap.startBackgroundScan();
         if (FabricLoader.getInstance().getEnvironmentType() == EnvType.CLIENT) {
             markClientModLoaderLoadingEarly();
         }
