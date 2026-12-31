@@ -31,6 +31,8 @@ import java.util.Set;
  * take JVM method-resolution precedence over all interface {@code default} methods.
  */
 public final class ForgeModelFrapiSynthesizer {
+    public static final String FABRIC_BAKED_MODEL_INTERNAL =
+            "net/fabricmc/fabric/api/renderer/v1/model/FabricBakedModel";
     public static final String FRAPI_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/bridge/ArtynisFrapiBridge";
 
@@ -131,6 +133,17 @@ public final class ForgeModelFrapiSynthesizer {
         }
 
         boolean changed = false;
+        if (EMIT_BLOCK_QUADS_DESC.equals(emitBlockDesc)
+                && hierarchyLoader != null
+                && hierarchyLoader.getResource(FABRIC_BAKED_MODEL_INTERNAL + ".class") != null) {
+            if (cn.interfaces == null) {
+                cn.interfaces = new java.util.ArrayList<>();
+            }
+            if (!cn.interfaces.contains(FABRIC_BAKED_MODEL_INTERNAL)) {
+                cn.interfaces.add(FABRIC_BAKED_MODEL_INTERNAL);
+                changed = true;
+            }
+        }
         if (!hasIsVanilla) {
             MethodNode m = new MethodNode(Opcodes.ACC_PUBLIC, "isVanillaAdapter", IS_VANILLA_ADAPTER_DESC, null, null);
             m.instructions.add(new VarInsnNode(Opcodes.ALOAD, 0));
@@ -225,28 +238,29 @@ public final class ForgeModelFrapiSynthesizer {
             if (BAKED_MODEL_ROOTS.contains(cur)) {
                 return true;
             }
-            boolean foundInMaps = false;
-            if (superMap != null && superMap.containsKey(cur)) {
+            boolean hasSuper = superMap != null && superMap.containsKey(cur);
+            if (hasSuper) {
                 String sup = superMap.get(cur);
                 if (sup != null && !"java/lang/Object".equals(sup)) {
                     queue.add(sup);
                 }
-                foundInMaps = true;
             }
-            if (interfacesMap != null && interfacesMap.containsKey(cur)) {
+            boolean hasInterfaces = interfacesMap != null && interfacesMap.containsKey(cur);
+            if (hasInterfaces) {
                 List<String> itfs = interfacesMap.get(cur);
                 if (itfs != null) {
                     queue.addAll(itfs);
                 }
-                foundInMaps = true;
             }
-            if (!foundInMaps && cl != null) {
+            if ((!hasSuper || !hasInterfaces) && cl != null) {
                 HeaderParents hp = loaderCache.computeIfAbsent(cur, k -> readHeaderParents(cl, k));
                 if (hp != null) {
-                    if (hp.superName() != null && !"java/lang/Object".equals(hp.superName())) {
+                    if (!hasSuper && hp.superName() != null && !"java/lang/Object".equals(hp.superName())) {
                         queue.add(hp.superName());
                     }
-                    queue.addAll(hp.interfaces());
+                    if (!hasInterfaces) {
+                        queue.addAll(hp.interfaces());
+                    }
                 }
             }
         }

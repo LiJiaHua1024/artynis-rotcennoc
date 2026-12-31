@@ -71,7 +71,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v9-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v10-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -103,31 +103,107 @@ public final class ForgeModRemapper {
             Map<String, String> superMap,
             Map<String, SafeClassWriter.Meta> metas
     ) throws IOException {
+        collectHierarchyFromJar(jarPath, mapper, superMap, metas, null);
+    }
+
+    public static void collectHierarchyFromJar(
+            Path jarPath,
+            SrgToIntermediaryMapper mapper,
+            Map<String, String> superMap,
+            Map<String, SafeClassWriter.Meta> metas,
+            Map<String, List<String>> interfacesMap
+    ) throws IOException {
         if (jarPath == null || !Files.isRegularFile(jarPath)) return;
+        record ParsedClassHeader(int version, String superName, boolean isInterface, List<String> interfaces) {}
+        Map<String, ParsedClassHeader> bestInJar = new LinkedHashMap<>();
         try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            boolean multiRelease = isMultiReleaseZip(zf);
+            int runtimeFeature = Runtime.version().feature();
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
                 String entryName = ze.getName();
-                if (ze.isDirectory() || !entryName.endsWith(".class") || entryName.startsWith("META-INF/versions/")) {
+                if (ze.isDirectory() || !entryName.endsWith(".class")
+                        || entryName.equals("module-info.class") || entryName.endsWith("/module-info.class")) {
                     continue;
                 }
+                int mrVer = extractMultiReleaseVersion(entryName);
+                if (entryName.startsWith("META-INF/")) {
+                    if (!multiRelease || mrVer < 9 || mrVer > runtimeFeature) {
+                        continue;
+                    }
+                }
+                int effVer = mrVer >= 9 ? mrVer : 8;
                 try (InputStream is = zf.getInputStream(ze)) {
                     ClassReader cr = new ClassReader(is);
                     String rawName = cr.getClassName();
+                    if ("module-info".equals(rawName)) {
+                        continue;
+                    }
                     String name = mapper != null ? mapper.mapClass(rawName) : rawName;
+                    ParsedClassHeader prev = bestInJar.get(name);
+                    if (prev != null && prev.version() >= effVer) {
+                        continue;
+                    }
                     String rawSuper = cr.getSuperName();
                     String mappedSuper = (rawSuper != null && mapper != null) ? mapper.mapClass(rawSuper) : rawSuper;
-                    if (mappedSuper != null) {
-                        superMap.putIfAbsent(name, mappedSuper);
+                    String[] rawItfs = cr.getInterfaces();
+                    List<String> mappedItfs;
+                    if (rawItfs == null || rawItfs.length == 0) {
+                        mappedItfs = List.of();
+                    } else {
+                        List<String> tmp = new ArrayList<>(rawItfs.length);
+                        for (String itf : rawItfs) {
+                            tmp.add(mapper != null ? mapper.mapClass(itf) : itf);
+                        }
+                        mappedItfs = List.copyOf(tmp);
                     }
-                    if (metas != null) {
-                        metas.putIfAbsent(name, new SafeClassWriter.Meta(
-                                mappedSuper, (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0
-                        ));
-                    }
+                    bestInJar.put(name, new ParsedClassHeader(
+                            effVer,
+                            mappedSuper,
+                            (cr.getAccess() & Opcodes.ACC_INTERFACE) != 0,
+                            mappedItfs
+                    ));
                 }
             }
+        }
+        for (Map.Entry<String, ParsedClassHeader> e : bestInJar.entrySet()) {
+            String name = e.getKey();
+            ParsedClassHeader h = e.getValue();
+            if (superMap != null && h.superName() != null) {
+                superMap.putIfAbsent(name, h.superName());
+            }
+            if (metas != null) {
+                metas.putIfAbsent(name, new SafeClassWriter.Meta(h.superName(), h.isInterface()));
+            }
+            if (interfacesMap != null) {
+                interfacesMap.putIfAbsent(name, h.interfaces());
+            }
+        }
+    }
+
+    public static boolean isMultiReleaseZip(ZipFile zf) {
+        ZipEntry mfEntry = zf.getEntry(java.util.jar.JarFile.MANIFEST_NAME);
+        if (mfEntry == null) {
+            return false;
+        }
+        try (InputStream is = zf.getInputStream(mfEntry)) {
+            Manifest mf = new Manifest(is);
+            return "true".equalsIgnoreCase(mf.getMainAttributes().getValue("Multi-Release"));
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static boolean isMultiReleaseManifestBytes(byte[] mfBytes) {
+        if (mfBytes == null || mfBytes.length == 0) {
+            return false;
+        }
+        try {
+            Manifest mf = new Manifest(new ByteArrayInputStream(mfBytes));
+            return "true".equalsIgnoreCase(mf.getMainAttributes().getValue("Multi-Release"));
+        } catch (IOException e) {
+            return false;
         }
     }
 
@@ -213,6 +289,28 @@ public final class ForgeModRemapper {
             FmlBytecodeTransforms fml,
             Map<String, String> sharedSuperMap,
             Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
+            ClassLoader hierarchyLoader,
+            SyntheticLambdaResolver lambdaResolver,
+            Dist targetDist
+    ) throws IOException {
+        return remapJar(
+                srcJar, srcSha256, declaredMixinConfigs, contextDigest, mapper, remapper,
+                fml, sharedSuperMap, sharedMetas, Map.of(), modClassAts, hierarchyLoader, lambdaResolver, targetDist
+        );
+    }
+
+    public static RemapSummary remapJar(
+            Path srcJar,
+            String srcSha256,
+            List<String> declaredMixinConfigs,
+            String contextDigest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            FmlBytecodeTransforms fml,
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<String>> sharedInterfacesMap,
             Map<String, List<PatchManifest.AccessTransformerEntry>> modClassAts,
             ClassLoader hierarchyLoader,
             SyntheticLambdaResolver lambdaResolver,
@@ -332,20 +430,44 @@ public final class ForgeModRemapper {
             }
         }
 
+        // Compute active runtime Multi-Release version per base internal class name
+        boolean multiReleaseJar = isMultiReleaseManifestBytes(rawResources.get(java.util.jar.JarFile.MANIFEST_NAME));
+        int runtimeFeature = Runtime.version().feature();
+        Map<String, Integer> activeMrVersionByBase = new HashMap<>();
+        for (String origEntryKey : rawClasses.keySet()) {
+            int mrVer = extractMultiReleaseVersion(origEntryKey);
+            if (origEntryKey.startsWith("META-INF/")) {
+                if (!multiReleaseJar || mrVer < 9 || mrVer > runtimeFeature) {
+                    continue;
+                }
+            }
+            String mrPrefix = extractMultiReleasePrefix(origEntryKey);
+            String baseInternal = (mrPrefix != null && !mrPrefix.isEmpty())
+                    ? origEntryKey.substring(mrPrefix.length()) : origEntryKey;
+            if ("module-info".equals(baseInternal) || baseInternal.endsWith("/module-info")) {
+                continue;
+            }
+            int effVer = mrVer >= 9 ? mrVer : 8;
+            activeMrVersionByBase.merge(baseInternal, effVer, Math::max);
+        }
+
         // Pass 1: inspect raw SRG ClassNodes for original @Mixin target classes and original method descriptors
         Map<String, List<String>> originalMixinTargets = new HashMap<>();
         Map<String, Map<String, String>> originalMethodMojDescsByClass = new HashMap<>();
         for (Map.Entry<String, byte[]> ce : rawClasses.entrySet()) {
             String origEntryKey = ce.getKey();
             String mrPrefix = extractMultiReleasePrefix(origEntryKey);
-            String baseInternal = (mrPrefix != null && !mrPrefix.isEmpty())
-                    ? origEntryKey.substring(mrPrefix.length()) : origEntryKey;
+            boolean isMrEntry = mrPrefix != null && !mrPrefix.isEmpty();
+            String baseInternal = isMrEntry ? origEntryKey.substring(mrPrefix.length()) : origEntryKey;
+            int mrVer = extractMultiReleaseVersion(origEntryKey);
+            int effVer = mrVer >= 9 ? mrVer : 8;
+            boolean isActiveRuntimeEntry = (!isMrEntry || (multiReleaseJar && mrVer >= 9 && mrVer <= runtimeFeature))
+                    && effVer == activeMrVersionByBase.getOrDefault(baseInternal, 8);
             ClassNode rawNode = new ClassNode();
             new ClassReader(ce.getValue()).accept(rawNode, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             if (declaredMixinInternals.contains(baseInternal) || MixinRemapper.isMixinClass(rawNode)) {
                 declaredMixinInternals.add(baseInternal);
                 List<String> targets = MixinRemapper.extractOriginalMixinTargets(rawNode);
-                originalMixinTargets.putIfAbsent(baseInternal, targets);
                 Map<String, String> descMap = new HashMap<>();
                 if (rawNode.methods != null) {
                     for (MethodNode mn : rawNode.methods) {
@@ -353,7 +475,13 @@ public final class ForgeModRemapper {
                         descMap.put(mn.name + interDesc, mn.desc);
                     }
                 }
-                originalMethodMojDescsByClass.putIfAbsent(baseInternal, descMap);
+                if (isActiveRuntimeEntry) {
+                    originalMixinTargets.put(baseInternal, targets);
+                    originalMethodMojDescsByClass.put(baseInternal, descMap);
+                } else {
+                    originalMixinTargets.putIfAbsent(baseInternal, targets);
+                    originalMethodMojDescsByClass.putIfAbsent(baseInternal, descMap);
+                }
             }
         }
 
@@ -387,7 +515,7 @@ public final class ForgeModRemapper {
         Map<String, String> localSuperMap = new HashMap<>(sharedSuperMap);
         localSuperMap.putIfAbsent(EventSubclassApplier.GENERIC_EVENT_INTERNAL, EventSubclassApplier.EVENT_INTERNAL);
         Map<String, SafeClassWriter.Meta> localMetas = new HashMap<>(sharedMetas);
-        Map<String, List<String>> localInterfacesMap = new HashMap<>();
+        Map<String, List<String>> localInterfacesMap = sharedInterfacesMap != null ? new HashMap<>(sharedInterfacesMap) : new HashMap<>();
         int totalRemappedStrings = 0;
         int totalReflectionRewrites = 0;
         int totalMixinClasses = 0;
@@ -436,17 +564,27 @@ public final class ForgeModRemapper {
                 }
             }
 
-            if (!isMultiReleaseEntry) {
-                if (cn.superName != null) {
-                    localSuperMap.put(cn.name, cn.superName);
+            if (!"module-info".equals(cn.name)) {
+                int mrVer = extractMultiReleaseVersion(origEntryKey);
+                int effVer = mrVer >= 9 ? mrVer : 8;
+                boolean isActiveRuntimeEntry = (!isMultiReleaseEntry || (multiReleaseJar && mrVer >= 9 && mrVer <= runtimeFeature))
+                        && effVer == activeMrVersionByBase.getOrDefault(baseInternal, 8);
+                List<String> itfsCopy = cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of();
+                if (isActiveRuntimeEntry) {
+                    if (cn.superName != null) {
+                        localSuperMap.put(cn.name, cn.superName);
+                    } else {
+                        localSuperMap.remove(cn.name);
+                    }
+                    localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                    localInterfacesMap.put(cn.name, itfsCopy);
+                } else {
+                    if (cn.superName != null) {
+                        localSuperMap.putIfAbsent(cn.name, cn.superName);
+                    }
+                    localMetas.putIfAbsent(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
+                    localInterfacesMap.putIfAbsent(cn.name, itfsCopy);
                 }
-                localMetas.put(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
-                localInterfacesMap.put(cn.name, cn.interfaces != null ? List.copyOf(cn.interfaces) : List.of());
-            } else {
-                if (cn.superName != null) {
-                    localSuperMap.putIfAbsent(cn.name, cn.superName);
-                }
-                localMetas.putIfAbsent(cn.name, new SafeClassWriter.Meta(cn.superName, (cn.access & Opcodes.ACC_INTERFACE) != 0));
             }
             remappedEntries.add(new RemappedClassEntry(origEntryKey, cn, isMixin, needsMaxs, needsFrames));
         }
@@ -457,6 +595,12 @@ public final class ForgeModRemapper {
 
         Path tmp = outJar.resolveSibling(outJar.getFileName() + ".tmp");
         try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(tmp))) {
+            byte[] manifestBytes = rawResources.get(java.util.jar.JarFile.MANIFEST_NAME);
+            if (manifestBytes != null) {
+                jos.putNextEntry(new JarEntry(java.util.jar.JarFile.MANIFEST_NAME));
+                jos.write(manifestBytes);
+                jos.closeEntry();
+            }
             for (RemappedClassEntry entry : remappedEntries) {
                 ClassNode cn = entry.node();
                 boolean needsFrames = entry.needsComputeFrames();
@@ -505,6 +649,9 @@ public final class ForgeModRemapper {
             }
 
             for (Map.Entry<String, byte[]> re : rawResources.entrySet()) {
+                if (java.util.jar.JarFile.MANIFEST_NAME.equals(re.getKey())) {
+                    continue;
+                }
                 jos.putNextEntry(new JarEntry(re.getKey()));
                 jos.write(re.getValue());
                 jos.closeEntry();
@@ -719,7 +866,7 @@ public final class ForgeModRemapper {
         return remappedInternalName + ".class";
     }
 
-    static String extractMultiReleasePrefix(String entryPath) {
+    public static String extractMultiReleasePrefix(String entryPath) {
         if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
             return "";
         }
@@ -727,7 +874,7 @@ public final class ForgeModRemapper {
         return m.matches() ? m.group(1) : "";
     }
 
-    static int extractMultiReleaseVersion(String entryPath) {
+    public static int extractMultiReleaseVersion(String entryPath) {
         if (entryPath == null || !entryPath.startsWith("META-INF/versions/")) {
             return -1;
         }
