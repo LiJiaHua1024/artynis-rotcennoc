@@ -401,13 +401,10 @@ public final class T34aFreezeReviewTest {
         }
         ZipSecureJar sj = ZipSecureJar.from(dummyJar, "t34a_empty_scan");
 
-        try {
-            if (FMLLoader.versionInfo() == null) {
-                Method initVer = ArtynisFmlBootstrap.class.getDeclaredMethod("ensureVersionInfoInitialized");
-                initVer.setAccessible(true);
-                initVer.invoke(null);
-            }
-        } catch (Throwable ignored) {
+        if (FMLLoader.versionInfo() == null) {
+            Method initVer = ArtynisFmlBootstrap.class.getDeclaredMethod("ensureVersionInfoInitialized");
+            initVer.setAccessible(true);
+            initVer.invoke(null);
         }
 
         try {
@@ -509,7 +506,8 @@ public final class T34aFreezeReviewTest {
             if (FMLLoader.backgroundScanHandler != null && FMLLoader.backgroundScanHandler != origBgHandler) {
                 try {
                     FMLLoader.backgroundScanHandler.waitForScanToComplete(() -> {});
-                } catch (Throwable ignored) {
+                } catch (Throwable cleanupErr) {
+                    cleanupErr.printStackTrace(System.err);
                 }
             }
             FMLLoader.backgroundScanHandler = origBgHandler;
