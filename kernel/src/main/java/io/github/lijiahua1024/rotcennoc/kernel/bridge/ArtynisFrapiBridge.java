@@ -41,8 +41,20 @@ public final class ArtynisFrapiBridge {
      * {@code fabric-renderer-api-v1} are present on the runtime class loader.
      */
     public static boolean isFrapiAvailable() {
-        return isFrapiAvailable(ArtynisFrapiBridge.class.getClassLoader(), isDedicatedServerEnv());
+        if (isDedicatedServerEnv()) {
+            return false;
+        }
+        // Model dispatch calls this for every block and item drawn; a resource lookup each time is
+        // too slow. The mods on our own class loader do not change after startup.
+        Boolean cached = ownLoaderHasFrapi;
+        if (cached == null) {
+            cached = isFrapiAvailable(ArtynisFrapiBridge.class.getClassLoader(), false);
+            ownLoaderHasFrapi = cached;
+        }
+        return cached;
     }
+
+    private static volatile Boolean ownLoaderHasFrapi;
 
     /**
      * ClassLoader-scoped availability check used by remappers and isolated no-FRAPI unit tests.
