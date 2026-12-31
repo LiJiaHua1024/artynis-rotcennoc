@@ -45,22 +45,23 @@ public final class Task33InterplayJarBuilder {
         buildDefect2D28Jars(outDir, forgeUniversalJar);
         buildDefect4CompatJars(outDir);
         buildDefect5CoreModAndAtJars(outDir);
+        buildCleanD32RecipeJars(outDir);
     }
 
     private static void buildDefect1ConnectorJars(Path outDir) throws Exception {
         Map<String, byte[]> fabShadow = new LinkedHashMap<>();
         fabShadow.put("fabric.mod.json",
-                "{"schemaVersion":1,"id":"t33_interplay_d1_fabshadow","version":"1.0.0","mixins":["shared.mixins.json"]}".getBytes(StandardCharsets.UTF_8));
+                "{\"schemaVersion\":1,\"id\":\"t33_interplay_d1_fabshadow\",\"version\":\"1.0.0\",\"mixins\":[\"shared.mixins.json\"]}".getBytes(StandardCharsets.UTF_8));
         fabShadow.put("shared.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.d1fab.mixin","mixins":[]}".getBytes(StandardCharsets.UTF_8));
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.d1fab.mixin\",\"mixins\":[]}".getBytes(StandardCharsets.UTF_8));
         writeJar(outDir.resolve("t33_interplay_d1_fabshadow.jar"), Map.of(), fabShadow);
 
         Map<String, byte[]> forgeConn = new LinkedHashMap<>();
         forgeConn.put("META-INF/mods.toml", modsToml("t33_interplay_d1_connmod", "1.0.0").getBytes(StandardCharsets.UTF_8));
         forgeConn.put("shared.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.d1conn.mixin","refmap":"refmap.json","mixins":["ConnServerMixin"]}".getBytes(StandardCharsets.UTF_8));
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.d1conn.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ConnServerMixin\"]}".getBytes(StandardCharsets.UTF_8));
         forgeConn.put("refmap.json",
-                "{"mappings":{"t33/interplay/d1conn/mixin/ConnServerMixin":{"runServer":"Lnet/minecraft/server/MinecraftServer;m_130011_()V"}}}".getBytes(StandardCharsets.UTF_8));
+                "{\"mappings\":{\"t33/interplay/d1conn/mixin/ConnServerMixin\":{\"runServer\":\"Lnet/minecraft/server/MinecraftServer;m_130011_()V\"}}}".getBytes(StandardCharsets.UTF_8));
         forgeConn.put("t33/interplay/d1conn/ConnModInit.class",
                 buildSimpleForgeModClass("t33/interplay/d1conn/ConnModInit", "t33_interplay_d1_connmod", "[T33Interplay-D1-ModInit] loaded=true"));
         forgeConn.put("t33/interplay/d1conn/ConnLoader.class",
@@ -87,7 +88,7 @@ public final class Task33InterplayJarBuilder {
 
         Map<String, byte[]> fabA = new LinkedHashMap<>();
         fabA.put("fabric.mod.json",
-                "{"schemaVersion":1,"id":"t33_interplay_d2_faba","version":"1.0.0","entrypoints":{"main":["t33.interplay.d2a.FabAEntry"]}}".getBytes(StandardCharsets.UTF_8));
+                "{\"schemaVersion\":1,\"id\":\"t33_interplay_d2_faba\",\"version\":\"1.0.0\",\"entrypoints\":{\"main\":[\"t33.interplay.d2a.FabAEntry\"]}}".getBytes(StandardCharsets.UTF_8));
         fabA.put(targetForgeInternal + ".class", fabAClass);
         fabA.put("t33/interplay/d2a/FabAEntry.class",
                 buildD28Entry("t33/interplay/d2a/FabAEntry", targetForgeInternal, "t33InterplayFabARead", "[T33Interplay-D2-FabA] "));
@@ -95,7 +96,7 @@ public final class Task33InterplayJarBuilder {
 
         Map<String, byte[]> fabB = new LinkedHashMap<>();
         fabB.put("fabric.mod.json",
-                "{"schemaVersion":1,"id":"t33_interplay_d2_fabb","version":"1.0.0","entrypoints":{"main":["t33.interplay.d2b.FabBEntry"]}}".getBytes(StandardCharsets.UTF_8));
+                "{\"schemaVersion\":1,\"id\":\"t33_interplay_d2_fabb\",\"version\":\"1.0.0\",\"entrypoints\":{\"main\":[\"t33.interplay.d2b.FabBEntry\"]}}".getBytes(StandardCharsets.UTF_8));
         fabB.put(targetForgeInternal + ".class", fabBClass);
         fabB.put("t33/interplay/d2b/FabBEntry.class",
                 buildD28Entry("t33/interplay/d2b/FabBEntry", targetForgeInternal, "t33InterplayFabBRead", "[T33Interplay-D2-FabB] "));
@@ -105,8 +106,8 @@ public final class Task33InterplayJarBuilder {
     private static void buildDefect4CompatJars(Path outDir) throws Exception {
         Map<String, byte[]> fabShared = new LinkedHashMap<>();
         fabShared.put("fabric.mod.json",
-                ("{"schemaVersion":1,"id":"t33_interplay_sharedid","version":"1.0.0","
-                        + ""provides":["t33_interplay_alias_api"]}").getBytes(StandardCharsets.UTF_8));
+                ("{\"schemaVersion\":1,\"id\":\"t33_interplay_sharedid\",\"version\":\"1.0.0\","
+                        + "\"provides\":[\"t33_interplay_alias_api\"]}").getBytes(StandardCharsets.UTF_8));
         writeJar(outDir.resolve("t33_interplay_d4_fab_shared.jar"), Map.of(), fabShared);
 
         Map<String, byte[]> forgeShared = new LinkedHashMap<>();
@@ -133,7 +134,7 @@ public final class Task33InterplayJarBuilder {
 
         Map<String, byte[]> fabPreLib = new LinkedHashMap<>();
         fabPreLib.put("fabric.mod.json",
-                "{"schemaVersion":1,"id":"t33_interplay_d5_fab_prelib","version":"1.0.0"}".getBytes(StandardCharsets.UTF_8));
+                "{\"schemaVersion\":1,\"id\":\"t33_interplay_d5_fab_prelib\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
         fabPreLib.put("t33/interplay/d5lib/PreLibVault.class", vaultClass);
         writeJar(outDir.resolve("t33_interplay_d5_fab_prelib.jar"), Map.of(), fabPreLib);
 
@@ -142,79 +143,53 @@ public final class Task33InterplayJarBuilder {
         writeJar(outDir.resolve("t33_interplay_d5_forge_prelib.jar"),
                 Map.of("FMLModType", "GAMELIBRARY", "Automatic-Module-Name", "t33.interplay.d5lib"), forgePreLib);
 
-        String coremodsJson = "{"t33_interplay_effect_cm":"coremods/t33_effect_cm.js"}";
-        String jsScript = "var Opcodes = Java.type('org.objectweb.asm.Opcodes');
-"
-                + "var InsnList = Java.type('org.objectweb.asm.tree.InsnList');
-"
-                + "var IntInsnNode = Java.type('org.objectweb.asm.tree.IntInsnNode');
-"
-                + "var InsnNode = Java.type('org.objectweb.asm.tree.InsnNode');
-"
-                + "function initializeCoreMod() {
-"
-                + "  return {
-"
-                + "    't33_method_hash': {
-"
-                + "      'target': { 'type': 'METHOD', 'class': 'net.minecraft.world.effect.MobEffectInstance', 'methodName': 'hashCode', 'methodDesc': '()I' },
-"
-                + "      'transformer': function(methodNode) {
-"
-                + "        var insns = methodNode.instructions;
-"
-                + "        for (var i = 0; i < insns.size(); i++) {
-"
-                + "          var n = insns.get(i);
-"
-                + "          if (n.getOpcode() === Opcodes.IRETURN) {
-"
-                + "            var add = new InsnList();
-"
-                + "            add.add(new IntInsnNode(Opcodes.BIPUSH, 17));
-"
-                + "            add.add(new InsnNode(Opcodes.IADD));
-"
-                + "            insns.insertBefore(n, add);
-"
-                + "            break;
-"
-                + "          }
-"
-                + "        }
-"
-                + "        return methodNode;
-"
-                + "      }
-"
-                + "    },
-"
-                + "    't33_class_cloneable': {
-"
-                + "      'target': { 'type': 'CLASS', 'name': 'net.minecraft.world.effect.MobEffectInstance' },
-"
-                + "      'transformer': function(classNode) {
-"
-                + "        if (!classNode.interfaces.contains('java/lang/Cloneable')) {
-"
-                + "          classNode.interfaces.add('java/lang/Cloneable');
-"
-                + "        }
-"
-                + "        return classNode;
-"
-                + "      }
-"
-                + "    }
-"
-                + "  };
-"
-                + "}
-";
-        String atCfg = "public-f t33.interplay.d5lib.PreLibVault VAULT_KEY
-"
-                + "public-f t33.interplay.d5lib.PreLibVault openVault()Ljava/lang/String;
-";
+        String coremodsJson = "{\"t33_interplay_effect_cm\":\"coremods/t33_effect_cm.js\"}";
+        String jsScript = """
+                var Opcodes = Java.type('org.objectweb.asm.Opcodes');
+                var InsnList = Java.type('org.objectweb.asm.tree.InsnList');
+                var IntInsnNode = Java.type('org.objectweb.asm.tree.IntInsnNode');
+                var InsnNode = Java.type('org.objectweb.asm.tree.InsnNode');
+                function initializeCoreMod() {
+                  return {
+                    't33_method_hash': {
+                      'target': {
+                        'type': 'METHOD',
+                        'class': 'net.minecraft.world.effect.MobEffectInstance',
+                        'methodName': 'hashCode',
+                        'methodDesc': '()I'
+                      },
+                      'transformer': function(methodNode) {
+                        var insns = methodNode.instructions;
+                        for (var i = 0; i < insns.size(); i++) {
+                          var n = insns.get(i);
+                          if (n.getOpcode() === Opcodes.IRETURN) {
+                            var add = new InsnList();
+                            add.add(new IntInsnNode(Opcodes.BIPUSH, 17));
+                            add.add(new InsnNode(Opcodes.IADD));
+                            insns.insertBefore(n, add);
+                            break;
+                          }
+                        }
+                        return methodNode;
+                      }
+                    },
+                    't33_class_cloneable': {
+                      'target': {
+                        'type': 'CLASS',
+                        'name': 'net.minecraft.world.effect.MobEffectInstance'
+                      },
+                      'transformer': function(classNode) {
+                        if (!classNode.interfaces.contains('java/lang/Cloneable')) {
+                          classNode.interfaces.add('java/lang/Cloneable');
+                        }
+                        return classNode;
+                      }
+                    }
+                  };
+                }
+                """;
+        String atCfg = "public-f t33.interplay.d5lib.PreLibVault VAULT_KEY\n"
+                + "public-f t33.interplay.d5lib.PreLibVault openVault()Ljava/lang/String;\n";
 
         Map<String, byte[]> d5Mod = new LinkedHashMap<>();
         d5Mod.put("META-INF/mods.toml", modsToml("t33_interplay_d5_mod", "1.0.0").getBytes(StandardCharsets.UTF_8));
@@ -226,21 +201,125 @@ public final class Task33InterplayJarBuilder {
         writeJar(outDir.resolve("t33_interplay_d5_mod.jar"), Map.of(), d5Mod);
     }
 
+    private static void buildCleanD32RecipeJars(Path outDir) throws Exception {
+        String falseCondRecipe = """
+                {
+                  "type": "minecraft:crafting_shapeless",
+                  "conditions": [
+                    { "type": "forge:false" }
+                  ],
+                  "ingredients": [
+                    { "item": "minecraft:stone" }
+                  ],
+                  "result": {
+                    "item": "minecraft:stick",
+                    "count": 1
+                  }
+                }
+                """;
+
+        // Fabric mod bundling a recipe with Forge-only "conditions": [{"type":"forge:false"}]; D32 must ignore conditions and keep the recipe!
+        Map<String, byte[]> fabD32 = new LinkedHashMap<>();
+        fabD32.put("fabric.mod.json",
+                "{\"schemaVersion\":1,\"id\":\"t33_interplay_clean_d32_fab\",\"version\":\"1.0.0\"}".getBytes(StandardCharsets.UTF_8));
+        fabD32.put("data/t33_interplay_clean_d32_fab/recipes/fab_cond_recipe.json", falseCondRecipe.getBytes(StandardCharsets.UTF_8));
+        writeJar(outDir.resolve("t33_interplay_clean_d32_fab.jar"), Map.of(), fabD32);
+
+        // Forge mod bundling a recipe with "conditions": [{"type":"forge:false"}] + ServerStartingEvent probe checking both recipes!
+        Map<String, byte[]> forgeD32 = new LinkedHashMap<>();
+        forgeD32.put("META-INF/mods.toml", modsToml("t33_interplay_clean_d32_forge", "1.0.0").getBytes(StandardCharsets.UTF_8));
+        forgeD32.put("data/t33_interplay_clean_d32_forge/recipes/forge_cond_recipe.json", falseCondRecipe.getBytes(StandardCharsets.UTF_8));
+        forgeD32.put("t33/interplay/cleand32/CleanD32ProbeMod.class", buildCleanD32ProbeModClass("t33/interplay/cleand32/CleanD32ProbeMod"));
+        writeJar(outDir.resolve("t33_interplay_clean_d32_forge.jar"), Map.of(), forgeD32);
+    }
+
+    private static byte[] buildCleanD32ProbeModClass(String internal) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internal, null, "java/lang/Object", null);
+        AnnotationVisitor av = cw.visitAnnotation("Lnet/minecraftforge/fml/common/Mod;", true);
+        av.visit("value", "t33_interplay_clean_d32_forge");
+        av.visitEnd();
+
+        MethodVisitor ctor = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        ctor.visitCode();
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraftforge/common/MinecraftForge", "EVENT_BUS",
+                "Lnet/minecraftforge/eventbus/api/IEventBus;");
+        ctor.visitVarInsn(Opcodes.ALOAD, 0);
+        ctor.visitMethodInsn(Opcodes.INVOKEINTERFACE, "net/minecraftforge/eventbus/api/IEventBus", "register",
+                "(Ljava/lang/Object;)V", true);
+        ctor.visitInsn(Opcodes.RETURN);
+        ctor.visitMaxs(2, 1);
+        ctor.visitEnd();
+
+        MethodVisitor onStart = cw.visitMethod(Opcodes.ACC_PUBLIC, "onServerStarting",
+                "(Lnet/minecraftforge/event/server/ServerStartingEvent;)V", null, null);
+        onStart.visitAnnotation("Lnet/minecraftforge/eventbus/api/SubscribeEvent;", true).visitEnd();
+        onStart.visitCode();
+        onStart.visitVarInsn(Opcodes.ALOAD, 1);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraftforge/event/server/ServerLifecycleEvent", "getServer",
+                "()Lnet/minecraft/server/MinecraftServer;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/server/MinecraftServer", "m_129894_",
+                "()Lnet/minecraft/world/item/crafting/RecipeManager;", false);
+        onStart.visitVarInsn(Opcodes.ASTORE, 2);
+
+        onStart.visitVarInsn(Opcodes.ALOAD, 2);
+        onStart.visitTypeInsn(Opcodes.NEW, "net/minecraft/resources/ResourceLocation");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitLdcInsn("t33_interplay_clean_d32_fab");
+        onStart.visitLdcInsn("fab_cond_recipe");
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/resources/ResourceLocation", "<init>",
+                "(Ljava/lang/String;Ljava/lang/String;)V", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/item/crafting/RecipeManager", "m_44043_",
+                "(Lnet/minecraft/resources/ResourceLocation;)Ljava/util/Optional;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Optional", "isPresent", "()Z", false);
+        onStart.visitVarInsn(Opcodes.ISTORE, 3);
+
+        onStart.visitVarInsn(Opcodes.ALOAD, 2);
+        onStart.visitTypeInsn(Opcodes.NEW, "net/minecraft/resources/ResourceLocation");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitLdcInsn("t33_interplay_clean_d32_forge");
+        onStart.visitLdcInsn("forge_cond_recipe");
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/resources/ResourceLocation", "<init>",
+                "(Ljava/lang/String;Ljava/lang/String;)V", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/item/crafting/RecipeManager", "m_44043_",
+                "(Lnet/minecraft/resources/ResourceLocation;)Ljava/util/Optional;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/util/Optional", "isPresent", "()Z", false);
+        onStart.visitVarInsn(Opcodes.ISTORE, 4);
+
+        onStart.visitTypeInsn(Opcodes.NEW, "java/lang/StringBuilder");
+        onStart.visitInsn(Opcodes.DUP);
+        onStart.visitLdcInsn("[T33Interplay-Clean-D32] fab_present=");
+        onStart.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/StringBuilder", "<init>", "(Ljava/lang/String;)V", false);
+        onStart.visitVarInsn(Opcodes.ILOAD, 3);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Z)Ljava/lang/StringBuilder;", false);
+        onStart.visitLdcInsn(" forge_present=");
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Ljava/lang/String;)Ljava/lang/StringBuilder;", false);
+        onStart.visitVarInsn(Opcodes.ILOAD, 4);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", "(Z)Ljava/lang/StringBuilder;", false);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "toString", "()Ljava/lang/String;", false);
+        onStart.visitVarInsn(Opcodes.ASTORE, 5);
+
+        onStart.visitFieldInsn(Opcodes.GETSTATIC, "java/lang/System", "out", "Ljava/io/PrintStream;");
+        onStart.visitVarInsn(Opcodes.ALOAD, 5);
+        onStart.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/io/PrintStream", "println", "(Ljava/lang/String;)V", false);
+        onStart.visitInsn(Opcodes.RETURN);
+        onStart.visitMaxs(6, 6);
+        onStart.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static String modsToml(String modId, String version) {
-        return "modLoader="javafml"
-"
-                + "loaderVersion="[47,)"
-"
-                + "license="LGPL-2.1-only"
-"
-                + "[[mods]]
-"
-                + "modId="" + modId + ""
-"
-                + "version="" + version + ""
-"
-                + "displayName="" + modId + ""
-";
+        return "modLoader=\"javafml\"\n"
+                + "loaderVersion=\"[47,)\"\n"
+                + "license=\"LGPL-2.1-only\"\n"
+                + "[[mods]]\n"
+                + "modId=\"" + modId + "\"\n"
+                + "version=\"" + version + "\"\n"
+                + "displayName=\"" + modId + "\"\n";
     }
 
     private static byte[] buildSimpleForgeModClass(String internal, String modId, String logLine) {
@@ -328,10 +407,10 @@ public final class Task33InterplayJarBuilder {
     private static void writeCompatPackJar(
             Path outPath, String packId, String targetModId, String loader, String range, String pkgSlash, String logLine
     ) throws Exception {
-        String desc = "{"schema_version":1,"id":"" + packId + "","version":"1.0.0","
-                + ""targets":[{"mod_id":"" + targetModId + "","loader":"" + loader + "","version_range":"" + range + ""}],"
-                + ""mixins":["compat.mixins.json"]}";
-        String mcfg = "{"required":true,"minVersion":"0.8","package":"" + pkgSlash.replace('/', '.') + "","mixins":["CompatProbeMixin"]}";
+        String desc = "{\"schema_version\":1,\"id\":\"" + packId + "\",\"version\":\"1.0.0\","
+                + "\"targets\":[{\"mod_id\":\"" + targetModId + "\",\"loader\":\"" + loader + "\",\"version_range\":\"" + range + "\"}],"
+                + "\"mixins\":[\"compat.mixins.json\"]}";
+        String mcfg = "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"" + pkgSlash.replace('/', '.') + "\",\"mixins\":[\"CompatProbeMixin\"]}";
         Map<String, byte[]> entries = new LinkedHashMap<>();
         entries.put("META-INF/artynis-compat.json", desc.getBytes(StandardCharsets.UTF_8));
         entries.put("compat.mixins.json", mcfg.getBytes(StandardCharsets.UTF_8));

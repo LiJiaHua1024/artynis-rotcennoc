@@ -80,6 +80,7 @@ jobs:
             kernel/build/test-results/test/TEST-*.xml
             .cache/analysis/task33_interplay.json
             .cache/logs/task33-interplay/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -155,6 +156,7 @@ jobs:
             .cache/analysis/t07_c2_*.json
             .cache/analysis/t07_c1_*.json
             .cache/logs/task07/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -212,6 +214,7 @@ jobs:
             .cache/task07-c3-actual-traces/*.jsonl
             .cache/task07-c3-reverted-forge-traces/*.jsonl
             .cache/logs/task07/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14
 
@@ -286,6 +289,7 @@ jobs:
           path: |
             .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
             .cache/logs/task07-c5/*.log
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 7
 
@@ -323,5 +327,6 @@ jobs:
         with:
           name: t33-interplay-c5-merged
           path: .cache/analysis/task07_c5_top100_worldrun.json
+          include-hidden-files: true
           if-no-files-found: warn
           retention-days: 14

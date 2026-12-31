@@ -108,19 +108,19 @@ public final class T33InterplayFreezeReviewTest {
         Path fabShadowJar = tmp.resolve("t33-interplay-fab-shadow.jar");
         writeJar(fabShadowJar, Map.of(
                 "t33_d1_shared.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.fabshadow.mixin","mixins":[]}".getBytes(StandardCharsets.UTF_8),
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.fabshadow.mixin\",\"mixins\":[]}".getBytes(StandardCharsets.UTF_8),
                 "t33_d1_batch.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.fabshadow.batch","mixins":[]}".getBytes(StandardCharsets.UTF_8)
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.fabshadow.batch\",\"mixins\":[]}".getBytes(StandardCharsets.UTF_8)
         ));
 
         Path forgeConnJar = tmp.resolve("t33-interplay-forge-conn.jar");
         writeJar(forgeConnJar, Map.of(
                 "t33_d1_shared.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.d1conn.mixin","refmap":"refmap.json","mixins":["ConnMixinA"]}".getBytes(StandardCharsets.UTF_8),
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.d1conn.mixin\",\"refmap\":\"refmap.json\",\"mixins\":[\"ConnMixinA\"]}".getBytes(StandardCharsets.UTF_8),
                 "t33_d1_batch.mixins.json",
-                "{"required":true,"minVersion":"0.8","package":"t33.interplay.d1conn.batch","refmap":"refmap.json","mixins":["ConnMixinB"]}".getBytes(StandardCharsets.UTF_8),
+                "{\"required\":true,\"minVersion\":\"0.8\",\"package\":\"t33.interplay.d1conn.batch\",\"refmap\":\"refmap.json\",\"mixins\":[\"ConnMixinB\"]}".getBytes(StandardCharsets.UTF_8),
                 "refmap.json",
-                "{"mappings":{"t33/interplay/d1conn/mixin/ConnMixinA":{"run":"Lnet/minecraft/server/MinecraftServer;m_130011_()V"}}}".getBytes(StandardCharsets.UTF_8),
+                "{\"mappings\":{\"t33/interplay/d1conn/mixin/ConnMixinA\":{\"run\":\"Lnet/minecraft/server/MinecraftServer;m_130011_()V\"}}}".getBytes(StandardCharsets.UTF_8),
                 "t33/interplay/d1conn/mixin/ConnMixinA.class",
                 buildSimpleMixinClass("t33/interplay/d1conn/mixin/ConnMixinA", "net/minecraft/server/MinecraftServer"),
                 "t33/interplay/d1conn/mixin/ConnMixinB.class",
@@ -247,7 +247,7 @@ public final class T33InterplayFreezeReviewTest {
         String mixinDot = mixinInternal.replace('/', '.');
         byte[] mixinBytes = buildCompatPlusAdaptMixin(mixinInternal, targetInter, healSig, shearsSig);
         String cfgName = "t33_interplay_d3.mixins.json";
-        String cfgJson = "{"package":"t33.interplay.d3","mixins":["SharedCompatAndAdaptMixin"]}";
+        String cfgJson = "{\"package\":\"t33.interplay.d3\",\"mixins\":[\"SharedCompatAndAdaptMixin\"]}";
 
         Path modJar = tmp.resolve("t33-interplay-d3-mod.jar");
         writeJar(modJar, Map.of(
@@ -300,7 +300,7 @@ public final class T33InterplayFreezeReviewTest {
                   "access_transformers": []
                 }
                 """, StandardCharsets.UTF_8);
-        Files.writeString(conflictsFile, "{"conflicts":[]}", StandardCharsets.UTF_8);
+        Files.writeString(conflictsFile, "{\"conflicts\":[]}", StandardCharsets.UTF_8);
         PatchManifest manifest = PatchManifest.load(manifestFile.toString(), conflictsFile.toString());
 
         Map<String, byte[]> vMap = new HashMap<>(Map.of(targetInter, vanillaTarget));
@@ -459,8 +459,8 @@ public final class T33InterplayFreezeReviewTest {
 
         Path jar = tmp.resolve("t33-clean-batch.jar");
         writeJar(jar, Map.of(
-                "t33_clean_a.mixins.json", "{"package":"t33.interplay.cleana","mixins":["EarlyAdaptedMixin"]}".getBytes(StandardCharsets.UTF_8),
-                "t33_clean_b.mixins.json", "{"package":"t33.interplay.cleanb","mixins":["LateBrokenMixin"]}".getBytes(StandardCharsets.UTF_8),
+                "t33_clean_a.mixins.json", "{\"package\":\"t33.interplay.cleana\",\"mixins\":[\"EarlyAdaptedMixin\"]}".getBytes(StandardCharsets.UTF_8),
+                "t33_clean_b.mixins.json", "{\"package\":\"t33.interplay.cleanb\",\"mixins\":[\"LateBrokenMixin\"]}".getBytes(StandardCharsets.UTF_8),
                 mixinAInternal + ".class", mixinABytes,
                 mixinBInternal + ".class", mixinBBytes
         ));
@@ -482,7 +482,7 @@ public final class T33InterplayFreezeReviewTest {
                   "access_transformers": []
                 }
                 """, StandardCharsets.UTF_8);
-        Files.writeString(conflictsFile, "{"conflicts":[]}", StandardCharsets.UTF_8);
+        Files.writeString(conflictsFile, "{\"conflicts\":[]}", StandardCharsets.UTF_8);
         PatchManifest manifest = PatchManifest.load(manifestFile.toString(), conflictsFile.toString());
 
         Map<String, byte[]> vMap = new HashMap<>(Map.of(targetInter, vanillaTarget));
@@ -532,7 +532,7 @@ public final class T33InterplayFreezeReviewTest {
                   "access_transformers": []
                 }
                 """, StandardCharsets.UTF_8);
-        Files.writeString(conflictsFile, "{"conflicts":[]}", StandardCharsets.UTF_8);
+        Files.writeString(conflictsFile, "{\"conflicts\":[]}", StandardCharsets.UTF_8);
         PatchManifest manifest = PatchManifest.load(manifestFile.toString(), conflictsFile.toString());
 
         ArtynisMixinErrorHandler.registerForgeModId("t33_interplay_forgemod");
