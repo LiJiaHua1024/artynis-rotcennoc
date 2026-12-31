@@ -2,6 +2,7 @@ package io.github.lijiahua1024.rotcennoc.kernel.compat;
 
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
@@ -671,38 +672,64 @@ public final class CompatManager {
             Path sourcePath,
             java.util.function.Consumer<Path> adder
     ) {
+        byte[] cfgBytes;
         try {
-            byte[] cfgBytes = readEntryFromPackSource(sourcePath, normCfg);
-            if (cfgBytes == null) return null;
-            String tagSeed = adapterId + "|" + sourcePath.toAbsolutePath().normalize() + "|" + normCfg;
-            String tag = ForgeModDiscoverer.sha256Bytes(tagSeed.getBytes(StandardCharsets.UTF_8)).substring(0, 12);
-            String flatCfg = normCfg.replaceAll("[^a-zA-Z0-9._-]", "_");
-            if (!flatCfg.endsWith(".json")) flatCfg = flatCfg + ".json";
-            String isoCfgName = "artynis_compat_" + tag + "_" + flatCfg;
+            cfgBytes = readEntryFromPackSource(sourcePath, normCfg);
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed reading declared Mixin config '" + normCfg
+                    + "' in active compat pack '" + adapterId + "' (" + sourcePath + ")", e);
+        }
+        if (cfgBytes == null) {
+            throw new IllegalStateException("Declared Mixin config '" + normCfg
+                    + "' not found in active compat pack '" + adapterId + "' (" + sourcePath + ")");
+        }
 
-            Map<String, byte[]> jarEntries = new LinkedHashMap<>();
-            byte[] outCfgBytes = cfgBytes;
-            try {
-                JsonObject cfgObj = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8)).getAsJsonObject();
-                if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
-                    String origRm = cfgObj.get("refmap").getAsString().trim();
-                    String normRm = origRm.startsWith("/") ? origRm.substring(1) : origRm;
-                    byte[] rmBytes = readEntryFromPackSource(sourcePath, normRm);
-                    if (rmBytes != null) {
-                        String flatRm = normRm.replaceAll("[^a-zA-Z0-9._-]", "_");
-                        if (!flatRm.endsWith(".json")) flatRm = flatRm + ".json";
-                        String isoRmName = "artynis_compat_refmap_" + tag + "_" + flatRm;
-                        jarEntries.put(isoRmName, rmBytes);
-                        cfgObj.addProperty("refmap", isoRmName);
-                        outCfgBytes = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
-                                .toJson(cfgObj).getBytes(StandardCharsets.UTF_8);
-                    }
-                }
-            } catch (Exception e) {
-                LOGGER.debug("[ArtynisCompat] Could not inspect refmap in {} of {}: {}", normCfg, adapterId, e.toString());
+        String tagSeed = adapterId + "|" + sourcePath.toAbsolutePath().normalize() + "|" + normCfg;
+        String tag = ForgeModDiscoverer.sha256Bytes(tagSeed.getBytes(StandardCharsets.UTF_8)).substring(0, 12);
+        String flatCfg = normCfg.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!flatCfg.endsWith(".json")) flatCfg = flatCfg + ".json";
+        String isoCfgName = "artynis_compat_" + tag + "_" + flatCfg;
+
+        JsonObject cfgObj;
+        try {
+            JsonElement parsed = JsonParser.parseString(new String(cfgBytes, StandardCharsets.UTF_8));
+            if (!parsed.isJsonObject()) {
+                throw new IllegalStateException("Declared Mixin config '" + normCfg
+                        + "' in active compat pack '" + adapterId + "' is not a JSON object");
             }
-            jarEntries.put(isoCfgName, outCfgBytes);
+            cfgObj = parsed.getAsJsonObject();
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("Malformed Mixin config JSON '" + normCfg
+                    + "' in active compat pack '" + adapterId + "'", e);
+        }
 
+        Map<String, byte[]> jarEntries = new LinkedHashMap<>();
+        byte[] outCfgBytes = cfgBytes;
+        if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
+            String origRm = cfgObj.get("refmap").getAsString().trim();
+            String normRm = origRm.startsWith("/") ? origRm.substring(1) : origRm;
+            byte[] rmBytes;
+            try {
+                rmBytes = readEntryFromPackSource(sourcePath, normRm);
+            } catch (IOException e) {
+                throw new IllegalStateException("Failed reading refmap '" + normRm
+                        + "' declared by '" + normCfg + "' in compat pack '" + adapterId + "'", e);
+            }
+            if (rmBytes != null) {
+                String flatRm = normRm.replaceAll("[^a-zA-Z0-9._-]", "_");
+                if (!flatRm.endsWith(".json")) flatRm = flatRm + ".json";
+                String isoRmName = "artynis_compat_refmap_" + tag + "_" + flatRm;
+                jarEntries.put(isoRmName, rmBytes);
+                cfgObj.addProperty("refmap", isoRmName);
+                outCfgBytes = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
+                        .toJson(cfgObj).getBytes(StandardCharsets.UTF_8);
+            }
+        }
+        jarEntries.put(isoCfgName, outCfgBytes);
+
+        try {
             Path outDir = KernelConfig.remappedCacheDir().resolve("compat-mixins");
             Files.createDirectories(outDir);
             Path outJar = outDir.resolve(isoCfgName.substring(0, isoCfgName.length() - 5) + ".jar");
@@ -717,10 +744,9 @@ public final class CompatManager {
             Files.move(tmpJar, outJar, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             adder.accept(outJar);
             return isoCfgName;
-        } catch (Exception e) {
-            LOGGER.warn("[ArtynisCompat] Could not materialize isolated Mixin config for {} ({}): {}",
-                    adapterId, normCfg, e.toString());
-            return null;
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed materializing isolated Mixin config jar for compat pack '"
+                    + adapterId + "' (" + normCfg + ")", e);
         }
     }
 

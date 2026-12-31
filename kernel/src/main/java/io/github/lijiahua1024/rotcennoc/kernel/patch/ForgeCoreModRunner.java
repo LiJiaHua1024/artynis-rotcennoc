@@ -210,28 +210,75 @@ public final class ForgeCoreModRunner implements Closeable {
             CoreModTracker.setCoreMod(lt.ownerCoreMod());
             try {
                 if ("CLASS".equals(lt.targetType())) {
-                    lt.transformerFn().call(null, srgClassNode);
+                    Object res = lt.transformerFn().call(null, srgClassNode);
+                    ClassNode updated = Objects.requireNonNull((ClassNode) res,
+                            () -> "Coremod " + lt.coreModId() + ":" + lt.transformerName() + " returned null ClassNode");
+                    if (updated != srgClassNode) {
+                        copyClassNodeState(updated, srgClassNode);
+                    }
                     ran.add(lt);
                 } else if ("METHOD".equals(lt.targetType())) {
-                    for (MethodNode mn : srgClassNode.methods) {
+                    for (int i = 0; i < srgClassNode.methods.size(); i++) {
+                        MethodNode mn = srgClassNode.methods.get(i);
                         if (mn.name.equals(lt.targetMethodName()) && mn.desc.equals(lt.targetMethodDesc())) {
-                            lt.transformerFn().call(null, mn);
+                            Object res = lt.transformerFn().call(null, mn);
+                            MethodNode updated = Objects.requireNonNull((MethodNode) res,
+                                    () -> "Coremod " + lt.coreModId() + ":" + lt.transformerName() + " returned null MethodNode");
+                            if (updated != mn) {
+                                srgClassNode.methods.set(i, updated);
+                            }
                             ran.add(lt);
                         }
                     }
                 } else if ("FIELD".equals(lt.targetType())) {
-                    for (FieldNode fn : srgClassNode.fields) {
+                    for (int i = 0; i < srgClassNode.fields.size(); i++) {
+                        FieldNode fn = srgClassNode.fields.get(i);
                         if (fn.name.equals(lt.targetFieldName())) {
-                            lt.transformerFn().call(null, fn);
+                            Object res = lt.transformerFn().call(null, fn);
+                            FieldNode updated = Objects.requireNonNull((FieldNode) res,
+                                    () -> "Coremod " + lt.coreModId() + ":" + lt.transformerName() + " returned null FieldNode");
+                            if (updated != fn) {
+                                srgClassNode.fields.set(i, updated);
+                            }
                             ran.add(lt);
                         }
                     }
                 }
+            } catch (Exception e) {
+                LOGGER.error("Error occurred applying transform of coremod {} ({}) function {}",
+                        lt.coreModId(), lt.scriptPath(), lt.transformerName(), e);
             } finally {
                 CoreModTracker.clearCoreMod();
             }
         }
         return ran;
+    }
+
+    private static void copyClassNodeState(ClassNode src, ClassNode dst) {
+        dst.version = src.version;
+        dst.access = src.access;
+        dst.name = src.name;
+        dst.signature = src.signature;
+        dst.superName = src.superName;
+        dst.interfaces = src.interfaces;
+        dst.sourceFile = src.sourceFile;
+        dst.sourceDebug = src.sourceDebug;
+        dst.module = src.module;
+        dst.outerClass = src.outerClass;
+        dst.outerMethod = src.outerMethod;
+        dst.outerMethodDesc = src.outerMethodDesc;
+        dst.visibleAnnotations = src.visibleAnnotations;
+        dst.invisibleAnnotations = src.invisibleAnnotations;
+        dst.visibleTypeAnnotations = src.visibleTypeAnnotations;
+        dst.invisibleTypeAnnotations = src.invisibleTypeAnnotations;
+        dst.attrs = src.attrs;
+        dst.innerClasses = src.innerClasses;
+        dst.nestHostClass = src.nestHostClass;
+        dst.nestMembers = src.nestMembers;
+        dst.permittedSubclasses = src.permittedSubclasses;
+        dst.recordComponents = src.recordComponents;
+        dst.fields = src.fields;
+        dst.methods = src.methods;
     }
 
     @Override

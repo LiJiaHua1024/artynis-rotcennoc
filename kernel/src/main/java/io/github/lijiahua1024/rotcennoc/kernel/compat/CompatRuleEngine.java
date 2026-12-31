@@ -945,6 +945,11 @@ public final class CompatRuleEngine {
                 || (AdaptModels.ME_WRAP_COND_V2_DESC.equals(actualDesc) && AdaptModels.ME_WRAP_COND_V1_DESC.equals(wantedDesc));
     }
 
+    static boolean isValidInjectorAnnotationSpec(String raw) {
+        String desc = resolveAnnotationDesc(raw);
+        return desc != null && AdaptModels.MIXIN_ANNS.containsKey(desc);
+    }
+
     private static String resolveAnnotationDesc(String raw) {
         if (raw == null || raw.isBlank()) return null;
         String trimmed = raw.trim();
