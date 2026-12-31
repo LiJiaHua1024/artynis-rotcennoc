@@ -180,7 +180,7 @@ final class FrapiClientModelHelper {
             }
             return modelDataEmpty;
         } catch (Throwable t) {
-            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getCachedModelData failed for " + pos, t);
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getCachedModelData failed", t);
         }
     }
 
@@ -209,7 +209,7 @@ final class FrapiClientModelHelper {
             }
             return count == 1 ? first : null;
         } catch (Throwable t) {
-            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getSingleForgeRenderLayerOrNull failed for " + state, t);
+            throw propagateReflectiveFailure("[ArtynisFrapiBridge] getSingleForgeRenderLayerOrNull failed", t);
         }
     }
 

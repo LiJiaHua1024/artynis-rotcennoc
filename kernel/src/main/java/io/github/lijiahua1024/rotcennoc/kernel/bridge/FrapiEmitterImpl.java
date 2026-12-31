@@ -108,7 +108,7 @@ final class FrapiEmitterImpl {
             }
         } catch (Throwable t) {
             throw FrapiClientModelHelper.propagateReflectiveFailure(
-                    "[ArtynisFrapiBridge] emitBlockQuads failed for " + state, t
+                    "[ArtynisFrapiBridge] emitBlockQuads failed", t
             );
         }
     }
@@ -219,7 +219,7 @@ final class FrapiEmitterImpl {
             }
         } catch (Throwable t) {
             throw FrapiClientModelHelper.propagateReflectiveFailure(
-                    "[ArtynisFrapiBridge] emitItemQuads failed for " + stack, t
+                    "[ArtynisFrapiBridge] emitItemQuads failed", t
             );
         }
     }
