@@ -542,7 +542,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
                 "t34a_rt2a.mixins.json",
                 "com/t34a/rt2a",
                 "T34aHorseArmorBadMixin",
-                "net/minecraft/class_4059",
+                "net/minecraft/class_4058",
                 null
         );
         buildBrokenTargetTriggerJar(
@@ -929,7 +929,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
         AnnotationVisitor aarr = aav.visitArray("value");
         aarr.visit(null, Type.getObjectType("net/minecraft/class_1752"));
         aarr.visitEnd();
-        aav.visit("priority", 900);
+        aav.visit("priority", 1100);
         aav.visit("remap", Boolean.FALSE);
         aav.visitEnd();
 
@@ -1306,8 +1306,8 @@ def run_rt2_whole_class_fallback_scenario(max_threads: int) -> dict:
         timeout_s=150,
     )
     text_a = chr(10).join(lines_a)
-    whole_reverted_a = "net/minecraft/class_4059#<class>" in text_a
-    saw_refusal_a = "net/minecraft/class_4059 cannot be restored to vanilla, Forge code uses" in text_a
+    whole_reverted_a = "net/minecraft/class_4058#<class>" in text_a
+    saw_refusal_a = "net/minecraft/class_4058 cannot be restored to vanilla, Forge code uses" in text_a
     saw_ctor_a = "<init>(ILnet/minecraft/class_2960;Lnet/minecraft/class_1792$class_1793;)V" in text_a
     ok_a = (not to_a) and (not whole_reverted_a) and saw_refusal_a and saw_ctor_a
 
