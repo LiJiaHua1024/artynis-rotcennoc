@@ -52,6 +52,7 @@
   },
   {
     "id": "P03_s02_onBlockBreakEvent",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#4.1"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -69,6 +70,7 @@
   },
   {
     "id": "P04_s02_onBlockStartBreak",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.1"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -86,6 +88,7 @@
   },
   {
     "id": "P05_s02_creative_removeBlock",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.2","patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.3"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -103,6 +106,7 @@
   },
   {
     "id": "P06_s02_canHarvestBlock",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.4"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -120,6 +124,7 @@
   },
   {
     "id": "P07_s02_onPlayerDestroyItem",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.5"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -137,6 +142,7 @@
   },
   {
     "id": "P08_s02_mineBlock_removeBlock_order",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.5"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -171,6 +177,7 @@
   },
   {
     "id": "P10_s02_popExperience",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayerGameMode.java.patch#5.6"],
     "scenario": "s02_destroy_block",
     "category": "patch_revert",
     "targetJar": "server",
@@ -742,6 +749,7 @@
   },
   {
     "id": "P44_s11_loottable_ctor_mutable_pools",
+    "splitChanges": ["patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#1.2"],
     "scenario": "s11_loot_table",
     "category": "patch_revert",
     "targetJar": "server",
@@ -895,6 +903,7 @@
   },
   {
     "id": "P49_s12_registrycodecs_lenient_map",
+    "splitChanges": ["patches/net/minecraft/core/RegistryCodecs.java.patch#1.1"],
     "scenario": "s12b_registry_codecs",
     "category": "patch_revert",
     "targetJar": "server",
@@ -929,6 +938,7 @@
   },
   {
     "id": "P51_s12_tagloader_load_remove",
+    "splitChanges": ["patches/net/minecraft/tags/TagLoader.java.patch#1.1"],
     "scenario": "s12_tags",
     "category": "patch_revert",
     "targetJar": "server",
@@ -946,6 +956,7 @@
   },
   {
     "id": "P52_s13_furnace_getBurnDuration",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch#9.1"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -963,6 +974,7 @@
   },
   {
     "id": "P53_s13_furnace_isFuel",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch#10.1"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -980,6 +992,7 @@
   },
   {
     "id": "P54_s13_furnace_serverTick_crafting_remainder",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch#5.2","patches/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java.patch#5.3"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -997,6 +1010,7 @@
   },
   {
     "id": "P55a_s13_brewing_attempt_event",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java.patch#2.1"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1014,6 +1028,7 @@
   },
   {
     "id": "P55b_s13_brewing_recipe_registry",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java.patch#2.2"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1031,6 +1046,7 @@
   },
   {
     "id": "P55c_s13_brewing_post_event",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java.patch#2.2"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1048,6 +1064,7 @@
   },
   {
     "id": "P55d_s13_brewing_crafting_remainder",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java.patch#2.2","patches/net/minecraft/world/level/block/entity/BrewingStandBlockEntity.java.patch#2.3"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1065,6 +1082,7 @@
   },
   {
     "id": "P56_s13_hopper_extract_hook",
+    "splitChanges": ["patches/net/minecraft/world/level/block/entity/HopperBlockEntity.java.patch#3.1"],
     "scenario": "s13_furnace_brewing_hopper",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1082,6 +1100,7 @@
   },
   {
     "id": "P57a_s14_serverplayer_onPlayerSleepInBed",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayer.java.patch#6.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1099,6 +1118,7 @@
   },
   {
     "id": "P57b_s14_serverplayer_fireSleepingTimeCheck",
+    "splitChanges": ["patches/net/minecraft/server/level/ServerPlayer.java.patch#7.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1116,6 +1136,7 @@
   },
   {
     "id": "P58a_s14_player_onPlayerPreTick",
+    "splitChanges": ["patches/net/minecraft/world/entity/player/Player.java.patch#4.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1133,6 +1154,7 @@
   },
   {
     "id": "P58b_s14_player_fireSleepingTimeCheck",
+    "splitChanges": ["patches/net/minecraft/world/entity/player/Player.java.patch#5.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1150,6 +1172,7 @@
   },
   {
     "id": "P58c_s14_player_onPlayerPostTick",
+    "splitChanges": ["patches/net/minecraft/world/entity/player/Player.java.patch#6.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1167,6 +1190,7 @@
   },
   {
     "id": "P59a_s14_living_bedOrientation_null",
+    "splitChanges": ["patches/net/minecraft/world/entity/LivingEntity.java.patch#60.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1184,6 +1208,7 @@
   },
   {
     "id": "P59b_s14_living_bedOrientation_isBed",
+    "splitChanges": ["patches/net/minecraft/world/entity/LivingEntity.java.patch#60.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1201,6 +1226,7 @@
   },
   {
     "id": "P60a_s14_living_startSleeping_isBed",
+    "splitChanges": ["patches/net/minecraft/world/entity/LivingEntity.java.patch#58.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1218,6 +1244,7 @@
   },
   {
     "id": "P60b_s14_living_startSleeping_setBedOccupied",
+    "splitChanges": ["patches/net/minecraft/world/entity/LivingEntity.java.patch#58.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1235,6 +1262,7 @@
   },
   {
     "id": "P61_s14_entity_changeDimension_delegate",
+    "splitChanges": ["patches/net/minecraft/world/entity/Entity.java.patch#29.1"],
     "scenario": "s14_entities_sleep_dimension",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1252,6 +1280,7 @@
   },
   {
     "id": "P62_s15_bucket_playEmptySound",
+    "splitChanges": ["patches/net/minecraft/world/item/BucketItem.java.patch#7.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1269,6 +1298,7 @@
   },
   {
     "id": "P63a_s15_itemstack_itemGetAttributeModifiers",
+    "splitChanges": ["patches/net/minecraft/world/item/ItemStack.java.patch#18.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1286,6 +1316,7 @@
   },
   {
     "id": "P63b_s15_itemstack_forgeHooksGetAttributeModifiers",
+    "splitChanges": ["patches/net/minecraft/world/item/ItemStack.java.patch#18.2"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1303,6 +1334,7 @@
   },
   {
     "id": "P64_s15_itemstack_isCorrectToolForDrops",
+    "splitChanges": ["patches/net/minecraft/world/item/ItemStack.java.patch#11.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1320,6 +1352,7 @@
   },
   {
     "id": "P65_s15_recipe_getRemainingItems",
+    "splitChanges": ["patches/net/minecraft/world/item/crafting/Recipe.java.patch#1.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1337,6 +1370,7 @@
   },
   {
     "id": "P66_s15_levelchunk_getBlockEntity_removed",
+    "splitChanges": ["patches/net/minecraft/world/level/chunk/LevelChunk.java.patch#4.1","patches/net/minecraft/world/level/chunk/LevelChunk.java.patch#5.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1359,6 +1393,7 @@
   },
   {
     "id": "P67a_s15_structuresfix_getStructureConversion",
+    "splitChanges": ["patches/net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix.java.patch#1.1"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1376,6 +1411,7 @@
   },
   {
     "id": "P67b_s15_structuresfix_checkStructureNamespace",
+    "splitChanges": ["patches/net/minecraft/util/datafix/fixes/StructuresBecomeConfiguredFix.java.patch#1.2"],
     "scenario": "s15_items_recipes_chunk",
     "category": "patch_revert",
     "targetJar": "server",
@@ -1996,12 +2032,12 @@
   {
     "id": "P106_s38_living_extinguish_fluid",
     "scenario": "s38_living_breathe",
-    "category": "unobservable",
+    "category": "patch_revert",
     "targetJar": "server",
     "className": "net/minecraft/world/entity/LivingEntity",
     "description": "Revert isInFluidType(canFluidExtinguish) term in LivingEntity.m_6075_ (baseTick) extinguish condition",
-    "expectedCatchable": false,
-    "unobservableReason": "Vanilla water already satisfies isInWaterRainOrBubble; observing the added isInFluidType(canFluidExtinguish) branch needs a custom FluidType with canFluidExtinguish=true that the harness does not register.",
+    "expectedCatchable": true,
+    "unobservableReason": null,
     "edits": [
       {
         "type": "revertPatchHunk",

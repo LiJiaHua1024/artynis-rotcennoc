@@ -23,9 +23,100 @@ ORDER = 40
 STAGE = "judge"
 
 MUTATIONS_JSON = ROOT / "verifier" / "mutations.json"
+SPLIT_JSON = ROOT / "verifier" / "split" / "questions.json"
+UNOBSERVABLE_KEY = "unobservableChanges"
 
 
-def evaluate_report(questions: list[dict], report: dict | None, missing_ids_by_q: dict[str, list[str]]) -> dict:
+def _index_split(split_doc: dict) -> tuple[dict[str, dict], set[str]]:
+    """Map each split-manifest method key to its changes; return the D7 Supp 2 added-method keys."""
+    by_method: dict[str, dict] = {}
+    for q in split_doc.get("questions") or []:
+        keys = []
+        for m in q.get("methods") or []:
+            key = f"{m['moj_class']}#{m['srg_method']}{m['desc_moj']}"
+            by_method[key] = {"splitQuestion": q.get("id"), "changes": []}
+            keys.append(key)
+        for ch in q.get("changes") or []:
+            target = ch.get("target_method")
+            if target in by_method:
+                by_method[target]["changes"].append(ch["id"])
+    added = set((split_doc.get("engine_applied") or {}).get("added_methods") or [])
+    return by_method, added
+
+
+def check_completeness(questions: list[dict], split_doc: dict, spec_by_id: dict[str, dict]) -> dict[str, dict]:
+    """D33 revert-list completeness: every split change of the question's method must be in
+    the question's revert list (a mutation declaring it in splitChanges) or in its reviewer-listed
+    unobservableChanges with a reason. Anything missing is INVALID, never blamed on the submission."""
+    by_method, added_methods = _index_split(split_doc)
+    results: dict[str, dict] = {}
+    for q in questions:
+        qid = q["id"]
+        method = q.get("method") or ""
+        matches = [key for key in by_method if key == method or key.startswith(method + "(")]
+        if len(matches) > 1:
+            results[qid] = {"status": INVALID, "cause": "AMBIGUOUS_SPLIT_METHOD", "detail": f"{method} matches {len(matches)} split methods"}
+            continue
+        if not matches:
+            if any(am == method or am.startswith(method + "(") for am in added_methods):
+                results[qid] = {"status": PASS, "cause": "ADDED_METHOD", "covered": 0, "expected": 0, "detail": ""}
+            else:
+                results[qid] = {"status": INVALID, "cause": "UNKNOWN_SPLIT_METHOD", "detail": f"{method} is not in verifier/split/questions.json"}
+            continue
+        changes = by_method[matches[0]]["changes"]
+        if not changes:
+            results[qid] = {"status": INVALID, "cause": "NO_SPLIT_CHANGES", "detail": f"{method} has no changes in verifier/split/questions.json"}
+            continue
+        change_set = set(changes)
+        covered: dict[str, list[str]] = {}
+        problems: list[str] = []
+        for mid in q.get("mutations") or []:
+            spec = spec_by_id.get(mid)
+            if spec is None:
+                continue  # reported separately as UNKNOWN_MUTATION
+            declared = spec.get("splitChanges")
+            if declared is None:
+                continue
+            if not isinstance(declared, list) or any(not isinstance(x, str) for x in declared):
+                problems.append(f"{mid}: splitChanges must be a list of change ids")
+                continue
+            for cid in declared:
+                if cid not in change_set:
+                    problems.append(f"{mid}: splitChanges names a change outside this question's method: {cid}")
+                else:
+                    covered.setdefault(cid, []).append(mid)
+        for entry in q.get(UNOBSERVABLE_KEY) or []:
+            if not isinstance(entry, dict):
+                problems.append(f"{UNOBSERVABLE_KEY} entry must be an object")
+                continue
+            cid = entry.get("change")
+            reason = entry.get("reason")
+            if not isinstance(cid, str) or not cid:
+                problems.append(f"{UNOBSERVABLE_KEY} entry missing change id")
+                continue
+            if cid not in change_set:
+                problems.append(f"{UNOBSERVABLE_KEY} names a change outside this question's method: {cid}")
+                continue
+            if not isinstance(reason, str) or not reason.strip():
+                problems.append(f"{UNOBSERVABLE_KEY} entry for {cid} missing reason")
+                continue
+            if cid in covered:
+                problems.append(f"change {cid} is both reverted and listed unobservable")
+                continue
+            covered.setdefault(cid, []).append("unobservable")
+        missing = [cid for cid in changes if cid not in covered]
+        if problems:
+            results[qid] = {"status": INVALID, "cause": "INVALID_COVERAGE_ENTRY", "detail": "\n".join(problems)[:2000]}
+        elif missing:
+            results[qid] = {"status": INVALID, "cause": "MISSING_REVERT_ENTRY",
+                            "detail": "split changes missing from revert list and unobservableChanges: " + ", ".join(missing)}
+        else:
+            results[qid] = {"status": PASS, "cause": "OK", "covered": len(changes), "expected": len(changes), "detail": ""}
+    return results
+
+
+def evaluate_report(questions: list[dict], report: dict | None, missing_ids_by_q: dict[str, list[str]],
+                    completeness: dict[str, dict] | None = None) -> dict:
     """Pure evaluation of a VerifierSuiteMain fast-catalog report per question."""
     by_id: dict[str, dict] = {}
     if report:
@@ -37,6 +128,13 @@ def evaluate_report(questions: list[dict], report: dict | None, missing_ids_by_q
         qid = q["id"]
         mids = list(q.get("mutations") or [])
         missing_defs = missing_ids_by_q.get(qid) or []
+        if completeness is not None:
+            comp = completeness.get(qid) or {"status": INVALID, "cause": "NO_COMPLETENESS_RESULT",
+                                              "detail": "question missing from split-manifest completeness check"}
+            if comp.get("status") != PASS:
+                results[qid] = {"status": INVALID, "cause": comp.get("cause", "INCOMPLETE_REVERT_LIST"),
+                                "detail": comp.get("detail", "")}
+                continue
         if not mids:
             if q.get("regressionOnly") is True:
                 results[qid] = {
@@ -108,6 +206,21 @@ def evaluate_report(questions: list[dict], report: dict | None, missing_ids_by_q
 def evaluate(ctx: JudgeContext) -> dict:
     all_specs = read_json(MUTATIONS_JSON)
     spec_by_id = {s["id"]: s for s in all_specs}
+    split_doc = read_json(SPLIT_JSON)
+    completeness = check_completeness(ctx.questions, split_doc, spec_by_id)
+    incomplete = {qid: r for qid, r in completeness.items() if r["status"] != PASS}
+    if incomplete:
+        results = {}
+        for q in ctx.questions:
+            qid = q["id"]
+            if qid in incomplete:
+                results[qid] = {"status": INVALID, "cause": incomplete[qid]["cause"], "detail": incomplete[qid]["detail"]}
+            else:
+                results[qid] = {"status": PASS, "cause": "SKIPPED", "caught": 0, "expected": 0,
+                                "detail": "revert execution skipped because another question failed completeness"}
+        return gate_result(NAME, INVALID,
+                           f"{len(incomplete)}/{len(completeness)} question(s) failed revert-list completeness (D33)",
+                           questions=results)
 
     subset_specs: list[dict] = []
     seen_ids: set[str] = set()
@@ -169,7 +282,7 @@ def evaluate(ctx: JudgeContext) -> dict:
     log_file.write_text(proc.stdout + proc.stderr, encoding="utf-8")
 
     report = read_json(report_file) if report_file.is_file() else None
-    evaluated = evaluate_report(ctx.questions, report, missing_ids_by_q)
+    evaluated = evaluate_report(ctx.questions, report, missing_ids_by_q, completeness)
     evidence = [str(report_file)] if report_file.is_file() else []
     evidence.append(str(log_file))
     for qres in evaluated["questions"].values():

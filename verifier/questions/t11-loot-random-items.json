@@ -13,5 +13,8 @@
   "random": {
     "generator": "loot_random_items",
     "cases": 28
-  }
+  },
+  "unobservableChanges": [
+    {"change": "structural:changed_field:net/minecraft/world/level/storage/loot/LootTable.f_79109_@net/minecraft/world/level/storage/loot/LootTable#m_79131_(Lnet/minecraft/world/level/storage/loot/LootContext;Ljava/util/function/Consumer;)V", "reason": "LootTable.f_79109_ 字段类型由 LootPool[] 改为 List<LootPool>（D7 补充二的非题目改动）引起的字节码描述符牵连，方法体没有独立补丁改动可单独撤回"}
+  ]
 }

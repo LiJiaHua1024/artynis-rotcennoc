@@ -18,5 +18,8 @@
   "random": {
     "generator": "loot_ctor",
     "cases": 32
-  }
+  },
+  "unobservableChanges": [
+    {"change": "patches/net/minecraft/world/level/storage/loot/LootTable.java.patch#6.1", "reason": "D7 补充二的新增符号块（isFrozen/freeze/checkFrozen/lootTableId/getPool/removePool/addPool 等）；单独撤回后 LootTable 第 118 行调用 getLootTableId() 无法编译，其行为由 t11-loot-add-pool/freeze/get-pool/remove-pool 分别覆盖"}
+  ]
 }

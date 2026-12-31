@@ -393,6 +393,56 @@ class CoverageGateTest(unittest.TestCase):
 
 
 class ForgeRevertGateTest(unittest.TestCase):
+    def _split_and_specs(self):
+        split_doc = common.read_json(common.ROOT / "verifier" / "split" / "questions.json")
+        specs = common.read_json(common.ROOT / "verifier" / "mutations.json")
+        return split_doc, {s["id"]: s for s in specs}
+
+    def test_all_questions_cover_every_split_change(self):
+        split_doc, specs = self._split_and_specs()
+        questions = common.load_questions("all")
+        completeness = forge_revert.check_completeness(questions, split_doc, specs)
+        failed = {qid: r for qid, r in completeness.items() if r["status"] != common.PASS}
+        self.assertEqual({}, failed)
+        self.assertEqual(len(questions), len(completeness))
+
+    def test_deleting_a_revert_entry_is_invalid(self):
+        split_doc, specs = self._split_and_specs()
+        q = common.load_questions("t11-destroy-block")
+        damaged = [dict(q[0], mutations=[m for m in q[0]["mutations"] if m != "P03_s02_onBlockBreakEvent"])]
+        completeness = forge_revert.check_completeness(damaged, split_doc, specs)
+        self.assertEqual(common.INVALID, completeness["t11-destroy-block"]["status"])
+        self.assertEqual("MISSING_REVERT_ENTRY", completeness["t11-destroy-block"]["cause"])
+        self.assertIn("ServerPlayerGameMode.java.patch#4.1", completeness["t11-destroy-block"]["detail"])
+        report = {"details": [
+            {"id": m, "expectedCatchable": True, "ok": True, "outcome": "FAIL", "cause": "VALUE"}
+            for m in damaged[0]["mutations"]
+        ]}
+        evaluated = forge_revert.evaluate_report(damaged, report, {}, completeness)
+        self.assertEqual(common.INVALID, evaluated["status"])
+        self.assertEqual("MISSING_REVERT_ENTRY", evaluated["questions"]["t11-destroy-block"]["cause"])
+
+    def test_unobservable_entry_needs_reason_and_cannot_duplicate_a_revert(self):
+        split_doc, specs = self._split_and_specs()
+        base_q = common.load_questions("t11-loot-validate")[0]
+        no_reason = [dict(base_q, unobservableChanges=[{"change": base_q["unobservableChanges"][0]["change"], "reason": ""}])]
+        res = forge_revert.check_completeness(no_reason, split_doc, specs)
+        self.assertEqual(common.INVALID, res["t11-loot-validate"]["status"])
+        self.assertEqual("INVALID_COVERAGE_ENTRY", res["t11-loot-validate"]["cause"])
+        dup_q = common.load_questions("t11-bucket-sound")[0]
+        duplicated = [dict(dup_q, unobservableChanges=[{"change": "patches/net/minecraft/world/item/BucketItem.java.patch#7.1", "reason": "x"}])]
+        res2 = forge_revert.check_completeness(duplicated, split_doc, specs)
+        self.assertEqual(common.INVALID, res2["t11-bucket-sound"]["status"])
+
+    def test_unknown_split_change_and_missing_mutation_definition_are_invalid(self):
+        split_doc, specs = self._split_and_specs()
+        specs = dict(specs)
+        specs["P44_s11_loottable_ctor_mutable_pools"] = dict(specs["P44_s11_loottable_ctor_mutable_pools"],
+                                                             splitChanges=["patches/nope.java.patch#1.1"])
+        res = forge_revert.check_completeness(common.load_questions("t11-loot-ctor"), split_doc, specs)
+        self.assertEqual(common.INVALID, res["t11-loot-ctor"]["status"])
+        self.assertEqual("INVALID_COVERAGE_ENTRY", res["t11-loot-ctor"]["cause"])
+
     def test_missed_revert_is_invalid_not_reject(self):
         q = common.load_questions("t11-loot-add-pool")
         ok_rep = {"details": [

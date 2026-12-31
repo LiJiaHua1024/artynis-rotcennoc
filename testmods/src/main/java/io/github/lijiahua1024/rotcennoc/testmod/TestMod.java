@@ -14,6 +14,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -112,6 +113,15 @@ public final class TestMod {
     public static final RegistryObject<TestCustomBucketItem> TEST_T27_LAVA_BUCKET = ITEMS.register("test_t27_lava_bucket",
             () -> new TestCustomBucketItem(TEST_T27_LAVA_FLUID, new Item.Properties().stacksTo(1)));
 
+    public static final RegistryObject<FluidType> TEST_EXTINGUISH_FLUID_TYPE = FLUID_TYPES.register("test_extinguish_fluid",
+            () -> new FluidType(FluidType.Properties.create().canExtinguish(true)));
+    public static final RegistryObject<FlowingFluid> TEST_EXTINGUISH_FLUID = FLUIDS.register("test_extinguish_fluid",
+            () -> new ForgeFlowingFluid.Source(extinguishFluidProps()));
+    public static final RegistryObject<FlowingFluid> TEST_EXTINGUISH_FLUID_FLOWING = FLUIDS.register("test_extinguish_fluid_flowing",
+            () -> new ForgeFlowingFluid.Flowing(extinguishFluidProps()));
+    public static final RegistryObject<LiquidBlock> TEST_EXTINGUISH_FLUID_BLOCK = BLOCKS.register("test_extinguish_fluid",
+            () -> new LiquidBlock(TEST_EXTINGUISH_FLUID, BlockBehaviour.Properties.copy(Blocks.WATER).noLootTable()));
+
     public static final RegistryObject<Item> TEST_T27_EMPTY_INPUT = ITEMS.register("test_t27_empty_input",
             () -> new Item(new Item.Properties()));
     public static final RegistryObject<Item> TEST_T27_STACK_INPUT = ITEMS.register("test_t27_stack_input",
@@ -127,6 +137,11 @@ public final class TestMod {
     private static ForgeFlowingFluid.Properties t27LavaFluidProps() {
         return new ForgeFlowingFluid.Properties(TEST_T27_LAVA_FLUID_TYPE, TEST_T27_LAVA_FLUID, TEST_T27_LAVA_FLUID_FLOWING)
                 .bucket(TEST_T27_LAVA_BUCKET);
+    }
+
+    private static ForgeFlowingFluid.Properties extinguishFluidProps() {
+        return new ForgeFlowingFluid.Properties(TEST_EXTINGUISH_FLUID_TYPE, TEST_EXTINGUISH_FLUID, TEST_EXTINGUISH_FLUID_FLOWING)
+                .block(TEST_EXTINGUISH_FLUID_BLOCK);
     }
 
     public static final RegistryObject<BlockEntityType<TestBlockEntity>> TEST_BLOCK_ENTITY =
