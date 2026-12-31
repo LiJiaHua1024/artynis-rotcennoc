@@ -168,7 +168,7 @@ public final class T34aFreezeReviewTest {
                                     + "in t34a_d1.mixins.json:SampleMixin from mod t34a_d1_mod");
                         }
                         secondAttemptBytes.set(inBytes);
-                        return Boolean.TRUE;
+                        return inBytes;
                     }
                     return null;
                 }
@@ -186,10 +186,11 @@ public final class T34aFreezeReviewTest {
                 ih
         );
 
-        boolean transformed = wrapped.transformClass(MixinEnvironment.getDefaultEnvironment(), targetDot, forgeBytes);
-        assertTrue(transformed, "IMixinTransformer#transformClass(env, name, byte[]) must retry and succeed after reactive fallback");
+        byte[] transformed = wrapped.transformClass(MixinEnvironment.getDefaultEnvironment(), targetDot, forgeBytes);
+        assertNotNull(transformed, "IMixinTransformer#transformClass(env, name, byte[]) must retry and succeed after reactive fallback");
+        assertArrayEquals(vanillaBytes, transformed, "transformClass(env, name, byte[]) must return reverted bytes");
         assertEquals(2, calls.get(), "transformClass(env, name, byte[]) must invoke retry attempt with reverted bytes");
-        assertNotNull(secondAttemptBytes.get());
+        assertArrayEquals(vanillaBytes, secondAttemptBytes.get());
     }
 
     /**
@@ -406,7 +407,7 @@ public final class T34aFreezeReviewTest {
                     new Class<?>[]{IModProvider.class},
                     (p, m, a) -> "name".equals(m.getName()) ? "t34a_test" : null
             );
-            ModFile mf = new ModFile(sj, dummyProvider, (file, consume) -> null) {
+            ModFile mf = new ModFile(sj, dummyProvider, ModFileParser::modsTomlParser) {
                 @Override
                 public net.minecraftforge.forgespi.language.ModFileScanData compileContent() {
                     return new net.minecraftforge.forgespi.language.ModFileScanData();
@@ -862,12 +863,12 @@ public final class T34aFreezeReviewTest {
                 null,
                 null
         );
-        AnnotationVisitor g1 = m1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        AnnotationVisitor g1 = m1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", false);
         g1.visit("name", "g");
         g1.visit("min", 1);
         g1.visit("max", 1);
         g1.visitEnd();
-        AnnotationVisitor dyn = m1.visitAnnotation("Lorg/spongepowered/asm/mixin/Dynamic;", true);
+        AnnotationVisitor dyn = m1.visitAnnotation("Lorg/spongepowered/asm/mixin/Dynamic;", false);
         dyn.visit("value", "t34aDynamic");
         dyn.visitEnd();
         AnnotationVisitor inj1 = m1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Inject;", true);
@@ -894,7 +895,7 @@ public final class T34aFreezeReviewTest {
                 null,
                 null
         );
-        AnnotationVisitor g2 = m2.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        AnnotationVisitor g2 = m2.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", false);
         g2.visit("name", "g");
         g2.visit("min", 1);
         g2.visit("max", 1);

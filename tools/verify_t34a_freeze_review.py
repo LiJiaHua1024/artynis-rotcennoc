@@ -126,6 +126,54 @@ public final class T34aProbeHelper {
         writeJsonAndExit("t34a.rt1.out", json, passed);
     }
 
+    public static void finishRt2b() {
+        boolean wholeReverted = true;
+        boolean ctorPublic = false;
+        String err = "";
+        try {
+            ClassLoader cl = T34aProbeHelper.class.getClassLoader();
+            try {
+                Class.forName("net.minecraft.class_1838", false, cl);
+            } catch (Throwable expected) {
+                // Expected: unadaptable broken injector on AT-only class surfaces Mixin error
+            }
+            Class<?> vfmCls = Class.forName("io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager", false, cl);
+            Object vfm = vfmCls.getMethod("active").invoke(null);
+            Method isRev = vfmCls.getMethod("isMethodReverted", String.class);
+            wholeReverted = Boolean.TRUE.equals(isRev.invoke(vfm, "net/minecraft/class_1838#<class>"));
+
+            Class<?> instCls = Class.forName("io.github.lijiahua1024.rotcennoc.kernel.ArtynisPatchInstaller", false, cl);
+            byte[] curBytes = (byte[]) instCls.getMethod("getCurrentPatchedClassBytes", String.class)
+                    .invoke(null, "net.minecraft.class_1838");
+            if (curBytes != null) {
+                Class<?> crCls = Class.forName("org.objectweb.asm.ClassReader", false, cl);
+                Class<?> cnCls = Class.forName("org.objectweb.asm.tree.ClassNode", false, cl);
+                Class<?> cvCls = Class.forName("org.objectweb.asm.ClassVisitor", false, cl);
+                Object cn = cnCls.getConstructor().newInstance();
+                Object cr = crCls.getConstructor(byte[].class).newInstance((Object) curBytes);
+                crCls.getMethod("accept", cvCls, int.class).invoke(cr, cn, 0);
+                java.util.List<?> methods = (java.util.List<?>) cnCls.getField("methods").get(cn);
+                for (Object mn : methods) {
+                    String mname = (String) mn.getClass().getField("name").get(mn);
+                    String mdesc = (String) mn.getClass().getField("desc").get(mn);
+                    int macc = mn.getClass().getField("access").getInt(mn);
+                    if ("<init>".equals(mname) && "(Lnet/minecraft/class_1937;Lnet/minecraft/class_1657;Lnet/minecraft/class_1268;Lnet/minecraft/class_1799;Lnet/minecraft/class_3965;)V".equals(mdesc)) {
+                        ctorPublic = (macc & 1) != 0;
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            err = t.toString();
+        }
+        boolean passed = (!wholeReverted) && ctorPublic && err.isEmpty();
+        String json = "{\"scenario\":\"t34a_rt2b_at_only_no_wipeout\","
+                + "\"passed\":" + passed + ","
+                + "\"whole_reverted\":" + wholeReverted + ","
+                + "\"ctor_public\":" + ctorPublic + ","
+                + "\"error\":\"" + esc(err) + "\"}\n";
+        writeJsonAndExit("t34a.rt2b.out", json, passed);
+    }
+
     public static void finishRt3() {
         boolean pluginScanOk = "true".equals(System.getProperty("t34a.rt3.plugin_scan_ok", ""));
         boolean bgStarted = false;
@@ -233,7 +281,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
         byte[] helperBytes = Files.readAllBytes(classesDir.resolve("com/t34a/probe/T34aProbeHelper.class"));
 
         buildRt1Jars(outDir, helperBytes);
-        buildRt2Jars(outDir);
+        buildRt2Jars(outDir, helperBytes);
         buildRt3Jars(outDir, helperBytes);
         buildRt4Jars(outDir, helperBytes);
         buildRt5Jars(outDir, helperBytes);
@@ -336,11 +384,13 @@ public final class T34aProbeJarBuilder implements Opcodes {
 
         MethodVisitor onPre = preCw.visitMethod(ACC_PUBLIC, "onPreLaunch", "()V", null, null);
         onPre.visitCode();
-        onPre.visitLdcInsn("t34a_rt1_late_furnace.mixins.json");
-        onPre.visitMethodInsn(INVOKESTATIC, "org/spongepowered/asm/mixin/Mixins", "addConfiguration", "(Ljava/lang/String;)V", false);
         Label ts = new Label(), te = new Label(), ch = new Label(), end = new Label();
         onPre.visitTryCatchBlock(ts, te, ch, "java/lang/Throwable");
         onPre.visitLabel(ts);
+        onPre.visitLdcInsn(400L);
+        onPre.visitMethodInsn(INVOKESTATIC, "java/lang/Thread", "sleep", "(J)V", false);
+        onPre.visitLdcInsn("t34a_rt1_late_furnace.mixins.json");
+        onPre.visitMethodInsn(INVOKESTATIC, "org/spongepowered/asm/mixin/Mixins", "addConfiguration", "(Ljava/lang/String;)V", false);
         onPre.visitLdcInsn("net.minecraft.class_2609");
         onPre.visitInsn(ICONST_0);
         onPre.visitLdcInsn(Type.getObjectType(preCls));
@@ -408,6 +458,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
                     + "  \"minVersion\": \"0.8\",\n"
                     + "  \"package\": \"com.t34a.rt1.mixin\",\n"
                     + "  \"compatibilityLevel\": \"JAVA_17\",\n"
+                    + "  \"injectors\": {\"defaultRequire\": 1},\n"
                     + "  \"mixins\": [\"T34aRt1BoneMealMixin\"]\n"
                     + "}\n");
             putUtf8(zos, "t34a_rt1_late_furnace.mixins.json",
@@ -416,6 +467,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
                     + "  \"minVersion\": \"0.8\",\n"
                     + "  \"package\": \"com.t34a.rt1.mixin\",\n"
                     + "  \"compatibilityLevel\": \"JAVA_17\",\n"
+                    + "  \"injectors\": {\"defaultRequire\": 1},\n"
                     + "  \"mixins\": [\"T34aLateFurnaceMixin\"]\n"
                     + "}\n");
             putBytes(zos, "com/t34a/probe/T34aProbeHelper.class", helperBytes);
@@ -483,14 +535,15 @@ public final class T34aProbeJarBuilder implements Opcodes {
     }
 
     // ==================== RT2: Whole-class fallback refuses added <init> & AT-only wipeout ====================
-    private static void buildRt2Jars(Path outDir) throws Exception {
+    private static void buildRt2Jars(Path outDir, byte[] helperBytes) throws Exception {
         buildBrokenTargetTriggerJar(
                 outDir.resolve("t34a_rt2a_ctor_fabric.jar"),
                 "t34a_rt2a_ctor_fabric",
                 "t34a_rt2a.mixins.json",
                 "com/t34a/rt2a",
                 "T34aHorseArmorBadMixin",
-                "net/minecraft/class_4059"
+                "net/minecraft/class_4059",
+                null
         );
         buildBrokenTargetTriggerJar(
                 outDir.resolve("t34a_rt2b_at_fabric.jar"),
@@ -498,7 +551,8 @@ public final class T34aProbeJarBuilder implements Opcodes {
                 "t34a_rt2b.mixins.json",
                 "com/t34a/rt2b",
                 "T34aUseOnContextBadMixin",
-                "net/minecraft/class_1838"
+                "net/minecraft/class_1838",
+                helperBytes
         );
     }
 
@@ -508,7 +562,8 @@ public final class T34aProbeJarBuilder implements Opcodes {
             String mixinCfgName,
             String pkgInternal,
             String mixinSimple,
-            String targetInter
+            String targetInter,
+            byte[] helperBytes
     ) throws Exception {
         String mainCls = pkgInternal + "/TriggerMain";
         ClassWriter mcw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
@@ -593,9 +648,15 @@ public final class T34aProbeJarBuilder implements Opcodes {
                     + "  \"minVersion\": \"0.8\",\n"
                     + "  \"package\": \"" + (pkgInternal + "/mixin").replace('/', '.') + "\",\n"
                     + "  \"compatibilityLevel\": \"JAVA_17\",\n"
+                    + "  \"injectors\": {\"defaultRequire\": 1},\n"
                     + "  \"mixins\": [\"" + mixinSimple + "\"]\n"
                     + "}\n");
-            putBytes(zos, mainCls + ".class", mcw.toByteArray());
+            if (helperBytes != null) {
+                putBytes(zos, "com/t34a/probe/T34aProbeHelper.class", helperBytes);
+                putBytes(zos, mainCls + ".class", buildModInitCallingHelper(mainCls, "finishRt2b"));
+            } else {
+                putBytes(zos, mainCls + ".class", mcw.toByteArray());
+            }
             putBytes(zos, mixinInternal + ".class", xcw.toByteArray());
         }
     }
@@ -789,7 +850,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
 
         // Handler 1: adapted by Rule 3 via BridgeEmitter onto Forge 5-arg emptyContents
         MethodVisitor h1 = cw.visitMethod(ACC_PRIVATE, "onBucketPlaySound", hDesc, null, null);
-        AnnotationVisitor g1 = h1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        AnnotationVisitor g1 = h1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", false);
         g1.visit("name", "t34aBucketGroup");
         g1.visit("min", 1);
         g1.visit("max", 1);
@@ -812,7 +873,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
 
         // Handler 2: backup @Group candidate targeting absent legacy call (0 matches in both vanilla and Forge)
         MethodVisitor h2 = cw.visitMethod(ACC_PRIVATE, "onBucketLegacyFallback", hDesc, null, null);
-        AnnotationVisitor g2 = h2.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        AnnotationVisitor g2 = h2.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", false);
         g2.visit("name", "t34aBucketGroup");
         g2.visit("min", 1);
         g2.visit("max", 1);
@@ -850,6 +911,7 @@ public final class T34aProbeJarBuilder implements Opcodes {
                     + "  \"minVersion\": \"0.8\",\n"
                     + "  \"package\": \"com.t34a.rt4.mixin\",\n"
                     + "  \"compatibilityLevel\": \"JAVA_17\",\n"
+                    + "  \"injectors\": {\"defaultRequire\": 1},\n"
                     + "  \"mixins\": [\"T34aGroupBucketMixin\"]\n"
                     + "}\n");
             putBytes(zos, "com/t34a/probe/T34aProbeHelper.class", helperBytes);
@@ -860,7 +922,77 @@ public final class T34aProbeJarBuilder implements Opcodes {
 
     // ==================== RT5: classifyFromMixinBytecode reads patchedClasses -> single-method fallback ====================
     private static void buildRt5Jars(Path outDir, byte[] helperBytes) throws Exception {
-        byte[] bmMixin = buildBoneMealModifyVarMixin("com/t34a/rt5/mixin/T34aRt5BoneMealMixin", "origModifyCtx");
+        String mixinA = "com/t34a/rt5/mixin/T34aRt5HigherPriorityMixin";
+        ClassWriter acw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        acw.visit(V17, ACC_PUBLIC | ACC_ABSTRACT | ACC_SUPER, mixinA, null, "java/lang/Object", null);
+        AnnotationVisitor aav = acw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor aarr = aav.visitArray("value");
+        aarr.visit(null, Type.getObjectType("net/minecraft/class_1752"));
+        aarr.visitEnd();
+        aav.visit("priority", 900);
+        aav.visit("remap", Boolean.FALSE);
+        aav.visitEnd();
+
+        MethodVisitor amv = acw.visitMethod(ACC_PRIVATE | ACC_STATIC, "claimForgeApplyBonemeal",
+                "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_1657;)Z", null, null);
+        AnnotationVisitor ared = amv.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Redirect;", true);
+        AnnotationVisitor amArr = ared.visitArray("method");
+        amArr.visit(null, "method_7884(Lnet/minecraft/class_1838;)Lnet/minecraft/class_1269;");
+        amArr.visitEnd();
+        ared.visit("require", 0);
+        ared.visit("remap", Boolean.FALSE);
+        AnnotationVisitor aat = ared.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        aat.visit("value", "INVOKE");
+        aat.visit("target", "Lnet/minecraft/class_1752;applyBonemeal(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_1657;)Z");
+        aat.visitEnd();
+        ared.visitEnd();
+        amv.visitCode();
+        amv.visitInsn(ICONST_0);
+        amv.visitInsn(IRETURN);
+        amv.visitMaxs(1, 4);
+        amv.visitEnd();
+        acw.visitEnd();
+
+        String mixinB = "com/t34a/rt5/mixin/T34aRt5BoneMealMixin";
+        ClassWriter bcw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        bcw.visit(V17, ACC_PUBLIC | ACC_ABSTRACT | ACC_SUPER, mixinB, null, "java/lang/Object", null);
+        AnnotationVisitor bav = bcw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor barr = bav.visitArray("value");
+        barr.visit(null, Type.getObjectType("net/minecraft/class_1752"));
+        barr.visitEnd();
+        bav.visit("priority", 1000);
+        bav.visit("remap", Boolean.FALSE);
+        bav.visitEnd();
+
+        MethodVisitor hCollision = bcw.visitMethod(ACC_PRIVATE | ACC_STATIC, "redirectGrow",
+                "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;Lnet/minecraft/class_1657;)Z", null, null);
+        hCollision.visitAnnotation("Lorg/spongepowered/asm/mixin/Unique;", true).visitEnd();
+        hCollision.visitCode();
+        hCollision.visitInsn(ICONST_0);
+        hCollision.visitInsn(IRETURN);
+        hCollision.visitMaxs(1, 4);
+        hCollision.visitEnd();
+
+        MethodVisitor bmv = bcw.visitMethod(ACC_PRIVATE | ACC_STATIC, "redirectGrow",
+                "(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)Z", null, null);
+        AnnotationVisitor bred = bmv.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Redirect;", true);
+        AnnotationVisitor bmArr = bred.visitArray("method");
+        bmArr.visit(null, "method_7884(Lnet/minecraft/class_1838;)Lnet/minecraft/class_1269;");
+        bmArr.visitEnd();
+        bred.visit("require", 1);
+        bred.visit("remap", Boolean.FALSE);
+        AnnotationVisitor bat = bred.visitAnnotation("at", "Lorg/spongepowered/asm/mixin/injection/At;");
+        bat.visit("value", "INVOKE");
+        bat.visit("target", "Lnet/minecraft/class_1752;method_7720(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)Z");
+        bat.visitEnd();
+        bred.visitEnd();
+        bmv.visitCode();
+        bmv.visitInsn(ICONST_0);
+        bmv.visitInsn(IRETURN);
+        bmv.visitMaxs(1, 3);
+        bmv.visitEnd();
+        bcw.visitEnd();
+
         try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(outDir.resolve("t34a_rt5_fabric.jar")))) {
             putUtf8(zos, "fabric.mod.json",
                     "{\n"
@@ -877,43 +1009,13 @@ public final class T34aProbeJarBuilder implements Opcodes {
                     + "  \"minVersion\": \"0.8\",\n"
                     + "  \"package\": \"com.t34a.rt5.mixin\",\n"
                     + "  \"compatibilityLevel\": \"JAVA_17\",\n"
-                    + "  \"mixins\": [\"T34aRt5BoneMealMixin\"]\n"
+                    + "  \"injectors\": {\"defaultRequire\": 1},\n"
+                    + "  \"mixins\": [\"T34aRt5HigherPriorityMixin\", \"T34aRt5BoneMealMixin\"]\n"
                     + "}\n");
             putBytes(zos, "com/t34a/probe/T34aProbeHelper.class", helperBytes);
             putBytes(zos, "com/t34a/rt5/T34aRt5Main.class", buildModInitCallingHelper("com/t34a/rt5/T34aRt5Main", "finishRt5"));
-            putBytes(zos, "com/t34a/rt5/mixin/T34aRt5BoneMealMixin.class", bmMixin);
-        }
-
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(outDir.resolve("t34a_rt5_compat.jar")))) {
-            putUtf8(zos, "META-INF/artynis-compat.json",
-                    "{\n"
-                    + "  \"schema_version\": 1,\n"
-                    + "  \"id\": \"t34a_rt5_compat\",\n"
-                    + "  \"version\": \"0.1.0\",\n"
-                    + "  \"environment\": \"*\",\n"
-                    + "  \"targets\": [{\"mod_id\": \"t34a_rt5_fabric\", \"loader\": \"fabric\", \"version_range\": \"=0.1.0\"}],\n"
-                    + "  \"rules\": [\n"
-                    + "    {\n"
-                    + "      \"type\": \"retarget_injection\",\n"
-                    + "      \"mixin\": \"com/t34a/rt5/mixin/T34aRt5BoneMealMixin\",\n"
-                    + "      \"handler\": \"origModifyCtx\",\n"
-                    + "      \"annotation\": \"@ModifyVariable\",\n"
-                    + "      \"at\": {\n"
-                    + "        \"value\": \"INVOKE\",\n"
-                    + "        \"target\": \"Lnet/minecraft/class_1752;method_7720(Lnet/minecraft/class_1799;Lnet/minecraft/class_1937;Lnet/minecraft/class_2338;)Z\"\n"
-                    + "      }\n"
-                    + "    },\n"
-                    + "    {\n"
-                    + "      \"type\": \"rename\",\n"
-                    + "      \"scope\": [\"com/t34a/rt5/mixin/T34aRt5BoneMealMixin\"],\n"
-                    + "      \"kind\": \"method\",\n"
-                    + "      \"owner\": \"com/t34a/rt5/mixin/T34aRt5BoneMealMixin\",\n"
-                    + "      \"from\": \"origModifyCtx\",\n"
-                    + "      \"desc\": \"(Lnet/minecraft/class_1838;)Lnet/minecraft/class_1838;\",\n"
-                    + "      \"to\": \"artynis$adapt$origModifyCtx$0\"\n"
-                    + "    }\n"
-                    + "  ]\n"
-                    + "}\n");
+            putBytes(zos, mixinA + ".class", acw.toByteArray());
+            putBytes(zos, mixinB + ".class", bcw.toByteArray());
         }
     }
 
@@ -1192,23 +1294,19 @@ def run_probe_scenario(
 
 
 def run_rt2_whole_class_fallback_scenario(max_threads: int) -> dict:
-    report_a = OUT_ANALYSIS / "t34a_rt2a_adapt_report.json"
-    report_b = OUT_ANALYSIS / "t34a_rt2b_adapt_report.json"
-    for p in (report_a, report_b):
-        if p.exists():
-            p.unlink()
+    out_b = OUT_ANALYSIS / "t34a_rt2b.json"
+    if out_b.exists():
+        out_b.unlink()
 
     rc_a, to_a, ms_a, lines_a = launch_knot_server(
         scenario_name="t34a_rt2a_ctor_refusal",
         mod_jars=[JARS_DIR / "t34a_rt2a_ctor_fabric.jar"],
-        extra_jvm_args=[f"-Dartynis.adapt.reportOut={report_a}"],
+        extra_jvm_args=[],
         max_threads=max_threads,
         timeout_s=150,
     )
-    rec_a = json.loads(report_a.read_text(encoding="utf-8")) if report_a.is_file() else {}
-    fbs_a = rec_a.get("fallbacks", [])
-    whole_reverted_a = any("class_4059#<class>" in fb.get("method_key", "") for fb in fbs_a)
-    text_a = "\n".join(lines_a)
+    text_a = chr(10).join(lines_a)
+    whole_reverted_a = "net/minecraft/class_4059#<class>" in text_a
     saw_refusal_a = "net/minecraft/class_4059 cannot be restored to vanilla, Forge code uses" in text_a
     saw_ctor_a = "<init>(ILnet/minecraft/class_2960;Lnet/minecraft/class_1792$class_1793;)V" in text_a
     ok_a = (not to_a) and (not whole_reverted_a) and saw_refusal_a and saw_ctor_a
@@ -1216,14 +1314,15 @@ def run_rt2_whole_class_fallback_scenario(max_threads: int) -> dict:
     rc_b, to_b, ms_b, lines_b = launch_knot_server(
         scenario_name="t34a_rt2b_at_only_no_wipeout",
         mod_jars=[JARS_DIR / "t34a_rt2b_at_fabric.jar"],
-        extra_jvm_args=[f"-Dartynis.adapt.reportOut={report_b}"],
+        extra_jvm_args=[f"-Dt34a.rt2b.out={out_b}"],
         max_threads=max_threads,
         timeout_s=150,
     )
-    rec_b = json.loads(report_b.read_text(encoding="utf-8")) if report_b.is_file() else {}
-    fbs_b = rec_b.get("fallbacks", [])
-    whole_reverted_b = any("class_1838#<class>" in fb.get("method_key", "") for fb in fbs_b)
-    ok_b = (not to_b) and (not whole_reverted_b)
+    text_b = chr(10).join(lines_b)
+    payload_b = json.loads(out_b.read_text(encoding="utf-8")) if out_b.is_file() else {}
+    whole_reverted_b = ("net/minecraft/class_1838#<class>" in text_b) or bool(payload_b.get("whole_reverted", True))
+    ctor_public_b = bool(payload_b.get("ctor_public", False))
+    ok_b = (not to_b) and rc_b == 0 and (not whole_reverted_b) and ctor_public_b
 
     passed = ok_a and ok_b
     res = {
@@ -1244,6 +1343,8 @@ def run_rt2_whole_class_fallback_scenario(max_threads: int) -> dict:
             "exit_code": rc_b,
             "timed_out": to_b,
             "whole_class_reverted": whole_reverted_b,
+            "ctor_public": ctor_public_b,
+            "probe_output": payload_b,
             "log_tail": lines_b[-20:],
         },
     }
@@ -1301,7 +1402,6 @@ def main() -> int:
             scenario_name="t34a_rt5_adapted_mixin_single_method_fallback",
             mod_jars=[
                 JARS_DIR / "t34a_rt5_fabric.jar",
-                JARS_DIR / "t34a_rt5_compat.jar",
             ],
             out_prop="t34a.rt5.out",
             out_json=OUT_ANALYSIS / "t34a_rt5.json",
