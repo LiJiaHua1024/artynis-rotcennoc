@@ -187,13 +187,40 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     (proxy, method, args) -> {
                         String mName = method.getName();
                         String targetCls = null;
-                        if ("transformClassBytes".equals(mName) && args != null && args.length >= 3 && args[0] instanceof String s) {
-                            targetCls = s;
+                        boolean isSelectTriggerOnly = false;
+                        if ("transformClassBytes".equals(mName) && args != null && args.length >= 3) {
+                            if (args[0] instanceof String s && !s.isEmpty()) {
+                                targetCls = s;
+                            } else if (args[1] instanceof String s2 && !s2.isEmpty()) {
+                                targetCls = s2;
+                            }
                         } else if ("transformClass".equals(mName) && args != null && args.length >= 3 && args[1] instanceof String s) {
                             targetCls = s;
+                        } else if (("couldTransformClass".equals(mName) || "generateClass".equals(mName))
+                                && args != null && args.length >= 2 && args[1] instanceof String s) {
+                            targetCls = s;
+                            isSelectTriggerOnly = true;
                         }
 
                         if (targetCls == null) {
+                            try {
+                                return method.invoke(original, args);
+                            } catch (InvocationTargetException ite) {
+                                throw ite.getTargetException();
+                            }
+                        }
+
+                        if (isSelectTriggerOnly) {
+                            if (!Boolean.TRUE.equals(ADAPTING_UNVISITED.get()) && Mixins.getUnvisitedCount() > 0) {
+                                synchronized (original) {
+                                    adaptUnvisitedFabricMixinsBeforeSelect(original);
+                                    try {
+                                        return method.invoke(original, args);
+                                    } catch (InvocationTargetException ite) {
+                                        throw ite.getTargetException();
+                                    }
+                                }
+                            }
                             try {
                                 return method.invoke(original, args);
                             } catch (InvocationTargetException ite) {
@@ -211,7 +238,8 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                                     && newlyRevertedPreSelect.contains(targetCls.replace('.', '/'))) {
                                 byte[] freshTargetBytes = ArtynisPatchInstaller.getCurrentPatchedClassBytes(targetCls);
                                 if (freshTargetBytes != null) {
-                                    if ("transformClassBytes".equals(mName)) {
+                                    if (("transformClassBytes".equals(mName) || "transformClass".equals(mName))
+                                            && curArgs[2] instanceof byte[]) {
                                         curArgs = new Object[]{curArgs[0], curArgs[1], freshTargetBytes};
                                     } else if ("transformClass".equals(mName) && curArgs[2] instanceof ClassNode cn) {
                                         ClassNode fresh = new ClassNode();
@@ -298,7 +326,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     for (int round = 0; round < 4 && Mixins.getUnvisitedCount() > 0; round++) {
                         if (isProcessorReEntranceLocked(processor)) break;
                         if (transformedCountField != null && transformedCountField.getInt(processor) != 0) break;
-                        checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+                        invokeCheckSelectUnderReEntranceLock(processor, checkSelect);
                         reverted.addAll(ArtynisPatchInstaller.adaptLateFabricMixinsAndGetReverted());
                     }
                 }
@@ -319,12 +347,39 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
         }
     }
 
-    private static boolean isProcessorReEntranceLocked(Object processor) {
+    private static void invokeCheckSelectUnderReEntranceLock(Object processor, Method checkSelect) throws Exception {
+        Object lock = getProcessorReEntranceLock(processor);
+        if (lock == null) {
+            checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+            return;
+        }
+        Method pushMethod = lock.getClass().getMethod("push");
+        Method checkMethod = lock.getClass().getMethod("check");
+        Method popMethod = lock.getClass().getMethod("pop");
+        pushMethod.invoke(lock);
+        try {
+            if (!Boolean.TRUE.equals(checkMethod.invoke(lock))) {
+                checkSelect.invoke(processor, MixinEnvironment.getCurrentEnvironment());
+            }
+        } finally {
+            popMethod.invoke(lock);
+        }
+    }
+
+    private static Object getProcessorReEntranceLock(Object processor) {
         try {
             Field lockField = findField(processor.getClass(), "lock");
-            if (lockField == null) return false;
+            if (lockField == null) return null;
             lockField.setAccessible(true);
-            Object lock = lockField.get(processor);
+            return lockField.get(processor);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean isProcessorReEntranceLocked(Object processor) {
+        try {
+            Object lock = getProcessorReEntranceLock(processor);
             if (lock == null) return false;
             Method getDepth = lock.getClass().getMethod("getDepth");
             Object depth = getDepth.invoke(lock);
