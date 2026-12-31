@@ -12,7 +12,6 @@ import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixins;
-import org.spongepowered.asm.mixin.Mixins;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfig;
 import org.spongepowered.asm.mixin.extensibility.IMixinErrorHandler;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
@@ -100,6 +99,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     private static final Set<String> FORGE_MOD_IDS = ConcurrentHashMap.newKeySet();
     private static volatile boolean transformerWrapped = false;
     private static final ThreadLocal<Boolean> ADAPTING_LATE_MIXINS = ThreadLocal.withInitial(() -> Boolean.FALSE);
+    private static final Set<String> SEEN_LATE_UNVISITED_CONFIGS = ConcurrentHashMap.newKeySet();
     private static final Map<Object, Boolean> WRAPPED_DELEGATES = Collections.synchronizedMap(new WeakHashMap<>());
 
     public static void setActiveConflictMethods(Set<String> conflicts) {
@@ -135,6 +135,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
     public static void clearForgeRegistrationsForTest() {
         CONFIG_TO_MOD_ID.clear();
         FORGE_MOD_IDS.clear();
+        SEEN_LATE_UNVISITED_CONFIGS.clear();
     }
 
     public static List<MixinFailureRecord> recordedFailures() {
@@ -204,11 +205,23 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                         // threads cannot mutate unsynchronized Sponge Mixin caches mid-eviction.
                         synchronized (original) {
                             if (!Boolean.TRUE.equals(ADAPTING_LATE_MIXINS.get()) && Mixins.getUnvisitedCount() > 0) {
-                                ADAPTING_LATE_MIXINS.set(Boolean.TRUE);
-                                try {
-                                    ArtynisPatchInstaller.adaptLateFabricMixins();
-                                } finally {
-                                    ADAPTING_LATE_MIXINS.set(Boolean.FALSE);
+                                boolean hasNewLateConfig = false;
+                                for (Config wrapper : new ArrayList<>(Mixins.getConfigs())) {
+                                    if (wrapper != null && !wrapper.isVisited()) {
+                                        String cfgName = wrapper.getName();
+                                        if (cfgName != null && !isForgeMixinConfig(cfgName)
+                                                && SEEN_LATE_UNVISITED_CONFIGS.add(cfgName)) {
+                                            hasNewLateConfig = true;
+                                        }
+                                    }
+                                }
+                                if (hasNewLateConfig) {
+                                    ADAPTING_LATE_MIXINS.set(Boolean.TRUE);
+                                    try {
+                                        ArtynisPatchInstaller.adaptLateFabricMixins();
+                                    } finally {
+                                        ADAPTING_LATE_MIXINS.set(Boolean.FALSE);
+                                    }
                                 }
                             }
                             Object[] curArgs = args;
