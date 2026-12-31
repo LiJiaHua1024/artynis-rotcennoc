@@ -654,8 +654,8 @@ public class T33CacheFreezeReviewTest {
                       "moj": "com/t33cache/d5/TargetBase",
                       "inter": "com/t33cache/d5/TargetBase",
                       "changed_fields": [
-                        { "moj": "field_1", "inter": "field_1", "vanilla_desc_inter": "I", "forge_desc_inter": "J", "action": "replace" },
-                        { "moj": "field_pure", "inter": "field_pure", "vanilla_desc_inter": "I", "forge_desc_inter": "J", "action": "replace" }
+                        { "srg": "field_1", "inter": "field_1", "vanilla_desc_inter": "I", "forge_desc_inter": "J", "action": "replace" },
+                        { "srg": "field_pure", "inter": "field_pure", "vanilla_desc_inter": "I", "forge_desc_inter": "J", "action": "replace" }
                       ],
                       "added_fields": [],
                       "methods": []
