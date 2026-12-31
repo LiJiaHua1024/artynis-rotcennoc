@@ -86,18 +86,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends \
             xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
             libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
-      - name: Verify T25 read-only kernel bug repro tests fail against unmodified kernel
+      - name: Run T25 kernel bug repro tests
         run: |
           mkdir -p .cache/analysis/task25/repro-junit
-          set +e
-          ARTYNIS_T25_REPRO_BUGS=1 ./gradlew --no-daemon :kernel:test --tests "*T25KernelBugReproTest*" --rerun-tasks > .cache/analysis/task25/repro-junit/gradle_repro.log 2>&1
-          rc=$?
-          set -e
+          ./gradlew --no-daemon :kernel:test --tests "*T25KernelBugReproTest*" --rerun-tasks > .cache/analysis/task25/repro-junit/gradle_repro.log 2>&1
           cp kernel/build/test-results/test/TEST-*T25KernelBugReproTest*.xml .cache/analysis/task25/repro-junit/
-          if [ "$rc" -eq 0 ]; then
-            echo "[FAIL] Expected T25KernelBugReproTest to fail on unmodified read-only kernel, but it exited 0"
-            exit 1
-          fi
           python3 - <<'PY'
           import glob, xml.etree.ElementTree as ET
           files = glob.glob('.cache/analysis/task25/repro-junit/TEST-*T25KernelBugReproTest*.xml')
@@ -106,7 +99,7 @@ jobs:
           tests = int(root.attrib['tests'])
           bad = int(root.attrib['failures']) + int(root.attrib['errors'])
           print(f'T25KernelBugReproTest executed: tests={tests} failures+errors={bad}')
-          assert tests == 2 and bad == 2, f'Expected 2/2 repro tests to fail, got tests={tests} bad={bad}'
+          assert tests == 2 and bad == 0, f'Expected 2/2 repro tests to pass, got tests={tests} bad={bad}'
           PY
       - name: Run exhaustive manifest, bytecode, pre-Mixin class diff, cross-ref, and mapping checks
         env:
@@ -231,7 +224,6 @@ jobs:
       - name: Aggregate Task 25 Criterion 1 exhaustive summary
         run: |
           uv run --project tools python tools/verify_task25_exhaustive.py aggregate \
-            --allow-known-t25-bugs \
             --out .cache/analysis/task25/exhaustive_summary.json
       - name: Upload Task 25 exhaustive summary artifact
         if: always()

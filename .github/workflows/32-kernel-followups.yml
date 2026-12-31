@@ -1,0 +1,79 @@
+name: Task 32 Kernel Followups
+
+on:
+  push:
+    branches:
+      - task/32
+    paths:
+      - 'tools/scan_forge_member_mixin_collisions.py'
+      - '.github/workflows/32-kernel-followups.yml'
+      - 'patches/manifest.json'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Task 32 inventory mode'
+        type: choice
+        default: scan-mixin-collisions
+        options:
+          - scan-mixin-collisions
+
+permissions:
+  contents: read
+
+jobs:
+  scan-mixin-collisions:
+    if: github.event_name == 'push' || inputs.mode == 'scan-mixin-collisions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Download Top-100 mods and external deps
+        run: |
+          for attempt in 1 2 3; do
+            uv run --project tools python tools/setup_cache.py && break
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            echo "Retrying setup_cache.py (attempt $attempt)..."
+            sleep 5
+          done
+      - name: Scan @Accessor/@Invoker members colliding with Forge-added methods
+        run: |
+          uv run --project tools python tools/scan_forge_member_mixin_collisions.py \
+            --out .cache/analysis/task32_mixin_member_collisions.json
+      - name: Upload inventory artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task32-mixin-member-collisions
+          path: |
+            .cache/analysis/task32_mixin_member_collisions.json
+            .cache/analysis/task32_mixin_member_collisions.txt
+          if-no-files-found: warn
+          retention-days: 14

@@ -100,25 +100,26 @@ public final class ArtynisReflectionBridge {
         if (m == null || methodName == null || methodName.isEmpty()) {
             return methodName;
         }
-        // Fast path: SRG method names (m_<digits>_) map unambiguously
-        if (m.isUniqueSrgMethod(methodName)) {
-            return m.remapUniqueSrgMethod(methodName);
-        }
+        // Resolve with owner + parameter types first: the same SRG id can map to different
+        // Intermediary names on covariant/generic subclasses.
         if (owner != null && paramTypes != null) {
             String ownerInter = owner.getName().replace('.', '/');
             String ownerMoj = m.interToMoj(ownerInter);
-            // Try matching against owner's methods if parameter types are known
             StringBuilder paramPrefix = new StringBuilder("(");
+            boolean complete = true;
             for (Class<?> pt : paramTypes) {
-                if (pt == null) return methodName;
-                String desc = Type.getDescriptor(pt);
-                paramPrefix.append(interDescToMoj(m, desc));
+                if (pt == null) {
+                    complete = false;
+                    break;
+                }
+                paramPrefix.append(interDescToMoj(m, Type.getDescriptor(pt)));
             }
-            paramPrefix.append(')');
-            // Check exact methods with any return type on owner hierarchy if needed
-            String unique = m.remapUniqueSrgMethod(methodName);
-            if (!unique.equals(methodName)) {
-                return unique;
+            if (complete) {
+                paramPrefix.append(')');
+                String mapped = m.mapMethodNameByOwnerAndParams(ownerMoj, methodName, paramPrefix.toString());
+                if (mapped != null && !mapped.equals(methodName)) {
+                    return mapped;
+                }
             }
         }
         return m.remapUniqueSrgMethod(methodName);

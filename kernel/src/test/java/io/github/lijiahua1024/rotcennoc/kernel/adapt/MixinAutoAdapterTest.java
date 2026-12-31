@@ -3,12 +3,16 @@ package io.github.lijiahua1024.rotcennoc.kernel.adapt;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.PatchManifest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.*;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -1376,5 +1380,73 @@ final class MixinAutoAdapterTest {
         assertFalse(Rule3DelegateAndOverload.isBypassedThinConstructorInject(
                 fcn, fWriting, fWriting, "@Inject", List.of(retAt)
         ));
+    }
+
+    @Test
+    void rule7ConvertsAccessorCollidingWithForgeAddedMethodToShadow(@TempDir Path tempDir) throws Exception {
+        Path manifestPath = tempDir.resolve("manifest.json");
+        Files.writeString(manifestPath, """
+                {
+                  "classes": [
+                    {
+                      "moj": "net/minecraft/world/level/block/LiquidBlock",
+                      "inter": "net/minecraft/class_2404",
+                      "methods": [
+                        {
+                          "srg": "getFluid",
+                          "inter": "getFluid",
+                          "desc_moj": "()Lnet/minecraft/world/level/material/FlowingFluid;",
+                          "desc_inter": "()Lnet/minecraft/class_3609;",
+                          "kind": "normal",
+                          "action": "add",
+                          "source": "patch"
+                        }
+                      ]
+                    }
+                  ],
+                  "added_classes": []
+                }
+                """, StandardCharsets.UTF_8);
+        Path conflictsPath = tempDir.resolve("conflicts.json");
+        Files.writeString(conflictsPath, "{\"conflicts\": []}", StandardCharsets.UTF_8);
+        PatchManifest manifest = PatchManifest.load(manifestPath.toString(), conflictsPath.toString());
+
+        String target = "net/minecraft/class_2404";
+        ClassNode vcn = makeClass(target);
+        ClassNode fcn = makeClass(target);
+        MethodNode forgeGetFluid = new MethodNode(Opcodes.ACC_PUBLIC, "getFluid", "()Lnet/minecraft/class_3609;", null, null);
+        forgeGetFluid.instructions.add(new InsnNode(Opcodes.ACONST_NULL));
+        forgeGetFluid.instructions.add(new InsnNode(Opcodes.ARETURN));
+        fcn.methods.add(forgeGetFluid);
+
+        ClassNode mcn = makeClass("com/example/LiquidBlockAccessor");
+        mcn.access = Opcodes.ACC_PUBLIC | Opcodes.ACC_INTERFACE | Opcodes.ACC_ABSTRACT;
+        AnnotationNode mixinAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.MIXIN_DESC);
+        AdaptModels.setAnnValue(mixinAnn, "value", Collections.singletonList(Type.getObjectType(target)));
+        mcn.visibleAnnotations = new ArrayList<>(List.of(mixinAnn));
+        MethodNode accessor = new MethodNode(
+                Opcodes.ACC_PUBLIC | Opcodes.ACC_ABSTRACT, "getFluid", "()Lnet/minecraft/class_3609;", null, null);
+        AnnotationNode accAnn = new AnnotationNode(Opcodes.ASM9, AdaptModels.ACCESSOR_DESC);
+        AdaptModels.setAnnValue(accAnn, "value", "fluid");
+        accessor.visibleAnnotations = new ArrayList<>(List.of(accAnn));
+        mcn.methods.add(accessor);
+
+        Map<String, byte[]> vMap = new HashMap<>(Map.of(target, toBytes(vcn)));
+        Map<String, byte[]> fMap = new HashMap<>(Map.of(target.replace('/', '.'), toBytes(fcn)));
+        MixinAutoAdapter adapter = new MixinAutoAdapter(vMap, fMap, Map.of(), manifest, null, null, true);
+
+        byte[] out = adapter.adaptMixinClassBytes("testmod", "test.mixins.json", toBytes(mcn), AdaptModels.Refmap.empty());
+        assertNotNull(out, "Accessor colliding with a Forge-added method must be rewritten");
+        ClassNode resCn = fromBytes(out);
+        MethodNode resAccessor = AdaptModels.findMethod(resCn, "getFluid", "()Lnet/minecraft/class_3609;");
+        assertNotNull(resAccessor);
+        assertNull(AdaptModels.findAnnotation(resAccessor.visibleAnnotations, resAccessor.invisibleAnnotations, AdaptModels.ACCESSOR_DESC));
+        AnnotationNode shadow = AdaptModels.findAnnotation(resAccessor.visibleAnnotations, resAccessor.invisibleAnnotations, AdaptModels.SHADOW_DESC);
+        assertNotNull(shadow, "Colliding accessor must become @Shadow to keep the Forge implementation");
+        assertEquals(Boolean.FALSE, AdaptModels.getAnnValue(shadow, "remap"));
+        assertEquals(Opcodes.ACC_SYNTHETIC, resAccessor.access & Opcodes.ACC_SYNTHETIC,
+                "Interface mixin must keep Variant.ACCESSOR after @Accessor -> @Shadow conversion");
+        assertEquals(1, adapter.report().adapted().size());
+        assertEquals("R7_FORGE_ADDED_MEMBER_SHADOW", adapter.report().adapted().get(0).ruleId());
     }
 }

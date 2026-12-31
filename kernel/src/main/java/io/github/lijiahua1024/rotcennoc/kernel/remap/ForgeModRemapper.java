@@ -23,6 +23,7 @@ import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -70,7 +71,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v10-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v11-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -810,25 +811,21 @@ public final class ForgeModRemapper {
                         rewrites++;
                     } else if (("getDeclaredMethod".equals(min.name) || "getMethod".equals(min.name))
                             && "(Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;".equals(min.desc)) {
-                        InsnList patch = new InsnList();
-                        patch.add(new InsnNode(Opcodes.SWAP));
-                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
-                                "remapMethodNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
-                        patch.add(new InsnNode(Opcodes.SWAP));
-                        mn.instructions.insertBefore(min, patch);
-                        rewrites++;
+                        rewrites += insertOwnerAwareMethodNamePatch(mn, min, "remapMethodName",
+                                "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/String;");
                     }
+                } else if (min.getOpcode() == Opcodes.INVOKESTATIC
+                        && "net/minecraftforge/fml/util/ObfuscationReflectionHelper".equals(min.owner)
+                        && "findMethod".equals(min.name)
+                        && "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/reflect/Method;".equals(min.desc)) {
+                    rewrites += insertOwnerAwareMethodNamePatch(mn, min, "remapMethodName",
+                            "(Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/Class;)Ljava/lang/String;");
                 } else if (min.getOpcode() == Opcodes.INVOKEVIRTUAL
                         && "java/lang/invoke/MethodHandles$Lookup".equals(min.owner)) {
                     if (("findVirtual".equals(min.name) || "findStatic".equals(min.name))
                             && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/invoke/MethodHandle;".equals(min.desc)) {
-                        InsnList patch = new InsnList();
-                        patch.add(new InsnNode(Opcodes.SWAP));
-                        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
-                                "remapMethodNameSimple", "(Ljava/lang/String;)Ljava/lang/String;", false));
-                        patch.add(new InsnNode(Opcodes.SWAP));
-                        mn.instructions.insertBefore(min, patch);
-                        rewrites++;
+                        rewrites += insertOwnerAwareMethodNamePatch(mn, min, "remapMethodNameForHandle",
+                                "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/invoke/MethodType;)Ljava/lang/String;");
                     } else if (("findGetter".equals(min.name) || "findSetter".equals(min.name)
                             || "findStaticGetter".equals(min.name) || "findStaticSetter".equals(min.name))
                             && "(Ljava/lang/Class;Ljava/lang/String;Ljava/lang/Class;)Ljava/lang/invoke/MethodHandle;".equals(min.desc)) {
@@ -853,6 +850,29 @@ public final class ForgeModRemapper {
             }
         }
         return rewrites;
+    }
+
+    /**
+     * Rewrites the method-name argument on the operand stack using the owner Class and parameter
+     * types (or MethodType for MethodHandles.Lookup), so covariant/generic SRG collisions resolve
+     * per owner instead of always using the first mapped class. Keeps the original @CallerSensitive
+     * call in the caller class. Stack before: [owner, name, params]; after: [owner, newName, params].
+     */
+    private static int insertOwnerAwareMethodNamePatch(
+            MethodNode mn, MethodInsnNode call, String bridgeMethod, String bridgeDesc
+    ) {
+        int tmpSlot = mn.maxLocals++;
+        InsnList patch = new InsnList();
+        patch.add(new VarInsnNode(Opcodes.ASTORE, tmpSlot));
+        patch.add(new InsnNode(Opcodes.DUP2));
+        patch.add(new VarInsnNode(Opcodes.ALOAD, tmpSlot));
+        patch.add(new MethodInsnNode(Opcodes.INVOKESTATIC, REFLECTION_BRIDGE_INTERNAL,
+                bridgeMethod, bridgeDesc, false));
+        patch.add(new InsnNode(Opcodes.SWAP));
+        patch.add(new InsnNode(Opcodes.POP));
+        patch.add(new VarInsnNode(Opcodes.ALOAD, tmpSlot));
+        mn.instructions.insertBefore(call, patch);
+        return 1;
     }
 
     private static final Set<String> CLASSLOADER_RESOURCE_OWNERS = Set.of(

@@ -24,12 +24,14 @@ import java.util.zip.ZipFile;
  * and InvokeDynamic lambda SAM method-name remapping.
  */
 public final class SrgToIntermediaryMapper {
+    private static final String FORGE_INNER_MARKER = "$artynisForge";
     private final Map<String, String> obfToMoj = new ConcurrentHashMap<>();
     private final Map<String, String> obfToInter = new ConcurrentHashMap<>();
     private final Map<String, String> mojToInter = new ConcurrentHashMap<>();
     private final Map<String, String> interToMoj = new ConcurrentHashMap<>();
     private final Map<String, String> uniqueSrgFieldToInter = new ConcurrentHashMap<>();
     private final Map<String, String> uniqueSrgMethodToInter = new ConcurrentHashMap<>();
+    private final Set<String> ambiguousSrgMethods = ConcurrentHashMap.newKeySet();
     private final Map<String, Map<String, String>> obfFieldToSrg = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> obfFieldToInter = new ConcurrentHashMap<>();
     private final Map<String, Map<String, String>> obfMethodToSrg = new ConcurrentHashMap<>();
@@ -174,7 +176,10 @@ public final class SrgToIntermediaryMapper {
                 String mojDesc = obfToMojRemapper.mapMethodDesc(obfDesc);
                 dst.put(srgName + mojDesc, me.getValue());
                 if (srgName.startsWith("m_")) {
-                    uniqueSrgMethodToInter.putIfAbsent(srgName, me.getValue());
+                    String prev = uniqueSrgMethodToInter.putIfAbsent(srgName, me.getValue());
+                    if (prev != null && !prev.equals(me.getValue())) {
+                        ambiguousSrgMethods.add(srgName);
+                    }
                 }
             }
         }
@@ -262,7 +267,7 @@ public final class SrgToIntermediaryMapper {
                 String suffix = moj.substring(dollar);
                 String candidate = mappedOuter + suffix;
                 if (interToMoj.containsKey(candidate)) {
-                    return mappedOuter + "$artynisForge" + suffix;
+                    return mappedOuter + FORGE_INNER_MARKER + suffix;
                 }
                 return candidate;
             }
@@ -275,6 +280,15 @@ public final class SrgToIntermediaryMapper {
         if (inter == null) return null;
         String direct = interToMoj.get(inter);
         if (direct != null) return direct;
+        // Forge-only inner classes colliding with an existing Intermediary inner class are mapped
+        // with an inserted "$artynisForge" segment by mapClass(); strip it on the reverse lookup.
+        int forgeMarker = inter.indexOf(FORGE_INNER_MARKER);
+        if (forgeMarker > 0) {
+            String outerInter = inter.substring(0, forgeMarker);
+            String mappedOuter = interToMoj(outerInter);
+            String suffix = inter.substring(forgeMarker + FORGE_INNER_MARKER.length());
+            return mappedOuter + suffix;
+        }
         int dollar = inter.lastIndexOf('$');
         while (dollar > 0) {
             String outer = inter.substring(0, dollar);
@@ -300,7 +314,11 @@ public final class SrgToIntermediaryMapper {
     }
 
     public boolean isUniqueSrgMethod(String name) {
-        return name != null && uniqueSrgMethodToInter.containsKey(name);
+        return name != null && uniqueSrgMethodToInter.containsKey(name) && !ambiguousSrgMethods.contains(name);
+    }
+
+    public boolean isAmbiguousSrgMethod(String name) {
+        return name != null && ambiguousSrgMethods.contains(name);
     }
 
     public boolean isKnownMojClassOrInner(String mojInternal) {
@@ -398,6 +416,41 @@ public final class SrgToIntermediaryMapper {
             }
         }
         return out;
+    }
+
+    /**
+     * Resolves an SRG/Mojang method name using the owner class and its parameter descriptors only
+     * (return type omitted). Covariant/generic subclasses can map the same SRG id to different
+     * Intermediary names, so owner + parameters are required to pick the right one.
+     * Returns {@code null} when no mapping exists for this owner hierarchy.
+     */
+    public String mapMethodNameByOwnerAndParams(String mojOwner, String srgName, String mojParamDesc) {
+        if (mojOwner == null || srgName == null || mojParamDesc == null
+                || "<init>".equals(srgName) || "<clinit>".equals(srgName)) {
+            return null;
+        }
+        String prefix = srgName + mojParamDesc;
+        Deque<String> q = new ArrayDeque<>();
+        Set<String> seen = new HashSet<>();
+        q.add(mojOwner);
+        while (!q.isEmpty()) {
+            String cur = q.poll();
+            if (!seen.add(cur)) continue;
+            Map<String, String> m = mojSrgMethodToInter.get(cur);
+            if (m != null) {
+                String found = null;
+                for (Map.Entry<String, String> e : m.entrySet()) {
+                    if (e.getKey().startsWith(prefix)) {
+                        found = e.getValue();
+                        break;
+                    }
+                }
+                if (found != null) return found;
+            }
+            List<String> ps = mojParents.get(cur);
+            if (ps != null) q.addAll(ps);
+        }
+        return null;
     }
 
     public String mapMethodName(String mojOwner, String srgName, String mojDesc) {
