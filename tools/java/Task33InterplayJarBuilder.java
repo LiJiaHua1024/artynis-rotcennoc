@@ -634,6 +634,24 @@ public final class Task33InterplayJarBuilder {
                 "(Lnet/minecraft/world/effect/MobEffect;II)V", false);
         ctor.visitVarInsn(Opcodes.ASTORE, 1);
 
+        ctor.visitTypeInsn(Opcodes.NEW, "net/minecraft/world/effect/MobEffectInstance");
+        ctor.visitInsn(Opcodes.DUP);
+        ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19605_", "Lnet/minecraft/world/effect/MobEffect;");
+        ctor.visitIntInsn(Opcodes.BIPUSH, 40);
+        ctor.visitInsn(Opcodes.ICONST_1);
+        ctor.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/world/effect/MobEffectInstance", "<init>",
+            "(Lnet/minecraft/world/effect/MobEffect;II)V", false);
+        ctor.visitVarInsn(Opcodes.ASTORE, 2);
+
+        ctor.visitVarInsn(Opcodes.ALOAD, 1);
+        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        ctor.visitVarInsn(Opcodes.ALOAD, 2);
+        ctor.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/world/effect/MobEffectInstance", "hashCode", "()I", false);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Integer", "valueOf", "(I)Ljava/lang/Integer;", false);
+        ctor.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/Objects", "equals", "(Ljava/lang/Object;Ljava/lang/Object;)Z", false);
+        ctor.visitVarInsn(Opcodes.ISTORE, 3);
+
         ctor.visitTypeInsn(Opcodes.NEW, "t33/interplay/d5mod/SubEffectSerProbe");
         ctor.visitInsn(Opcodes.DUP);
         ctor.visitFieldInsn(Opcodes.GETSTATIC, "net/minecraft/world/effect/MobEffects", "f_19596_", "Lnet/minecraft/world/effect/MobEffect;");
