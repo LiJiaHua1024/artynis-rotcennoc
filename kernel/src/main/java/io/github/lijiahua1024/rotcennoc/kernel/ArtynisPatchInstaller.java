@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
+import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
 import io.github.lijiahua1024.rotcennoc.kernel.bridge.ArtynisCollisionDispatch;
@@ -190,6 +191,7 @@ public final class ArtynisPatchInstaller {
             Map<String, List<String>> earlyLangInterfacesMap = new HashMap<>();
             FmlBytecodeTransforms earlyLangFml = new FmlBytecodeTransforms();
             Set<Path> earlyInstalledLibraryPaths = new HashSet<>();
+            StringBuilder earlyChainAcc = new StringBuilder();
             ForgeModDiscoverer.DiscoveryResult discovery = ForgeModDiscoverer.discoverWithLanguageInstaller(
                     earlyEnv.gameDir(),
                     earlyEnv.dist(),
@@ -223,7 +225,9 @@ public final class ArtynisPatchInstaller {
                                 earlyInstalledLibraryPaths.add(lpEntry.originalJarPath());
                                 return;
                             }
-                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + lpEntry.jarSha256().substring(0, 12);
+                            earlyChainAcc.append(lpEntry.primaryModId()).append(':').append(lpEntry.jarSha256(), 0, 12).append(';');
+                            String chainDigest = CacheStamp.sha256Bytes(earlyChainAcc.toString().getBytes(StandardCharsets.UTF_8)).substring(0, 16);
+                            String lpContext = "langprovider|" + earlyEnv.dist().name() + "|" + chainDigest;
                             ForgeModRemapper.RemapSummary sum = ForgeModRemapper.remapJar(
                                     lpEntry.originalJarPath(),
                                     lpEntry.jarSha256(),
@@ -787,9 +791,25 @@ public final class ArtynisPatchInstaller {
         boolean frapiAvail = ArtynisFrapiBridge.isFrapiAvailable(
                 cl, dist == net.minecraftforge.api.distmarker.Dist.DEDICATED_SERVER
         );
+        boolean fbmAvail = cl != null
+                && cl.getResource("net/fabricmc/fabric/api/renderer/v1/model/FabricBakedModel.class") != null;
         StringBuilder sb = new StringBuilder();
         sb.append("dist=").append(dist != null ? dist.name() : "ANY").append(';');
+        sb.append("java=").append(Runtime.version().feature()).append(';');
         sb.append("frapi=").append(frapiAvail).append(';');
+        sb.append("fbm=").append(fbmAvail).append(';');
+        try {
+            List<String> fabricMods = new ArrayList<>();
+            for (ModContainer mc : FabricLoader.getInstance().getAllMods()) {
+                fabricMods.add(mc.getMetadata().getId() + "@" + mc.getMetadata().getVersion().getFriendlyString());
+            }
+            Collections.sort(fabricMods);
+            for (String fm : fabricMods) {
+                sb.append("fab=").append(fm).append(';');
+            }
+        } catch (Throwable ignored) {
+            // FabricLoader may be uninitialized in isolated unit tests
+        }
         for (ForgeModDiscoverer.ExternalModEntry m : discovery.sortedExternalMods()) {
             sb.append(m.primaryModId()).append(':').append(m.jarSha256(), 0, 12).append(';');
         }

@@ -70,7 +70,7 @@ import java.util.zip.ZipFile;
  */
 public final class ForgeModRemapper {
     private static final Logger LOGGER = LoggerFactory.getLogger("artynis-mod-remapper");
-    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v10-47.4.32";
+    public static final String MOD_REMAP_SCHEMA_VERSION = "modremap-v11-47.4.32";
 
     private static final String REFLECTION_BRIDGE_INTERNAL =
             "io/github/lijiahua1024/rotcennoc/kernel/remap/ArtynisReflectionBridge";
@@ -329,12 +329,18 @@ public final class ForgeModRemapper {
         boolean frapiAvailable = ArtynisFrapiBridge.isFrapiAvailable(
                 hierarchyLoader, targetDist == Dist.DEDICATED_SERVER
         );
+        boolean fabricBakedModelAvailable = hierarchyLoader != null
+                && hierarchyLoader.getResource(ForgeModelFrapiSynthesizer.FABRIC_BAKED_MODEL_INTERNAL + ".class") != null;
+        String hierarchyDigest = computeSharedHierarchyDigest(sharedSuperMap, sharedMetas, sharedInterfacesMap);
         String cfgAtDigest = computeConfigAndAtDigest(declaredMixinConfigs, modClassAts);
         String expectedStamp = kernelFingerprint()
                 + "|" + srcSha256
                 + "|" + (targetDist != null ? targetDist.name() : "ANY")
+                + "|java=" + Runtime.version().feature()
                 + "|frapi=" + frapiAvailable
+                + "|fbm=" + fabricBakedModelAvailable
                 + "|hasLambda=" + (lambdaResolver != null)
+                + "|hier=" + hierarchyDigest
                 + "|cfgAt=" + cfgAtDigest
                 + "|" + (contextDigest != null ? contextDigest : "");
 
@@ -960,6 +966,77 @@ public final class ForgeModRemapper {
             }
             dst.put(e.getKey(), e.getValue());
         }
+    }
+
+    private static String computeSharedHierarchyDigest(
+            Map<String, String> sharedSuperMap,
+            Map<String, SafeClassWriter.Meta> sharedMetas,
+            Map<String, List<String>> sharedInterfacesMap
+    ) {
+        java.security.MessageDigest md;
+        try {
+            md = java.security.MessageDigest.getInstance("SHA-256");
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
+        if (sharedSuperMap != null && !sharedSuperMap.isEmpty()) {
+            List<String> keys = new ArrayList<>(sharedSuperMap.keySet());
+            Collections.sort(keys);
+            for (String k : keys) {
+                if (k == null) continue;
+                String v = sharedSuperMap.get(k);
+                md.update((byte) 'S');
+                md.update(k.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) '=');
+                if (v != null) {
+                    md.update(v.getBytes(StandardCharsets.UTF_8));
+                }
+                md.update((byte) '\n');
+            }
+        }
+        if (sharedMetas != null && !sharedMetas.isEmpty()) {
+            List<String> keys = new ArrayList<>(sharedMetas.keySet());
+            Collections.sort(keys);
+            for (String k : keys) {
+                if (k == null) continue;
+                SafeClassWriter.Meta meta = sharedMetas.get(k);
+                if (meta == null) continue;
+                md.update((byte) 'M');
+                md.update(k.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) '=');
+                if (meta.superName() != null) {
+                    md.update(meta.superName().getBytes(StandardCharsets.UTF_8));
+                }
+                md.update((byte) (meta.isInterface() ? '1' : '0'));
+                md.update((byte) '\n');
+            }
+        }
+        if (sharedInterfacesMap != null && !sharedInterfacesMap.isEmpty()) {
+            List<String> keys = new ArrayList<>(sharedInterfacesMap.keySet());
+            Collections.sort(keys);
+            for (String k : keys) {
+                if (k == null) continue;
+                List<String> itfs = sharedInterfacesMap.get(k);
+                if (itfs == null || itfs.isEmpty()) continue;
+                md.update((byte) 'I');
+                md.update(k.getBytes(StandardCharsets.UTF_8));
+                md.update((byte) '=');
+                for (String itf : itfs) {
+                    if (itf != null) {
+                        md.update(itf.getBytes(StandardCharsets.UTF_8));
+                        md.update((byte) ',');
+                    }
+                }
+                md.update((byte) '\n');
+            }
+        }
+        byte[] raw = md.digest();
+        StringBuilder hex = new StringBuilder(16);
+        for (int i = 0; i < 8; i++) {
+            hex.append(Character.forDigit((raw[i] >> 4) & 0xF, 16));
+            hex.append(Character.forDigit(raw[i] & 0xF, 16));
+        }
+        return hex.toString();
     }
 
     private static String computeConfigAndAtDigest(
