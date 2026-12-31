@@ -25,19 +25,19 @@ import java.util.function.BiFunction;
 public class FMLLoader {
     private static final Logger LOGGER = LogUtils.getLogger();
 
-    private static ICoreModProvider coreModProvider;
-    private static LanguageLoadingProvider languageLoadingProvider;
-    private static Dist dist;
-    private static String naming = "srg";
-    private static LoadingModList loadingModList;
-    private static Path gamePath;
-    private static VersionInfo versionInfo;
-    private static String launchHandlerName;
-    private static CommonLaunchHandler commonLaunchHandler;
-    public static Runnable progressWindowTick = () -> {};
-    public static BackgroundScanHandler backgroundScanHandler;
-    private static boolean production = true;
-    private static BiFunction<INameMappingService.Domain, String, String> srgNameFunction;
+    private static volatile ICoreModProvider coreModProvider;
+    private static volatile LanguageLoadingProvider languageLoadingProvider;
+    private static volatile Dist dist;
+    private static volatile String naming = "srg";
+    private static volatile LoadingModList loadingModList;
+    private static volatile Path gamePath;
+    private static volatile VersionInfo versionInfo;
+    private static volatile String launchHandlerName;
+    private static volatile CommonLaunchHandler commonLaunchHandler;
+    public static volatile Runnable progressWindowTick = () -> {};
+    public static volatile BackgroundScanHandler backgroundScanHandler;
+    private static volatile boolean production = true;
+    private static volatile BiFunction<INameMappingService.Domain, String, String> srgNameFunction;
 
     public FMLLoader() {}
 

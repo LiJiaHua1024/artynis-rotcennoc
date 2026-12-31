@@ -14,6 +14,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -22,21 +24,21 @@ import java.util.zip.ZipFile;
  * and InvokeDynamic lambda SAM method-name remapping.
  */
 public final class SrgToIntermediaryMapper {
-    private final Map<String, String> obfToMoj = new HashMap<>();
-    private final Map<String, String> obfToInter = new HashMap<>();
-    private final Map<String, String> mojToInter = new HashMap<>();
-    private final Map<String, String> interToMoj = new HashMap<>();
-    private final Map<String, String> uniqueSrgFieldToInter = new HashMap<>();
-    private final Map<String, String> uniqueSrgMethodToInter = new HashMap<>();
-    private final Map<String, Map<String, String>> obfFieldToSrg = new HashMap<>();
-    private final Map<String, Map<String, String>> obfFieldToInter = new HashMap<>();
-    private final Map<String, Map<String, String>> obfMethodToSrg = new HashMap<>();
-    private final Map<String, Map<String, String>> obfMethodToInter = new HashMap<>();
-    private final Map<String, Map<String, String>> mojSrgFieldToInter = new HashMap<>();
-    private final Map<String, Map<String, String>> mojSrgMethodToInter = new HashMap<>();
-    private final Map<String, Map<String, String>> mojSrgFieldToObf = new HashMap<>();
-    private final Map<String, Map<String, String>> mojSrgMethodToObf = new HashMap<>();
-    private final Map<String, List<String>> mojParents = new HashMap<>();
+    private final Map<String, String> obfToMoj = new ConcurrentHashMap<>();
+    private final Map<String, String> obfToInter = new ConcurrentHashMap<>();
+    private final Map<String, String> mojToInter = new ConcurrentHashMap<>();
+    private final Map<String, String> interToMoj = new ConcurrentHashMap<>();
+    private final Map<String, String> uniqueSrgFieldToInter = new ConcurrentHashMap<>();
+    private final Map<String, String> uniqueSrgMethodToInter = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> obfFieldToSrg = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> obfFieldToInter = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> obfMethodToSrg = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> obfMethodToInter = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> mojSrgFieldToInter = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> mojSrgMethodToInter = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> mojSrgFieldToObf = new ConcurrentHashMap<>();
+    private final Map<String, Map<String, String>> mojSrgMethodToObf = new ConcurrentHashMap<>();
+    private final Map<String, CopyOnWriteArrayList<String>> mojParents = new ConcurrentHashMap<>();
 
     public void load(Path mojangMap, Path mcpZip, Path intermediaryJar, Path... hierarchyJars) throws IOException {
         loadProguardMojang(mojangMap);
@@ -78,9 +80,9 @@ public final class SrgToIntermediaryMapper {
                     } else if (!line.startsWith("\t\t") && curObf != null) {
                         String[] p = line.substring(1).split(" ");
                         if (p.length == 3) {
-                            obfFieldToSrg.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[0], p[1]);
+                            obfFieldToSrg.computeIfAbsent(curObf, k -> new ConcurrentHashMap<>()).put(p[0], p[1]);
                         } else if (p.length == 4 && p[1].startsWith("(")) {
-                            obfMethodToSrg.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[0] + p[1], p[2]);
+                            obfMethodToSrg.computeIfAbsent(curObf, k -> new ConcurrentHashMap<>()).put(p[0] + p[1], p[2]);
                         }
                     }
                 }
@@ -103,10 +105,10 @@ public final class SrgToIntermediaryMapper {
                         obfToInter.put(curObf, p[2]);
                     } else if (line.startsWith("\tf\t") && curObf != null) {
                         String[] p = line.split("\t");
-                        obfFieldToInter.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[3], p[4]);
+                        obfFieldToInter.computeIfAbsent(curObf, k -> new ConcurrentHashMap<>()).put(p[3], p[4]);
                     } else if (line.startsWith("\tm\t") && curObf != null) {
                         String[] p = line.split("\t");
-                        obfMethodToInter.computeIfAbsent(curObf, k -> new HashMap<>()).put(p[3] + p[2], p[4]);
+                        obfMethodToInter.computeIfAbsent(curObf, k -> new ConcurrentHashMap<>()).put(p[3] + p[2], p[4]);
                     }
                 }
             }
@@ -127,7 +129,7 @@ public final class SrgToIntermediaryMapper {
         for (Map.Entry<String, Map<String, String>> ce : obfFieldToSrg.entrySet()) {
             String obf = ce.getKey();
             String moj = obfToMoj.getOrDefault(obf, obf);
-            Map<String, String> dst = mojSrgFieldToObf.computeIfAbsent(moj, k -> new HashMap<>());
+            Map<String, String> dst = mojSrgFieldToObf.computeIfAbsent(moj, k -> new ConcurrentHashMap<>());
             for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
                 dst.put(fe.getValue(), fe.getKey());
             }
@@ -136,7 +138,7 @@ public final class SrgToIntermediaryMapper {
             String obf = ce.getKey();
             String moj = obfToMoj.getOrDefault(obf, obf);
             Map<String, String> srgF = obfFieldToSrg.getOrDefault(obf, Collections.emptyMap());
-            Map<String, String> dst = mojSrgFieldToInter.computeIfAbsent(moj, k -> new HashMap<>());
+            Map<String, String> dst = mojSrgFieldToInter.computeIfAbsent(moj, k -> new ConcurrentHashMap<>());
             for (Map.Entry<String, String> fe : ce.getValue().entrySet()) {
                 String srg = srgF.getOrDefault(fe.getKey(), fe.getKey());
                 dst.put(srg, fe.getValue());
@@ -148,7 +150,7 @@ public final class SrgToIntermediaryMapper {
         for (Map.Entry<String, Map<String, String>> ce : obfMethodToSrg.entrySet()) {
             String obf = ce.getKey();
             String moj = obfToMoj.getOrDefault(obf, obf);
-            Map<String, String> dst = mojSrgMethodToObf.computeIfAbsent(moj, k -> new HashMap<>());
+            Map<String, String> dst = mojSrgMethodToObf.computeIfAbsent(moj, k -> new ConcurrentHashMap<>());
             for (Map.Entry<String, String> me : ce.getValue().entrySet()) {
                 String obfKey = me.getKey();
                 int paren = obfKey.indexOf('(');
@@ -162,7 +164,7 @@ public final class SrgToIntermediaryMapper {
             String obf = ce.getKey();
             String moj = obfToMoj.getOrDefault(obf, obf);
             Map<String, String> srgM = obfMethodToSrg.getOrDefault(obf, Collections.emptyMap());
-            Map<String, String> dst = mojSrgMethodToInter.computeIfAbsent(moj, k -> new HashMap<>());
+            Map<String, String> dst = mojSrgMethodToInter.computeIfAbsent(moj, k -> new ConcurrentHashMap<>());
             for (Map.Entry<String, String> me : ce.getValue().entrySet()) {
                 String obfKey = me.getKey();
                 int paren = obfKey.indexOf('(');
@@ -232,15 +234,15 @@ public final class SrgToIntermediaryMapper {
                 }
             }
             for (Map.Entry<String, RawParents> e : bestByClass.entrySet()) {
-                List<String> ps = mojParents.computeIfAbsent(e.getKey(), k -> new ArrayList<>());
+                CopyOnWriteArrayList<String> ps = mojParents.computeIfAbsent(e.getKey(), k -> new CopyOnWriteArrayList<>());
                 RawParents rp = e.getValue();
-                if (rp.superName() != null && !ps.contains(rp.superName())) {
-                    ps.add(rp.superName());
+                if (rp.superName() != null) {
+                    ps.addIfAbsent(rp.superName());
                 }
                 if (rp.interfaces() != null) {
                     for (String itf : rp.interfaces()) {
-                        if (!ps.contains(itf)) {
-                            ps.add(itf);
+                        if (itf != null) {
+                            ps.addIfAbsent(itf);
                         }
                     }
                 }
@@ -284,10 +286,12 @@ public final class SrgToIntermediaryMapper {
     }
 
     public String remapUniqueSrgField(String srgField) {
+        if (srgField == null) return null;
         return uniqueSrgFieldToInter.getOrDefault(srgField, srgField);
     }
 
     public String remapUniqueSrgMethod(String srgMethod) {
+        if (srgMethod == null) return null;
         return uniqueSrgMethodToInter.getOrDefault(srgMethod, srgMethod);
     }
 
@@ -385,7 +389,7 @@ public final class SrgToIntermediaryMapper {
      */
     public Map<String, List<String>> buildInterHierarchy() {
         Map<String, List<String>> out = new HashMap<>(mojParents.size());
-        for (Map.Entry<String, List<String>> e : mojParents.entrySet()) {
+        for (Map.Entry<String, CopyOnWriteArrayList<String>> e : mojParents.entrySet()) {
             String interCls = mapClass(e.getKey());
             List<String> ps = out.computeIfAbsent(interCls, k -> new ArrayList<>());
             for (String p : e.getValue()) {
@@ -397,7 +401,7 @@ public final class SrgToIntermediaryMapper {
     }
 
     public String mapMethodName(String mojOwner, String srgName, String mojDesc) {
-        if ("<init>".equals(srgName) || "<clinit>".equals(srgName)) return srgName;
+        if (mojOwner == null || srgName == null || mojDesc == null || "<init>".equals(srgName) || "<clinit>".equals(srgName)) return srgName;
         String key = srgName + mojDesc;
         Deque<String> q = new ArrayDeque<>();
         Set<String> seen = new HashSet<>();
@@ -426,6 +430,7 @@ public final class SrgToIntermediaryMapper {
     }
 
     public String mapFieldName(String mojOwner, String srgName) {
+        if (mojOwner == null || srgName == null) return srgName;
         Deque<String> q = new ArrayDeque<>();
         Set<String> seen = new HashSet<>();
         q.add(mojOwner);

@@ -13,11 +13,13 @@ import org.slf4j.Logger;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -29,10 +31,10 @@ import java.util.stream.Stream;
  */
 public class LanguageLoadingProvider {
     private static final Logger LOGGER = LogUtils.getLogger();
-    private final List<IModLanguageProvider> languageProviders = new ArrayList<>();
+    private volatile List<IModLanguageProvider> languageProviders = new CopyOnWriteArrayList<>();
     private final ServiceLoader<IModLanguageProvider> serviceLoader;
-    private final Map<String, ModLanguageWrapper> languageProviderMap = new HashMap<>();
-    private List<Path> languagePaths = new ArrayList<>();
+    private volatile Map<String, ModLanguageWrapper> languageProviderMap = new ConcurrentHashMap<>();
+    private volatile List<Path> languagePaths = new CopyOnWriteArrayList<>();
 
     public LanguageLoadingProvider() {
         ClassLoader cl = LanguageLoadingProvider.class.getClassLoader();
@@ -48,20 +50,24 @@ public class LanguageLoadingProvider {
         return languageProviders.stream().map(function);
     }
 
-    private void loadLanguageProviders() {
+    private synchronized void loadLanguageProviders() {
         long count = ServiceLoaderUtils.streamServiceLoader(() -> serviceLoader,
                 e -> LOGGER.error("Problem with language loaders", e)).count();
         LOGGER.debug(LogMarkers.CORE, "Found {} language providers", count);
-        serviceLoader.forEach(languageProviders::add);
+        List<IModLanguageProvider> loadedProviders = new ArrayList<>();
+        serviceLoader.forEach(loadedProviders::add);
         ImmediateWindowHandler.updateProgress("Loading language providers");
-        languageProviders.forEach(lp -> {
+        Map<String, ModLanguageWrapper> loadedMap = new LinkedHashMap<>();
+        for (IModLanguageProvider lp : loadedProviders) {
             String name = lp.name();
             Optional<String> implVer = JarVersionLookupHandler.getImplementationVersion(lp.getClass());
             String version = implVer.orElseGet(() -> fallbackVersionFor(name));
             LOGGER.debug(LogMarkers.CORE, "Found language provider {}, version {}", name, version);
             ImmediateWindowHandler.updateProgress(name + "@" + version);
-            languageProviderMap.put(name, new ModLanguageWrapper(lp, new DefaultArtifactVersion(version)));
-        });
+            loadedMap.put(name, new ModLanguageWrapper(lp, new DefaultArtifactVersion(version)));
+        }
+        this.languageProviders = new CopyOnWriteArrayList<>(loadedProviders);
+        this.languageProviderMap = new ConcurrentHashMap<>(loadedMap);
     }
 
     private static String fallbackVersionFor(String providerName) {
@@ -75,11 +81,9 @@ public class LanguageLoadingProvider {
         return "47.4";
     }
 
-    void addForgeLanguage(Path forgePath) {
+    synchronized void addForgeLanguage(Path forgePath) {
         if (!languageProviderMap.containsKey("javafml")) {
             LOGGER.debug(LogMarkers.CORE, "Reloading language providers for {}", forgePath);
-            languageProviders.clear();
-            languageProviderMap.clear();
             serviceLoader.reload();
             loadLanguageProviders();
         } else {
@@ -87,12 +91,10 @@ public class LanguageLoadingProvider {
         }
     }
 
-    public void addAdditionalLanguages(List<ModFile> modFiles) {
+    public synchronized void addAdditionalLanguages(List<ModFile> modFiles) {
         if (modFiles == null || modFiles.isEmpty()) {
             return;
         }
-        languageProviders.clear();
-        languageProviderMap.clear();
         serviceLoader.reload();
         loadLanguageProviders();
     }

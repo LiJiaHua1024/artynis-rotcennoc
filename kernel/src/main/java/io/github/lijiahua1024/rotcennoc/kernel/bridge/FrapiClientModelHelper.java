@@ -20,6 +20,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -117,7 +118,7 @@ final class FrapiClientModelHelper {
                 return;
             }
             List<ChunkPos> dirtyChunks = new ArrayList<>(needRefresh.keySet());
-            List<BlockPos> dirtyPositions = new ArrayList<>();
+            Set<BlockPos> dirtyPositions = new LinkedHashSet<>();
             for (ChunkPos cp : dirtyChunks) {
                 Set<BlockPos> posSet = needRefresh.get(cp);
                 if (posSet != null) {
@@ -126,6 +127,11 @@ final class FrapiClientModelHelper {
                     }
                 }
                 mModelDataManagerGetAtChunk.invoke(mdm, cp);
+                if (posSet != null) {
+                    synchronized (posSet) {
+                        dirtyPositions.addAll(posSet);
+                    }
+                }
             }
             Minecraft mc = Minecraft.getInstance();
             if (mc != null && mc.levelRenderer != null) {
