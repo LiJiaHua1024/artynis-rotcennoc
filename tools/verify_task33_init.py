@@ -607,7 +607,7 @@ def build_t33_init_jars(syms: dict[str, str], low_priority: bool) -> list[Path]:
             f'            Object vanillaItemReg = rmCls.getMethod("getRegistry", {dot(syms["ResourceLocation"])}.class).invoke(vanillaRm, itemRl);',
             f'            Object activeItemReg = rmCls.getMethod("getRegistry", {dot(syms["ResourceLocation"])}.class).invoke(activeRm, itemRl);',
             '            boolean vanillaFrozen = (boolean) frCls.getMethod("isLocked").invoke(vanillaItemReg);',
-            f'            Field nwLocked = {dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]}.getClass().getDeclaredField("locked"); nwLocked.setAccessible(true); boolean activeFrozen = nwLocked.getBoolean({dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]});',
+            f'            Class<?> nwCls = Class.forName("net.minecraftforge.registries.NamespacedWrapper", true, cl); Field nwLocked = nwCls.getDeclaredField("locked"); nwLocked.setAccessible(true); boolean activeFrozen = nwLocked.getBoolean({dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]});',
             f'            {dot(syms["ResourceLocation"])} probeId = new {dot(syms["ResourceLocation"])}("z_t33_init_post_fabric", "t33_init_fabric_item");',
             f'            {dot(syms["Item"])} probeItem = new {dot(syms["Item"])}(new {java_type(syms["Item_Properties"])}());',
             f'            {dot(syms["Registry"])}.{syms["Registry_register"]}({dot(syms["BuiltInRegistries"])}.{syms["BIR_ITEM"]}, probeId, probeItem);',
