@@ -14,7 +14,7 @@
 | 任务 | 分支 | 状态 |
 |---|---|---|
 | `tasks/32-kernel-followups.md`（内核缺陷） | `task/32` | 可开 |
-| `tasks/33-freeze-review-round2.md`（`interplay` 方向） | `task/33-interplay` | 复现失败运行 `52912440190` 已确认；已提交 5 项内核修复，等待绿灯与任务 07 条件 1–5 回归 |
+| `tasks/33-freeze-review-round2.md`（`interplay` 方向） | `task/33-interplay` | 已完成待验收（修复 5 项缺陷：红灯 `52912440190` -> 提交 `ec342f2` -> 绿灯 `52915121272`；任务 07 C1–C4 `52917013690`、C5 `52918138082` 零新增失败；报告 `reports/33-interplay.md`） |
 
 用户说「验收 N」时验收任务 N。
 
