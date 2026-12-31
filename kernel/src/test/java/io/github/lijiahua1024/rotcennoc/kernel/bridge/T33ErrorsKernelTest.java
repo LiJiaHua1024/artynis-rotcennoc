@@ -672,13 +672,10 @@ public final class T33ErrorsKernelTest {
         return -1;
     }
 
-    private static BlockState allocateBlockStateWithoutInit() throws Exception {
-        Class<?> unsafeCls = Class.forName("sun.misc.Unsafe");
-        Field fUnsafe = unsafeCls.getDeclaredField("theUnsafe");
-        fUnsafe.setAccessible(true);
-        Object unsafe = fUnsafe.get(null);
-        Method alloc = unsafeCls.getMethod("allocateInstance", Class.class);
-        return (BlockState) alloc.invoke(unsafe, BlockState.class);
+    private static BlockState allocateBlockStateWithoutInit() {
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        return net.minecraft.world.level.block.Blocks.STONE.defaultBlockState();
     }
 
     private static LanguageLoadingProvider initFmlDiscoveryEnv(Path tempDir) throws Exception {
