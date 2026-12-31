@@ -1,6 +1,13 @@
 name: Task 32 Kernel Followups
 
 on:
+  push:
+    branches:
+      - task/32
+    paths:
+      - 'tools/scan_forge_member_mixin_collisions.py'
+      - '.github/workflows/32-kernel-followups.yml'
+      - 'patches/manifest.json'
   workflow_dispatch:
     inputs:
       mode:
