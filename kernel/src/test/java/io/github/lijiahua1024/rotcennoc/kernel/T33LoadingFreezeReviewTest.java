@@ -1124,5 +1124,61 @@ class T33LoadingFreezeReviewTest {
             }
         }
         assertEquals(1, delegateInjectCount, "Must not duplicate @Inject on delegate overload already covered by sibling injector");
+
+        // Sub-case C: Sponge Mixin @Group(min=1, max=1) multi-overload pair where sibling member already resolves on Forge
+        String groupMixinInternal = "com/t33loading/d6/MixinTargetWithGroupPair";
+        String ciDesc = "Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;";
+        ClassWriter gcw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+        gcw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_SUPER, groupMixinInternal, null, "java/lang/Object", null);
+        AnnotationVisitor mAv = gcw.visitAnnotation("Lorg/spongepowered/asm/mixin/Mixin;", false);
+        AnnotationVisitor vArr = mAv.visitArray("value");
+        vArr.visit(null, Type.getObjectType("com/t33loading/d6/TargetEngine"));
+        vArr.visitEnd();
+        mAv.visit("remap", Boolean.FALSE);
+        mAv.visitEnd();
+
+        MethodVisitor gInit = gcw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null);
+        gInit.visitCode();
+        gInit.visitVarInsn(Opcodes.ALOAD, 0);
+        gInit.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        gInit.visitInsn(Opcodes.RETURN);
+        gInit.visitMaxs(1, 1);
+        gInit.visitEnd();
+
+        MethodVisitor gm1 = gcw.visitMethod(Opcodes.ACC_PRIVATE, "t33$groupVanillaBranch", "(I" + ciDesc + ")V", null, null);
+        AnnotationVisitor grp1 = gm1.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        grp1.visit("name", "t33_particles_group");
+        grp1.visit("min", Integer.valueOf(1));
+        grp1.visit("max", Integer.valueOf(1));
+        grp1.visitEnd();
+        visitD6InjectAnnotation(gm1, "method_3049(I)V", true);
+        gm1.visitCode();
+        gm1.visitInsn(Opcodes.RETURN);
+        gm1.visitMaxs(0, 3);
+        gm1.visitEnd();
+
+        MethodVisitor gm2 = gcw.visitMethod(Opcodes.ACC_PRIVATE, "t33$groupForgeBranch", "(ILjava/lang/Object;" + ciDesc + ")V", null, null);
+        AnnotationVisitor grp2 = gm2.visitAnnotation("Lorg/spongepowered/asm/mixin/injection/Group;", true);
+        grp2.visit("name", "t33_particles_group");
+        grp2.visit("min", Integer.valueOf(1));
+        grp2.visit("max", Integer.valueOf(1));
+        grp2.visitEnd();
+        visitD6InjectAnnotation(gm2, "render(ILjava/lang/Object;)V", true);
+        gm2.visitCode();
+        gm2.visitInsn(Opcodes.RETURN);
+        gm2.visitMaxs(0, 4);
+        gm2.visitEnd();
+        gcw.visitEnd();
+
+        byte[] adaptedGroupMixin = adapter.adaptMixinClassBytes(
+                "t33_loading_d6_mod",
+                "t33_loading_d6.mixins.json",
+                gcw.toByteArray(),
+                AdaptModels.Refmap.empty()
+        );
+        assertNull(
+                adaptedGroupMixin,
+                "Must not adapt 0-match @Group fallback branch via R1/R3 when sibling @Group member already satisfies Forge target"
+        );
     }
 }
