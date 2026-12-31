@@ -770,7 +770,7 @@ public class T33CacheFreezeReviewTest {
 
         // 1. SrgToIntermediaryMapper active mapping & hierarchy inheritance lookup
         assertEquals("net/minecraft/class_1309", remapper.map("net/minecraft/world/entity/LivingEntity"));
-        assertEquals("method_6074", remapper.mapMethodName("net/minecraft/world/entity/LivingEntity", "m_6475_", "(Laac;F)V"));
+        assertEquals("method_6074", remapper.mapMethodName("net/minecraft/world/entity/LivingEntity", "m_6475_", "(Lnet/minecraft/world/damagesource/DamageSource;F)V"));
         assertEquals("field_6253", remapper.mapFieldName("net/minecraft/world/entity/LivingEntity", "f_20898_", "F"));
 
         // 2. SyntheticLambdaResolver + ForgeModRemapper LAMBDA stamp invalidation when target lambda shifts
