@@ -345,15 +345,42 @@ public final class ForgePackageCollisionMerger {
             widenSharedAccess(base, extra);
             addMissingInterfaces(base, extra);
 
+            String privPrefix = "artynis$fabv" + idx + "$";
+            Map<String, FieldNode> forgeOrigFields = indexFields(fcn);
             Map<String, FieldNode> baseFields = indexFields(base);
-            Set<String> addedStaticFields = new LinkedHashSet<>();
+            Map<String, String> extraFieldRemap = new HashMap<>();
+            Map<String, String> clinitStaticFieldRemap = new HashMap<>();
             for (FieldNode ef : extra.fields) {
+                FieldNode origForgeField = forgeOrigFields.get(ef.name);
+                if ((ef.access & Opcodes.ACC_PRIVATE) != 0
+                        && origForgeField != null
+                        && Objects.equals(origForgeField.desc, ef.desc)) {
+                    continue;
+                }
+                if ((ef.access & Opcodes.ACC_SYNTHETIC) != 0
+                        && baseFields.containsKey(ef.name)
+                        && Objects.equals(baseFields.get(ef.name).desc, ef.desc)) {
+                    continue;
+                }
                 if (!baseFields.containsKey(ef.name)) {
-                    base.fields.add(cloneField(ef));
-                    baseFields.put(ef.name, ef);
-                    if ((ef.access & Opcodes.ACC_STATIC) != 0) {
-                        addedStaticFields.add(ef.name);
+                    FieldNode cloned = cloneField(ef);
+                    if ((cloned.access & Opcodes.ACC_STATIC) != 0) {
+                        cloned.access &= ~Opcodes.ACC_FINAL;
+                        clinitStaticFieldRemap.put(ef.name, cloned.name);
                     }
+                    base.fields.add(cloned);
+                    baseFields.put(cloned.name, cloned);
+                } else if ((ef.access & Opcodes.ACC_PRIVATE) != 0) {
+                    String renamed = privPrefix + ef.name;
+                    FieldNode cloned = cloneField(ef);
+                    cloned.name = renamed;
+                    if ((cloned.access & Opcodes.ACC_STATIC) != 0) {
+                        cloned.access &= ~Opcodes.ACC_FINAL;
+                        clinitStaticFieldRemap.put(ef.name, renamed);
+                    }
+                    base.fields.add(cloned);
+                    baseFields.put(renamed, cloned);
+                    extraFieldRemap.put(ef.name, renamed);
                 }
             }
 
@@ -361,18 +388,18 @@ public final class ForgePackageCollisionMerger {
             Map<String, MethodNode> extraMethods = indexMethods(extra);
             List<MethodNode> toCopy = new ArrayList<>();
             for (MethodNode em : extra.methods) {
-                if ("<clinit>".equals(em.name)) continue;
-                if ((em.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
+                if ("<init>".equals(em.name) || "<clinit>".equals(em.name)) continue;
+                if ((em.access & Opcodes.ACC_PRIVATE) != 0) continue;
+                if ((em.access & Opcodes.ACC_SYNTHETIC) != 0 && (em.access & Opcodes.ACC_BRIDGE) == 0) continue;
                 if (!baseMethods.containsKey(methodKey(em))) {
                     toCopy.add(em);
                 }
             }
 
-            String privPrefix = "artynis$fabv" + idx + "$";
             Set<String> neededPrivateKeys = new LinkedHashSet<>();
             List<MethodNode> queue = new ArrayList<>(toCopy);
             MethodNode extraClinit = findMethod(extra, "<clinit>", "()V");
-            if (!addedStaticFields.isEmpty() && extraClinit != null) {
+            if (!clinitStaticFieldRemap.isEmpty() && extraClinit != null) {
                 queue.add(extraClinit);
             }
             while (!queue.isEmpty()) {
@@ -382,7 +409,7 @@ public final class ForgePackageCollisionMerger {
                     if (insn instanceof MethodInsnNode mi && mi.owner.equals(extra.name)) {
                         String k = mi.name + mi.desc;
                         MethodNode target = extraMethods.get(k);
-                        if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                        if (isTransitiveHelperMethod(target) && neededPrivateKeys.add(k)) {
                             queue.add(target);
                         }
                     } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
@@ -390,7 +417,7 @@ public final class ForgePackageCollisionMerger {
                             if (arg instanceof Handle h && h.getOwner().equals(extra.name)) {
                                 String k = h.getName() + h.getDesc();
                                 MethodNode target = extraMethods.get(k);
-                                if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                                if (isTransitiveHelperMethod(target) && neededPrivateKeys.add(k)) {
                                     queue.add(target);
                                 }
                             }
@@ -408,23 +435,21 @@ public final class ForgePackageCollisionMerger {
             }
             for (MethodNode em : toCopy) {
                 base.methods.add(cloneAndRewriteMethod(
-                        em, em.name, em.access, extra.name, Collections.emptyMap(), privateRemap, privateIsInst
+                    em, em.name, em.access, extra.name, extraFieldRemap, privateRemap, privateIsInst
                 ));
             }
             for (String k : neededPrivateKeys) {
                 MethodNode pm = extraMethods.get(k);
                 base.methods.add(cloneAndRewriteMethod(
-                        pm, privateRemap.get(k), pm.access, extra.name, Collections.emptyMap(), privateRemap, privateIsInst
+                    pm, privateRemap.get(k), pm.access, extra.name, extraFieldRemap, privateRemap, privateIsInst
                 ));
             }
-            if (!addedStaticFields.isEmpty() && extraClinit != null) {
-                Map<String, String> identityAdded = new HashMap<>();
-                for (String sf : addedStaticFields) {
-                    identityAdded.put(sf, sf);
-                }
+            if (!clinitStaticFieldRemap.isEmpty() && extraClinit != null) {
+                Map<String, String> clinitRemap = new HashMap<>(extraFieldRemap);
+                clinitRemap.putAll(clinitStaticFieldRemap);
                 String clinitHelper = privPrefix + "clinit";
                 MethodNode helperMn = buildFabricClinitHelper(
-                        extraClinit, clinitHelper, extra.name, identityAdded, privateRemap, privateIsInst
+                    extraClinit, clinitHelper, extra.name, clinitRemap, privateRemap, privateIsInst
                 );
                 base.methods.add(helperMn);
                 MethodNode baseClinit = findMethod(base, "<clinit>", "()V");
@@ -980,11 +1005,45 @@ public final class ForgePackageCollisionMerger {
         changed |= addMissingInterfaces(fcn, bcn);
 
         Map<String, FieldNode> forgeFields = indexFields(fcn);
+        Map<String, String> fabricFieldRemap = new HashMap<>();
+        Map<String, String> clinitStaticFieldRemap = new HashMap<>();
         for (FieldNode bf : bcn.fields) {
-            if ((bf.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
-            if (!forgeFields.containsKey(bf.name)) {
-                fcn.fields.add(cloneField(bf));
-                changed = true;
+            if ((bf.access & Opcodes.ACC_PRIVATE) == 0) {
+                if ((bf.access & Opcodes.ACC_SYNTHETIC) != 0) continue;
+                if (!forgeFields.containsKey(bf.name)) {
+                    FieldNode cloned = cloneField(bf);
+                    if ((cloned.access & Opcodes.ACC_STATIC) != 0) {
+                        cloned.access &= ~Opcodes.ACC_FINAL;
+                        clinitStaticFieldRemap.put(bf.name, cloned.name);
+                    }
+                    fcn.fields.add(cloned);
+                    forgeFields.put(cloned.name, cloned);
+                    changed = true;
+                }
+            } else {
+                FieldNode existing = forgeFields.get(bf.name);
+                if (existing == null) {
+                    FieldNode cloned = cloneField(bf);
+                    if ((cloned.access & Opcodes.ACC_STATIC) != 0) {
+                        cloned.access &= ~Opcodes.ACC_FINAL;
+                        clinitStaticFieldRemap.put(bf.name, cloned.name);
+                    }
+                    fcn.fields.add(cloned);
+                    forgeFields.put(cloned.name, cloned);
+                    changed = true;
+                } else if (!Objects.equals(existing.desc, bf.desc)) {
+                    String renamed = FAB_PREFIX + bf.name;
+                    FieldNode cloned = cloneField(bf);
+                    cloned.name = renamed;
+                    if ((cloned.access & Opcodes.ACC_STATIC) != 0) {
+                        cloned.access &= ~Opcodes.ACC_FINAL;
+                        clinitStaticFieldRemap.put(bf.name, renamed);
+                    }
+                    fcn.fields.add(cloned);
+                    forgeFields.put(renamed, cloned);
+                    fabricFieldRemap.put(bf.name, renamed);
+                    changed = true;
+                }
             }
         }
 
@@ -993,16 +1052,23 @@ public final class ForgePackageCollisionMerger {
         List<MethodNode> toCopy = new ArrayList<>();
         for (MethodNode bm : bcn.methods) {
             if ("<init>".equals(bm.name) || "<clinit>".equals(bm.name)) continue;
-            if ((bm.access & (Opcodes.ACC_PRIVATE | Opcodes.ACC_SYNTHETIC)) != 0) continue;
+            if ((bm.access & Opcodes.ACC_PRIVATE) != 0) continue;
+            if ((bm.access & Opcodes.ACC_SYNTHETIC) != 0 && (bm.access & Opcodes.ACC_BRIDGE) == 0) continue;
             if (!forgeMethods.containsKey(methodKey(bm))) {
                 toCopy.add(bm);
             }
         }
 
-        if (!toCopy.isEmpty()) {
-            // Transitively collect private helpers in bcn referenced by copied methods
+        MethodNode bClinit = findMethod(bcn, "<clinit>", "()V");
+        boolean needFabricClinit = !clinitStaticFieldRemap.isEmpty() && bClinit != null;
+
+        if (!toCopy.isEmpty() || needFabricClinit) {
+            // Transitively collect private and non-bridge synthetic helpers in bcn referenced by copied methods or <clinit>
             Set<String> neededPrivateKeys = new LinkedHashSet<>();
             List<MethodNode> queue = new ArrayList<>(toCopy);
+            if (needFabricClinit) {
+                queue.add(bClinit);
+            }
             while (!queue.isEmpty()) {
                 MethodNode cur = queue.remove(0);
                 if (cur.instructions == null) continue;
@@ -1010,7 +1076,7 @@ public final class ForgePackageCollisionMerger {
                     if (insn instanceof MethodInsnNode mi && mi.owner.equals(bcn.name)) {
                         String k = mi.name + mi.desc;
                         MethodNode target = fabricMethods.get(k);
-                        if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                        if (isTransitiveHelperMethod(target) && neededPrivateKeys.add(k)) {
                             queue.add(target);
                         }
                     } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
@@ -1018,7 +1084,7 @@ public final class ForgePackageCollisionMerger {
                             if (arg instanceof Handle h && h.getOwner().equals(bcn.name)) {
                                 String k = h.getName() + h.getDesc();
                                 MethodNode target = fabricMethods.get(k);
-                                if (target != null && (target.access & Opcodes.ACC_PRIVATE) != 0 && neededPrivateKeys.add(k)) {
+                                if (isTransitiveHelperMethod(target) && neededPrivateKeys.add(k)) {
                                     queue.add(target);
                                 }
                             }
@@ -1036,18 +1102,46 @@ public final class ForgePackageCollisionMerger {
             }
             for (MethodNode bm : toCopy) {
                 fcn.methods.add(cloneAndRewriteMethod(
-                        bm, bm.name, bm.access, bcn.name, Collections.emptyMap(), privateRemap, privateIsInst
+                    bm, bm.name, bm.access, bcn.name, fabricFieldRemap, privateRemap, privateIsInst
                 ));
             }
             for (String k : neededPrivateKeys) {
                 MethodNode pm = fabricMethods.get(k);
                 fcn.methods.add(cloneAndRewriteMethod(
-                        pm, privateRemap.get(k), pm.access, bcn.name, Collections.emptyMap(), privateRemap, privateIsInst
+                    pm, privateRemap.get(k), pm.access, bcn.name, fabricFieldRemap, privateRemap, privateIsInst
                 ));
+            }
+            if (needFabricClinit) {
+                Map<String, String> clinitRemap = new HashMap<>(fabricFieldRemap);
+                clinitRemap.putAll(clinitStaticFieldRemap);
+                String clinitHelper = FAB_PREFIX + "clinit";
+                MethodNode helperMn = buildFabricClinitHelper(
+                    bClinit, clinitHelper, bcn.name, clinitRemap, privateRemap, privateIsInst
+                );
+                fcn.methods.add(helperMn);
+                MethodNode fClinit = findMethod(fcn, "<clinit>", "()V");
+                if (fClinit != null) {
+                    appendStaticVoidCallBeforeReturn(fClinit, fcn.name, clinitHelper);
+                } else {
+                    MethodNode synthClinit = new MethodNode(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+                    synthClinit.instructions.add(new MethodInsnNode(Opcodes.INVOKESTATIC, fcn.name, clinitHelper, "()V", false));
+                    synthClinit.instructions.add(new InsnNode(Opcodes.RETURN));
+                    fcn.methods.add(synthClinit);
+                }
             }
             changed = true;
         }
         return changed;
+    }
+
+    private static boolean isTransitiveHelperMethod(MethodNode target) {
+        if (target == null || "<init>".equals(target.name) || "<clinit>".equals(target.name)) {
+            return false;
+        }
+        if ((target.access & Opcodes.ACC_PRIVATE) != 0) {
+            return true;
+        }
+        return (target.access & Opcodes.ACC_SYNTHETIC) != 0 && (target.access & Opcodes.ACC_BRIDGE) == 0;
     }
 
     // ==================== Bytecode Helpers ====================

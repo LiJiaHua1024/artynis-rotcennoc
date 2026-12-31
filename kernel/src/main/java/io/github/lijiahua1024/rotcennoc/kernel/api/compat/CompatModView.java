@@ -13,4 +13,12 @@ public interface CompatModView {
     boolean isForgeModLoaded(String modId);
 
     Optional<String> getModVersion(String modId);
+
+    default Optional<String> getFabricModVersion(String modId) {
+        return isFabricModLoaded(modId) ? getModVersion(modId) : Optional.empty();
+    }
+
+    default Optional<String> getForgeModVersion(String modId) {
+        return isForgeModLoaded(modId) ? getModVersion(modId) : Optional.empty();
+    }
 }

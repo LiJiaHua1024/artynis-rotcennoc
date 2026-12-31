@@ -53,7 +53,13 @@ public final class VanillaFallbackManager {
     private final Set<String> revertedMethods = ConcurrentHashMap.newKeySet();
     private final Set<String> revertedFields = ConcurrentHashMap.newKeySet();
     private final Map<String, Integer> reactiveClassRetries = new ConcurrentHashMap<>();
+    @FunctionalInterface
+    public interface PostAutoAdaptMixinReplayer {
+        byte[] replay(String mixinInternal, byte[] mixinBytes);
+    }
+
     private volatile Consumer<Set<String>> onMethodsRevertedListener;
+    private final List<PostAutoAdaptMixinReplayer> postAutoAdaptMixinReplayers = new java.util.concurrent.CopyOnWriteArrayList<>();
 
     public VanillaFallbackManager(
             Map<String, byte[]> vanillaBytesByInter,
@@ -101,6 +107,26 @@ public final class VanillaFallbackManager {
 
     public void setOnMethodsRevertedListener(Consumer<Set<String>> listener) {
         this.onMethodsRevertedListener = listener;
+    }
+
+    public void addPostAutoAdaptMixinReplayer(PostAutoAdaptMixinReplayer replayer) {
+        if (replayer != null) {
+            this.postAutoAdaptMixinReplayers.add(replayer);
+        }
+    }
+
+    public byte[] applyPostAutoAdaptMixinReplays(String mixinInternal, byte[] mixinBytes) {
+        if (mixinInternal == null || mixinBytes == null || postAutoAdaptMixinReplayers.isEmpty()) {
+            return mixinBytes;
+        }
+        byte[] cur = mixinBytes;
+        for (PostAutoAdaptMixinReplayer replayer : postAutoAdaptMixinReplayers) {
+            byte[] next = replayer.replay(mixinInternal, cur);
+            if (next != null) {
+                cur = next;
+            }
+        }
+        return cur;
     }
 
     private void notifyReverted(Collection<String> keys) {

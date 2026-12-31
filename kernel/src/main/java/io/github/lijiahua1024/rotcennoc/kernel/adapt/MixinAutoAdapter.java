@@ -484,21 +484,33 @@ public final class MixinAutoAdapter {
 
                 byte[] reAdapted = adaptMixinClassBytes(meta.modId(), meta.configName(), meta.origBytes(), meta.refmap());
                 if (reAdapted != null) {
-                    patchedClassesByDot.put(mixinDot, reAdapted);
+                    byte[] finalBytes = fallbackManager.applyPostAutoAdaptMixinReplays(meta.mixinInternal(), reAdapted);
+                    patchedClassesByDot.put(mixinDot, finalBytes);
                     synchronized (stateLock) {
                         modifiedMixinInternals.add(meta.mixinInternal());
                     }
                     if (isMixinAlreadyPrepared(meta.mixinInternal())) {
-                        reloadMixinInSponge(meta.configName(), mixinDot, reAdapted);
+                        reloadMixinInSponge(meta.configName(), mixinDot, finalBytes);
                     }
                     LOGGER.info("[ArtynisAdapt] Reconciled mixin {} (kept non-reverted adaptations only)", mixinDot);
                 } else {
+                    byte[] restoredBytes = fallbackManager.applyPostAutoAdaptMixinReplays(meta.mixinInternal(), meta.origBytes());
+                    boolean hasPostAutoAdaptEdits = restoredBytes != meta.origBytes() && !Arrays.equals(restoredBytes, meta.origBytes());
+                    if (meta.existedInPatched() || hasPostAutoAdaptEdits) {
+                        patchedClassesByDot.put(mixinDot, restoredBytes);
+                    } else {
+                        patchedClassesByDot.remove(mixinDot);
+                    }
                     synchronized (stateLock) {
                         adaptedMixinMeta.remove(mixinDot);
-                        modifiedMixinInternals.remove(meta.mixinInternal());
+                        if (meta.existedInPatched() || hasPostAutoAdaptEdits) {
+                            modifiedMixinInternals.add(meta.mixinInternal());
+                        } else {
+                            modifiedMixinInternals.remove(meta.mixinInternal());
+                        }
                     }
                     if (isMixinAlreadyPrepared(meta.mixinInternal())) {
-                        reloadMixinInSponge(meta.configName(), mixinDot, meta.origBytes());
+                        reloadMixinInSponge(meta.configName(), mixinDot, restoredBytes);
                     }
                     LOGGER.info("[ArtynisAdapt] Reverted mixin {} to original bytes after target method fallback", mixinDot);
                 }

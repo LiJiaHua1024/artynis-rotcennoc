@@ -166,6 +166,29 @@ public final class CompatManager {
         this.mapper = mapper;
         this.baseRemapper = mapper != null ? mapper.createRemapper() : null;
         this.ruleEngine = new CompatRuleEngine(patchedClassesByDot, byteSource, fallbackManager, mapper);
+        if (enabled && fallbackManager != null) {
+            fallbackManager.addPostAutoAdaptMixinReplayer(this::replayPostAutoAdaptOnMixin);
+        }
+    }
+
+    private byte[] replayPostAutoAdaptOnMixin(String mixinInternal, byte[] mixinBytes) {
+        if (!enabled || mixinInternal == null || mixinBytes == null) {
+            return mixinBytes;
+        }
+        byte[] cur = ruleEngine.replayCommittedRetargets(mixinInternal, mixinBytes);
+        for (RegisteredTransformer rt : registeredTransformers) {
+            if (!rt.appliedInternals().contains(mixinInternal)) continue;
+            ClassNode cn = new ClassNode();
+            new ClassReader(cur).accept(cn, 0);
+            if (rt.transformer().transform(mixinInternal, cn, createTransformContext(rt.adapterId()))) {
+                ClassWriter cw = rt.transformer().requiresComputeFrames()
+                    ? new SafeClassWriter(ClassWriter.COMPUTE_FRAMES, byteSource)
+                    : new ClassWriter(ClassWriter.COMPUTE_MAXS);
+                cn.accept(cw);
+                cur = cw.toByteArray();
+            }
+        }
+        return cur;
     }
 
     /**
@@ -600,8 +623,8 @@ public final class CompatManager {
 
     private Optional<String> lookupModVersion(String modId, String loader) {
         return switch (loader.toLowerCase(Locale.ROOT)) {
-            case "fabric" -> modView.isFabricModLoaded(modId) ? modView.getModVersion(modId) : Optional.empty();
-            case "forge" -> modView.isForgeModLoaded(modId) ? modView.getModVersion(modId) : Optional.empty();
+            case "fabric" -> modView.getFabricModVersion(modId);
+            case "forge" -> modView.getForgeModVersion(modId);
             default -> modView.isModLoaded(modId) ? modView.getModVersion(modId) : Optional.empty();
         };
     }
@@ -980,8 +1003,19 @@ public final class CompatManager {
     private static CompatModView buildRuntimeModView(ForgeModDiscoverer.DiscoveryResult forgeDiscovery) {
         Map<String, String> fabricMods = new LinkedHashMap<>();
         try {
-            for (ModContainer mc : FabricLoader.getInstance().getAllMods()) {
+            java.util.Collection<ModContainer> allFabricMods = FabricLoader.getInstance().getAllMods();
+            for (ModContainer mc : allFabricMods) {
                 fabricMods.put(mc.getMetadata().getId(), mc.getMetadata().getVersion().getFriendlyString());
+            }
+            for (ModContainer mc : allFabricMods) {
+                java.util.Collection<String> provides = mc.getMetadata().getProvides();
+                if (provides == null || provides.isEmpty()) continue;
+                String ver = mc.getMetadata().getVersion().getFriendlyString();
+                for (String providedId : provides) {
+                    if (providedId != null && !providedId.isBlank()) {
+                        fabricMods.putIfAbsent(providedId, ver);
+                    }
+                }
             }
         } catch (Throwable t) {
             LOGGER.warn("[ArtynisCompat] Could not query FabricLoader mod list: {}", t.toString());
@@ -1028,6 +1062,16 @@ public final class CompatManager {
         public Optional<String> getModVersion(String modId) {
             String f = fabricMods.get(modId);
             if (f != null) return Optional.of(f);
+            return Optional.ofNullable(forgeMods.get(modId));
+        }
+
+        @Override
+        public Optional<String> getFabricModVersion(String modId) {
+            return Optional.ofNullable(fabricMods.get(modId));
+        }
+
+        @Override
+        public Optional<String> getForgeModVersion(String modId) {
             return Optional.ofNullable(forgeMods.get(modId));
         }
     }

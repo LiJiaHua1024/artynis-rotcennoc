@@ -1,0 +1,332 @@
+name: Task 33 Interplay Freeze Review
+
+on:
+  push:
+    branches:
+      - task/33-interplay
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Verification mode (repros, c1-c4, or c5-capped)'
+        required: false
+        default: 'repros'
+        type: choice
+        options:
+          - repros
+          - c1-c4
+          - c5-capped
+
+concurrency:
+  group: t33-interplay-${{ github.ref }}-${{ inputs.mode || 'repros' }}
+  cancel-in-progress: true
+
+jobs:
+  interplay-repros:
+    if: github.event_name == 'push' || inputs.mode == 'repros'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Prepare cache and build kernel + patches jars
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:assemble :patches:assemble :verifier:jar
+
+      - name: Run Task 33 Interplay JUnit reproducer suite
+        id: junit
+        continue-on-error: true
+        run: ./gradlew --no-daemon :kernel:test --tests "*T33Interplay*" --tests "*Interplay*" --rerun-tasks --info
+
+      - name: Run Task 33 Interplay live KnotServer and Real Forge 47.4.32 suite
+        id: live
+        continue-on-error: true
+        run: uv run --project tools python tools/verify_task33_interplay.py
+
+      - name: Upload Task 33 Interplay test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: task33-interplay-outputs
+          path: |
+            kernel/build/test-results/test/TEST-*.xml
+            .cache/analysis/task33_interplay.json
+            .cache/logs/task33-interplay/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Enforce Task 33 Interplay test result gate
+        if: steps.junit.outcome != 'success' || steps.live.outcome != 'success'
+        run: |
+          echo "junit=${{ steps.junit.outcome }} live=${{ steps.live.outcome }}"
+          exit 1
+
+  c1-c2-c4:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'c1-c4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Setup cache and build kernel + patches
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+
+      - name: Run Criteria 1, 2, and 4 under Xvfb + Mesa
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c1_c2_c4.py --criteria 1,2,4
+
+      - name: Upload Criteria 1, 2, 4 reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t33-interplay-c1-c2-c4-reports
+          path: |
+            .cache/analysis/task07_c1_c2_c4.json
+            .cache/analysis/t07_c2_*.json
+            .cache/analysis/t07_c1_*.json
+            .cache/logs/task07/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  c3-scenarios:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'c1-c4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Setup cache, build kernel + patches + verifier, and run Criterion 3
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:verifierSetup
+          ./gradlew --no-daemon :verifier:verifierRun -PverifierArgs="baseline"
+          uv run --project tools python tools/verify_task07_c3_scenarios.py
+
+      - name: Upload Criterion 3 reports and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t33-interplay-c3-reports
+          path: |
+            .cache/analysis/task07_c3_*.json
+            .cache/task07-c3-actual-traces/*.jsonl
+            .cache/task07-c3-reverted-forge-traces/*.jsonl
+            .cache/logs/task07/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
+
+  c5-top100-capped:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'c5-capped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+
+      - name: Run Criterion 5 shard ${{ matrix.shard }}/5 (capped <= 3 concurrent jobs)
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+              --shard ${{ matrix.shard }}/5 \
+              --ticks 1200 \
+              --out .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
+
+      - name: Upload Criterion 5 shard ${{ matrix.shard }}
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t33-interplay-c5-shard-${{ matrix.shard }}
+          path: |
+            .cache/analysis/task07-c5-shards/shard-${{ matrix.shard }}-of-5.json
+            .cache/logs/task07-c5/*.log
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+  c5-merge:
+    needs: c5-top100-capped
+    if: always() && github.event_name == 'workflow_dispatch' && inputs.mode == 'c5-capped'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Download Criterion 5 shards
+        uses: actions/download-artifact@v4
+        with:
+          pattern: t33-interplay-c5-shard-*
+          merge-multiple: true
+          path: collected-c5
+        continue-on-error: true
+
+      - name: Merge Criterion 5 shards
+        run: |
+          mkdir -p collected-c5/shards
+          find collected-c5 -name 'shard-*-of-5.json' -exec cp {} collected-c5/shards/ \;
+          uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+            --merge-dir collected-c5/shards \
+            --expected-shards 5 \
+            --out .cache/analysis/task07_c5_top100_worldrun.json
+
+      - name: Upload merged Criterion 5 report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: t33-interplay-c5-merged
+          path: .cache/analysis/task07_c5_top100_worldrun.json
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 14
