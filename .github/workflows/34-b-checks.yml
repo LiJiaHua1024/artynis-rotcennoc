@@ -15,6 +15,7 @@ on:
         default: c5
         options:
           - c5
+          - c6
 
 concurrency:
   group: task34b-${{ github.ref }}-${{ inputs.suite || 'c5' }}
@@ -22,7 +23,7 @@ concurrency:
 
 jobs:
   c5-top100:
-    if: (inputs.suite || 'c5') == 'c5'
+    if: github.event_name == 'workflow_dispatch' && (inputs.suite || 'c5') == 'c5'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -97,7 +98,7 @@ jobs:
 
   c5-merge:
     needs: c5-top100
-    if: always() && (inputs.suite || 'c5') == 'c5'
+    if: always() && github.event_name == 'workflow_dispatch' && (inputs.suite || 'c5') == 'c5'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -133,12 +134,12 @@ jobs:
 
   c6-select:
     needs: c5-merge
-    if: always()
+    if: always() && (github.event_name == 'push' || (inputs.suite || '') == 'c6')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-uv@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
       - name: Select top 30 public-group Forge 1.20.1 mods strictly obeying D22
@@ -230,12 +231,12 @@ jobs:
 
   c6-merge:
     needs: c6-forge30
-    if: always()
+    if: always() && (github.event_name == 'push' || (inputs.suite || '') == 'c6')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-uv@v5
+      - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
       - name: Download Criterion 6 shards
