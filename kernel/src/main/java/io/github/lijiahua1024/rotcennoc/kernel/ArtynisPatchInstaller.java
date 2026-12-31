@@ -563,17 +563,26 @@ public final class ArtynisPatchInstaller {
         if (!KernelConfig.isEnabled() || installedAutoAdapter == null) return;
         FabricLauncher launcher = FabricLauncherBase.getLauncher();
         ArtynisMixinErrorHandler.installTransformerWrapper(launcher.getTargetClassLoader());
-        Set<String> revertedBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
+        Set<String> revertedMethodsBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedMethods());
+        Set<String> revertedFieldsBefore = new HashSet<>(installedAutoAdapter.fallbackManager().revertedFields());
         installedAutoAdapter.adaptRegisteredConfigs(launcher.getTargetClassLoader(), launcher.getEnvironmentType());
         if (!installedAutoAdapter.modifiedMixinInternals().isEmpty()) {
             evictStaleClassInfo(installedAutoAdapter.modifiedMixinInternals());
         }
         Set<String> newlyRevertedTargets = new LinkedHashSet<>();
         for (String methodKey : installedAutoAdapter.fallbackManager().revertedMethods()) {
-            if (!revertedBefore.contains(methodKey)) {
+            if (!revertedMethodsBefore.contains(methodKey)) {
                 int hash = methodKey.indexOf('#');
                 if (hash > 0) {
                     newlyRevertedTargets.add(methodKey.substring(0, hash));
+                }
+            }
+        }
+        for (String fieldKey : installedAutoAdapter.fallbackManager().revertedFields()) {
+            if (!revertedFieldsBefore.contains(fieldKey)) {
+                int hash = fieldKey.indexOf('#');
+                if (hash > 0) {
+                    newlyRevertedTargets.add(fieldKey.substring(0, hash));
                 }
             }
         }
@@ -1060,35 +1069,23 @@ public final class ArtynisPatchInstaller {
         return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
     }
 
+    public static int evictStaleClassInfoHierarchy(Set<String> transformedInternal) {
+        return evictStaleClassInfo(transformedInternal, installedPatchedClasses);
+    }
+
     @SuppressWarnings("unchecked")
     private static int evictStaleClassInfo(Set<String> transformedInternal, Map<String, byte[]> latestBytesByDot) {
         if (transformedInternal == null || transformedInternal.isEmpty()) {
             return 0;
         }
 
-        // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
-        // "<internalName>.<methodName><methodDesc>") independently of ClassInfo.cache so pre-patch
-        // LocalVariableNodes with dead LabelNodes never poison post-patch @ModifyVariable / LocalCapture.
-        try {
-            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
-            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
-            lvtField.setAccessible(true);
-            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
-            if (lvtCache != null && !lvtCache.isEmpty()) {
-                for (String internal : transformedInternal) {
-                    if (internal == null || internal.isEmpty()) continue;
-                    String prefix = internal + ".";
-                    lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
-                }
-            }
-        } catch (ReflectiveOperationException e) {
-            LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
-        }
+        Set<String> invalidatedNames = new HashSet<>(transformedInternal);
+        int removed = 0;
         try {
             Field cacheField = ClassInfo.class.getDeclaredField("cache");
             cacheField.setAccessible(true);
             Map<String, ClassInfo> cache = (Map<String, ClassInfo>) cacheField.get(null);
-            if (cache == null || cache.isEmpty()) return 0;
+            if (cache != null && !cache.isEmpty()) {
 
             Field superNameField = ClassInfo.class.getDeclaredField("superName");
             superNameField.setAccessible(true);
@@ -1101,9 +1098,7 @@ public final class ArtynisPatchInstaller {
             Field outerClassField = ClassInfo.class.getDeclaredField("outerClass");
             outerClassField.setAccessible(true);
 
-            Set<String> invalidatedNames = new HashSet<>(transformedInternal);
             Set<ClassInfo> evictedInstances = Collections.newSetFromMap(new IdentityHashMap<>());
-            int removed = 0;
 
             // A prepared Mixin class keeps its ClassInfo, so hand it the new bytes instead of dropping it.
             if (latestBytesByDot != null) {
@@ -1184,11 +1179,30 @@ public final class ArtynisPatchInstaller {
                     }
                 }
             }
-            return removed;
+            }
         } catch (Throwable t) {
             LOGGER.warn("Could not inspect ClassInfo.cache for stale entries: {}", t.toString());
-            return 0;
         }
+
+        // Evict Sponge Mixin's static LVT cache (Locals.calculatedLocalVariables, keyed by
+        // "<internalName>.<methodName><methodDesc>") for all directly and transitively invalidated
+        // classes independently of ClassInfo.cache so stale LocalVariableNodes never survive.
+        try {
+            Class<?> localsCls = Class.forName("org.spongepowered.asm.util.Locals", false, ClassInfo.class.getClassLoader());
+            Field lvtField = localsCls.getDeclaredField("calculatedLocalVariables");
+            lvtField.setAccessible(true);
+            Map<String, ?> lvtCache = (Map<String, ?>) lvtField.get(null);
+            if (lvtCache != null && !lvtCache.isEmpty()) {
+                for (String internal : invalidatedNames) {
+                    if (internal == null || internal.isEmpty()) continue;
+                    String prefix = internal + ".";
+                    lvtCache.keySet().removeIf(k -> k != null && k.startsWith(prefix));
+                }
+            }
+        } catch (ReflectiveOperationException e) {
+            LOGGER.warn("Could not evict Locals.calculatedLocalVariables for transformed classes: {}", e.toString());
+        }
+        return removed;
     }
 
     public static void initializeFml() {
