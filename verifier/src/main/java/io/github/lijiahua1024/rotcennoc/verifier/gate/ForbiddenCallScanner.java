@@ -74,6 +74,7 @@ public final class ForbiddenCallScanner {
         public BridgeException bridgeException = new BridgeException();
         public boolean checkDescriptorTypes = false;
         public boolean forbidNonFinalStaticFields = false;
+        public boolean forbidInstanceFields = false;
         public boolean forbidAllMixins = false;
     }
 
@@ -369,6 +370,14 @@ public final class ForbiddenCallScanner {
                         && (fn.access & Opcodes.ACC_STATIC) != 0
                         && (fn.access & Opcodes.ACC_SYNTHETIC) == 0) {
                     checkStaticFieldMutability(cn.name, fn, found);
+                }
+                if (rules.forbidInstanceFields
+                        && (fn.access & Opcodes.ACC_STATIC) == 0
+                        && (fn.access & Opcodes.ACC_SYNTHETIC) == 0) {
+                    // Instance fields would survive across daemon-mode swap-in / swap-back runs of the
+                    // same scenario instance (or hold mutable containers); scenarios must be stateless.
+                    found.add(new Violation(cn.name, "<field>:" + fn.name, cn.name + "#" + fn.name + ":" + fn.desc,
+                            "forbidden_instance_field"));
                 }
                 if (fn.value instanceof String s) {
                     checkStringConstant(cn.name, "<field>:" + fn.name, s, found);

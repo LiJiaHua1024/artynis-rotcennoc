@@ -64,7 +64,8 @@ public final class FastVerifierEngine {
             int idleTimeoutSec,
             boolean faultInjectSkipRevert,
             boolean faultInjectSkipBytecodeVerify,
-            boolean perSpecScenario
+            boolean perSpecScenario,
+            boolean stripDebug
     ) {
         public CheckOptions(
                 RunMode mode,
@@ -76,11 +77,25 @@ public final class FastVerifierEngine {
                 boolean faultInjectSkipBytecodeVerify
         ) {
             this(mode, selectByCoverage, verifyRevertSelfCheck, persistentDaemon, idleTimeoutSec,
-                    faultInjectSkipRevert, faultInjectSkipBytecodeVerify, false);
+                    faultInjectSkipRevert, faultInjectSkipBytecodeVerify, false, false);
+        }
+
+        public CheckOptions(
+                RunMode mode,
+                boolean selectByCoverage,
+                boolean verifyRevertSelfCheck,
+                boolean persistentDaemon,
+                int idleTimeoutSec,
+                boolean faultInjectSkipRevert,
+                boolean faultInjectSkipBytecodeVerify,
+                boolean perSpecScenario
+        ) {
+            this(mode, selectByCoverage, verifyRevertSelfCheck, persistentDaemon, idleTimeoutSec,
+                    faultInjectSkipRevert, faultInjectSkipBytecodeVerify, perSpecScenario, false);
         }
 
         public static CheckOptions defaults(boolean persistentDaemon) {
-            return new CheckOptions(RunMode.AUTO, true, true, persistentDaemon, 600, false, false, false);
+            return new CheckOptions(RunMode.AUTO, true, true, persistentDaemon, 600, false, false, false, false);
         }
     }
 
@@ -244,6 +259,10 @@ public final class FastVerifierEngine {
         long tComp0 = System.nanoTime();
         Map<String, byte[]> cleanClasses = mutator.getOrCompileCleanClasses(spec.className(), spec.resolvedTargetJar());
         ForgeMutator.CompiledClasses mutCompiled = mutator.compileMutatedClasses(spec, null);
+        if (opts.stripDebug()) {
+            // Question reverts and controls run debug-stripped: no line numbers / source file names.
+            mutCompiled = ForgeMutator.stripCompiledDebug(mutCompiled);
+        }
         double compileMs = (System.nanoTime() - tComp0) / 1_000_000.0;
 
         return checkCompiledClasses(
@@ -447,7 +466,7 @@ public final class FastVerifierEngine {
         ForgeServerRunner.deleteTree(mutBase);
 
         long tComp0 = System.nanoTime();
-        ForgeMutator.TimedMutatedBuild built = mutator.buildTimed(spec, mutBase.resolve("build"));
+        ForgeMutator.TimedMutatedBuild built = mutator.buildTimed(spec, mutBase.resolve("build"), opts.stripDebug());
         double compileMs = built.timings().totalBuildMs();
 
         List<String> targetScenarios;

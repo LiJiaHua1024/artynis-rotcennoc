@@ -23,13 +23,23 @@ import java.util.Set;
 public final class QuestionScenarioRegistry {
     public static final String INDEX_RESOURCE = "/META-INF/artynis-question-scenarios.txt";
 
-    private static volatile Map<String, QuestionScenario> loaded;
+    // A fresh scenario instance is created for every get() call: scenarios must never keep state between
+    // executions (daemon-mode swap-in / swap-back runs the same question several times in one JVM).
+    private static volatile Map<String, Class<? extends QuestionScenario>> loaded;
 
     private QuestionScenarioRegistry() {
     }
 
     public static QuestionScenario get(String id) {
-        return ensureLoaded().get(id);
+        Class<? extends QuestionScenario> cls = ensureLoaded().get(id);
+        if (cls == null) {
+            return null;
+        }
+        try {
+            return cls.getDeclaredConstructor().newInstance();
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to instantiate QuestionScenario " + cls.getName(), e);
+        }
     }
 
     public static boolean contains(String id) {
@@ -41,11 +51,15 @@ public final class QuestionScenarioRegistry {
     }
 
     public static List<QuestionScenario> allScenarios() {
-        return List.copyOf(ensureLoaded().values());
+        List<QuestionScenario> out = new ArrayList<>();
+        for (String id : ensureLoaded().keySet()) {
+            out.add(get(id));
+        }
+        return Collections.unmodifiableList(out);
     }
 
-    private static Map<String, QuestionScenario> ensureLoaded() {
-        Map<String, QuestionScenario> existing = loaded;
+    private static Map<String, Class<? extends QuestionScenario>> ensureLoaded() {
+        Map<String, Class<? extends QuestionScenario>> existing = loaded;
         if (existing != null) {
             return existing;
         }
@@ -53,7 +67,7 @@ public final class QuestionScenarioRegistry {
             if (loaded != null) {
                 return loaded;
             }
-            Map<String, QuestionScenario> map = new LinkedHashMap<>();
+            Map<String, Class<? extends QuestionScenario>> map = new LinkedHashMap<>();
             Set<String> legacy = new HashSet<>(Scenarios.ALL);
             List<String> classNames = readIndexClassNames();
             ClassLoader cl = QuestionScenarioRegistry.class.getClassLoader();
@@ -71,10 +85,10 @@ public final class QuestionScenarioRegistry {
                     if (legacy.contains(qid)) {
                         throw new IllegalStateException("QuestionScenario ID collides with legacy scenario: " + qid);
                     }
-                    QuestionScenario prev = map.putIfAbsent(qid, qs);
+                    Class<? extends QuestionScenario> prev = map.putIfAbsent(qid, cls.asSubclass(QuestionScenario.class));
                     if (prev != null) {
                         throw new IllegalStateException("Duplicate QuestionScenario ID '" + qid + "': "
-                                + prev.getClass().getName() + " and " + fqcn);
+                                + prev.getName() + " and " + fqcn);
                     }
                 } catch (RuntimeException e) {
                     throw e;

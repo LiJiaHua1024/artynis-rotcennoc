@@ -391,7 +391,8 @@ public final class VerifierSuiteMain {
                         ? Long.parseLong(cli.opt("shuffle-seed", "0")) : null;
                 boolean useCoverage = !cli.hasFlag("no-coverage");
                 boolean perSpecScenario = cli.hasFlag("per-spec-scenario");
-                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, perSpecScenario, outPath);
+                boolean stripDebug = cli.hasFlag("strip-debug");
+                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, perSpecScenario, stripDebug, outPath);
             }
             case "auto-revert-plan" -> suite.runAutoRevertPlan(cli, outPath);
             case "compare-modes" -> {
@@ -1950,7 +1951,7 @@ public final class VerifierSuiteMain {
     public boolean runFastCatalog(
             String label, Path catalogFile, FastVerifierEngine.RunMode mode,
             ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
-            boolean useCoverage, boolean perSpecScenario, Path outPath
+            boolean useCoverage, boolean perSpecScenario, boolean stripDebug, Path outPath
     ) throws Exception {
         List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
         List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
@@ -1976,7 +1977,7 @@ public final class VerifierSuiteMain {
         }
         FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
         FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
-                mode, useCoverage, true, false, 600, false, false, perSpecScenario);
+                mode, useCoverage, true, false, 600, false, false, perSpecScenario, stripDebug);
 
         List<FastVerifierEngine.FastCheckResult> details = new ArrayList<>();
         List<MutationOutcome> outcomes = new ArrayList<>();

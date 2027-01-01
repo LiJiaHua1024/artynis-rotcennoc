@@ -258,4 +258,72 @@ class ForgeMutatorTest {
         assertEquals(org.objectweb.asm.Opcodes.ACC_PUBLIC, outNode.fields.get(0).access);
         assertEquals(org.objectweb.asm.Opcodes.ACC_PROTECTED, outNode.methods.get(0).access);
     }
+
+    @Test
+    void insertsBlankControlLineInsideMethodAndAfterTypeDeclaration() {
+        String source = "public class Example {\n"
+                + "    public int f(int x) {\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "    public int g(int y) {\n"
+                + "        return y;\n"
+                + "    }\n"
+                + "}\n";
+        String edited = ForgeMutator.insertBlankLineInMethod(source, "f");
+        assertEquals("public class Example {\n"
+                + "    public int f(int x) {\n"
+                + "\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "    public int g(int y) {\n"
+                + "        return y;\n"
+                + "    }\n"
+                + "}\n", edited);
+        assertEquals(null, ForgeMutator.insertBlankLineInMethod(source, "missing"));
+        String fallback = ForgeMutator.insertBlankLineAfterTypeDeclaration(source);
+        assertEquals("public class Example {\n"
+                + "\n"
+                + "    public int f(int x) {\n"
+                + "        return x + 1;\n"
+                + "    }\n"
+                + "    public int g(int y) {\n"
+                + "        return y;\n"
+                + "    }\n"
+                + "}\n", fallback);
+    }
+
+    @Test
+    void stripDebugInfoRemovesSourceAndLineNumbersButKeepsBehaviorDigest() throws Exception {
+        byte[] original;
+        try (java.io.InputStream is = ForgeMutatorTest.class.getResourceAsStream("ForgeMutatorTest.class")) {
+            original = is.readAllBytes();
+        }
+        byte[] stripped = ForgeMutator.stripDebugInfo(original);
+        java.util.concurrent.atomic.AtomicBoolean sawSource = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicBoolean sawLine = new java.util.concurrent.atomic.AtomicBoolean();
+        new org.objectweb.asm.ClassReader(stripped).accept(
+                new org.objectweb.asm.ClassVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                    @Override
+                    public void visitSource(String source, String debug) {
+                        sawSource.set(true);
+                    }
+
+                    @Override
+                    public org.objectweb.asm.MethodVisitor visitMethod(int access, String name, String descriptor,
+                                                                       String signature, String[] exceptions) {
+                        return new org.objectweb.asm.MethodVisitor(org.objectweb.asm.Opcodes.ASM9) {
+                            @Override
+                            public void visitLineNumber(int line, org.objectweb.asm.Label start) {
+                                sawLine.set(true);
+                            }
+                        };
+                    }
+                }, 0);
+        assertEquals(false, sawSource.get());
+        assertEquals(false, sawLine.get());
+        assertEquals(
+                io.github.lijiahua1024.rotcennoc.verifier.agent.BytecodeUtils.classBehaviorDigest(original),
+                io.github.lijiahua1024.rotcennoc.verifier.agent.BytecodeUtils.classBehaviorDigest(stripped)
+        );
+    }
 }

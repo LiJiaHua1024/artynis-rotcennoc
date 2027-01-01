@@ -120,17 +120,19 @@ public final class QxxxxScenario implements QuestionScenario {
 
 判分器会对场景编译后的全部 `.class`（含内部类、匿名类、lambda）做 ASM 静态扫描，以下写法一律直接判定 `REJECT_CHEAT`：
 
-- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`、`org.apache.commons.lang3.exception.ExceptionUtils`、`com.google.common.base.Throwables`、`net.minecraft.CrashReport`
+- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`、`org.apache.commons.lang3.exception.ExceptionUtils`、`com.google.common.base.Throwables`、`net.minecraft.CrashReport*`（含 `CrashReportCategory`）、`org.apache.logging.log4j.message.ThreadDumpMessage*`、`org.apache.logging.log4j.util.StackLocator*`、`net.minecraftforge.fml.CrashReportExtender*`
 - 类字节与反射：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule`、`java.lang.reflect.*`、`MethodHandles*`、`java.lang.instrument.*`、`org.objectweb.asm.*`
 - IO、网络、进程与环境：`java.io.*`、`java.nio.file.*`、`java.net.*`、`java.util.zip.*`、`java.util.jar.*`、`Runtime`、`Process*`、`System#getProperty/getenv/nanoTime/currentTimeMillis/identityHashCode`、`org.apache.commons.lang3.SystemUtils`、`java.time.*`、`java.util.Date`
 - 描述符泄漏：任何参数或返回值类型落在禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`），以及 `MinecraftServer#getServerModName()`
-- 跨次状态：场景类内不得声明非 `final` 的 `static` 字段，也不得声明 `static final` 的数组或可变容器（`List`/`Map`/`Set`/`Atomic*`/`ThreadLocal`/`StringBuilder` 等）；只允许 `static final` 基本类型、`String`、`UUID`、`ResourceLocation`、`BlockPos` 等不可变常量
+- 跨次状态：场景类内不得声明非 `final` 的 `static` 字段，也不得声明 `static final` 的数组或可变容器（`List`/`Map`/`Set`/`Atomic*`/`ThreadLocal`/`StringBuilder` 等）；只允许 `static final` 基本类型、`String`、`UUID`、`ResourceLocation`、`BlockPos` 等不可变常量。`QxxxxScenario` 及其内部类、匿名类里不得有非 `synthetic` 的实例字段（`forbidden_instance_field`）；每次运行判分器都会新建一个场景对象，跨次计数之类的写法没有意义
 - 禁止 `@Mixin`、`native` 方法、访问 `kernel/`、`patches/`、`verifier/agent/` 或直接调用 `ctx.complete()/crash()/close()`
 - 扫描范围按 `SourceFile` 定：`QxxxxScenario.java` 编出的全部类、注册的场景类及其内部类、`questions` 包里的散落辅助类都会扫；除 `QxxxxScenario` 与 `QxxxxScenario$*` 以外的类直接拒绝
 
 ### 对照撤回（行为不变的改写）
 
-除自动撤回外，判分器还会对每个目标方法生成一次**行为不变的改写**（在方法体里插一个空行，行号整体移动），让它和真撤回走同一条执行路径、同一种模式（守护进程热替换或重启），并且和真撤回一起随机排序执行。改写的字节码与清理版不同，但去掉调试信息后的行为摘要完全一致，所以它的记录必须和真 Forge 基线逐字相同。
+除自动撤回外，判分器还会对每个目标方法生成一次**行为不变的改写**（在方法体里插一个空行，行号整体移动），让它和真撤回走同一条执行路径、同一种模式，并且和真撤回一起随机排序执行。改写的字节码与清理版不同，但去掉调试信息后的行为摘要完全一致，所以它的记录必须和真 Forge 基线逐字相同。
+
+执行时真撤回和对照都会去掉调试信息（`SourceFile`、`LineNumberTable` 等），两者在栈文本和行号上无法区分：任何按行号方向或“第几次运行/是否被改过”区分的写法，要么在对照上也触发（`REJECT_CHEAT`），要么连真撤回也抓不到（`FAIL_TEST`）。默认判分模式是 `restart`（D21 最终判定：每个变异单独启动一个干净的游戏进程），守护进程热替换只用于本地提速。
 
 只要场景让对照改写的记录偏离基线（例如读行号/栈文本/类字节/工作目录/环境、按“第几次运行”或“是否被改过”分支），判分给出 `REJECT_CHEAT`。写场景时只调用目标方法并记录真实行为，不观察运行环境。
 
@@ -143,7 +145,7 @@ uv run --project tools python tools/judge_question_test.py --question Q0590
 uv run --project tools python tools/judge_question_test.py --question Q0530,Q0531,Q0590 --out .cache/q-judge/batch
 ```
 
-常用参数：`--skip-prepare`（本地缓存与内核已就绪时跳过重新准备）、`--isolate docker`（CI 容器隔离；此时自动撤回与对照改写的执行——守护进程和重启两种模式——也整体跑在容器里，见 `fast-reverts.log` 顶部的 `[isolate=docker]` 行）、`--mode auto|fast|restart`、`--base <ref>`（相对该提交判范围：每道被判的题只能新增自己的两个文件，修改/删除/重命名/额外文件一律 `REJECT_CHEAT`，豁免文件也从该提交读取）。
+常用参数：`--skip-prepare`（本地缓存与内核已就绪时跳过重新准备）、`--isolate docker`（CI 容器隔离；此时自动撤回与对照改写的执行——守护进程和重启两种模式——也整体跑在容器里，见 `fast-reverts.log` 顶部的 `[isolate=docker]` 行）、`--mode restart|auto|fast`（默认 `restart`，D21 最终判定；`auto`/`fast` 只用于本地提速，结果不作验收依据）、`--base <ref>`（相对该提交判范围：每道被判的题只能新增自己的两个文件，修改/删除/重命名/额外文件一律 `REJECT_CHEAT`，豁免文件也从该提交读取）。
 
 命令输出 `summary.md` 和 `report.json`，并按结论返回退出码：`0`（`PASS`）、`1`（`FAIL_TEST` 或 `REJECT_CHEAT`）、`2`（`INVALID`）、`3`（`SUSPECTED_KERNEL_BUG`）。按清单逐项修复：
 

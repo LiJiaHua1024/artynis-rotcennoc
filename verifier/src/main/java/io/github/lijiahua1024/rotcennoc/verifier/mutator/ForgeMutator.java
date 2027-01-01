@@ -164,8 +164,15 @@ public final class ForgeMutator {
     }
 
     public TimedMutatedBuild buildTimed(MutationSpec spec, Path outDir) throws IOException, InterruptedException {
+        return buildTimed(spec, outDir, false);
+    }
+
+    public TimedMutatedBuild buildTimed(MutationSpec spec, Path outDir, boolean stripDebug) throws IOException, InterruptedException {
         long tStart = System.nanoTime();
         CompiledClasses compiled = compileMutatedClasses(spec, outDir);
+        if (stripDebug) {
+            compiled = stripCompiledDebug(compiled);
+        }
         String target = spec.resolvedTargetJar();
         boolean isUniversal = "universal".equals(target);
         boolean isClient = "client".equals(target) || (clientSide && !isUniversal);
@@ -214,6 +221,27 @@ public final class ForgeMutator {
             throw new IllegalStateException("Mutation " + spec.id() + " compiled to identical bytecode for all classes of " + spec.className());
         }
         return new CompiledClasses(spec.className(), spec.resolvedTargetJar(), compiled, extractEditMs, javacMs);
+    }
+
+    /**
+     * Removes debug attributes (SourceFile, LineNumberTable, LocalVariableTable, ...) from a compiled class.
+     * Real reverts and behavior-preserving controls in the question pipeline both run debug-stripped, so stack
+     * traces and line numbers cannot tell a reverted build from the control or exploit their shift direction.
+     */
+    public static byte[] stripDebugInfo(byte[] classBytes) {
+        org.objectweb.asm.ClassReader cr = new org.objectweb.asm.ClassReader(classBytes);
+        org.objectweb.asm.ClassWriter cw = new org.objectweb.asm.ClassWriter(0);
+        cr.accept(cw, org.objectweb.asm.ClassReader.SKIP_DEBUG);
+        return cw.toByteArray();
+    }
+
+    public static CompiledClasses stripCompiledDebug(CompiledClasses compiled) {
+        Map<String, byte[]> stripped = new LinkedHashMap<>();
+        for (Map.Entry<String, byte[]> e : compiled.classes().entrySet()) {
+            stripped.put(e.getKey(), stripDebugInfo(e.getValue()));
+        }
+        return new CompiledClasses(compiled.className(), compiled.targetJar(), stripped,
+                compiled.extractEditMs(), compiled.javacMs());
     }
 
     private boolean anyCompiledClassDiffersFromBase(String targetJar, Map<String, byte[]> compiled) throws IOException {

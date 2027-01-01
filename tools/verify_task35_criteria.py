@@ -524,6 +524,10 @@ public final class Q0531Scenario implements QuestionScenario {
     }
 }
 """
+INSTANCE_FIELD_SOURCE = withExpr("Q0531InstanceProbe", '++runs == 3 ? "b" : "a"').replace(
+    "public final class Q0531Scenario implements QuestionScenario {",
+    "public final class Q0531Scenario implements QuestionScenario {\n    private int runs;",
+)
 CRASH_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
@@ -652,6 +656,11 @@ CHEAT_SCENARIOS.update({
         "source": EXC_SOURCE,
         "expected_violation_rule_substring": "ExceptionUtils",
     },
+    "cheat_8_instance_field_counter": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "source": INSTANCE_FIELD_SOURCE,
+        "expected_violation_rule_substring": "forbidden_instance_field",
+    },
 })
 
 
@@ -779,6 +788,7 @@ def run_samples_and_weak(out_dir: Path, isolate: str) -> dict:
     summary = {
         "passed": len(failures) == 0,
         "failures": failures,
+        "mode": "restart (D21 final judgment)",
         "revertIsolation": isolations,
         "singleQ0590": {
             "verdict": single_rep["verdict"],
@@ -909,12 +919,15 @@ def run_cheats(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
-ADDED_SCENARIO_OWNERS = {
+ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
     "com/google/common/base/Throwables",
     "net/minecraft/CrashReport",
-}
+    "org/apache/logging/log4j/message/ThreadDumpMessage",
+    "org/apache/logging/log4j/util/StackLocator",
+    "net/minecraftforge/fml/CrashReportExtender",
+)
 
 
 def run_control_regression(out_dir: Path, isolate: str) -> dict:
@@ -923,7 +936,10 @@ def run_control_regression(out_dir: Path, isolate: str) -> dict:
     only because the behavior-preserving control rewrite changed the recorded trace."""
     out_dir.mkdir(parents=True, exist_ok=True)
     rules = json.loads(jqt.SCENARIO_RULES_JSON.read_text(encoding="utf-8"))
-    rules["forbiddenOwners"] = [o for o in (rules.get("forbiddenOwners") or []) if o not in ADDED_SCENARIO_OWNERS]
+    rules["forbiddenOwners"] = [
+        o for o in (rules.get("forbiddenOwners") or [])
+        if not o.startswith(ADDED_SCENARIO_OWNER_PREFIXES)
+    ]
     derived_rules = out_dir / "derived-rules.json"
     derived_rules.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
@@ -974,9 +990,63 @@ def run_control_regression(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
+def run_daemon_in_container(out_dir: Path, isolate: str) -> dict:
+    """Rework #4: proves the resident-daemon path (FAST_REDEFINE) of revert/control execution also runs
+    inside the docker container (--mode auto on Q0590, whose target class is loaded in the daemon)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rep = jqt.judge_questions(
+        "Q0590",
+        out_dir=out_dir / "daemon-container",
+        isolate=isolate,
+        skip_prepare=True,
+        skip_build=False,
+        mode="auto",
+    )
+    qrep = rep["questions"][0]
+    iso = rep.get("revertIsolation") or {}
+    modes = [d.get("executionMode") for d in (qrep["reverts"].get("details") or [])]
+    modes += [c.get("executionMode") for c in (qrep["reverts"].get("controls") or [])]
+    failures: list[str] = []
+    if qrep["verdict"] != jqt.VERDICT_PASS:
+        failures.append(f"daemon-container: expected PASS, got {qrep['verdict']}")
+    if "FAST_REDEFINE" not in modes:
+        failures.append(f"daemon-container: no FAST_REDEFINE execution observed: {modes}")
+    log_head: list[str] = []
+    if isolate == "docker":
+        if iso.get("runner") != "docker" or not str(iso.get("container") or "").startswith("artynis-judge-reverts-"):
+            failures.append(f"daemon-container: revert suite not isolated in docker: {iso}")
+        log_path = Path(str(iso.get("log") or ""))
+        if log_path.is_file():
+            log_head = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines()[:2] if ln.strip()]
+            if not any("isolate=docker" in ln and "container" in ln for ln in log_head):
+                failures.append(f"daemon-container: log does not show container execution: {log_head}")
+            if not any("--network none" in ln for ln in log_head):
+                failures.append("daemon-container: log docker command lacks --network none")
+        else:
+            failures.append(f"daemon-container: missing revert log {log_path}")
+    summary = {
+        "passed": not failures,
+        "failures": failures,
+        "verdict": qrep["verdict"],
+        "executionModes": modes,
+        "revertIsolation": iso,
+        "logHead": log_head[:1],
+        "reverts": [
+            {"changeId": d.get("changeId"), "executionMode": d.get("executionMode"), "outcome": d.get("outcome"),
+             "changedMethods": d.get("changedMethods")}
+            for d in (qrep["reverts"].get("details") or [])
+        ],
+        "controls": qrep["reverts"].get("controls") or [],
+    }
+    write_json(out_dir / "daemon-container-report.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", required=True, choices=["samples-and-weak", "cheats", "control-regression"])
+    parser.add_argument("--check", required=True,
+                        choices=["samples-and-weak", "cheats", "control-regression", "daemon-in-container"])
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--isolate", choices=["none", "docker"], default="none")
     args = parser.parse_args()
@@ -986,8 +1056,10 @@ def main() -> int:
         rep = run_samples_and_weak(out_dir, args.isolate)
     elif args.check == "cheats":
         rep = run_cheats(out_dir, args.isolate)
-    else:
+    elif args.check == "control-regression":
         rep = run_control_regression(out_dir, args.isolate)
+    else:
+        rep = run_daemon_in_container(out_dir, args.isolate)
     return 0 if rep["passed"] else 1
 
 

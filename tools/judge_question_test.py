@@ -813,6 +813,8 @@ def evaluate_question_verdict(
             "id": cid,
             "status": "PASS" if c_ok else "FAILED",
             "executionMode": cfr.get("executionMode", ""),
+            "fallbackReason": cfr.get("fallbackReason", ""),
+            "changedMethods": cfr.get("changedMethods") or [],
             "outcome": c_outcome,
             "cause": c_cause,
             "firstDiff": cfr.get("firstDiff", ""),
@@ -844,6 +846,8 @@ def evaluate_question_verdict(
             "changeId": cid,
             "status": "CAUGHT" if is_caught else ("ERROR" if outcome in ("ERROR", "INVALID") else "MISSED"),
             "executionMode": fr.get("executionMode", ""),
+            "fallbackReason": fr.get("fallbackReason", ""),
+            "changedMethods": fr.get("changedMethods") or [],
             "outcome": outcome,
             "cause": cause,
             "firstDiff": fr.get("firstDiff", ""),
@@ -1165,7 +1169,7 @@ def judge_questions(
     questions_dir: Path = DEFAULT_QUESTIONS_DIR,
     out_dir: Path = CACHE / "question-judge" / "latest",
     isolate: str = "none",
-    mode: str = "auto",
+    mode: str = "restart",
     seed: int = FIXED_SEED,
     skip_prepare: bool = False,
     skip_build: bool = False,
@@ -1354,6 +1358,7 @@ def judge_questions(
                 "--no-coverage",
                 "--per-spec-scenario",
                 "--skip-mod-build",
+                "--strip-debug",
                 "--baseline-dir", str(forge1_dir),
             ]
             revert_log = out_dir / "fast-reverts.log"
@@ -1460,7 +1465,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--questions-dir", default=str(DEFAULT_QUESTIONS_DIR))
     parser.add_argument("--out", default=str(CACHE / "question-judge" / "latest"))
     parser.add_argument("--isolate", choices=["none", "docker"], default="none")
-    parser.add_argument("--mode", choices=["auto", "fast", "restart"], default="auto")
+    parser.add_argument("--mode", choices=["auto", "fast", "restart"], default="restart",
+                        help="restart (default) is the D21 final-judgment mode; auto/fast only speed up local iteration")
     parser.add_argument("--seed", type=int, default=FIXED_SEED)
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
