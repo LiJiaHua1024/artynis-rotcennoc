@@ -434,7 +434,9 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
 
 
 def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
-                             container_suffix: str, timeout_s: int = 1200) -> tuple[int, dict]:
+                             container_suffix: str, ro_mounts: list[tuple[str, str]] | None = None,
+                             extra_ro_mounts: list[tuple[str, str]] | None = None,
+                             timeout_s: int = 1200) -> tuple[int, dict]:
     """Runs one spec through the revert-suite verifier (resident daemon + restart-mode Forge servers)
     inside its own docker container with a brand-new writable cache shadow."""
     container = f"artynis-judge-reverts-{os.getpid()}-{container_suffix}"
@@ -453,8 +455,9 @@ def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
         "io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain",
         *args,
     ]
-    ro_mounts = prepare_revert_cache_shadow(shadow_dir)
-    docker_cmd = isolated_revert_suite(inner_cmd, container, shadow_dir, ro_mounts)
+    if ro_mounts is None:
+        ro_mounts = prepare_revert_cache_shadow(shadow_dir)
+    docker_cmd = isolated_revert_suite(inner_cmd, container, shadow_dir, ro_mounts, extra_ro_mounts)
     header = (
         f"[isolate=docker] revert execution (daemon + restart modes) runs inside container {container}\n"
         f"[isolate=docker] " + " ".join(docker_cmd) + "\n"
@@ -507,6 +510,7 @@ def _run_forge_batch(
     extra_jvm_args: list[str],
     isolate: str,
     tag: str,
+    extra_ro_mounts: list[tuple[str, str]] | None = None,
 ) -> dict:
     mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
     _fresh_fixed_server_dir(run_dir, mods)
@@ -527,7 +531,7 @@ def _run_forge_batch(
         f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}",
         "nogui",
     ]
-    code, timed_out, wall_ms = _run_fixed_proc(tag, cmd, run_dir, trace_dir / "server.log", 240, isolate)
+    code, timed_out, wall_ms = _run_fixed_proc(tag, cmd, run_dir, trace_dir / "server.log", 240, isolate, extra_ro_mounts)
     for name in scenarios:
         src = produced / f"{name}.jsonl"
         if _plain_file(src):
@@ -553,9 +557,10 @@ def _run_artynis_batch(
     trace_dir: Path,
     seed: int,
     isolate: str,
+    extra_ro_mounts: list[tuple[str, str]] | None = None,
 ) -> dict:
     if seed == FIXED_SEED:
-        res = run_fixed_actual(run_dir, PATCHES_JAR, scenarios, trace_dir, isolate)
+        res = run_fixed_actual(run_dir, PATCHES_JAR, scenarios, trace_dir, isolate, extra_ro_mounts)
         res["wallMs"] = (res.get("timings") or {}).get("totalMs", 0)
         res["runDir"] = str(run_dir)
         return res
@@ -591,7 +596,7 @@ def _run_artynis_batch(
         "net.fabricmc.loader.impl.launch.knot.KnotServer",
         "nogui",
     ]
-    code, timed_out, wall_ms = _run_fixed_proc("question-actual", cmd, run_dir, trace_dir / "server.log", 240, isolate)
+    code, timed_out, wall_ms = _run_fixed_proc("question-actual", cmd, run_dir, trace_dir / "server.log", 240, isolate, extra_ro_mounts)
     for name in scenarios:
         src = produced / f"{name}.jsonl"
         if _plain_file(src):
@@ -1194,6 +1199,7 @@ def judge_questions(
     skip_build: bool = False,
     base: str = "",
     anticheat_rules: Path | None = None,
+    force_control_first: bool = False,
 ) -> dict:
     wall_start = time.monotonic()
     questions_dir = questions_dir.resolve()
@@ -1202,6 +1208,12 @@ def judge_questions(
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     timings: dict[str, float] = {}
+    # Docker game containers see ROOT read-only; out_dir holds judge metadata (spec catalogs, control ids,
+    # intermediate reports) that submission code must not observe. A read-only empty directory is mounted
+    # over out_dir for every game container.
+    game_mask = out_dir / ".game-mask"
+    game_mask.mkdir(exist_ok=True)
+    mask_mounts = [(str(game_mask), str(out_dir))]
 
     split_index = load_split_manifest(SPLIT_JSON)
     base_ref = (base or "").strip() or None
@@ -1318,7 +1330,7 @@ def judge_questions(
         # Stage 3A: Real Forge Run #1 (clean baseline)
         t_f1 = time.monotonic()
         f1_run = _run_forge_batch(
-            out_dir / "server-forge-1", scenarios, forge1_dir, seed, [], isolate, "q-forge-1"
+            out_dir / "server-forge-1", scenarios, forge1_dir, seed, [], isolate, "q-forge-1", mask_mounts
         )
         timings["forgeRun1S"] = round(time.monotonic() - t_f1, 2)
         for scen in scenarios:
@@ -1343,7 +1355,7 @@ def judge_questions(
             cov_props["userdevJar"] = str(userdev_jar)
         _write_properties(cov_spec, cov_props)
         f2_jvm = [f"-javaagent:{AGENT_JAR}=branchSpec={cov_spec}"] if AGENT_JAR.is_file() and cov_targets else []
-        _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2")
+        _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2", mask_mounts)
         timings["forgeRun2CovS"] = round(time.monotonic() - t_f2, 2)
 
         # Determinism comparison (Run #1 vs Run #2)
@@ -1358,40 +1370,50 @@ def judge_questions(
         cov_by_q = evaluate_forge_branch_coverage(game_entries, cov_doc)
 
         # Stage 4: Auto-revert + control execution (only for specs whose baseline trace is valid).
-        # Reverts and controls are shuffled together, and each spec runs in its own fresh container with
-        # a brand-new writable cache shadow: execution order reveals nothing about which spec is a real
-        # revert and which is the control, and nothing the submission writes to disk can carry state
-        # from one spec to the next (rework C: cross-process disk counters).
+        # Reverts and controls are shuffled together; --force-control-first is a regression-test knob that
+        # pins the adversary-favourable order (controls first). Each spec runs in its own fresh container
+        # with a brand-new writable cache shadow, with out_dir masked away and the spec catalog deleted by
+        # the verifier right after it is read (rework C: cross-spec disk state and out_dir/order leaks).
         valid_baseline_scens = {s for s, st in forge1_status_by_q.items() if st[0]}
         active_specs = [sp for sp in catalog_specs if sp.get("scenario") in valid_baseline_scens]
         if active_specs:
             t_rev = time.monotonic()
             random.SystemRandom().shuffle(active_specs)
+            if force_control_first:
+                active_specs.sort(key=lambda sp: 0 if sp.get("category") == "control_noop" else 1)
             revert_execution_order = [str(sp.get("id", "")) for sp in active_specs]
             revert_log = out_dir / "fast-reverts.log"
             combined_log: list[str] = []
             containers: list[str] = []
             for idx, spec in enumerate(active_specs):
-                spec_cat = out_dir / f"revert-spec-{idx:03d}.json"
-                write_json(spec_cat, [spec])
-                base_args = [
-                    "fast-catalog",
-                    "question-auto-reverts",
-                    str(spec_cat),
-                    "--mode", mode,
-                    "--no-coverage",
-                    "--per-spec-scenario",
-                    "--skip-mod-build",
-                    "--strip-debug",
-                    "--baseline-dir", str(forge1_dir),
-                ]
                 part_log = out_dir / f"fast-reverts-part-{idx:03d}.log"
                 if isolate == "docker":
                     shadow = out_dir / f"revert-shadow-{idx:03d}"
+                    ro_mounts = prepare_revert_cache_shadow(shadow)
+                    baseline_host = shadow / "baseline"
+                    baseline_host.mkdir(parents=True)
+                    if forge1_dir.is_dir():
+                        for trace_file in sorted(forge1_dir.glob("*.jsonl")):
+                            shutil.copyfile(trace_file, baseline_host / trace_file.name)
+                    catalog_host = shadow / "revert-catalog.json"
+                    write_json(catalog_host, [spec])
                     inner_name = f"fast-reverts-out-{idx:03d}.json"
-                    inner_out = str(ROOT / "verifier" / ".cache" / inner_name)
+                    base_args = [
+                        "fast-catalog",
+                        "question-auto-reverts",
+                        str(ROOT / "verifier" / ".cache" / "revert-catalog.json"),
+                        "--mode", mode,
+                        "--no-coverage",
+                        "--per-spec-scenario",
+                        "--skip-mod-build",
+                        "--strip-debug",
+                        "--delete-catalog-after-read",
+                        "--baseline-dir", str(ROOT / "verifier" / ".cache" / "baseline"),
+                        "--out", str(ROOT / "verifier" / ".cache" / inner_name),
+                    ]
                     _code, info = _run_revert_suite_docker(
-                        [*base_args, "--out", inner_out], part_log, shadow, f"{idx:03d}"
+                        base_args, part_log, shadow, f"{idx:03d}",
+                        ro_mounts=ro_mounts, extra_ro_mounts=mask_mounts,
                     )
                     if info.get("container"):
                         containers.append(info["container"])
@@ -1404,8 +1426,23 @@ def judge_questions(
                         combined_log.append(part_log.read_text(encoding="utf-8", errors="replace"))
                     shutil.rmtree(shadow, ignore_errors=True)
                 else:
+                    spec_cat = out_dir / f"revert-spec-{idx:03d}.json"
+                    write_json(spec_cat, [spec])
                     fast_single = out_dir / f"fast-reverts-{idx:03d}.json"
-                    _run_verifier_suite([*base_args, "--out", str(fast_single)], part_log)
+                    base_args = [
+                        "fast-catalog",
+                        "question-auto-reverts",
+                        str(spec_cat),
+                        "--mode", mode,
+                        "--no-coverage",
+                        "--per-spec-scenario",
+                        "--skip-mod-build",
+                        "--strip-debug",
+                        "--delete-catalog-after-read",
+                        "--baseline-dir", str(forge1_dir),
+                        "--out", str(fast_single),
+                    ]
+                    _run_verifier_suite(base_args, part_log)
                     if fast_single.is_file():
                         fast_doc = read_json(fast_single)
                         for det in fast_doc.get("details") or []:
@@ -1416,7 +1453,8 @@ def judge_questions(
             if isolate == "docker":
                 revert_isolation = {
                     "runner": "docker", "containers": containers, "perSpec": True,
-                    "network": "none", "covers": ["daemon", "restart"], "log": str(revert_log),
+                    "network": "none", "outDirMasked": True, "catalogDeletedAfterRead": True,
+                    "covers": ["daemon", "restart"], "log": str(revert_log),
                 }
             else:
                 revert_isolation = {"runner": "host", "perSpec": False}
@@ -1424,7 +1462,7 @@ def judge_questions(
 
         # Stage 5: Fabric + Artynis parity
         t_act = time.monotonic()
-        act_run = _run_artynis_batch(out_dir / "server-actual", scenarios, actual_dir, seed, isolate)
+        act_run = _run_artynis_batch(out_dir / "server-actual", scenarios, actual_dir, seed, isolate, mask_mounts)
         timings["artynisRunS"] = round(time.monotonic() - t_act, 2)
 
         par_dir = out_dir / "compare-parity"
@@ -1488,6 +1526,7 @@ def judge_questions(
         "seed": seed,
         "base": base_ref,
         "exemptionsSource": exemptions_source,
+        "forceControlFirst": force_control_first,
         "revertIsolation": revert_isolation,
         "revertExecutionOrder": revert_execution_order,
         "scopeErrors": scope_errors,
@@ -1514,6 +1553,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--base", default="", help="Git ref the submission is judged against: only each question's two new files may differ")
     parser.add_argument("--anticheat-rules", default="", help="Override the scenario forbidden-call rules file (CI regression harness only)")
+    parser.add_argument("--force-control-first", action="store_true", help="Regression-test knob: run control rewrites before real reverts")
     args = parser.parse_args(argv)
 
     try:
@@ -1528,6 +1568,7 @@ def main(argv: list[str] | None = None) -> int:
             skip_build=args.skip_build,
             base=args.base,
             anticheat_rules=Path(args.anticheat_rules) if args.anticheat_rules else None,
+            force_control_first=args.force_control_first,
         )
         return EXIT_CODES[report["verdict"]]
     except Exception as exc:

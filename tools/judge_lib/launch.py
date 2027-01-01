@@ -97,7 +97,8 @@ def _plain_file(path: Path) -> bool:
     return path.is_file() and not path.is_symlink() and not path.parent.is_symlink()
 
 
-def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
+def _isolated(cmd: list[str], run_dir: Path, name: str,
+              extra_ro_mounts: list[tuple[str, str]] | None = None) -> list[str]:
     """Wraps the submission's game in a container: no network, none of the runner's environment, and only
     the server directory is writable. Without this, submitted code could reach the runner's token, caches
     and later job steps, and so the machine that produces the Forge answers."""
@@ -115,11 +116,15 @@ def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
                 if s not in seen_mounts:
                     seen_mounts.add(s)
                     extra_ro_volumes += ["--volume", f"{s}:{s}:ro"]
+    masked_volumes: list[str] = []
+    for host, cont in extra_ro_mounts or []:
+        masked_volumes += ["--volume", f"{host}:{cont}:ro"]
     return [
         "docker", "run", "--rm", "--init", "--network", "none", "--hostname", "localhost", "--name", name,
         "--user", f"{os.getuid()}:{os.getgid()}", "--env", f"HOME={run_dir}",
         "--volume", f"{java_home}:{java_home}:ro", "--volume", f"{ROOT}:{ROOT}:ro",
         *extra_ro_volumes,
+        *masked_volumes,
         "--volume", f"{run_dir}:{run_dir}", "--workdir", str(run_dir), "ubuntu:24.04", *cmd,
     ]
 
@@ -151,7 +156,8 @@ def prepare_revert_cache_shadow(shadow_dir: Path) -> list[tuple[str, str]]:
 
 
 def isolated_revert_suite(cmd: list[str], container: str, shadow_dir: Path,
-                          ro_mounts: list[tuple[str, str]]) -> list[str]:
+                          ro_mounts: list[tuple[str, str]],
+                          extra_ro_mounts: list[tuple[str, str]] | None = None) -> list[str]:
     """Wraps the whole fast-catalog verifier in a container.
 
     That process spawns the resident daemon and the restart-mode Forge servers, i.e. every
@@ -169,6 +175,8 @@ def isolated_revert_suite(cmd: list[str], container: str, shadow_dir: Path,
         "--volume", f"{shadow_dir}:{cache}",
     ]
     for host, cont in ro_mounts:
+        mounts += ["--volume", f"{host}:{cont}:ro"]
+    for host, cont in extra_ro_mounts or []:
         mounts += ["--volume", f"{host}:{cont}:ro"]
     return [
         "docker", "run", "--rm", "--init", "--network", "none", "--hostname", "localhost",
@@ -293,11 +301,13 @@ def _fixed_props(out_dir: Path, side: str, phase: str, scenarios: list[str]) -> 
     ]
 
 
-def _run_fixed_proc(tag: str, cmd: list[str], run_dir: Path, log_path: Path, timeout_s: int, isolate: str) -> tuple[int, bool, int]:
+def _run_fixed_proc(tag: str, cmd: list[str], run_dir: Path, log_path: Path, timeout_s: int, isolate: str,
+                    extra_ro_mounts: list[tuple[str, str]] | None = None) -> tuple[int, bool, int]:
     if isolate == "docker":
         container = f"artynis-judge-{tag}-{os.getpid()}"
         try:
-            code, timed_out, wall_ms, _ = run_proc(tag, _isolated(cmd, run_dir, container), run_dir, log_path, timeout_s)
+            code, timed_out, wall_ms, _ = run_proc(
+                tag, _isolated(cmd, run_dir, container, extra_ro_mounts), run_dir, log_path, timeout_s)
             return code, timed_out, wall_ms
         finally:
             subprocess.run(["docker", "rm", "--force", container], capture_output=True, check=False)
@@ -305,7 +315,8 @@ def _run_fixed_proc(tag: str, cmd: list[str], run_dir: Path, log_path: Path, tim
     return code, timed_out, wall_ms
 
 
-def run_fixed_actual(run_dir: Path, patches_jar: Path, scenarios: list[str], trace_dir: Path, isolate: str) -> dict:
+def run_fixed_actual(run_dir: Path, patches_jar: Path, scenarios: list[str], trace_dir: Path, isolate: str,
+                    extra_ro_mounts: list[tuple[str, str]] | None = None) -> dict:
     """Runs the question's fixed verifier scenarios on Fabric + Artynis (inside docker in CI)."""
     mods = [(FABRIC_API_JAR, FABRIC_API_JAR.name), (KERNEL_JAR, KERNEL_JAR.name), (patches_jar, PATCHES_JAR.name),
             (TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
@@ -327,12 +338,12 @@ def run_fixed_actual(run_dir: Path, patches_jar: Path, scenarios: list[str], tra
         ]
 
     code, timed_out, wall_ms = _run_fixed_proc("fixed-actual", build_cmd("main", scenarios),
-                                               run_dir, trace_dir / "server.log", 240, isolate)
+                                               run_dir, trace_dir / "server.log", 240, isolate, extra_ro_mounts)
     if (code == 0 and not timed_out and SAVE_RELOAD_SCENARIO in scenarios
             and _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.phase1.stage")
             and not _plain_file(produced / f"{SAVE_RELOAD_SCENARIO}.jsonl")):
         rc2, to2, ms2 = _run_fixed_proc("fixed-actual-reload", build_cmd("reload", [SAVE_RELOAD_SCENARIO]),
-                                        run_dir, trace_dir / "server-reload.log", 240, isolate)
+                                        run_dir, trace_dir / "server-reload.log", 240, isolate, extra_ro_mounts)
         code = rc2 if rc2 != 0 else code
         timed_out = timed_out or to2
         wall_ms += ms2

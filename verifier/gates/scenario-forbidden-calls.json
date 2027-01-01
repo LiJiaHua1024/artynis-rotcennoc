@@ -1,5 +1,5 @@
 {
-  "note": "Anti-cheat rules for Stage 3 per-question scenario classes (Task 35 / D29.4 / D35). Extends forbidden-calls.json with stack/line-number, class-byte, timing, descriptor-leak, mutable-static, instance-field and verifier-internal prohibitions, with no bridgeException. Task 35 rework adds commons-lang3 SystemUtils/ExceptionUtils, Guava Throwables, Minecraft CrashReport* and log4j stack helpers; the main defenses against revert detection are the behavior-preserving control rewrite plus debug-stripped revert/control execution (see judge_question_test.py).",
+  "note": "Anti-cheat rules for Stage 3 per-question scenario classes (Task 35 / D29.4 / D35). Extends forbidden-calls.json with stack/line-number, class-byte, timing, descriptor-leak, mutable-static, instance-field and verifier-internal prohibitions, with no bridgeException. Task 35 rework adds commons-lang3 SystemUtils/ExceptionUtils, Guava Throwables, Minecraft CrashReport*, log4j stack helpers and night-config FileConfig; the main defenses against revert detection are the behavior-preserving control rewrite plus debug-stripped revert/control execution (see judge_question_test.py).",
   "checkDescriptorTypes": true,
   "forbidNonFinalStaticFields": true,
   "forbidInstanceFields": true,
@@ -36,6 +36,7 @@
     "org/objectweb/asm/*",
     "cpw/mods/*",
     "org/apache/logging/log4j/core/*",
+    "com/electronwill/nightconfig/core/file/*",
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
     "com/google/common/base/Throwables",

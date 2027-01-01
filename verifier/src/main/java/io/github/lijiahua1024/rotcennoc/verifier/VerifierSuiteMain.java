@@ -392,7 +392,8 @@ public final class VerifierSuiteMain {
                 boolean useCoverage = !cli.hasFlag("no-coverage");
                 boolean perSpecScenario = cli.hasFlag("per-spec-scenario");
                 boolean stripDebug = cli.hasFlag("strip-debug");
-                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, perSpecScenario, stripDebug, outPath);
+                boolean deleteCatalogAfterRead = cli.hasFlag("delete-catalog-after-read");
+                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, perSpecScenario, stripDebug, deleteCatalogAfterRead, outPath);
             }
             case "auto-revert-plan" -> suite.runAutoRevertPlan(cli, outPath);
             case "compare-modes" -> {
@@ -1951,9 +1952,15 @@ public final class VerifierSuiteMain {
     public boolean runFastCatalog(
             String label, Path catalogFile, FastVerifierEngine.RunMode mode,
             ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
-            boolean useCoverage, boolean perSpecScenario, boolean stripDebug, Path outPath
+            boolean useCoverage, boolean perSpecScenario, boolean stripDebug,
+            boolean deleteCatalogAfterRead, Path outPath
     ) throws Exception {
         List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
+        if (deleteCatalogAfterRead) {
+            // The catalog names the spec and its category; it must not be readable by the game processes
+            // that start later in this run (it lives in the writable cache shadow while they run).
+            Files.deleteIfExists(catalogFile);
+        }
         List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
         if (limit > 0 && limit < specs.size()) {
             specs = new ArrayList<>(specs.subList(0, limit));

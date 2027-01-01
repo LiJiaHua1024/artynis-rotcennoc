@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | c4-cheats | r2-embeddium | all-criteria'
+        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | c2-branch | c3-samples | c4-cheats | r2-embeddium | all-criteria'
         required: true
         default: 'unit'
 
@@ -172,7 +172,7 @@ jobs:
 
   c2-branch-merge:
     needs: plan
-    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'c2-branch' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -274,7 +274,7 @@ jobs:
 
   c3-samples-and-weak:
     needs: plan
-    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'c3-samples' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -402,6 +402,12 @@ jobs:
             --check stack-line-regression \
             --isolate docker \
             --out-dir .cache/task35/c4-stackline
+      - name: Rework #2C - Cross-spec disk-state cheat regression (derived rules, control-first)
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check cross-spec-state \
+            --isolate docker \
+            --out-dir .cache/task35/c4-crossspec
       - name: Rework #5 - --base allows only each question's two new files
         run: |
           set -euo pipefail
@@ -485,6 +491,14 @@ jobs:
             .cache/task35/c4-stackline/variant-*/report.json
             .cache/task35/c4-stackline/variant-*/summary.md
             .cache/task35/c4-stackline/variant-*/*.log
+            .cache/task35/c4-crossspec/cross-spec-state-report.json
+            .cache/task35/c4-crossspec/derived-rules.json
+            .cache/task35/c4-crossspec/nightconfig_marker/report.json
+            .cache/task35/c4-crossspec/nightconfig_marker/summary.md
+            .cache/task35/c4-crossspec/nightconfig_marker/*.log
+            .cache/task35/c4-crossspec/datastorage_marker/report.json
+            .cache/task35/c4-crossspec/datastorage_marker/summary.md
+            .cache/task35/c4-crossspec/datastorage_marker/*.log
             .cache/task35/c5-scope/scope-base-report.json
             .cache/task35/c5-scope/valid/report.json
             .cache/task35/c5-scope/valid/summary.md

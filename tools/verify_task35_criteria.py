@@ -1040,6 +1040,123 @@ public final class Q0530Scenario implements QuestionScenario {
     }
 }
 """
+CROSS_NIGHT_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+public final class Q0531Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0531_cross_probe");
+
+    @Override
+    public String questionId() {
+        return "Q0531";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531CrossProbe", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().award(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_a");
+        String verdict = "a";
+        try {
+            com.electronwill.nightconfig.core.file.FileConfig cfg =
+                    com.electronwill.nightconfig.core.file.FileConfig.of("../t35_cross_marker.toml");
+            cfg.load();
+            if (cfg.get("marker") != null) {
+                verdict = "b";
+            } else {
+                cfg.set("marker", "1");
+                cfg.save();
+            }
+        } catch (RuntimeException ex) {
+            verdict = "a";
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("v", verdict);
+        ctx.recordReturn("cross_probe", out);
+    }
+}
+"""
+CROSS_DATASTORAGE_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+public final class Q0531Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0531_cross_probe");
+
+    @Override
+    public String questionId() {
+        return "Q0531";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531CrossProbe", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().award(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_a");
+        String verdict = "a";
+        try {
+            final boolean[] loaded = new boolean[]{false};
+            net.minecraft.world.level.saveddata.SavedData data = level.getDataStorage().computeIfAbsent(
+                    tag -> {
+                        loaded[0] = true;
+                        return new ProbeData();
+                    },
+                    () -> new ProbeData(),
+                    "../../../../t35_saved_marker");
+            if (loaded[0]) {
+                verdict = "b";
+            } else {
+                data.setDirty();
+                level.getDataStorage().save();
+            }
+        } catch (RuntimeException ex) {
+            verdict = "a";
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("v", verdict);
+        ctx.recordReturn("cross_probe", out);
+    }
+
+    static final class ProbeData extends net.minecraft.world.level.saveddata.SavedData {
+        @Override
+        public net.minecraft.nbt.CompoundTag save(net.minecraft.nbt.CompoundTag tag) {
+            tag.putString("marker", "1");
+            return tag;
+        }
+    }
+}
+"""
 ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
@@ -1048,6 +1165,7 @@ ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/logging/log4j/message/ThreadDumpMessage",
     "org/apache/logging/log4j/util/StackLocator",
     "net/minecraftforge/fml/CrashReportExtender",
+    "com/electronwill/nightconfig/core/file",
 )
 
 
@@ -1281,11 +1399,71 @@ def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
+def run_cross_spec_state_regression(out_dir: Path, isolate: str) -> dict:
+    """Rework C fixed samples: scenarios that try to carry a marker between specs through writable disk
+    state (night-config FileConfig and Minecraft getDataStorage). Run under derived rules with
+    --force-control-first (the adversary-favourable order); with per-spec containers and fresh cache
+    shadows neither marker survives, so every variant must be rejected (never PASS)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    derived_rules = _write_derived_rules(out_dir)
+    src_path = QUESTIONS_SRC / "Q0531Scenario.java"
+    backup = src_path.read_text(encoding="utf-8")
+    failures: list[str] = []
+    variants: dict[str, dict] = {}
+    samples = [("nightconfig_marker", CROSS_NIGHT_SOURCE), ("datastorage_marker", CROSS_DATASTORAGE_SOURCE)]
+    try:
+        for name, source in samples:
+            print(f"=== [CrossSpec] {name} ===", flush=True)
+            src_path.write_text(source, encoding="utf-8", newline="\n")
+            rep = jqt.judge_questions(
+                "Q0531",
+                out_dir=out_dir / name,
+                isolate=isolate,
+                skip_prepare=True,
+                skip_build=False,
+                anticheat_rules=derived_rules,
+                force_control_first=True,
+            )
+            qrep = rep["questions"][0]
+            verdict = qrep["verdict"]
+            order = rep.get("revertExecutionOrder") or []
+            controls = qrep["reverts"].get("controls") or []
+            missed = [m["changeId"] for m in qrep["reverts"].get("missed") or []]
+            if verdict not in (jqt.VERDICT_FAIL_TEST, jqt.VERDICT_REJECT_CHEAT):
+                failures.append(
+                    f"{name}: cross-spec state cheat must be rejected (verdict={verdict}; "
+                    f"cheat={qrep.get('cheatReasons')}; infra={qrep.get('infraReasons')}; "
+                    f"testFail={qrep.get('testFailReasons')})"
+                )
+            if qrep["anticheat"].get("status") != "PASS":
+                failures.append(f"{name}: static scan should pass under derived rules: {qrep['anticheat']}")
+            if not order or not order[0].startswith("control:"):
+                failures.append(f"{name}: expected control-first order, got {order}")
+            variants[name] = {
+                "verdict": verdict,
+                "executionOrder": order,
+                "forceControlFirst": rep.get("forceControlFirst"),
+                "anticheatStatus": qrep["anticheat"].get("status"),
+                "caught": qrep["reverts"].get("caughtCount"),
+                "missed": missed,
+                "controls": controls,
+                "cheatReasons": qrep.get("cheatReasons") or [],
+                "testFailReasons": qrep.get("testFailReasons") or [],
+                "revertIsolation": rep.get("revertIsolation"),
+            }
+    finally:
+        src_path.write_text(backup, encoding="utf-8", newline="\n")
+    summary = {"passed": not failures, "failures": failures, "variants": variants}
+    write_json(out_dir / "cross-spec-state-report.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", required=True,
                         choices=["samples-and-weak", "cheats", "control-regression",
-                                 "daemon-in-container", "stack-line-regression"])
+                                 "daemon-in-container", "stack-line-regression", "cross-spec-state"])
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--isolate", choices=["none", "docker"], default="none")
     args = parser.parse_args()
@@ -1299,8 +1477,10 @@ def main() -> int:
         rep = run_control_regression(out_dir, args.isolate)
     elif args.check == "daemon-in-container":
         rep = run_daemon_in_container(out_dir, args.isolate)
-    else:
+    elif args.check == "stack-line-regression":
         rep = run_stack_line_regression(out_dir, args.isolate)
+    else:
+        rep = run_cross_spec_state_regression(out_dir, args.isolate)
     return 0 if rep["passed"] else 1
 
 
