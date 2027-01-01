@@ -13,7 +13,7 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/35-question-test-framework.md`（写题工具和自动撤回） | `task/35` | 可开 |
+| `tasks/35-question-test-framework.md`（写题工具和自动撤回） | `task/35` | 待验收（报告 `reports/35-question-framework.md`） |
 
 用户说「验收 N」时验收任务 N。之后：试写 40 道服务端题，过了再放量（D35）。
 
