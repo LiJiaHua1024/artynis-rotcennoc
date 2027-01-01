@@ -157,10 +157,10 @@ class ForgeMutatorTest {
                 --- a/Dup.java
                 +++ b/Dup.java
                 @@ -10,3 +10,4 @@
-                 void m() {
-                +    hook();
-                     work();
-                 }
+                     void m() {
+                +        hook();
+                         work();
+                     }
                 """;
         String source = """
                 class Dup {
@@ -208,5 +208,54 @@ class ForgeMutatorTest {
                 AutoRevertGenerator.categorizeCompileErrors(java.util.List.of("line 40: incompatible types: LootPool[] cannot be converted to List<LootPool>")));
         assertEquals("syntax_or_brace_mismatch",
                 AutoRevertGenerator.categorizeCompileErrors(java.util.List.of("line 80: 'else' without 'if'")));
+    }
+
+    @Test
+    void forgeAtOverlayWidensInnerClassAndOuterInnerClassesAttribute() {
+        String cfg = """
+                # Forge AT sample
+                public net.minecraft.util.ExtraCodecs$EitherCodec # widens inner class
+                public-f net.minecraft.util.ExtraCodecs f_12345_
+                protected net.minecraft.util.ExtraCodecs m_99999_(I)V
+                """;
+        var rules = ForgeAtOverlay.parseRules(cfg);
+        assertEquals(3, rules.size());
+        var grouped = ForgeAtOverlay.groupByAffectedClass(rules);
+        assertEquals(java.util.Set.of(
+                "net/minecraft/util/ExtraCodecs$EitherCodec",
+                "net/minecraft/util/ExtraCodecs"
+        ), grouped.keySet());
+
+        org.objectweb.asm.tree.ClassNode outer = new org.objectweb.asm.tree.ClassNode();
+        outer.version = org.objectweb.asm.Opcodes.V17;
+        outer.access = org.objectweb.asm.Opcodes.ACC_PUBLIC;
+        outer.name = "net/minecraft/util/ExtraCodecs";
+        outer.superName = "java/lang/Object";
+        outer.innerClasses.add(new org.objectweb.asm.tree.InnerClassNode(
+                "net/minecraft/util/ExtraCodecs$EitherCodec",
+                "net/minecraft/util/ExtraCodecs",
+                "EitherCodec",
+                org.objectweb.asm.Opcodes.ACC_PRIVATE | org.objectweb.asm.Opcodes.ACC_STATIC | org.objectweb.asm.Opcodes.ACC_FINAL
+        ));
+        outer.fields.add(new org.objectweb.asm.tree.FieldNode(
+                org.objectweb.asm.Opcodes.ACC_PRIVATE | org.objectweb.asm.Opcodes.ACC_FINAL,
+                "f_12345_", "I", null, null));
+        outer.methods.add(new org.objectweb.asm.tree.MethodNode(
+                org.objectweb.asm.Opcodes.ACC_PRIVATE,
+                "m_99999_", "(I)V", null, null));
+
+        org.objectweb.asm.ClassWriter cw = new org.objectweb.asm.ClassWriter(0);
+        outer.accept(cw);
+        byte[] transformed = ForgeAtOverlay.applyRulesToClassBytes(cw.toByteArray(), grouped.get("net/minecraft/util/ExtraCodecs"));
+        org.objectweb.asm.tree.ClassNode outNode = new org.objectweb.asm.tree.ClassNode();
+        new org.objectweb.asm.ClassReader(transformed).accept(outNode, 0);
+
+        int innerAcc = outNode.innerClasses.get(0).access;
+        assertEquals(
+                org.objectweb.asm.Opcodes.ACC_PUBLIC | org.objectweb.asm.Opcodes.ACC_STATIC | org.objectweb.asm.Opcodes.ACC_FINAL,
+                innerAcc
+        );
+        assertEquals(org.objectweb.asm.Opcodes.ACC_PUBLIC, outNode.fields.get(0).access);
+        assertEquals(org.objectweb.asm.Opcodes.ACC_PROTECTED, outNode.methods.get(0).access);
     }
 }

@@ -845,6 +845,10 @@ public final class ForgeMutator {
 
     private static List<String> buildCompileClasspath(ForgeEnvSetup env) throws IOException {
         List<String> cp = new ArrayList<>();
+        Path atOverlay = ForgeAtOverlay.ensureOverlayJar(env, false);
+        if (atOverlay != null) {
+            cp.add(atOverlay.toString());
+        }
         cp.add(env.forgeServerJar().toString());
         cp.add(env.forgeUniversalJar().toString());
         cp.add(env.vanillaSrgServerJar().toString());
@@ -872,6 +876,7 @@ public final class ForgeMutator {
     private static List<String> buildClientCompileClasspath(ForgeEnvSetup env) throws IOException {
         List<String> cp = new ArrayList<>();
         java.util.Set<Path> seen = new java.util.LinkedHashSet<>();
+        addIfPresent(cp, seen, ForgeAtOverlay.ensureOverlayJar(env, true));
         addIfPresent(cp, seen, env.forgeClientJar());
         addIfPresent(cp, seen, env.forgeClientUniversalJar());
         addIfPresent(cp, seen, env.vanillaSrgClientJar());

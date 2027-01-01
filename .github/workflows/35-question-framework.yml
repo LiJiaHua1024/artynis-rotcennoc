@@ -43,7 +43,7 @@ jobs:
 
   unit:
     needs: plan
-    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'all-step1'
+    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'all-step1'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
