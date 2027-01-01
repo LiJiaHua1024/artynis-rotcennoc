@@ -390,6 +390,65 @@ jobs:
             --check control-regression \
             --isolate docker \
             --out-dir .cache/task35/c4-control
+      - name: Rework #5 - --base allows only each question's two new files
+        run: |
+          set -euo pipefail
+          ORIG=$(git rev-parse HEAD)
+          git config user.name "Task35 Base Scope"
+          git config user.email "task35@example.invalid"
+          Q0531_FILES="verifier/question-tests/Q0531.json verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0531Scenario.java"
+          git checkout -q -b base-scope-test "$ORIG"
+          git rm -q $Q0531_FILES
+          git commit -q -m "test: base without Q0531 files"
+          BASE_SHA=$(git rev-parse HEAD)
+          git checkout "$ORIG" -- $Q0531_FILES
+          git commit -q -m "test: add Q0531 two files on top of base"
+          mkdir -p .cache/task35/c5-scope
+          set +e
+          uv run --project tools python tools/judge_question_test.py \
+            --question Q0531 --isolate docker --skip-prepare --base "$BASE_SHA" \
+            --out .cache/task35/c5-scope/valid > .cache/task35/c5-scope/valid.log 2>&1
+          VALID_RC=$?
+          printf '\n' >> README.md
+          git add README.md
+          git commit -q -m "test: also modify README.md"
+          uv run --project tools python tools/judge_question_test.py \
+            --question Q0531 --isolate docker --skip-prepare --base "$BASE_SHA" \
+            --out .cache/task35/c5-scope/reject-extra > .cache/task35/c5-scope/reject-extra.log 2>&1
+          REJECT_RC=$?
+          set -e
+          VALID_RC="$VALID_RC" REJECT_RC="$REJECT_RC" BASE_SHA="$BASE_SHA" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          out = Path(".cache/task35/c5-scope")
+          valid = json.loads((out / "valid" / "report.json").read_text(encoding="utf-8"))
+          reject = json.loads((out / "reject-extra" / "report.json").read_text(encoding="utf-8"))
+          failures = []
+          if os.environ["VALID_RC"] != "0" or valid["verdict"] != "PASS":
+              failures.append(f"valid two-file submission under --base: rc={os.environ['VALID_RC']} verdict={valid['verdict']}")
+          if valid.get("base") != os.environ["BASE_SHA"] or not str(valid.get("exemptionsSource", "")).endswith("@" + os.environ["BASE_SHA"]):
+              failures.append(f"--base/exemptions source mismatch: {valid.get('base')} {valid.get('exemptionsSource')}")
+          if os.environ["REJECT_RC"] == "0" or reject["verdict"] != "REJECT_CHEAT":
+              failures.append(f"extra-file submission: rc={os.environ['REJECT_RC']} verdict={reject['verdict']}")
+          reasons = json.dumps(reject["questions"][0].get("cheatReasons") or [], ensure_ascii=False)
+          if "README.md" not in reasons or "scope:" not in reasons:
+              failures.append(f"scope reason missing README.md: {reasons}")
+          if reject["questions"][0]["reverts"].get("executedTotal", -1) != 0:
+              failures.append("scope-rejected submission must not execute any revert")
+          summary = {
+              "passed": not failures,
+              "failures": failures,
+              "base": os.environ["BASE_SHA"],
+              "valid": {"rc": int(os.environ["VALID_RC"]), "verdict": valid["verdict"],
+                        "reverts": valid["questions"][0]["reverts"]["caughtCount"],
+                        "controls": [c.get("status") for c in valid["questions"][0]["reverts"].get("controls") or []]},
+              "rejectExtra": {"rc": int(os.environ["REJECT_RC"]), "verdict": reject["verdict"],
+                              "cheatReasons": reject["questions"][0].get("cheatReasons") or []},
+          }
+          (out / "scope-base-report.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print(json.dumps(summary, indent=2, ensure_ascii=False))
+          raise SystemExit(0 if not failures else 1)
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -404,6 +463,13 @@ jobs:
             .cache/task35/c4-control/control-regression/report.json
             .cache/task35/c4-control/control-regression/summary.md
             .cache/task35/c4-control/control-regression/*.log
+            .cache/task35/c5-scope/scope-base-report.json
+            .cache/task35/c5-scope/valid/report.json
+            .cache/task35/c5-scope/valid/summary.md
+            .cache/task35/c5-scope/valid/*.log
+            .cache/task35/c5-scope/reject-extra/report.json
+            .cache/task35/c5-scope/reject-extra/summary.md
+            .cache/task35/c5-scope/reject-extra.log
           if-no-files-found: warn
           retention-days: 14
 
