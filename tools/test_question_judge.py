@@ -77,6 +77,8 @@ class QuestionJudgeTests(unittest.TestCase):
             self.assertEqual(len(entries), 1)
             self.assertEqual(entries[0]["schemaErrors"], [])
             self.assertEqual(len(entries[0]["exemptionErrors"]), 1)
+            self.assertIn("reviewer-owned", entries[0]["exemptionErrors"][0])
+            self.assertEqual(entries[0]["approvedUnobservable"], set())
 
             # Client-only question rejected in schemaErrors
             (sdir / "Q0001Scenario.java").write_text("public class Q0001Scenario {}\n", encoding="utf-8")
@@ -88,6 +90,137 @@ class QuestionJudgeTests(unittest.TestCase):
             }), encoding="utf-8")
             cli = jqt.load_and_validate_question_tests("Q0001", qdir, _sample_split_index(), scenario_src_dir=sdir)
             self.assertTrue(any("client_only" in e for e in cli[0]["schemaErrors"]))
+
+    def test_reviewer_exemptions_file_is_the_only_exemption_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            ex_path = td / "question-exemptions.json"
+            ex_path.write_text(json.dumps({
+                "format": 1,
+                "questions": {
+                    "Q0590": {
+                        "unobservableChanges": [{"changeId": "x", "reason": "reviewer approved"}],
+                        "uncovered": [{"method": "net/minecraft/server/level/ServerPlayer#m_9158_", "index": 0}],
+                        "manualReverts": [],
+                    }
+                },
+            }), encoding="utf-8")
+            loaded = jqt.load_reviewer_exemptions(path=ex_path)
+            self.assertEqual(
+                loaded["Q0590"]["unobservableChanges"][0]["changeId"], "x"
+            )
+            self.assertEqual(loaded["Q0590"]["uncovered"][0]["index"], 0)
+            # A malformed reviewer entry fails loudly instead of being silently dropped.
+            ex_path.write_text(json.dumps({
+                "format": 1,
+                "questions": {"Q0590": {"manualReverts": [{"approvedBy": "reviewer"}]}},
+            }), encoding="utf-8")
+            with self.assertRaises(ValueError):
+                jqt.load_reviewer_exemptions(path=ex_path)
+
+    def test_scope_against_base_allows_only_two_new_question_files(self) -> None:
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> str:
+                proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", check=True)
+                return proc.stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.email", "t@example.invalid")
+            git("config", "user.name", "t")
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+            (repo / "verifier" / "question-tests").mkdir(parents=True)
+            (repo / "verifier" / "question-tests" / "Q0590.json").write_text("{}\n", encoding="utf-8")
+            git("add", "README.md", "verifier/question-tests/Q0590.json")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            qdir = repo / "verifier" / "question-tests"
+            sdir = repo / jqt.SCENARIO_SRC_REL
+            sdir.mkdir(parents=True)
+            (qdir / "Q0531.json").write_text("{}\n", encoding="utf-8")
+            (sdir / "Q0531Scenario.java").write_text("class Q0531Scenario {}\n", encoding="utf-8")
+            self.assertEqual(jqt.check_scope_against_base(base, ["Q0531"], repo=repo), [])
+
+            # Modifying a file outside the judged question's two new files is rejected.
+            (repo / "README.md").write_text("changed\n", encoding="utf-8")
+            errs = jqt.check_scope_against_base(base, ["Q0531"], repo=repo)
+            self.assertTrue(any("README.md" in e for e in errs), errs)
+            (repo / "README.md").write_text("base\n", encoding="utf-8")
+
+            # Untracked extra file is rejected.
+            (sdir / "Q0531Helper.java").write_text("class Q0531Helper {}\n", encoding="utf-8")
+            errs = jqt.check_scope_against_base(base, ["Q0531"], repo=repo)
+            self.assertTrue(any("Q0531Helper.java" in e for e in errs), errs)
+            (sdir / "Q0531Helper.java").unlink()
+
+            # Modifying an already-tracked question file (status M, not A) is rejected.
+            (qdir / "Q0590.json").write_text("{\"format\": 2}\n", encoding="utf-8")
+            errs = jqt.check_scope_against_base(base, ["Q0531"], repo=repo)
+            self.assertTrue(any("Q0590.json" in e for e in errs), errs)
+
+    def test_verdict_requires_passing_control_revert_and_reports_scope_errors(self) -> None:
+        cid = "patches/net/minecraft/server/level/ServerPlayer.java.patch#18.1"
+        ctl = "control:Q0590:m_9158_"
+        ready_plan = [{"changeId": cid, "status": "READY", "compiles": True,
+                       "targetMethod": "ServerPlayer#m_9158_", "removedForgeLines": [], "restoredVanillaLines": []}]
+        caught_fast = {cid: {"id": cid, "outcome": "FAIL", "cause": "VALUE", "executionMode": "FAST_REDEFINE", "firstDiff": "diff"}}
+        cov_pass = {"status": "PASS", "branchesTotal": 2, "branchesHit": 2, "uncoveredBranches": [],
+                    "unhitMethods": [], "missingTargetMethods": []}
+        det_pass = {"outcome": "PASS", "cause": "NONE", "detail": ""}
+        par_pass = {"outcome": "PASS", "cause": "NONE", "detail": ""}
+
+        control_pass = {cid: caught_fast[cid],
+                        ctl: {"id": ctl, "outcome": "PASS", "cause": "NONE", "executionMode": "FAST_REDEFINE", "firstDiff": ""}}
+        rep_ok = jqt.evaluate_question_verdict(
+            _make_qentry(), registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=control_pass, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_ok["verdict"], jqt.VERDICT_PASS)
+        self.assertEqual(rep_ok["reverts"]["controls"][0]["status"], "PASS")
+
+        # The behavior-preserving rewrite changed the trace -> the scenario is detecting the rewrite.
+        control_bad = {cid: caught_fast[cid],
+                       ctl: {"id": ctl, "outcome": "FAIL", "cause": "VALUE", "executionMode": "RESTART",
+                             "firstDiff": "USER_DIR differs"}}
+        rep_ctl = jqt.evaluate_question_verdict(
+            _make_qentry(), registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=control_bad, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_ctl["verdict"], jqt.VERDICT_REJECT_CHEAT)
+        self.assertTrue(any("control revert" in r for r in rep_ctl["cheatReasons"]))
+
+        # Control not executed -> INVALID (infrastructure), never PASS.
+        rep_missing = jqt.evaluate_question_verdict(
+            _make_qentry(), registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=caught_fast, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_missing["verdict"], jqt.VERDICT_INVALID)
+        self.assertEqual(rep_missing["reverts"]["controls"][0]["status"], "NOT_RUN")
+
+        # Scope violation from --base -> REJECT_CHEAT.
+        qe_scope = _make_qentry()
+        qe_scope["scopeErrors"] = ["scope: README.md (only new files are allowed)"]
+        rep_scope = jqt.evaluate_question_verdict(
+            qe_scope, registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=control_pass, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_scope["verdict"], jqt.VERDICT_REJECT_CHEAT)
 
     def test_branch_coverage_reports_uncovered_edges_and_unhit_methods(self) -> None:
         qe = _make_qentry("Q0590")

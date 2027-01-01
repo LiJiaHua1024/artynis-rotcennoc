@@ -124,6 +124,61 @@ def _isolated(cmd: list[str], run_dir: Path, name: str) -> list[str]:
     ]
 
 
+REVERT_CACHE_WRITABLE = {
+    "daemon", "daemon-client", "fast-runs", "fast-runs-client",
+    "fast-restart-fallback", "fast-restart-fallback-client", "clean-classes",
+}
+
+
+def prepare_revert_cache_shadow(shadow_dir: Path) -> list[tuple[str, str]]:
+    """Creates a writable shadow of ROOT/verifier/.cache for the revert suite container.
+
+    Read-only cache entries (forge-server, downloads, ...) are bind-mounted from the host;
+    writable run directories stay fresh inside the shadow. Returns (host, container) mounts.
+    """
+    if shadow_dir.exists():
+        shutil.rmtree(shadow_dir)
+    shadow_dir.mkdir(parents=True)
+    cache = ROOT / "verifier" / ".cache"
+    container_cache = str(cache)
+    mounts: list[tuple[str, str]] = []
+    if cache.is_dir():
+        for entry in sorted(cache.iterdir()):
+            if entry.name in REVERT_CACHE_WRITABLE or entry.is_symlink():
+                continue
+            mounts.append((str(entry), f"{container_cache}/{entry.name}"))
+    return mounts
+
+
+def isolated_revert_suite(cmd: list[str], container: str, shadow_dir: Path,
+                          ro_mounts: list[tuple[str, str]]) -> list[str]:
+    """Wraps the whole fast-catalog verifier in a container.
+
+    That process spawns the resident daemon and the restart-mode Forge servers, i.e. every
+    process that executes submission scenario code during revert execution (Task 35 rework #4).
+    No network, none of the runner's environment, ROOT read-only, and only the cache shadow
+    is writable; the Forge installation, gradle source caches and the JDK come in read-only.
+    """
+    java_home = str(find_jdk17())
+    gradle_home = os.environ.get("GRADLE_USER_HOME") or str(Path.home() / ".gradle")
+    cache = str(ROOT / "verifier" / ".cache")
+    mounts = [
+        "--volume", f"{java_home}:{java_home}:ro",
+        "--volume", f"{gradle_home}:{gradle_home}:ro",
+        "--volume", f"{ROOT}:{ROOT}:ro",
+        "--volume", f"{shadow_dir}:{cache}",
+    ]
+    for host, cont in ro_mounts:
+        mounts += ["--volume", f"{host}:{cont}:ro"]
+    return [
+        "docker", "run", "--rm", "--init", "--network", "none", "--hostname", "localhost",
+        "--name", container, "--user", f"{os.getuid()}:{os.getgid()}",
+        "--env", f"HOME={cache}", "--env", f"JAVA_HOME={java_home}",
+        "--env", f"GRADLE_USER_HOME={gradle_home}", "--env", "CI=true",
+        *mounts, "--workdir", cache, "ubuntu:24.04", *cmd,
+    ]
+
+
 def _run(side: str, cmd: list[str], run_dir: Path, trace_dir: Path, names: list[str], timeout_s: int) -> dict:
     trace_dir.mkdir(parents=True, exist_ok=True)
     launched = time.time() * 1000.0

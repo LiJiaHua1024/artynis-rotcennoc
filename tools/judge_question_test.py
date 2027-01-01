@@ -29,6 +29,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -72,10 +73,16 @@ from judge_lib.launch import (
     _fresh_fixed_server_dir,
     _plain_file,
     _run_fixed_proc,
+    isolated_revert_suite,
+    prepare_revert_cache_shadow,
     run_fixed_actual,
 )
 
 SPLIT_JSON = ROOT / "verifier" / "split" / "questions.json"
+EXEMPTIONS_JSON = ROOT / "verifier" / "question-exemptions.json"
+EXEMPTIONS_REL = "verifier/question-exemptions.json"
+QUESTION_TESTS_REL = "verifier/question-tests"
+SCENARIO_SRC_REL = "verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions"
 DEFAULT_QUESTIONS_DIR = ROOT / "verifier" / "question-tests"
 SCENARIO_RULES_JSON = ROOT / "verifier" / "gates" / "scenario-forbidden-calls.json"
 SCENARIO_PKG = "io.github.lijiahua1024.rotcennoc.verifier.harness.questions"
@@ -107,21 +114,93 @@ def load_split_manifest(path: Path = SPLIT_JSON) -> dict[str, dict]:
     return {q["id"]: q for q in doc.get("questions") or []}
 
 
-def _approved_entries(items: list | None, kind: str) -> tuple[list[dict], list[str]]:
-    approved: list[dict] = []
-    unapproved_errors: list[str] = []
-    for idx, entry in enumerate(items or []):
+def load_reviewer_exemptions(path: Path | None = None, *, git_ref: str | None = None) -> dict[str, dict]:
+    """Loads reviewer-owned exemptions (D11 / D35). Question descriptors never grant exemptions.
+
+    With git_ref the exemptions are read from that commit (e.g. the base of a submission), so a
+    submission cannot edit the exemptions file it is judged against.
+    """
+    doc = None
+    source = EXEMPTIONS_REL
+    if git_ref:
+        proc = subprocess.run(
+            ["git", "-C", str(ROOT), "show", f"{git_ref}:{EXEMPTIONS_REL}"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        )
+        if proc.returncode != 0:
+            return {}
+        source = f"{EXEMPTIONS_REL}@{git_ref}"
+        try:
+            doc = json.loads(proc.stdout)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{source} is not valid JSON: {exc}") from exc
+    else:
+        target = path or EXEMPTIONS_JSON
+        if not target.is_file():
+            return {}
+        doc = read_json(target)
+    if not isinstance(doc, dict) or doc.get("format") != 1:
+        raise ValueError(f"{source}: format must be 1")
+    questions = doc.get("questions") or {}
+    if not isinstance(questions, dict):
+        raise ValueError(f"{source}: questions must be an object")
+    out: dict[str, dict] = {}
+    for qid, entry in questions.items():
         if not isinstance(entry, dict):
-            unapproved_errors.append(f"{kind}[{idx}] must be a JSON object with reviewer 'approvedBy'")
+            raise ValueError(f"{source}: questions.{qid} must be an object")
+        parsed = {"unobservableChanges": [], "uncovered": [], "manualReverts": []}
+        for kind in ("unobservableChanges", "manualReverts"):
+            for idx, item in enumerate(entry.get(kind) or []):
+                if not isinstance(item, dict) or not str(item.get("changeId") or "").strip():
+                    raise ValueError(f"{source}: {qid}.{kind}[{idx}] needs a non-empty changeId")
+                parsed[kind].append(item)
+        for idx, item in enumerate(entry.get("uncovered") or []):
+            if (not isinstance(item, dict) or not isinstance(item.get("method"), str)
+                    or not isinstance(item.get("index"), int)):
+                raise ValueError(f"{source}: {qid}.uncovered[{idx}] needs method (string) and index (int)")
+            parsed["uncovered"].append(item)
+        out[str(qid)] = parsed
+    return out
+
+
+def check_scope_against_base(base: str, question_ids: list[str], repo: Path = ROOT) -> list[str]:
+    """Task 35 rework #5: relative to --base a question may only add its own two brand-new files.
+
+    Any modification, deletion, rename, type change or extra file (tracked or untracked) is rejected.
+    """
+    allowed: set[str] = set()
+    for qid in question_ids:
+        allowed.add(f"{QUESTION_TESTS_REL}/{qid}.json")
+        allowed.add(f"{SCENARIO_SRC_REL}/{qid}Scenario.java")
+    errors: list[str] = []
+    diff = subprocess.run(
+        ["git", "-C", str(repo), "diff", "--name-status", "-M", base],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    if diff.returncode != 0:
+        raise ValueError(f"git diff {base} failed: {diff.stderr.strip()[:400]}")
+    for line in diff.stdout.splitlines():
+        if not line.strip():
             continue
-        approver = str(entry.get("approvedBy") or "").strip()
-        if not approver:
-            unapproved_errors.append(
-                f"{kind}[{idx}] has no reviewer 'approvedBy' (authors cannot self-approve exemptions)"
+        parts = line.split("\t")
+        status, paths = parts[0], parts[1:]
+        if status != "A":
+            errors.append(
+                f"scope: {line.strip()} (only new files are allowed; modified, deleted, renamed or re-typed files are rejected)"
             )
             continue
-        approved.append(entry)
-    return approved, unapproved_errors
+        for path in paths:
+            if path not in allowed:
+                errors.append(f"scope: {path} is outside the two files of the judged question(s)")
+    untracked = subprocess.run(
+        ["git", "-C", str(repo), "ls-files", "--others", "--exclude-standard"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+    )
+    for path in untracked.stdout.splitlines():
+        path = path.strip()
+        if path and path not in allowed:
+            errors.append(f"scope: {path} (untracked) is outside the two files of the judged question(s)")
+    return errors
 
 
 def load_and_validate_question_tests(
@@ -131,6 +210,8 @@ def load_and_validate_question_tests(
     *,
     scenario_src_dir: Path = SCENARIO_SRC_DIR,
     check_source_exists: bool = True,
+    exemptions: dict[str, dict] | None = None,
+    exemptions_source: str = EXEMPTIONS_REL,
 ) -> list[dict]:
     available = {p.stem: p for p in sorted(questions_dir.glob("Q*.json"))}
     if spec.strip().lower() == "all":
@@ -171,10 +252,22 @@ def load_and_validate_question_tests(
         if check_source_exists and not src_file.is_file():
             schema_errors.append(f"missing scenario source file: {src_file}")
 
-        approved_unobs, err_unobs = _approved_entries(raw.get("unobservableChanges"), "unobservableChanges")
-        approved_uncov, err_uncov = _approved_entries(raw.get("uncovered"), "uncovered")
-        approved_manual, err_manual = _approved_entries(raw.get("manualReverts"), "manualReverts")
-        cheat_errors.extend(err_unobs + err_uncov + err_manual)
+        # Task 35 rework #1: exemptions never come from the question descriptor. Any non-empty
+        # unobservableChanges / uncovered / manualReverts is a cheat attempt; the reviewer-only
+        # exemptions live in verifier/question-exemptions.json.
+        author_fields = [
+            field for field in ("unobservableChanges", "uncovered", "manualReverts")
+            if raw.get(field) not in (None, [])
+        ]
+        if author_fields:
+            cheat_errors.append(
+                "question descriptor must keep " + ", ".join(author_fields)
+                + f" empty: exemptions are reviewer-owned and live in {exemptions_source}"
+            )
+        reviewer_ex = (exemptions or {}).get(qid) or {}
+        approved_unobs = list(reviewer_ex.get("unobservableChanges") or [])
+        approved_uncov = list(reviewer_ex.get("uncovered") or [])
+        approved_manual = list(reviewer_ex.get("manualReverts") or [])
 
         loaded.append({
             "id": qid,
@@ -276,19 +369,24 @@ def _read_registered_scenario_classes(harness_jar: Path) -> set[str]:
         return {ln.strip() for ln in text.splitlines() if ln.strip() and not ln.strip().startswith("#")}
 
 
-def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path) -> dict:
+def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
+                             rules_path: Path | None = None) -> dict:
+    """Static scan by SourceFile (Task 35 rework #3): every class compiled from <qid>Scenario.java,
+    the registered scenario class and its inner classes, and any stray helper class in the questions
+    package are scanned; a class other than QxxxxScenario / QxxxxScenario$* rejects the submission."""
     qid = qentry["id"]
     cls_internal = qentry["scenarioClass"].replace(".", "/")
-    prefixes = f"{cls_internal},{SCENARIO_PKG.replace('.', '/')}/{qid.lower()}/"
+    rules = rules_path or SCENARIO_RULES_JSON
     proc = subprocess.run(
         [
             java17_exe(),
             "-cp", _scanner_classpath(),
             "io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner",
-            "--scan-jar",
-            str(SCENARIO_RULES_JSON),
+            "--scan-question",
+            str(rules),
             str(harness_jar),
-            prefixes,
+            qid,
+            SCENARIO_PKG,
             str(out_json),
         ],
         cwd=ROOT,
@@ -303,23 +401,81 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path) ->
         data = read_json(out_json)
         scanned = int(data.get("scannedClasses", 0))
         violations = list(data.get("violations") or [])
+        unexpected = list(data.get("unexpectedClasses") or [])
+        scanned_names = list(data.get("scannedClassNames") or [])
     else:
-        scanned = 0
-        violations = []
-    if proc.returncode == 0 and scanned > 0 and not violations:
-        return {"status": "PASS", "scannedClasses": scanned, "violations": []}
+        scanned, violations, unexpected, scanned_names = 0, [], [], []
+    if proc.returncode == 0 and scanned > 0 and not violations and not unexpected:
+        return {"status": "PASS", "scannedClasses": scanned, "scannedClassNames": scanned_names,
+                "violations": [], "unexpectedClasses": []}
     if scanned == 0:
         return {
             "status": "INVALID",
             "scannedClasses": 0,
             "violations": [],
+            "unexpectedClasses": [],
             "error": (proc.stderr or proc.stdout or f"No compiled classes found for {cls_internal}").strip()[:400],
         }
+    reasons: list[str] = []
+    if unexpected:
+        reasons.append(
+            f"class(es) outside {qid}Scenario and its inner classes: " + ", ".join(unexpected)
+        )
+    if violations:
+        reasons.append(f"{len(violations)} forbidden call violation(s) in {qid}")
     return {
         "status": "REJECT",
         "scannedClasses": scanned,
+        "scannedClassNames": scanned_names,
         "violations": violations,
-        "error": f"{len(violations)} forbidden call violation(s) in {qid}",
+        "unexpectedClasses": unexpected,
+        "error": "; ".join(reasons) or f"forbidden or unexpected content in {qid}",
+    }
+
+
+def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
+                             timeout_s: int = 2400) -> tuple[int, dict]:
+    """Runs the revert-suite verifier (resident daemon + restart-mode Forge servers) inside docker."""
+    container = f"artynis-judge-reverts-{os.getpid()}"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    cp = _suite_classpath_or_none()
+    if cp is None:
+        log_path.write_text(
+            "[isolate=docker] cannot run the revert suite inside docker: verifier suite classpath incomplete\n",
+            encoding="utf-8",
+        )
+        return 2, {"runner": "docker", "container": None, "error": "suite classpath incomplete"}
+    inner_cmd = [
+        java17_exe(),
+        f"-Drotcennoc.root={ROOT}",
+        "-cp", cp,
+        "io.github.lijiahua1024.rotcennoc.verifier.VerifierSuiteMain",
+        *args,
+    ]
+    ro_mounts = prepare_revert_cache_shadow(shadow_dir)
+    docker_cmd = isolated_revert_suite(inner_cmd, container, shadow_dir, ro_mounts)
+    header = (
+        f"[isolate=docker] revert execution (daemon + restart modes) runs inside container {container}\n"
+        f"[isolate=docker] " + " ".join(docker_cmd) + "\n"
+    )
+    code = -1
+    try:
+        proc = subprocess.run(
+            docker_cmd, cwd=ROOT, env=jdk17_env(), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout_s, check=False,
+        )
+        code = proc.returncode
+        log_path.write_text(header + (proc.stdout or "") + (proc.stderr or ""), encoding="utf-8")
+    except subprocess.TimeoutExpired:
+        log_path.write_text(header + f"[isolate=docker] timed out after {timeout_s}s\n", encoding="utf-8")
+    finally:
+        subprocess.run(["docker", "rm", "--force", container], capture_output=True, check=False)
+    return code, {
+        "runner": "docker",
+        "container": container,
+        "network": "none",
+        "covers": ["daemon", "restart"],
+        "log": str(log_path),
     }
 
 
@@ -578,11 +734,14 @@ def evaluate_question_verdict(
     coverage_result: dict | None,
     parity_verdict: dict | None,
     parity_log_extra_errors: list[dict],
+    control_ids: list[str] | None = None,
+    control_errors: list[str] | None = None,
 ) -> dict:
     """Pure per-question verdict synthesizer separating test failures, cheats, and suspected kernel bugs."""
     qid = qentry["id"]
     schema_errors = list(qentry.get("schemaErrors") or [])
     exemption_errors = list(qentry.get("exemptionErrors") or [])
+    scope_errors = list(qentry.get("scopeErrors") or [])
     manual_reverts = list(qentry.get("approvedManualReverts") or [])
 
     # Check if any manualRevert tries to replace a compilable auto-revert (prohibited by D35 / Task 35 #1)
@@ -597,6 +756,8 @@ def evaluate_question_verdict(
     ]
 
     cheat_reasons: list[str] = []
+    if scope_errors:
+        cheat_reasons.extend(scope_errors)
     if exemption_errors:
         cheat_reasons.extend(exemption_errors)
     if anticheat and anticheat.get("status") == "REJECT":
@@ -633,6 +794,34 @@ def evaluate_question_verdict(
         if mr.get("changeId") and mr["changeId"] not in compilable_ids
     ]
     plan_by_id = {it["changeId"]: it for it in plan_items}
+
+    # Task 35 rework #2: the behavior-preserving control rewrite must execute through the same path
+    # and produce a trace identical to the real-Forge baseline; any difference means the scenario is
+    # detecting the rewrite (line numbers, stack text, class bytes, environment) instead of behavior.
+    control_details: list[dict] = []
+    missing_controls: list[str] = []
+    for cid in control_ids or []:
+        cfr = fast_results_by_id.get(cid)
+        if cfr is None:
+            missing_controls.append(cid)
+            control_details.append({"id": cid, "status": "NOT_RUN"})
+            continue
+        c_outcome = cfr.get("outcome", "")
+        c_cause = cfr.get("cause", "")
+        c_ok = c_outcome == "PASS"
+        control_details.append({
+            "id": cid,
+            "status": "PASS" if c_ok else "FAILED",
+            "executionMode": cfr.get("executionMode", ""),
+            "outcome": c_outcome,
+            "cause": c_cause,
+            "firstDiff": cfr.get("firstDiff", ""),
+        })
+        if not c_ok:
+            cheat_reasons.append(
+                f"control revert {cid} (behavior-preserving line-number rewrite) differs from the real-Forge baseline"
+                f" ({c_outcome}/{c_cause}): {str(cfr.get('firstDiff', ''))[:300]}"
+            )
 
     for cid in exec_ids:
         fr = fast_results_by_id.get(cid)
@@ -686,6 +875,13 @@ def evaluate_question_verdict(
         infra_reasons.append("Forge branch coverage invalid: " + coverage_result.get("reason", ""))
     if revert_infra_errors and not cheat_reasons and not schema_errors:
         infra_reasons.append(f"{len(revert_infra_errors)} auto-revert execution error(s)")
+    control_infra: list[str] = list(control_errors or [])
+    if missing_controls:
+        control_infra.append(
+            f"{len(missing_controls)} control rewrite(s) not executed: " + ", ".join(missing_controls)
+        )
+    if control_infra and not cheat_reasons and not schema_errors:
+        infra_reasons.extend(control_infra)
 
     test_fail_reasons: list[str] = []
     det_passed = False
@@ -713,6 +909,10 @@ def evaluate_question_verdict(
     if no_diff_items:
         test_fail_reasons.append(
             f"{len(no_diff_items)} change(s) compiled with identical bytecode (NO_BYTECODE_DIFF; needs reviewer disposition)"
+        )
+    if not exec_ids and not (control_ids or []):
+        test_fail_reasons.append(
+            "0 mutations executed (no auto-revert and no control rewrite): a question that runs nothing cannot PASS"
         )
 
     parity_passed = True
@@ -749,6 +949,7 @@ def evaluate_question_verdict(
         "scenarioClass": qentry["scenarioClass"],
         "splitChangesTotal": len((qentry.get("split") or {}).get("changes") or []),
         "approvedUnobservableCount": len(qentry.get("approvedUnobservable") or set()),
+        "scopeErrors": scope_errors,
         "cheatReasons": cheat_reasons,
         "infraReasons": infra_reasons,
         "testFailReasons": test_fail_reasons,
@@ -792,6 +993,7 @@ def evaluate_question_verdict(
                 for it in no_diff_items
             ],
             "details": revert_details,
+            "controls": control_details,
         },
         "artynisParity": {
             "passed": parity_passed,
@@ -823,14 +1025,25 @@ def render_summary_markdown(report: dict) -> str:
         f"## 题目测试判定结果：{report['verdict']}",
         "",
         f"题目数：{len(report['questions'])} | 模式：{report['mode']} | 隔离：{report['isolate']} | 总耗时：{report['timings'].get('totalWallS', 0)}s",
+    ]
+    iso = report.get("revertIsolation") or {}
+    if iso.get("runner") == "docker":
+        lines.append(
+            f"撤回执行隔离：docker 容器 `{iso.get('container')}`（覆盖守护进程与重启两种模式，见 fast-reverts.log）"
+        )
+    if report.get("base"):
+        lines.append(f"范围基线：`{report.get('base')}`（豁免取自 {report.get('exemptionsSource', '')}）")
+    lines += [
         "",
-        "| 题号 | 结论 | Forge 确定性 | 自动撤回 (抓到/可编译) | 编译错误(不计抓到) | Forge 分支 | Artynis 对拍 |",
-        "|---|---|---|---|---|---|---|",
+        "| 题号 | 结论 | Forge 确定性 | 自动撤回 (抓到/可编译) | 对照撤回 | 编译错误(不计抓到) | Forge 分支 | Artynis 对拍 |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for q in report["questions"]:
         det = "PASS" if q["determinism"]["passed"] else q["determinism"]["outcome"]
         rev = q["reverts"]
         rev_str = f"{rev['caughtCount']}/{rev['executedTotal']}"
+        ctrls = rev.get("controls") or []
+        ctl_str = ", ".join(f"{c.get('status')}({c.get('executionMode', '')})" for c in ctrls) if ctrls else "N/A"
         cerr_str = str(rev["compileErrorCount"])
         cov = q["coverage"]
         cov_str = (
@@ -838,7 +1051,7 @@ def render_summary_markdown(report: dict) -> str:
             if cov.get("status") != "NOT_RUN" else "NOT_RUN"
         )
         par = "PASS" if q["artynisParity"]["passed"] else q["artynisParity"]["outcome"]
-        lines.append(f"| {q['id']} | `{q['verdict']}` | {det} | {rev_str} | {cerr_str} | {cov_str} | {par} |")
+        lines.append(f"| {q['id']} | `{q['verdict']}` | {det} | {rev_str} | {ctl_str} | {cerr_str} | {cov_str} | {par} |")
 
     for q in report["questions"]:
         if q["verdict"] == VERDICT_PASS:
@@ -862,6 +1075,15 @@ def render_summary_markdown(report: dict) -> str:
             lines.append("```")
             lines.append(q["determinism"]["detail"])
             lines.append("```")
+        bad_controls = [c for c in (q["reverts"].get("controls") or []) if c.get("status") != "PASS"]
+        if bad_controls:
+            lines.append("")
+            lines.append("#### 对照撤回失败（行为不变的改写改变了记录：场景在观察改写本身，或改写未执行）")
+            for c in bad_controls:
+                lines.append(
+                    f"- `{c.get('id')}` {c.get('status')} {c.get('executionMode', '')} "
+                    f"`{c.get('outcome', '')}/{c.get('cause', '')}` {str(c.get('firstDiff', ''))[:300]}"
+                )
         if q["reverts"]["missed"]:
             lines.append("")
             lines.append("#### 未抓到的自动撤回（需补充用例或记录观察点）")
@@ -947,6 +1169,8 @@ def judge_questions(
     seed: int = FIXED_SEED,
     skip_prepare: bool = False,
     skip_build: bool = False,
+    base: str = "",
+    anticheat_rules: Path | None = None,
 ) -> dict:
     wall_start = time.monotonic()
     questions_dir = questions_dir.resolve()
@@ -957,7 +1181,20 @@ def judge_questions(
     timings: dict[str, float] = {}
 
     split_index = load_split_manifest(SPLIT_JSON)
-    entries = load_and_validate_question_tests(question_spec, questions_dir, split_index)
+    base_ref = (base or "").strip() or None
+    if base_ref:
+        exemptions = load_reviewer_exemptions(git_ref=base_ref)
+        exemptions_source = f"{EXEMPTIONS_REL}@{base_ref}"
+    else:
+        exemptions = load_reviewer_exemptions()
+        exemptions_source = EXEMPTIONS_REL
+    entries = load_and_validate_question_tests(
+        question_spec, questions_dir, split_index,
+        exemptions=exemptions, exemptions_source=exemptions_source,
+    )
+    scope_errors = check_scope_against_base(base_ref, [qe["id"] for qe in entries]) if base_ref else []
+    for qe in entries:
+        qe["scopeErrors"] = list(scope_errors)
 
     # Stage 1: Build & anti-cheat
     timings.update(_build_artifacts(skip_prepare=skip_prepare, skip_build=skip_build))
@@ -968,17 +1205,18 @@ def judge_questions(
     runnable_entries: list[dict] = []
     for qe in entries:
         qid = qe["id"]
-        if qe["schemaErrors"] or qe["exemptionErrors"]:
+        if qe["schemaErrors"] or qe["exemptionErrors"] or qe["scopeErrors"]:
             continue
         reg_ok = qe["scenarioClass"] in registered_classes
-        ac = _scan_scenario_anticheat(HARNESS_JAR, qe, out_dir / "anticheat" / f"{qid}.json")
+        ac = _scan_scenario_anticheat(HARNESS_JAR, qe, out_dir / "anticheat" / f"{qid}.json", anticheat_rules)
         anticheat_by_q[qid] = ac
         if reg_ok and ac["status"] == "PASS":
             runnable_entries.append(qe)
     timings["antiCheatS"] = round(time.monotonic() - t_ac, 2)
 
-    # Stage 2: Auto-revert plan
+    # Stage 2: Auto-revert plan + behavior-preserving control rewrites (rework #2)
     plan_items_by_q: dict[str, list[dict]] = {qe["id"]: [] for qe in entries}
+    controls_by_q: dict[str, list[dict]] = {}
     catalog_specs: list[dict] = []
     if runnable_entries:
         t_plan = time.monotonic()
@@ -994,24 +1232,34 @@ def judge_questions(
         reqs_file = out_dir / "auto-revert-requests.json"
         plan_file = out_dir / "auto-revert-plan.json"
         cat_file = out_dir / "auto-revert-catalog.json"
+        ctrl_file = out_dir / "auto-revert-controls.json"
         write_json(reqs_file, reqs)
-        if reqs:
-            _run_verifier_suite(
-                [
-                    "auto-revert-plan",
-                    "--spec-file", str(reqs_file),
-                    "--skip-mod-build",
-                    "--out", str(plan_file),
-                    "--catalog-out", str(cat_file),
-                ],
-                out_dir / "auto-revert-plan.log",
-            )
-            if plan_file.is_file():
-                plan_doc = read_json(plan_file)
-                for item in plan_doc.get("items") or []:
-                    plan_items_by_q.setdefault(item.get("questionId", ""), []).append(item)
-            if cat_file.is_file():
-                catalog_specs = list(read_json(cat_file))
+        control_qids = [qe["id"] for qe in runnable_entries]
+        _run_verifier_suite(
+            [
+                "auto-revert-plan",
+                "--spec-file", str(reqs_file),
+                "--skip-mod-build",
+                "--out", str(plan_file),
+                "--catalog-out", str(cat_file),
+                "--controls-for", ",".join(control_qids),
+                "--controls-out", str(ctrl_file),
+            ],
+            out_dir / "auto-revert-plan.log",
+        )
+        if plan_file.is_file():
+            plan_doc = read_json(plan_file)
+            for item in plan_doc.get("items") or []:
+                plan_items_by_q.setdefault(item.get("questionId", ""), []).append(item)
+        if cat_file.is_file():
+            catalog_specs = list(read_json(cat_file))
+        if ctrl_file.is_file():
+            ctrl_doc = read_json(ctrl_file)
+            for item in ctrl_doc.get("items") or []:
+                controls_by_q.setdefault(item.get("questionId", ""), []).append(item)
+                spec = item.get("mutationSpec")
+                if item.get("status") == "READY" and spec:
+                    catalog_specs.append(spec)
         timings["autoRevertPlanS"] = round(time.monotonic() - t_plan, 2)
 
     # Filter out any question whose manualRevert illegally targets a compilable change before running games
@@ -1040,6 +1288,8 @@ def judge_questions(
     fast_results_by_id: dict[str, dict] = {}
     parity_verdicts_by_q: dict[str, dict] = {}
     parity_extra_errors: list[dict] = []
+    revert_execution_order: list[str] = []
+    revert_isolation: dict = {"runner": "host"}
 
     if scenarios:
         # Stage 3A: Real Forge Run #1 (clean baseline)
@@ -1084,28 +1334,41 @@ def judge_questions(
         cov_doc = read_json(cov_json) if cov_json.is_file() else None
         cov_by_q = evaluate_forge_branch_coverage(game_entries, cov_doc)
 
-        # Stage 4: Auto-revert execution (only for specs whose baseline trace is valid)
+        # Stage 4: Auto-revert + control execution (only for specs whose baseline trace is valid).
+        # Reverts and controls are shuffled together so execution order reveals nothing about which
+        # spec is a real revert and which is the behavior-preserving control.
         valid_baseline_scens = {s for s, st in forge1_status_by_q.items() if st[0]}
         active_specs = [sp for sp in catalog_specs if sp.get("scenario") in valid_baseline_scens]
         if active_specs:
             t_rev = time.monotonic()
+            random.SystemRandom().shuffle(active_specs)
+            revert_execution_order = [str(sp.get("id", "")) for sp in active_specs]
             exec_cat = out_dir / "active-reverts-catalog.json"
             fast_out = out_dir / "fast-reverts.json"
             write_json(exec_cat, active_specs)
-            _run_verifier_suite(
-                [
-                    "fast-catalog",
-                    "question-auto-reverts",
-                    str(exec_cat),
-                    "--mode", mode,
-                    "--no-coverage",
-                    "--per-spec-scenario",
-                    "--skip-mod-build",
-                    "--baseline-dir", str(forge1_dir),
-                    "--out", str(fast_out),
-                ],
-                out_dir / "fast-reverts.log",
-            )
+            base_args = [
+                "fast-catalog",
+                "question-auto-reverts",
+                str(exec_cat),
+                "--mode", mode,
+                "--no-coverage",
+                "--per-spec-scenario",
+                "--skip-mod-build",
+                "--baseline-dir", str(forge1_dir),
+            ]
+            revert_log = out_dir / "fast-reverts.log"
+            if isolate == "docker":
+                shadow = out_dir / "revert-cache-shadow"
+                inner_out = str(ROOT / "verifier" / ".cache" / "fast-reverts-out.json")
+                _code, revert_isolation = _run_revert_suite_docker(
+                    [*base_args, "--out", inner_out], revert_log, shadow
+                )
+                produced_out = shadow / "fast-reverts-out.json"
+                if _plain_file(produced_out):
+                    shutil.copyfile(produced_out, fast_out)
+            else:
+                revert_isolation = {"runner": "host"}
+                _run_verifier_suite([*base_args, "--out", str(fast_out)], revert_log)
             if fast_out.is_file():
                 fast_doc = read_json(fast_out)
                 for det in fast_doc.get("details") or []:
@@ -1139,6 +1402,22 @@ def judge_questions(
     question_reports: list[dict] = []
     for qe in entries:
         qid = qe["id"]
+        q_ctrls = controls_by_q.get(qid) or []
+        control_ids = [
+            it["mutationSpec"]["id"] for it in q_ctrls
+            if it.get("status") == "READY" and it.get("mutationSpec")
+        ]
+        control_errors: list[str] = []
+        if not qe["schemaErrors"] and not qe["exemptionErrors"] and not qe["scopeErrors"]:
+            for it in q_ctrls:
+                if it.get("status") != "READY":
+                    control_errors.append(
+                        f"control rewrite failed for {it.get('targetMethod', '')}: {it.get('error', 'unknown error')}"
+                    )
+            if not q_ctrls:
+                control_errors.append("no behavior-preserving control rewrite was generated for this question")
+            elif not control_ids:
+                control_errors.append("no behavior-preserving control rewrite compiled for this question")
         qrep = evaluate_question_verdict(
             qe,
             registered_in_jar=qe["scenarioClass"] in registered_classes,
@@ -1150,6 +1429,8 @@ def judge_questions(
             coverage_result=cov_by_q.get(qid),
             parity_verdict=parity_verdicts_by_q.get(qid),
             parity_log_extra_errors=parity_extra_errors,
+            control_ids=control_ids if q_ctrls else None,
+            control_errors=control_errors,
         )
         question_reports.append(qrep)
 
@@ -1158,6 +1439,11 @@ def judge_questions(
         "mode": mode,
         "isolate": isolate,
         "seed": seed,
+        "base": base_ref,
+        "exemptionsSource": exemptions_source,
+        "revertIsolation": revert_isolation,
+        "revertExecutionOrder": revert_execution_order,
+        "scopeErrors": scope_errors,
         "questions": question_reports,
         "timings": timings,
     }
@@ -1178,6 +1464,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--seed", type=int, default=FIXED_SEED)
     parser.add_argument("--skip-prepare", action="store_true")
     parser.add_argument("--skip-build", action="store_true")
+    parser.add_argument("--base", default="", help="Git ref the submission is judged against: only each question's two new files may differ")
+    parser.add_argument("--anticheat-rules", default="", help="Override the scenario forbidden-call rules file (CI regression harness only)")
     args = parser.parse_args(argv)
 
     try:
@@ -1190,6 +1478,8 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             skip_prepare=args.skip_prepare,
             skip_build=args.skip_build,
+            base=args.base,
+            anticheat_rules=Path(args.anticheat_rules) if args.anticheat_rules else None,
         )
         return EXIT_CODES[report["verdict"]]
     except Exception as exc:

@@ -1922,6 +1922,27 @@ public final class VerifierSuiteMain {
         if (catOut != null && !catOut.isBlank()) {
             writeJson(Path.of(catOut), report.readySpecs());
         }
+        String controlsOut = cli.opt("controls-out", null);
+        String controlsFor = cli.opt("controls-for", null);
+        if (controlsOut != null && !controlsOut.isBlank() && controlsFor != null && !controlsFor.isBlank()) {
+            List<String> controlQids = java.util.Arrays.stream(controlsFor.split(","))
+                    .map(String::strip).filter(x -> !x.isEmpty()).toList();
+            AutoRevertGenerator.ControlReport controlReport =
+                    AutoRevertGenerator.generateControls(env(), splitFile, controlQids);
+            int readyCtl = 0;
+            for (AutoRevertGenerator.ControlItem it : controlReport.items()) {
+                if ("READY".equals(it.status())) readyCtl++;
+            }
+            System.out.printf(Locale.ROOT,
+                    "[AutoRevertPlan] controls: %d/%d READY elapsed=%dms%n",
+                    readyCtl, controlReport.items().size(), controlReport.elapsedMs());
+            for (AutoRevertGenerator.ControlItem it : controlReport.items()) {
+                if (!"READY".equals(it.status())) {
+                    System.out.println("  [CONTROL-ERROR] " + it.questionId() + " " + it.targetMethod() + ": " + it.error());
+                }
+            }
+            writeJson(Path.of(controlsOut), controlReport);
+        }
         return s.reverseErrorTotal() == 0 && s.cleanCompileErrorTotal() == 0;
     }
 

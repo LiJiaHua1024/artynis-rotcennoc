@@ -438,8 +438,12 @@ public final class FastVerifierEngine {
             ForgeMutator.MutationSpec spec, List<String> allScenarios,
             String reason, List<String> changedMethods, CheckOptions opts, long tAll0
     ) throws IOException, InterruptedException {
+        // Random per-run directory: the restart-mode game process sees this path as user.dir, so it must not
+        // reveal which mutation (real revert or behavior-preserving control) is running or be guessable.
+        byte[] nonce = new byte[8];
+        new java.security.SecureRandom().nextBytes(nonce);
         Path mutBase = env.cacheDir().resolve(clientSide ? "fast-restart-fallback-client" : "fast-restart-fallback")
-                .resolve(sanitize(spec.id()));
+                .resolve("run-" + java.util.HexFormat.of().formatHex(nonce));
         ForgeServerRunner.deleteTree(mutBase);
 
         long tComp0 = System.nanoTime();

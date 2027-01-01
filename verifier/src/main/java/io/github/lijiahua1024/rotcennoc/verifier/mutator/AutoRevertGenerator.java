@@ -140,6 +140,139 @@ public final class AutoRevertGenerator {
         }
     }
 
+    public record ControlItem(
+            String questionId,
+            String targetMethod,
+            String status,          // READY or ERROR
+            String error,
+            ForgeMutator.MutationSpec mutationSpec
+    ) {
+    }
+
+    public record ControlReport(
+            List<ControlItem> items,
+            long elapsedMs
+    ) {
+    }
+
+    /**
+     * Builds behavior-preserving "control" mutations (Task 35 rework #2): one per target method of each
+     * requested question. A control inserts a single empty line inside the target method body (or, as a
+     * fallback, right after the class declaration) so the compiled class bytes differ from the clean Forge
+     * build while behavior is unchanged. Executed through the same fast-catalog path as real reverts, its
+     * recorded trace must equal the real-Forge baseline; a scenario whose trace changes is detecting the
+     * rewrite (line numbers, stack text, class bytes, environment) instead of behavior.
+     */
+    public static ControlReport generateControls(
+            ForgeEnvSetup env, Path splitJsonPath, List<String> questionIds
+    ) throws Exception {
+        long t0 = System.nanoTime();
+        JsonObject root = JsonParser.parseString(Files.readString(splitJsonPath, StandardCharsets.UTF_8)).getAsJsonObject();
+        Map<String, JsonObject> byQid = new HashMap<>();
+        for (JsonElement qEl : root.getAsJsonArray("questions")) {
+            JsonObject q = qEl.getAsJsonObject();
+            byQid.put(q.get("id").getAsString(), q);
+        }
+        Set<String> serverClasses = loadServerClassSet(env.vanillaSrgServerJar());
+        ForgeMutator mutator = new ForgeMutator(env, false);
+        List<ControlItem> items = new ArrayList<>();
+        for (String qid : questionIds) {
+            JsonObject q = byQid.get(qid);
+            if (q == null) {
+                items.add(new ControlItem(qid, "", "ERROR", "unknown question id in split manifest", null));
+                continue;
+            }
+            JsonArray methodsArr = q.getAsJsonArray("methods");
+            if (methodsArr == null || methodsArr.size() == 0) {
+                items.add(new ControlItem(qid, "", "ERROR", "question has no target methods in split manifest", null));
+                continue;
+            }
+            for (JsonElement mEl : methodsArr) {
+                JsonObject m = mEl.getAsJsonObject();
+                String cls = m.get("moj_class").getAsString();
+                String srg = m.get("srg_method").getAsString();
+                String desc = m.has("desc_moj") ? m.get("desc_moj").getAsString() : "";
+                String targetMethod = cls + "#" + srg + desc;
+                String className = cls.replace('.', '/');
+                try {
+                    if (!serverClasses.contains(className)) {
+                        throw new IllegalStateException("class " + className + " is not in the server jar");
+                    }
+                    ForgeMutator.MutationSpec spec = new ForgeMutator.MutationSpec(
+                            "control:" + qid + ":" + srg,
+                            qid,
+                            "control_noop",
+                            "server",
+                            className,
+                            "Behavior-preserving line-number control for " + targetMethod,
+                            false,
+                            "control_noop",
+                            List.of(new ForgeMutator.Edit("blankLineInMethod", srg, null, null, null, null))
+                    );
+                    try {
+                        validateControlCompile(mutator, spec, className);
+                    } catch (Exception primary) {
+                        // Fallback: blank line after the class declaration still shifts every method's line numbers.
+                        ForgeMutator.MutationSpec fallback = new ForgeMutator.MutationSpec(
+                                "control:" + qid + ":" + srg + ":type",
+                                qid,
+                                "control_noop",
+                                "server",
+                                className,
+                                "Behavior-preserving class-level line-number control for " + targetMethod,
+                                false,
+                                "control_noop",
+                                List.of(new ForgeMutator.Edit("blankLineAfterClassDecl", null, null, null, null, null))
+                        );
+                        try {
+                            validateControlCompile(mutator, fallback, className);
+                            spec = fallback;
+                        } catch (Exception ignoredFallback) {
+                            throw new IllegalStateException(
+                                    "in-method rewrite failed (" + primary.getMessage() + "); class-level rewrite failed ("
+                                            + ignoredFallback.getMessage() + ")");
+                        }
+                    }
+                    items.add(new ControlItem(qid, targetMethod, "READY", null, spec));
+                } catch (Throwable t) {
+                    items.add(new ControlItem(qid, targetMethod, "ERROR",
+                            t.getMessage() != null ? t.getMessage() : t.toString(), null));
+                }
+            }
+        }
+        return new ControlReport(items, (System.nanoTime() - t0) / 1_000_000L);
+    }
+
+    /**
+     * Compiles a control spec and proves it is a real rewrite that preserves behavior: the compiled
+     * bytes must differ from the clean compile (line numbers moved), while the debug-stripped behavior
+     * digest of every compiled class must equal the clean compile.
+     */
+    private static void validateControlCompile(
+            ForgeMutator mutator, ForgeMutator.MutationSpec spec, String className
+    ) throws Exception {
+        Map<String, byte[]> clean = mutator.getOrCompileCleanClasses(className, "server");
+        ForgeMutator.CompiledClasses mutated = mutator.compileMutatedClasses(spec, null);
+        String mainEntry = className + ".class";
+        byte[] cleanMain = clean.get(mainEntry);
+        byte[] mutatedMain = mutated.classes().get(mainEntry);
+        if (cleanMain == null || mutatedMain == null) {
+            throw new IllegalStateException("control compile missing " + mainEntry);
+        }
+        if (java.util.Arrays.equals(cleanMain, mutatedMain)) {
+            throw new IllegalStateException("control rewrite produced identical class bytes for " + mainEntry);
+        }
+        for (Map.Entry<String, byte[]> e : mutated.classes().entrySet()) {
+            byte[] cleanBytes = clean.get(e.getKey());
+            if (cleanBytes == null) {
+                continue;
+            }
+            if (!BytecodeUtils.classBehaviorDigest(cleanBytes).equals(BytecodeUtils.classBehaviorDigest(e.getValue()))) {
+                throw new IllegalStateException("control rewrite changed the behavior digest of " + e.getKey());
+            }
+        }
+    }
+
     public static Map<String, SplitChangeInfo> indexSplitManifest(Path splitJsonPath) throws IOException {
         JsonObject root = JsonParser.parseString(Files.readString(splitJsonPath, StandardCharsets.UTF_8)).getAsJsonObject();
         Map<String, SplitChangeInfo> byId = new LinkedHashMap<>();

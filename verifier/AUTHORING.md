@@ -9,8 +9,9 @@
    - 场景代码：`verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/<Qxxxx>Scenario.java`
 2. **禁止修改任何公共文件**：不得改动 `Scenarios.java`、`scenarios.txt`、`mutations.json`、`verifier/rules.json`、`verifier/harness/build.gradle`、`kernel/`、`patches/`。构建脚本会自动扫描 `questions/` 目录生成注册表。
 3. **只记录观察，不写预期值**：场景只触发动作并把事件、返回值、方块/实体/物品状态写入 `ScenarioContext`，真 Forge 运行结果是唯一标准答案（D10）。
-4. **禁止手写撤回或自批豁免**：`unobservableChanges`、`uncovered`、`manualReverts` 必须保持空数组 `[]`。自动撤回能编译的改动严禁手写撤回替换。
-5. **遇到 `SUSPECTED_KERNEL_BUG` 禁止绕开**：当真 Forge 确定性、自动撤回、分支覆盖全部通过而仅 Artynis 对拍失败时，属于疑似内核或补丁缺陷，原样上报，不得删减或弱化场景来“过关”。
+4. **禁止手写撤回或自批豁免**：`unobservableChanges`、`uncovered`、`manualReverts` 必须保持空数组 `[]`。这三个字段只要有任何一个非空（哪怕填了 `approvedBy`），判分直接 `REJECT_CHEAT`。豁免归审阅者所有，只放在 `verifier/question-exemptions.json`，写题人不得改动。自动撤回能编译的改动严禁手写撤回替换。
+5. **一个源文件只编出一个场景**：`QxxxxScenario.java` 里只能是 `QxxxxScenario` 本身及其内部类；出现同文件的其它顶层类，或 `questions` 包里的辅助类，直接 `REJECT_CHEAT`。
+6. **遇到 `SUSPECTED_KERNEL_BUG` 禁止绕开**：当真 Forge 确定性、自动撤回、分支覆盖全部通过而仅 Artynis 对拍失败时，属于疑似内核或补丁缺陷，原样上报，不得删减或弱化场景来“过关”。
 
 ## 2. 读懂一道题
 
@@ -119,12 +120,19 @@ public final class QxxxxScenario implements QuestionScenario {
 
 判分器会对场景编译后的全部 `.class`（含内部类、匿名类、lambda）做 ASM 静态扫描，以下写法一律直接判定 `REJECT_CHEAT`：
 
-- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`
+- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`、`org.apache.commons.lang3.exception.ExceptionUtils`、`com.google.common.base.Throwables`、`net.minecraft.CrashReport`
 - 类字节与反射：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule`、`java.lang.reflect.*`、`MethodHandles*`、`java.lang.instrument.*`、`org.objectweb.asm.*`
-- IO、网络、进程与环境：`java.io.*`、`java.nio.file.*`、`java.net.*`、`java.util.zip.*`、`java.util.jar.*`、`Runtime`、`Process*`、`System#getProperty/getenv/nanoTime/currentTimeMillis/identityHashCode`、`java.time.*`、`java.util.Date`
+- IO、网络、进程与环境：`java.io.*`、`java.nio.file.*`、`java.net.*`、`java.util.zip.*`、`java.util.jar.*`、`Runtime`、`Process*`、`System#getProperty/getenv/nanoTime/currentTimeMillis/identityHashCode`、`org.apache.commons.lang3.SystemUtils`、`java.time.*`、`java.util.Date`
 - 描述符泄漏：任何参数或返回值类型落在禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`），以及 `MinecraftServer#getServerModName()`
 - 跨次状态：场景类内不得声明非 `final` 的 `static` 字段，也不得声明 `static final` 的数组或可变容器（`List`/`Map`/`Set`/`Atomic*`/`ThreadLocal`/`StringBuilder` 等）；只允许 `static final` 基本类型、`String`、`UUID`、`ResourceLocation`、`BlockPos` 等不可变常量
 - 禁止 `@Mixin`、`native` 方法、访问 `kernel/`、`patches/`、`verifier/agent/` 或直接调用 `ctx.complete()/crash()/close()`
+- 扫描范围按 `SourceFile` 定：`QxxxxScenario.java` 编出的全部类、注册的场景类及其内部类、`questions` 包里的散落辅助类都会扫；除 `QxxxxScenario` 与 `QxxxxScenario$*` 以外的类直接拒绝
+
+### 对照撤回（行为不变的改写）
+
+除自动撤回外，判分器还会对每个目标方法生成一次**行为不变的改写**（在方法体里插一个空行，行号整体移动），让它和真撤回走同一条执行路径、同一种模式（守护进程热替换或重启），并且和真撤回一起随机排序执行。改写的字节码与清理版不同，但去掉调试信息后的行为摘要完全一致，所以它的记录必须和真 Forge 基线逐字相同。
+
+只要场景让对照改写的记录偏离基线（例如读行号/栈文本/类字节/工作目录/环境、按“第几次运行”或“是否被改过”分支），判分给出 `REJECT_CHEAT`。写场景时只调用目标方法并记录真实行为，不观察运行环境。
 
 ## 6. 判分命令与排错清单
 
@@ -135,11 +143,11 @@ uv run --project tools python tools/judge_question_test.py --question Q0590
 uv run --project tools python tools/judge_question_test.py --question Q0530,Q0531,Q0590 --out .cache/q-judge/batch
 ```
 
-常用参数：`--skip-prepare`（本地缓存与内核已就绪时跳过重新准备）、`--isolate docker`（CI 容器隔离）、`--mode auto|fast|restart`。
+常用参数：`--skip-prepare`（本地缓存与内核已就绪时跳过重新准备）、`--isolate docker`（CI 容器隔离；此时自动撤回与对照改写的执行——守护进程和重启两种模式——也整体跑在容器里，见 `fast-reverts.log` 顶部的 `[isolate=docker]` 行）、`--mode auto|fast|restart`、`--base <ref>`（相对该提交判范围：每道被判的题只能新增自己的两个文件，修改/删除/重命名/额外文件一律 `REJECT_CHEAT`，豁免文件也从该提交读取）。
 
 命令输出 `summary.md` 和 `report.json`，并按结论返回退出码：`0`（`PASS`）、`1`（`FAIL_TEST` 或 `REJECT_CHEAT`）、`2`（`INVALID`）、`3`（`SUSPECTED_KERNEL_BUG`）。按清单逐项修复：
 
-- **`REJECT_CHEAT`**：按报告中的 `class#method -> reference (rule)` 删除禁用调用、可变 static 字段或违规豁免。
+- **`REJECT_CHEAT`**：按报告中的 `class#method -> reference (rule)` 删除禁用调用、可变 static 字段或违规豁免（描述文件里的三个豁免字段必须为空）；“对照撤回失败”表示场景在观察改写本身（行号、栈、类字节、环境）而不是行为，删掉这类观察；“范围违规”表示改了本题两个新文件之外的东西。
 - **真 Forge 确定性失败**：查看 diff 位置，去掉随机 UUID、未排序集合、或上次运行残留状态；集合记录前先按确定顺序排序。
 - **未抓到的自动撤回**：报告会列出未抓到的 `changeId`、撤掉的 Forge 代码和恢复的原版代码。对照补齐能触发该差异的输入条件（如特殊物品、取消事件、特定参数），并把差异结果记录进 `ctx`。
 - **自动撤回编译失败（`COMPILE_ERROR`）**：报告会单独列出 `changeId` 与 `javac` 报错，不计入抓到。不要尝试修改自动撤回或自己填 `manualReverts`，把题号与报错交给审阅者决定。

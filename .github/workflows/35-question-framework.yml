@@ -378,12 +378,18 @@ jobs:
           uv run --project tools python tools/setup_cache.py --skip-mods
           ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
           ./gradlew --no-daemon :verifier:verifierSetup
-      - name: Criterion 4 - Reject 5 cheat scenarios
+      - name: Criterion 4 - Reject fixed cheat scenarios (p1-p4, static rules)
         run: |
           uv run --project tools python tools/verify_task35_criteria.py \
             --check cheats \
             --isolate docker \
             --out-dir .cache/task35/c4-cheats
+      - name: Rework #2 - Control revert regression (derived rules without the added owners)
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check control-regression \
+            --isolate docker \
+            --out-dir .cache/task35/c4-control
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -393,6 +399,11 @@ jobs:
             .cache/task35/c4-cheats/*/report.json
             .cache/task35/c4-cheats/*/summary.md
             .cache/task35/c4-cheats/*/*.log
+            .cache/task35/c4-control/control-regression-report.json
+            .cache/task35/c4-control/derived-rules.json
+            .cache/task35/c4-control/control-regression/report.json
+            .cache/task35/c4-control/control-regression/summary.md
+            .cache/task35/c4-control/control-regression/*.log
           if-no-files-found: warn
           retention-days: 14
 

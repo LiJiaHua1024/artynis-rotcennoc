@@ -1,0 +1,1 @@
+{ "format": 1, "note": "Reviewer-owned exemptions for Stage 3 question tests (D11 / D35). Authors cannot write here: question descriptors must keep unobservableChanges, uncovered and manualReverts empty. Entries: questions.<Qxxxx>.unobservableChanges[{changeId, reason}], uncovered[{method, index, reason}], manualReverts[{changeId, reason, mutationSpec?}].", "questions": {} }

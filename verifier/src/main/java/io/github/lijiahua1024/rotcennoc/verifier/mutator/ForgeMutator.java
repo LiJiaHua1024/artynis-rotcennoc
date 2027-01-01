@@ -513,6 +513,25 @@ public final class ForgeMutator {
             }
             return reverseUnifiedHunk(spec.id(), source, normalizeLf(patchText), edit.hunkIndex());
         }
+        if ("blankLineInMethod".equals(edit.type())) {
+            String methodName = edit.find();
+            if (methodName == null || methodName.isBlank()) {
+                throw new IllegalArgumentException("Mutation " + spec.id() + " requires a method name in find");
+            }
+            String edited = insertBlankLineInMethod(source, methodName);
+            if (edited == null) {
+                throw new IllegalStateException("Mutation " + spec.id() + " found no method header for " + methodName
+                        + " in " + spec.className());
+            }
+            return edited;
+        }
+        if ("blankLineAfterClassDecl".equals(edit.type())) {
+            String edited = insertBlankLineAfterTypeDeclaration(source);
+            if (edited == null) {
+                throw new IllegalStateException("Mutation " + spec.id() + " found no class declaration in " + spec.className());
+            }
+            return edited;
+        }
         if ("revertPatchEdit".equals(edit.type())) {
             if (edit.hunkIndex() == null || edit.hunkIndex() < 1
                     || edit.editIndex() == null || edit.editIndex() < 1) {
@@ -529,6 +548,66 @@ public final class ForgeMutator {
             ).mutatedSource();
         }
         throw new IllegalArgumentException("Unsupported edit type: " + edit.type());
+    }
+
+    /**
+     * Inserts one empty line inside a method body (right after the line holding its opening brace),
+     * leaving semantics untouched while shifting that method's LineNumberTable. Used to build
+     * behavior-preserving control mutations: any scenario whose recorded trace changes under such a
+     * rewrite is detecting the rewrite (line numbers, stack text, class bytes) instead of behavior.
+     */
+    public static String insertBlankLineInMethod(String source, String methodName) {
+        String[] lines = source.split("\n", -1);
+        java.util.regex.Pattern decl = java.util.regex.Pattern.compile(
+                "^\\s*(?:(?:public|protected|private|static|final|synchronized|native|abstract|strictfp|default)\\s+)+"
+                        + "(?:<[^>]+>\\s+)?[\\w$.\\[\\]<>, ?]+\\s+"
+                        + java.util.regex.Pattern.quote(methodName) + "\\s*\\(");
+        for (int i = 0; i < lines.length; i++) {
+            if (!decl.matcher(lines[i]).find()) {
+                continue;
+            }
+            int braceLine = i;
+            while (braceLine < lines.length && braceLine <= i + 6 && !lines[braceLine].contains("{")) {
+                braceLine++;
+            }
+            if (braceLine >= lines.length || !lines[braceLine].contains("{")) {
+                continue;
+            }
+            String rest = lines[braceLine].substring(lines[braceLine].indexOf('{') + 1).trim();
+            if (!rest.isEmpty() && !rest.startsWith("//")) {
+                continue;
+            }
+            return insertBlankAfterLine(lines, braceLine);
+        }
+        return null;
+    }
+
+    /** Fallback behavior-preserving rewrite: one empty line right after the class/interface/enum declaration. */
+    public static String insertBlankLineAfterTypeDeclaration(String source) {
+        String[] lines = source.split("\n", -1);
+        java.util.regex.Pattern typeDecl = java.util.regex.Pattern.compile(
+                "^\\s*(?:(?:public|protected|private|static|final|abstract|sealed|non-sealed|strictfp)\\s+)*"
+                        + "(?:class|interface|enum|record)\\s+\\w+");
+        for (int i = 0; i < lines.length; i++) {
+            if (typeDecl.matcher(lines[i]).find() && lines[i].contains("{")) {
+                return insertBlankAfterLine(lines, i);
+            }
+        }
+        return null;
+    }
+
+    private static String insertBlankAfterLine(String[] lines, int index) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.length; i++) {
+            if (i > 0) {
+                sb.append('\n');
+            }
+            sb.append(lines[i]);
+            if (i == index) {
+                sb.append('\n');
+            }
+        }
+        return sb.toString();
     }
 
     private static final java.util.regex.Pattern HUNK_HEADER_PATTERN =

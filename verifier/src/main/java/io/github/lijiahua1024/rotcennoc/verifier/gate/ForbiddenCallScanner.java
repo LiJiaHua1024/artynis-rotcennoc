@@ -80,6 +80,14 @@ public final class ForbiddenCallScanner {
     public record ScanResult(int scannedClasses, List<Violation> violations) {
     }
 
+    public record QuestionScanResult(
+            int scannedClasses,
+            List<Violation> violations,
+            List<String> unexpectedClasses,
+            List<String> scannedClassNames
+    ) {
+    }
+
     private static final List<String> MUTABLE_STATIC_TYPE_PREFIXES = List.of(
             "java/util/concurrent/",
             "java/lang/ThreadLocal",
@@ -179,6 +187,26 @@ public final class ForbiddenCallScanner {
             System.exit(result.violations().isEmpty() ? 0 : 1);
             return;
         }
+        if (args.length == 6 && "--scan-question".equals(args[0])) {
+            Rules rules = loadRules(Path.of(args[1]));
+            Path targetJar = Path.of(args[2]);
+            String questionId = args[3].trim();
+            String packageInternal = args[4].trim().replace('.', '/');
+            Path outFile = Path.of(args[5]);
+            ForbiddenCallScanner scanner = new ForbiddenCallScanner(rules);
+            QuestionScanResult result = scanner.scanQuestionJar(targetJar, questionId, packageInternal);
+            if (outFile.getParent() != null) {
+                Files.createDirectories(outFile.getParent());
+            }
+            Files.writeString(outFile, GSON.toJson(result) + "\n", StandardCharsets.UTF_8);
+            if (result.scannedClasses() == 0) {
+                System.err.println("No classes found for source " + questionId + "Scenario.java or "
+                        + packageInternal + "/" + questionId + "Scenario in " + targetJar);
+                System.exit(2);
+            }
+            System.exit(result.violations().isEmpty() && result.unexpectedClasses().isEmpty() ? 0 : 1);
+            return;
+        }
         if (args.length != 4) {
             System.err.println("Usage:");
             System.err.println("  ForbiddenCallScanner <rules.json> <base.jar> <submission.jar> <out.json>");
@@ -243,6 +271,64 @@ public final class ForbiddenCallScanner {
             }
         }
         return new ScanResult(scanned, out);
+    }
+
+    /**
+     * Scans everything the question's scenario source file could have compiled to (Task 35 rework #3, D29.4):
+     * every class whose {@code SourceFile} attribute is {@code <qid>Scenario.java}, the registered
+     * {@code ...questions.<qid>Scenario} class and its inner classes ({@code QxxxxScenario$*}), plus any
+     * stray helper class placed directly in the questions package (anything there that is not some
+     * {@code QddddScenario} or its inner classes). All of them are scanned for forbidden calls, and any class
+     * produced from the question's source file (or stray in the package) that is not {@code QxxxxScenario} or
+     * an inner class of it is reported as unexpected and rejects the submission: authors only get one file.
+     */
+    public QuestionScanResult scanQuestionJar(Path jarPath, String questionId, String packageInternal) throws IOException {
+        String pkg = packageInternal.replace('.', '/');
+        String scenarioSimple = questionId + "Scenario";
+        String scenarioInternal = pkg + "/" + scenarioSimple;
+        String sourceFileName = scenarioSimple + ".java";
+        Pattern otherQuestionClass = Pattern.compile("^" + Pattern.quote(pkg) + "/Q\\d{4}Scenario(\\$.*)?$");
+        List<Violation> violations = new ArrayList<>();
+        List<String> unexpected = new ArrayList<>();
+        List<String> scannedNames = new ArrayList<>();
+        try (ZipFile zf = new ZipFile(jarPath.toFile())) {
+            List<String> entryNames = new ArrayList<>();
+            Enumeration<? extends ZipEntry> en = zf.entries();
+            while (en.hasMoreElements()) {
+                ZipEntry ze = en.nextElement();
+                if (!ze.isDirectory() && ze.getName().endsWith(".class")) {
+                    entryNames.add(ze.getName());
+                }
+            }
+            Collections.sort(entryNames);
+            for (String entryName : entryNames) {
+                byte[] bytes;
+                try (InputStream is = zf.getInputStream(zf.getEntry(entryName))) {
+                    bytes = is.readAllBytes();
+                }
+                ClassNode header = new ClassNode(Opcodes.ASM9);
+                new ClassReader(bytes).accept(header, ClassReader.SKIP_CODE | ClassReader.SKIP_FRAMES);
+                String name = header.name;
+                boolean fromSource = sourceFileName.equals(header.sourceFile);
+                boolean scenarioOrInner = name.equals(scenarioInternal) || name.startsWith(scenarioInternal + "$");
+                boolean directChildOfPkg = name.startsWith(pkg + "/")
+                        && name.indexOf('/', pkg.length() + 1) < 0;
+                boolean strayHelper = directChildOfPkg && !otherQuestionClass.matcher(name).matches();
+                if (!fromSource && !scenarioOrInner && !strayHelper) {
+                    continue;
+                }
+                if (!scenarioOrInner) {
+                    if (fromSource) {
+                        unexpected.add(name + " (compiled from " + sourceFileName + ")");
+                    } else {
+                        unexpected.add(name + " (helper class in " + pkg + ")");
+                    }
+                }
+                scannedNames.add(name);
+                violations.addAll(scanClass(bytes));
+            }
+        }
+        return new QuestionScanResult(scannedNames.size(), violations, unexpected, scannedNames);
     }
 
     private static boolean matchesIncludePrefixes(String internalName, List<String> includePrefixes) {
