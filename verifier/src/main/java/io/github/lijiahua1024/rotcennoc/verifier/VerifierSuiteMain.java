@@ -167,6 +167,7 @@ public final class VerifierSuiteMain {
                         "idle-timeout", "shuffle-seed", "restart", "fast",
                         "reverts-restart", "adv-restart", "rounds", "swaps", "threads",
                         "dump-patches", "questions", "change-ids", "spec-file", "catalog-out",
+                        "controls-out", "controls-for",
                         "split-file" -> true;
                 default -> false;
             };
