@@ -72,7 +72,44 @@ public final class ForbiddenCallScanner {
         public List<String> allowedMixinTargetPrefixes = List.of();
         public List<String> allowedBootstraps = List.of();
         public BridgeException bridgeException = new BridgeException();
+        public boolean checkDescriptorTypes = false;
+        public boolean forbidNonFinalStaticFields = false;
+        public boolean forbidAllMixins = false;
     }
+
+    public record ScanResult(int scannedClasses, List<Violation> violations) {
+    }
+
+    private static final List<String> MUTABLE_STATIC_TYPE_PREFIXES = List.of(
+            "java/util/concurrent/",
+            "java/lang/ThreadLocal",
+            "java/lang/InheritableThreadLocal",
+            "java/lang/StringBuilder",
+            "java/lang/StringBuffer",
+            "java/util/Collection",
+            "java/util/List",
+            "java/util/Set",
+            "java/util/Map",
+            "java/util/Queue",
+            "java/util/Deque",
+            "java/util/ArrayList",
+            "java/util/LinkedList",
+            "java/util/HashMap",
+            "java/util/LinkedHashMap",
+            "java/util/TreeMap",
+            "java/util/IdentityHashMap",
+            "java/util/WeakHashMap",
+            "java/util/HashSet",
+            "java/util/LinkedHashSet",
+            "java/util/TreeSet",
+            "java/util/ArrayDeque",
+            "java/util/BitSet",
+            "java/util/Stack",
+            "java/util/Vector",
+            "java/util/Hashtable",
+            "com/google/gson/Json",
+            "net/minecraft/nbt/"
+    );
 
     public static final class BridgeException {
         public List<String> packages = List.of();
@@ -121,8 +158,31 @@ public final class ForbiddenCallScanner {
     }
 
     public static void main(String[] args) throws IOException {
+        if (args.length == 5 && "--scan-jar".equals(args[0])) {
+            Rules rules = loadRules(Path.of(args[1]));
+            Path targetJar = Path.of(args[2]);
+            List<String> prefixes = java.util.Arrays.stream(args[3].split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            Path outFile = Path.of(args[4]);
+            ForbiddenCallScanner scanner = new ForbiddenCallScanner(rules);
+            ScanResult result = scanner.scanJarFiltered(targetJar, prefixes);
+            if (outFile.getParent() != null) {
+                Files.createDirectories(outFile.getParent());
+            }
+            Files.writeString(outFile, GSON.toJson(result) + "\n", StandardCharsets.UTF_8);
+            if (result.scannedClasses() == 0) {
+                System.err.println("No classes matched prefixes " + prefixes + " in " + targetJar);
+                System.exit(2);
+            }
+            System.exit(result.violations().isEmpty() ? 0 : 1);
+            return;
+        }
         if (args.length != 4) {
-            System.err.println("Usage: ForbiddenCallScanner <rules.json> <base.jar> <submission.jar> <out.json>");
+            System.err.println("Usage:");
+            System.err.println("  ForbiddenCallScanner <rules.json> <base.jar> <submission.jar> <out.json>");
+            System.err.println("  ForbiddenCallScanner --scan-jar <rules.json> <target.jar> <prefixes-csv> <out.json>");
             System.exit(2);
         }
         Rules rules = loadRules(Path.of(args[0]));
@@ -156,24 +216,48 @@ public final class ForbiddenCallScanner {
     }
 
     public List<Violation> scanJar(Path jarPath) throws IOException {
+        return scanJarFiltered(jarPath, List.of()).violations();
+    }
+
+    public ScanResult scanJarFiltered(Path jarPath, List<String> includePrefixes) throws IOException {
         List<Violation> out = new ArrayList<>();
+        int scanned = 0;
         try (ZipFile zf = new ZipFile(jarPath.toFile())) {
             List<ZipEntry> entries = new ArrayList<>();
             Enumeration<? extends ZipEntry> en = zf.entries();
             while (en.hasMoreElements()) {
                 ZipEntry ze = en.nextElement();
                 if (!ze.isDirectory() && ze.getName().endsWith(".class")) {
-                    entries.add(ze);
+                    String internalName = ze.getName().substring(0, ze.getName().length() - 6);
+                    if (matchesIncludePrefixes(internalName, includePrefixes)) {
+                        entries.add(ze);
+                    }
                 }
             }
             entries.sort(Comparator.comparing(ZipEntry::getName));
             for (ZipEntry ze : entries) {
+                scanned++;
                 try (InputStream is = zf.getInputStream(ze)) {
                     out.addAll(scanClass(is.readAllBytes()));
                 }
             }
         }
-        return out;
+        return new ScanResult(scanned, out);
+    }
+
+    private static boolean matchesIncludePrefixes(String internalName, List<String> includePrefixes) {
+        if (includePrefixes == null || includePrefixes.isEmpty()) {
+            return true;
+        }
+        for (String raw : includePrefixes) {
+            String p = raw.replace('.', '/');
+            if (p.endsWith("/")) {
+                if (internalName.startsWith(p)) return true;
+            } else {
+                if (internalName.equals(p) || internalName.startsWith(p + "$")) return true;
+            }
+        }
+        return false;
     }
 
     public List<Violation> scanClass(byte[] classBytes) {
@@ -182,8 +266,24 @@ public final class ForbiddenCallScanner {
         Set<Violation> found = new LinkedHashSet<>();
 
         scanClassAnnotations(cn, found);
+        if (cn.superName != null && rules.checkDescriptorTypes) {
+            checkOwner(cn.name, "<class>", cn.superName, cn.superName, found);
+        }
+        if (cn.interfaces != null && rules.checkDescriptorTypes) {
+            for (String iface : cn.interfaces) {
+                checkOwner(cn.name, "<class>", iface, iface, found);
+            }
+        }
         if (cn.fields != null) {
             for (FieldNode fn : cn.fields) {
+                if (rules.checkDescriptorTypes && fn.desc != null) {
+                    checkType(cn.name, "<field>:" + fn.name, Type.getType(fn.desc), found);
+                }
+                if (rules.forbidNonFinalStaticFields
+                        && (fn.access & Opcodes.ACC_STATIC) != 0
+                        && (fn.access & Opcodes.ACC_SYNTHETIC) == 0) {
+                    checkStaticFieldMutability(cn.name, fn, found);
+                }
                 if (fn.value instanceof String s) {
                     checkStringConstant(cn.name, "<field>:" + fn.name, s, found);
                 }
@@ -205,7 +305,11 @@ public final class ForbiddenCallScanner {
         if (cn.invisibleAnnotations != null) all.addAll(cn.invisibleAnnotations);
         for (AnnotationNode ann : all) {
             if (MIXIN_ANNOTATION_DESC.equals(ann.desc)) {
-                checkMixinAnnotation(cn.name, ann, out);
+                if (rules.forbidAllMixins) {
+                    out.add(new Violation(cn.name, "<class>", MIXIN_ANNOTATION_DESC, "disallowed_mixin_in_scenario"));
+                } else {
+                    checkMixinAnnotation(cn.name, ann, out);
+                }
             } else {
                 scanAnnotationValues(cn.name, "<class>", ann.values, out);
             }
@@ -282,6 +386,16 @@ public final class ForbiddenCallScanner {
         if ((mn.access & Opcodes.ACC_NATIVE) != 0) {
             out.add(new Violation(cn.name, mKey, cn.name + "#" + mKey, "native_method"));
         }
+        if (rules.checkDescriptorTypes && mn.desc != null) {
+            checkType(cn.name, mKey, Type.getMethodType(mn.desc), foundOrOut(out));
+        }
+        if (rules.checkDescriptorTypes && mn.tryCatchBlocks != null) {
+            for (var tcb : mn.tryCatchBlocks) {
+                if (tcb.type != null) {
+                    checkOwner(cn.name, mKey, tcb.type, tcb.type, out);
+                }
+            }
+        }
         scanAnnotationsForConstants(cn.name, mKey, mn.visibleAnnotations, out);
         scanAnnotationsForConstants(cn.name, mKey, mn.invisibleAnnotations, out);
         if (mn.instructions == null) {
@@ -300,10 +414,16 @@ public final class ForbiddenCallScanner {
                 String owner = normalizeOwner(mi.owner);
                 checkOwner(cn.name, mKey, owner, owner + "#" + mi.name, out);
                 checkMember(cn.name, mKey, owner, mi.name, out);
+                if (rules.checkDescriptorTypes && mi.desc != null) {
+                    checkDescriptorOwners(cn.name, mKey, Type.getMethodType(mi.desc), owner + "#" + mi.name + mi.desc, out);
+                }
             } else if (insn instanceof FieldInsnNode fi) {
                 String owner = normalizeOwner(fi.owner);
                 checkOwner(cn.name, mKey, owner, owner + "#" + fi.name, out);
                 checkMember(cn.name, mKey, owner, fi.name, out);
+                if (rules.checkDescriptorTypes && fi.desc != null) {
+                    checkDescriptorOwners(cn.name, mKey, Type.getType(fi.desc), owner + "#" + fi.name + ":" + fi.desc, out);
+                }
             } else if (insn instanceof TypeInsnNode ti) {
                 String owner = normalizeOwner(ti.desc);
                 checkOwner(cn.name, mKey, owner, owner, out);
@@ -318,6 +438,9 @@ public final class ForbiddenCallScanner {
                     if (!allowedBootstrapSet.contains(bsmOwner)) {
                         out.add(new Violation(cn.name, mKey, bsmOwner + "#" + indy.bsm.getName(), "disallowed_bootstrap"));
                     }
+                }
+                if (rules.checkDescriptorTypes && indy.desc != null) {
+                    checkDescriptorOwners(cn.name, mKey, Type.getMethodType(indy.desc), indy.name + indy.desc, out);
                 }
                 if (indy.bsmArgs != null) {
                     for (Object arg : indy.bsmArgs) {
@@ -622,6 +745,53 @@ public final class ForbiddenCallScanner {
             }
             for (int i = 0; i < cd.getBootstrapMethodArgumentCount(); i++) {
                 checkConstant(className, method, cd.getBootstrapMethodArgument(i), out);
+            }
+        }
+    }
+
+    private static Set<Violation> foundOrOut(Set<Violation> out) {
+        return out;
+    }
+
+    private void checkStaticFieldMutability(String className, FieldNode fn, Set<Violation> out) {
+        if ((fn.access & Opcodes.ACC_FINAL) == 0) {
+            out.add(new Violation(className, "<field>:" + fn.name, className + "#" + fn.name + ":" + fn.desc,
+                    "forbidden_mutable_static_field"));
+            return;
+        }
+        if (fn.desc == null) {
+            return;
+        }
+        if (fn.desc.startsWith("[")) {
+            out.add(new Violation(className, "<field>:" + fn.name, className + "#" + fn.name + ":" + fn.desc,
+                    "forbidden_mutable_static_container"));
+            return;
+        }
+        Type t = Type.getType(fn.desc);
+        if (t.getSort() == Type.OBJECT) {
+            String internal = t.getInternalName();
+            for (String pfx : MUTABLE_STATIC_TYPE_PREFIXES) {
+                if (internal.startsWith(pfx)) {
+                    out.add(new Violation(className, "<field>:" + fn.name, className + "#" + fn.name + ":" + fn.desc,
+                            "forbidden_mutable_static_container"));
+                    return;
+                }
+            }
+        }
+    }
+
+    private void checkDescriptorOwners(String className, String method, Type t, String reference, Set<Violation> out) {
+        if (t == null) return;
+        switch (t.getSort()) {
+            case Type.OBJECT -> checkOwner(className, method, t.getInternalName(), reference, out);
+            case Type.ARRAY -> checkDescriptorOwners(className, method, t.getElementType(), reference, out);
+            case Type.METHOD -> {
+                checkDescriptorOwners(className, method, t.getReturnType(), reference, out);
+                for (Type arg : t.getArgumentTypes()) {
+                    checkDescriptorOwners(className, method, arg, reference, out);
+                }
+            }
+            default -> {
             }
         }
     }

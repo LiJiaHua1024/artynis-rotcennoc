@@ -76,6 +76,7 @@ public final class VerifierSuiteMain {
     private ForgeClientRunner clientRunner;
     private final ForgeServerRunner.RunOptions runOptions;
     private Path baselineDirOverride;
+    private boolean skipModBuild;
 
     public VerifierSuiteMain(Path repoRoot) {
         this(repoRoot, ForgeServerRunner.RunOptions.defaults());
@@ -110,6 +111,10 @@ public final class VerifierSuiteMain {
             this.clientRunner = new ForgeClientRunner(env(), runOptions);
         }
         return this.clientRunner;
+    }
+
+    public void setSkipModBuild(boolean skipModBuild) {
+        this.skipModBuild = skipModBuild;
     }
 
     public void setBaselineDirOverride(Path baselineDirOverride) {
@@ -225,6 +230,7 @@ public final class VerifierSuiteMain {
         if (scenFileOpt != null && !scenFileOpt.isBlank()) {
             suite.setScenariosFileOverride(Path.of(scenFileOpt));
         }
+        suite.setSkipModBuild(cli.hasFlag("skip-mod-build"));
 
         String shardRaw = cli.opt("shard", null);
         ShardMerger.ShardSpec shard = (shardRaw != null && !shardRaw.isBlank()) ? ShardMerger.ShardSpec.parse(shardRaw) : null;
@@ -586,14 +592,18 @@ public final class VerifierSuiteMain {
 
     public void runSetup() throws IOException, InterruptedException {
         env().ensureForgeServerInstalled();
-        env().ensureModsBuilt();
+        if (!skipModBuild || !Files.exists(env().testModJar()) || !Files.exists(env().harnessModJar())) {
+            env().ensureModsBuilt();
+        }
         System.out.println("[Setup] Forge 47.4.32 server & verifier mods ready.");
     }
 
     public void runClientSetup() throws IOException, InterruptedException {
         env().ensureForgeServerInstalled();
         env().ensureForgeClientInstalled();
-        env().ensureModsBuilt();
+        if (!skipModBuild || !Files.exists(env().testModJar()) || !Files.exists(env().harnessModJar())) {
+            env().ensureModsBuilt();
+        }
         System.out.println("[ClientSetup] Forge 47.4.32 client, MC client libs/natives/assets & verifier mods ready.");
     }
 
@@ -1920,11 +1930,24 @@ public final class VerifierSuiteMain {
             ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
             boolean useCoverage, boolean perSpecScenario, Path outPath
     ) throws Exception {
-        runBaseline(false);
         List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
         List<ForgeMutator.MutationSpec> specs = shard != null ? shard.select(allSpecs) : new ArrayList<>(allSpecs);
         if (limit > 0 && limit < specs.size()) {
             specs = new ArrayList<>(specs.subList(0, limit));
+        }
+        if (perSpecScenario && baselineDirOverride != null) {
+            runSetup();
+            Set<String> needed = new java.util.LinkedHashSet<>();
+            for (ForgeMutator.MutationSpec s : specs) {
+                if (s.scenario() != null && !s.scenario().isBlank() && !"all".equalsIgnoreCase(s.scenario())) {
+                    needed.add(s.scenario());
+                }
+            }
+            if (!needed.isEmpty() && !allTracesExist(baselineDir(), new ArrayList<>(needed))) {
+                throw new IllegalStateException("Missing baseline trace(s) in " + baselineDir() + " for scenarios " + needed);
+            }
+        } else {
+            runBaseline(false);
         }
         if (shuffleSeed != null) {
             Collections.shuffle(specs, new Random(shuffleSeed));

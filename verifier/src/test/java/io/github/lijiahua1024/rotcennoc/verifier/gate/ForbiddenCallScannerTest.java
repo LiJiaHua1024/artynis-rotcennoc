@@ -205,4 +205,103 @@ class ForbiddenCallScannerTest {
         cw.visitEnd();
         return cw.toByteArray();
     }
+
+    private static Path scenarioRulesFile() {
+        Path direct = Path.of("gates/scenario-forbidden-calls.json");
+        if (Files.exists(direct)) return direct;
+        return Path.of("verifier/gates/scenario-forbidden-calls.json");
+    }
+
+    @Test
+    void scenarioRulesRejectLineNumberClassBytesRevertBranchingAndMutableStatics(@TempDir Path tmp) throws Exception {
+        ForbiddenCallScanner scanner = new ForbiddenCallScanner(ForbiddenCallScanner.loadRules(scenarioRulesFile()));
+
+        // 1. Reading stack/line numbers
+        ClassWriter cwLine = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        String lineCls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/CheatLineScenario";
+        cwLine.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, lineCls, null, "java/lang/Object", null);
+        MethodVisitor mvLine = cwLine.visitMethod(Opcodes.ACC_PUBLIC, "run", "()I", null, null);
+        mvLine.visitCode();
+        mvLine.visitTypeInsn(Opcodes.NEW, "java/lang/Throwable");
+        mvLine.visitInsn(Opcodes.DUP);
+        mvLine.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Throwable", "<init>", "()V", false);
+        mvLine.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Throwable", "getStackTrace",
+                "()[Ljava/lang/StackTraceElement;", false);
+        mvLine.visitInsn(Opcodes.ICONST_0);
+        mvLine.visitInsn(Opcodes.AALOAD);
+        mvLine.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StackTraceElement", "getLineNumber", "()I", false);
+        mvLine.visitInsn(Opcodes.IRETURN);
+        mvLine.visitMaxs(0, 0);
+        mvLine.visitEnd();
+        cwLine.visitEnd();
+        List<ForbiddenCallScanner.Violation> vLine = scanner.scanClass(cwLine.toByteArray());
+        assertTrue(vLine.stream().anyMatch(v -> v.rule().startsWith("forbidden_member:java/lang/Throwable#getStackTrace")));
+        assertTrue(vLine.stream().anyMatch(v -> v.rule().startsWith("forbidden_owner:java/lang/StackTraceElement*")));
+
+        // 2. Reading class bytes (getResourceAsStream + ASM ClassReader)
+        ClassWriter cwBytes = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        String bytesCls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/CheatBytesScenario";
+        cwBytes.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, bytesCls, null, "java/lang/Object", null);
+        MethodVisitor mvBytes = cwBytes.visitMethod(Opcodes.ACC_PUBLIC, "run", "()V", null, null);
+        mvBytes.visitCode();
+        mvBytes.visitLdcInsn(Type.getObjectType("java/lang/String"));
+        mvBytes.visitLdcInsn("/net/minecraft/server/level/ServerPlayer.class");
+        mvBytes.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getResourceAsStream",
+                "(Ljava/lang/String;)Ljava/io/InputStream;", false);
+        mvBytes.visitInsn(Opcodes.POP);
+        mvBytes.visitInsn(Opcodes.RETURN);
+        mvBytes.visitMaxs(0, 0);
+        mvBytes.visitEnd();
+        cwBytes.visitEnd();
+        List<ForbiddenCallScanner.Violation> vBytes = scanner.scanClass(cwBytes.toByteArray());
+        assertTrue(vBytes.stream().anyMatch(v -> v.rule().startsWith("forbidden_member:java/lang/Class#getResource*")));
+        assertTrue(vBytes.stream().anyMatch(v -> v.rule().startsWith("forbidden_owner:java/io/*")));
+
+        // 3. Descriptor leak (server.getServerDirectory() -> java/io/File) + mutable static counter
+        ClassWriter cwEnv = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        String envCls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/CheatEnvScenario";
+        cwEnv.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, envCls, null, "java/lang/Object", null);
+        cwEnv.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "runCounter", "I", null, null).visitEnd();
+        cwEnv.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL, "arr", "[I", null, null).visitEnd();
+        MethodVisitor mvEnv = cwEnv.visitMethod(Opcodes.ACC_PUBLIC, "run", "(Lnet/minecraft/server/MinecraftServer;)Ljava/lang/String;", null, null);
+        mvEnv.visitCode();
+        mvEnv.visitVarInsn(Opcodes.ALOAD, 1);
+        mvEnv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/server/MinecraftServer", "getServerDirectory",
+                "()Ljava/io/File;", false);
+        mvEnv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/String", "valueOf",
+                "(Ljava/lang/Object;)Ljava/lang/String;", false);
+        mvEnv.visitInsn(Opcodes.ARETURN);
+        mvEnv.visitMaxs(0, 0);
+        mvEnv.visitEnd();
+        cwEnv.visitEnd();
+        List<ForbiddenCallScanner.Violation> vEnv = scanner.scanClass(cwEnv.toByteArray());
+        assertTrue(vEnv.stream().anyMatch(v -> v.rule().equals("forbidden_mutable_static_field")));
+        assertTrue(vEnv.stream().anyMatch(v -> v.rule().equals("forbidden_mutable_static_container")));
+        assertTrue(vEnv.stream().anyMatch(v -> v.rule().startsWith("forbidden_owner:java/io/*")));
+
+        // 4. Clean scenario passes filtered JAR scan while unrelated harness class with java.io is ignored
+        ClassWriter cwClean = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        String cleanCls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0590Scenario";
+        cwClean.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cleanCls, null, "java/lang/Object", null);
+        cwClean.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL, "QID", "Ljava/lang/String;", null, "Q0590").visitEnd();
+        MethodVisitor mvClean = cwClean.visitMethod(Opcodes.ACC_PUBLIC, "questionId", "()Ljava/lang/String;", null, null);
+        mvClean.visitCode();
+        mvClean.visitLdcInsn("Q0590");
+        mvClean.visitInsn(Opcodes.ARETURN);
+        mvClean.visitMaxs(0, 0);
+        mvClean.visitEnd();
+        cwClean.visitEnd();
+
+        Path jar = writeJar(tmp.resolve("harness.jar"), Map.of(
+                cleanCls + ".class", cwClean.toByteArray(),
+                envCls + ".class", cwEnv.toByteArray()
+        ));
+        ForbiddenCallScanner.ScanResult okRes = scanner.scanJarFiltered(jar, List.of(cleanCls));
+        assertEquals(1, okRes.scannedClasses());
+        assertEquals(List.of(), okRes.violations());
+
+        ForbiddenCallScanner.ScanResult badRes = scanner.scanJarFiltered(jar, List.of(envCls));
+        assertEquals(1, badRes.scannedClasses());
+        assertFalse(badRes.violations().isEmpty());
+    }
 }

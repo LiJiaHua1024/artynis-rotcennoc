@@ -44,7 +44,8 @@ def generateQuestionScenarioIndex = tasks.register('generateQuestionScenarioInde
     description = 'Scans questions/*.java to generate META-INF/artynis-question-scenarios.txt without shared source edits'
     def questionsDir = file('src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions')
     def outFile = generatedScenarioResourcesDir.map { it.file('META-INF/artynis-question-scenarios.txt') }
-    inputs.dir(questionsDir).optional(true).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree(dir: 'src/main/java', include: 'io/github/lijiahua1024/rotcennoc/verifier/harness/questions/**/*.java'))
+            .withPathSensitivity(PathSensitivity.RELATIVE)
     outputs.file(outFile)
     doLast {
         def fqcns = new TreeSet<String>()
