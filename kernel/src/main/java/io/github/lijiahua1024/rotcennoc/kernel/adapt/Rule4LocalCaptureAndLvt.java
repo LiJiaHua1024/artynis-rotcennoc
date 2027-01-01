@@ -234,7 +234,7 @@ public final class Rule4LocalCaptureAndLvt {
             }
         }
 
-        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, renamedOrig, injectorAnn);
+        BridgeEmitter.demoteOriginalToUniqueHelper(mixinCn, handlerMn, bridge, renamedOrig, injectorAnn);
         bridge.name = BridgeEmitter.allocateUniqueName(mixinCn, origName, bridgeDesc);
         AdaptModels.addAnnotation(bridge, injectorAnn, annVisible);
 

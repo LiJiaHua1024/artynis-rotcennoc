@@ -13,6 +13,16 @@ import java.util.*;
  * Mixin handler without altering the original handler's logic or StackMapTable frames.
  */
 public final class BridgeEmitter {
+    private static final Set<String> COMPANION_INJECTOR_METHOD_ANNS = Set.of(
+            "Lorg/spongepowered/asm/mixin/injection/Group;",
+            "Lorg/spongepowered/asm/mixin/Dynamic;",
+            "Lcom/llamalad7/mixinextras/expression/Definition;",
+            "Lcom/llamalad7/mixinextras/expression/Definitions;",
+            "Lcom/llamalad7/mixinextras/expression/Expression;",
+            "Lcom/llamalad7/mixinextras/expression/Expressions;",
+            "Lio/github/lijiahua1024/rotcennoc/kernel/compat/ArtynisCompatRetargeted;"
+    );
+
     private BridgeEmitter() {}
 
     public static String allocateUniqueName(ClassNode mixinCn, String base, String desc) {
@@ -47,6 +57,41 @@ public final class BridgeEmitter {
      * {@code renamedOrigName} and strips the moved injector annotation + MixinExtras parameter
      * annotations (which are transferred onto the bridge method instead).
      */
+    public static void demoteOriginalToUniqueHelper(
+            ClassNode mixinCn,
+            MethodNode origMn,
+            MethodNode dstBridge,
+            String renamedOrigName,
+            AnnotationNode movedInjectorAnn
+    ) {
+        if (dstBridge != null) {
+            transferCompanionMethodAnnotations(origMn, dstBridge);
+        }
+        demoteOriginalToUniqueHelper(mixinCn, origMn, renamedOrigName, movedInjectorAnn);
+    }
+
+    public static void transferCompanionMethodAnnotations(MethodNode srcOrig, MethodNode dstBridge) {
+        if (srcOrig == null || dstBridge == null) return;
+        transferCompanionList(srcOrig.visibleAnnotations, dstBridge, true);
+        transferCompanionList(srcOrig.invisibleAnnotations, dstBridge, false);
+    }
+
+    private static void transferCompanionList(List<AnnotationNode> srcList, MethodNode dstBridge, boolean visible) {
+        if (srcList == null || srcList.isEmpty()) return;
+        for (Iterator<AnnotationNode> it = srcList.iterator(); it.hasNext(); ) {
+            AnnotationNode an = it.next();
+            if (an != null && an.desc != null && COMPANION_INJECTOR_METHOD_ANNS.contains(an.desc)) {
+                it.remove();
+                AdaptModels.addAnnotation(dstBridge, AdaptModels.cloneAnnotation(an), visible);
+            }
+        }
+    }
+
+    private static void stripCompanionList(List<AnnotationNode> list) {
+        if (list == null || list.isEmpty()) return;
+        list.removeIf(an -> an != null && an.desc != null && COMPANION_INJECTOR_METHOD_ANNS.contains(an.desc));
+    }
+
     public static void demoteOriginalToUniqueHelper(
             ClassNode mixinCn,
             MethodNode origMn,
@@ -112,6 +157,8 @@ public final class BridgeEmitter {
         int isStatic = origMn.access & Opcodes.ACC_STATIC;
         origMn.access = Opcodes.ACC_PRIVATE | isStatic | Opcodes.ACC_SYNTHETIC;
         AdaptModels.removeAnnotation(origMn, movedInjectorAnn);
+        stripCompanionList(origMn.visibleAnnotations);
+        stripCompanionList(origMn.invisibleAnnotations);
         // Strip parameter annotations (e.g. @Local/@Share) so Sponge Mixin / MixinExtras only sees them on the bridge
         origMn.visibleParameterAnnotations = null;
         origMn.invisibleParameterAnnotations = null;
