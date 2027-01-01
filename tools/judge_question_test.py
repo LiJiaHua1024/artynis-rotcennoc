@@ -485,7 +485,12 @@ def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
 
 def _forge_trace_summary(trace_file: Path) -> tuple[bool, int, str]:
     if not trace_file.is_file():
-        return False, 0, f"missing trace file {trace_file.name}"
+        hint = ""
+        server_log = trace_file.parent / "server.log"
+        if server_log.is_file():
+            lines = [ln for ln in server_log.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+            hint = ("; server.log: " + " | ".join(lines[:4]))[:600]
+        return False, 0, f"missing trace file {trace_file.name}{hint}"
     lines = [ln for ln in trace_file.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
     if len(lines) < 2:
         return False, 0, f"incomplete trace ({len(lines)} line(s))"

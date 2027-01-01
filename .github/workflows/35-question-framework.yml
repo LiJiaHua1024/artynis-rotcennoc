@@ -269,6 +269,7 @@ jobs:
             .cache/task35/c2-merge/judge/report.json
             .cache/task35/c2-merge/judge/summary.md
             .cache/task35/c2-merge/judge/*.log
+            .cache/task35/c2-merge/judge/**/server.log
           if-no-files-found: warn
           retention-days: 14
 
