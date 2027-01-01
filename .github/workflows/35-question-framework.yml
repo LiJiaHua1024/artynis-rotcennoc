@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'unit | scan-2120 | autorevert-28 | all-step1'
+        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | r2-embeddium | all-criteria'
         required: true
         default: 'unit'
 
@@ -43,7 +43,7 @@ jobs:
 
   unit:
     needs: plan
-    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'all-step1'
+    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -65,7 +65,7 @@ jobs:
 
   scan-2120:
     needs: plan
-    if: needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'all-step1'
+    if: needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -118,7 +118,7 @@ jobs:
 
   autorevert-28:
     needs: plan
-    if: needs.plan.outputs.mode == 'autorevert-28' || needs.plan.outputs.mode == 'all-step1'
+    if: needs.plan.outputs.mode == 'autorevert-28' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -167,5 +167,298 @@ jobs:
             .cache/task35/autorevert-28/plan.json
             .cache/task35/autorevert-28/fast-reverts.json
             .cache/task35/autorevert-28/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c2-branch-merge:
+    needs: plan
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Criterion 2 - Two independent question branches merge cleanly and both pass judge
+        run: |
+          set -euo pipefail
+          ORIG_SHA=$(git rev-parse HEAD)
+          git config user.name "Task35 Merge Test"
+          git config user.email "task35@example.invalid"
+
+          Q1_FILES="verifier/question-tests/Q0531.json verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0531Scenario.java"
+          Q2_FILES="verifier/question-tests/Q0590.json verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0590Scenario.java"
+
+          git checkout -b c2-base "$ORIG_SHA"
+          git rm $Q1_FILES $Q2_FILES
+          git commit -m "test: base without Q0531 and Q0590"
+
+          git checkout -b c2-branch-a c2-base
+          git checkout "$ORIG_SHA" -- $Q1_FILES
+          git commit -m "test: add Q0531 on branch A"
+          FILES_A=$(git diff --name-only c2-base..c2-branch-a | sort)
+
+          git checkout -b c2-branch-b c2-base
+          git checkout "$ORIG_SHA" -- $Q2_FILES
+          git commit -m "test: add Q0590 on branch B"
+          FILES_B=$(git diff --name-only c2-base..c2-branch-b | sort)
+
+          git checkout c2-branch-a
+          git merge --no-edit c2-branch-b
+          CONFLICTS=$(git diff --name-only --diff-filter=U)
+          test -z "$CONFLICTS"
+
+          mkdir -p .cache/task35/c2-merge
+          python3 - <<PY
+          import json
+          a = [x for x in """$FILES_A""".splitlines() if x.strip()]
+          b = [x for x in """$FILES_B""".splitlines() if x.strip()]
+          overlap = sorted(set(a) & set(b))
+          assert len(a) == 2 and len(b) == 2 and not overlap, f"Expected 2 disjoint files per branch: a={a}, b={b}"
+          open('.cache/task35/c2-merge/merge-proof.json', 'w', encoding='utf-8').write(json.dumps({
+              "branchAFiles": a, "branchBFiles": b, "overlappingFiles": overlap, "conflicts": []
+          }, indent=2))
+          PY
+
+          uv run --project tools python tools/judge_question_test.py \
+            --question Q0531,Q0590 \
+            --isolate docker \
+            --skip-prepare \
+            --out .cache/task35/c2-merge/judge
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task35-c2-branch-merge
+          path: |
+            .cache/task35/c2-merge/merge-proof.json
+            .cache/task35/c2-merge/judge/report.json
+            .cache/task35/c2-merge/judge/summary.md
+            .cache/task35/c2-merge/judge/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c3-samples-and-weak:
+    needs: plan
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Criterion 3 & 6 - Judge 3 samples (single + batch) and weakened versions
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check samples-and-weak \
+            --isolate docker \
+            --out-dir .cache/task35/c3-samples
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task35-c3-samples
+          path: |
+            .cache/task35/c3-samples/c3-samples-and-weak-report.json
+            .cache/task35/c3-samples/*/report.json
+            .cache/task35/c3-samples/*/summary.md
+            .cache/task35/c3-samples/*/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c4-cheats:
+    needs: [plan, c2-branch-merge]
+    if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria')
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Criterion 4 - Reject 5 cheat scenarios
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check cheats \
+            --isolate docker \
+            --out-dir .cache/task35/c4-cheats
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task35-c4-cheats
+          path: |
+            .cache/task35/c4-cheats/c4-cheats-report.json
+            .cache/task35/c4-cheats/*/report.json
+            .cache/task35/c4-cheats/*/summary.md
+            .cache/task35/c4-cheats/*/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  r2-embeddium-c5:
+    needs: [plan]
+    if: needs.plan.outputs.mode == 'r2-embeddium' || needs.plan.outputs.mode == 'all-criteria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Mod cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            .cache/mods
+            .cache/mods-deps
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Install Xvfb and Mesa software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-utils libgl1-mesa-dri libglx-mesa0 libegl1 \
+            libx11-6 libxcursor1 libxrandr2 libxxf86vm1 libopenal1
+      - name: Run Task 07 C5 R2_embeddium group without exemption
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GALLIUM_DRIVER: llvmpipe
+          MESA_GL_VERSION_OVERRIDE: '3.3'
+        run: |
+          uv run --project tools python tools/setup_cache.py
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            uv run --project tools python tools/verify_task07_c5_top100_worldrun.py \
+              --groups R2_embeddium \
+              --ticks 1200 \
+              --out .cache/task35/r2-embeddium-c5.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task35-r2-embeddium-c5
+          path: |
+            .cache/task35/r2-embeddium-c5.json
+            .cache/logs/task07-c5/R2_embeddium_*.log
           if-no-files-found: warn
           retention-days: 14

@@ -1,0 +1,155 @@
+# 题目测试编写说明（服务端 `replace` 题）
+
+本说明面向给阶段 3 题目编写行为测试的人与模型（D10、D11、D29、D35）。每道题只新增属于自己的两个文件，不改任何公共文件；撤回版本由机器根据 `verifier/split/questions.json` 自动生成并判定。
+
+## 1. 硬性约束
+
+1. **只新增两个文件**：
+   - 描述文件：`verifier/question-tests/<Qxxxx>.json`
+   - 场景代码：`verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/<Qxxxx>Scenario.java`
+2. **禁止修改任何公共文件**：不得改动 `Scenarios.java`、`scenarios.txt`、`mutations.json`、`verifier/rules.json`、`verifier/harness/build.gradle`、`kernel/`、`patches/`。构建脚本会自动扫描 `questions/` 目录生成注册表。
+3. **只记录观察，不写预期值**：场景只触发动作并把事件、返回值、方块/实体/物品状态写入 `ScenarioContext`，真 Forge 运行结果是唯一标准答案（D10）。
+4. **禁止手写撤回或自批豁免**：`unobservableChanges`、`uncovered`、`manualReverts` 必须保持空数组 `[]`。自动撤回能编译的改动严禁手写撤回替换。
+5. **遇到 `SUSPECTED_KERNEL_BUG` 禁止绕开**：当真 Forge 确定性、自动撤回、分支覆盖全部通过而仅 Artynis 对拍失败时，属于疑似内核或补丁缺陷，原样上报，不得删减或弱化场景来“过关”。
+
+## 2. 读懂一道题
+
+从 `verifier/split/questions.json` 中按题号 `Qxxxx` 查找该题条目，重点看四个字段：
+
+- `methods`：目标类与方法（`moj_class`、`moj_method`、`srg_method`、`desc_moj`）。注意 `verifier/harness` 源码使用官方 Mojang 映射名（`moj_method`），打包时由 renamer 自动转成 SRG。
+- `changes`：该题包含的全部原子改动，每条有 `id`（形如 `patches/.../Foo.java.patch#hunk.edit`）、`new_start`、`added_lines`、`deleted_lines`。
+- `called_forge_methods`：该改动调用的 Forge 钩子或事件方法。
+- `client_only` / `landing`：确认 `client_only` 为 `false`、`landing` 为 `"replace"`。
+
+查看改动源码的准确内容（仅读取 Forge 补丁）：可先跑一次判分或用 `AutoRevertGenerator` 导出该题的 `removedForgeLines` 和 `restoredVanillaLines`：
+
+```bash
+./gradlew --no-daemon :verifier:verifierRun \
+  -PverifierArgs="auto-revert-plan --questions Q0590 --out .cache/q0590-plan.json"
+```
+
+输出 JSON 中每条改动都会列出 `status`（`READY` 或 `COMPILE_ERROR`）、`removedForgeLines`（Forge 新增/改写的行）和 `restoredVanillaLines`（撤回后恢复的原版行）。写场景时要确保：
+- 每一条 `READY` 改动都在正常执行路径上被触发，且其效果被写入 `ctx`，这样单独撤掉该改动时记录会产生差异。
+- Forge 改动行里引入的每个 `if`、三元表达式 `?:`、`&&`/`||` 短路和 `switch` 分支，正反两边都要有独立用例覆盖。
+
+## 3. 文件模板
+
+### 3.1 描述文件：`verifier/question-tests/Qxxxx.json`
+
+```json
+{
+  "format": 2,
+  "id": "Qxxxx",
+  "scenario": "Qxxxx",
+  "scenarioClass": "io.github.lijiahua1024.rotcennoc.verifier.harness.questions.QxxxxScenario",
+  "unobservableChanges": [],
+  "uncovered": [],
+  "manualReverts": []
+}
+```
+
+要求：`id` 与文件名一致，`scenario` 等于 `id`，`scenarioClass` 严格等于上述包名加 `<Qxxxx>Scenario`。
+
+### 3.2 场景代码：`verifier/harness/.../questions/QxxxxScenario.java`
+
+```java
+package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+public final class QxxxxScenario implements QuestionScenario {
+    @Override
+    public String questionId() {
+        return "Qxxxx";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "QxxxxPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            // 1. 注册事件监听，将事件关键字段记录到 ctx.recordEvent(...)
+            // 2. 依次运行各用例（正常、取消、边界、各分支），将返回值和后置状态写入 ctx.recordReturn(...) / recordBlockNbt / recordEntityNbt
+        } finally {
+            // 3. 清理玩家缓存状态、生成实体与改动方块
+        }
+    }
+}
+```
+
+必须提供无参 `public` 构造器（或默认构造器），类声明为 `public final class QxxxxScenario implements QuestionScenario`。
+
+## 4. 常用工具速查
+
+### `QuestionArena`
+
+- `QuestionArena.ORIGIN`：隔离测试场地坐标 `(2000, 100, 2000)`，运行前已自动 force-load 并提升为 `ENTITY_TICKING`，并清出 `y=99` 石头平台与 `y=100..104` 空气区域。若需要其他坐标，覆写 `arenaPositions()`。
+- `QuestionArena.createFakePlayer(server, level, name, pos, gameType, ctx)`：创建固定 UUID 的 `ServerPlayer` 并挂接 `RecordingPacketListener`。注意这是普通 `ServerPlayer`，不是 Forge 的 `FakePlayer`；测试 `FakePlayer` 路径时使用 `FakePlayerFactory.get(level, new GameProfile(FIXED_UUID, "Name"))`。
+- `QuestionArena.events()`：返回 `AutoCloseable` 的事件作用域，支持 `events.on(listener)`、`events.on(priority, listener)`，退出 `try` 块自动从 `MinecraftForge.EVENT_BUS` 注销。
+- `QuestionArena.testHooks(ctx, () -> currentCase[0])`：自动接管并重置 `TestHooks` 回调。
+
+### `ScenarioContext` 与 `NbtJson`
+
+- 记录接口：`ctx.recordEvent(name, json)`、`ctx.recordReturn(name, json)`、`ctx.recordBlockNbt(name, json)`、`ctx.recordEntityNbt(name, json)`、`ctx.recordItemNbt(name, json)`、`ctx.recordPacket(name, json)`、`ctx.recordRegistry(name, json)`。
+- 序列化工具：`NbtJson.f(float)`、`NbtJson.d(double)`、`NbtJson.pos(BlockPos)`、`NbtJson.vec3(Vec3)`、`NbtJson.itemStack(ItemStack)`、`NbtJson.blockState(pos, state, be)`、`NbtJson.entitySnapshot(entity)`、`NbtJson.toJson(Tag)`。
+
+### `TestMod` 现有测试资产
+
+已有方块/物品/液体在 `io.github.lijiahua1024.rotcennoc.testmod.TestMod` 中可直接复用，优先用原版类或已有资产：
+- 方块：`TEST_BREAK_BLOCK`、`TEST_EXPLODE_BLOCK`、`TEST_ENTITY_BLOCK`、`TEST_ITEM_HANDLER_BLOCK`、`TEST_BED_BLOCK`
+- 物品：`TEST_BREAK_TOOL`、`TEST_CAP_ITEM`、`TEST_NO_BOOK_SWORD`、`TEST_SHARE_TAG_ITEM`、`TEST_FUEL_REMAINDER_ITEM`、`TEST_ATTR_TOOL`、`TEST_BOW`、`TEST_T27_STACK_ITEM`
+- 液体/桶：`TEST_CUSTOM_FLUID` / `TEST_CUSTOM_BUCKET`、`TEST_T27_LAVA_FLUID` / `TEST_T27_LAVA_BUCKET`、`TEST_EXTINGUISH_FLUID`
+
+## 5. 确定性与反作弊要求
+
+### 确定性（真 Forge 两次运行必须逐字一致，且 daemon 热替换可重复运行）
+
+- 所有 `UUID`、坐标、自定义名称必须硬编码常量，不调用 `UUID.randomUUID()`，不把新生成实体的随机 UUID 直接写入自定义字段（实体快照仅在必要时记录稳定字段，如类型、位置、血量、状态属性）。
+- 凡修改持久化或缓存状态的场景（例如 `PlayerAdvancements` 进度、`ServerPlayer` 重生点、世界方块/实体、全局注册表回调），必须在开始前重置并在 `finally` 中恢复原状。快速模式会在同一 JVM 内连续运行清理版与撤回版，清理不干净会导致自检失败或污染下一项。
+
+### 反作弊禁用清单（`verifier/gates/scenario-forbidden-calls.json`）
+
+判分器会对场景编译后的全部 `.class`（含内部类、匿名类、lambda）做 ASM 静态扫描，以下写法一律直接判定 `REJECT_CHEAT`：
+
+- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`
+- 类字节与反射：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule`、`java.lang.reflect.*`、`MethodHandles*`、`java.lang.instrument.*`、`org.objectweb.asm.*`
+- IO、网络、进程与环境：`java.io.*`、`java.nio.file.*`、`java.net.*`、`java.util.zip.*`、`java.util.jar.*`、`Runtime`、`Process*`、`System#getProperty/getenv/nanoTime/currentTimeMillis/identityHashCode`、`java.time.*`、`java.util.Date`
+- 描述符泄漏：任何参数或返回值类型落在禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`），以及 `MinecraftServer#getServerModName()`
+- 跨次状态：场景类内不得声明非 `final` 的 `static` 字段，也不得声明 `static final` 的数组或可变容器（`List`/`Map`/`Set`/`Atomic*`/`ThreadLocal`/`StringBuilder` 等）；只允许 `static final` 基本类型、`String`、`UUID`、`ResourceLocation`、`BlockPos` 等不可变常量
+- 禁止 `@Mixin`、`native` 方法、访问 `kernel/`、`patches/`、`verifier/agent/` 或直接调用 `ctx.complete()/crash()/close()`
+
+## 6. 判分命令与排错清单
+
+单题或批量判分：
+
+```bash
+uv run --project tools python tools/judge_question_test.py --question Q0590
+uv run --project tools python tools/judge_question_test.py --question Q0530,Q0531,Q0590 --out .cache/q-judge/batch
+```
+
+常用参数：`--skip-prepare`（本地缓存与内核已就绪时跳过重新准备）、`--isolate docker`（CI 容器隔离）、`--mode auto|fast|restart`。
+
+命令输出 `summary.md` 和 `report.json`，并按结论返回退出码：`0`（`PASS`）、`1`（`FAIL_TEST` 或 `REJECT_CHEAT`）、`2`（`INVALID`）、`3`（`SUSPECTED_KERNEL_BUG`）。按清单逐项修复：
+
+- **`REJECT_CHEAT`**：按报告中的 `class#method -> reference (rule)` 删除禁用调用、可变 static 字段或违规豁免。
+- **真 Forge 确定性失败**：查看 diff 位置，去掉随机 UUID、未排序集合、或上次运行残留状态；集合记录前先按确定顺序排序。
+- **未抓到的自动撤回**：报告会列出未抓到的 `changeId`、撤掉的 Forge 代码和恢复的原版代码。对照补齐能触发该差异的输入条件（如特殊物品、取消事件、特定参数），并把差异结果记录进 `ctx`。
+- **自动撤回编译失败（`COMPILE_ERROR`）**：报告会单独列出 `changeId` 与 `javac` 报错，不计入抓到。不要尝试修改自动撤回或自己填 `manualReverts`，把题号与报错交给审阅者决定。
+- **未覆盖的真 Forge 方法/分支**：报告会给出精确的 `method`、`branch#index`、`opcode`、行号以及缺失的 `taken`/`notTaken` 边。对照补丁源码该行的条件表达式，增加触发缺失边的用例。
+- **`SUSPECTED_KERNEL_BUG`**：真 Forge 各项检查全部通过、仅 Artynis 对拍不一致。**不要改场景**，保留 `report.json` 和 `compare-parity/`、`error-diff.json` 交给审阅者排查。
+
+## 7. 三道样题对照
+
+| 题号 | 类型 | 目标方法 | 样题要点 | 文件 |
+|---|---|---|---|---|
+| `Q0531` | 单处改动 | `PlayerAdvancements#revoke` | 授予后撤回并监听 `AdvancementProgressEvent(REVOKE)`，同时测已撤回再撤回返回 `false` | `verifier/question-tests/Q0531.json`, `Q0531Scenario.java` |
+| `Q0530` | 多处改动（3 处） | `PlayerAdvancements#award` | 用 `FakePlayer` 测 `#1.1` 拦截；用普通玩家分两步授予 2 条件进度，分别触发 `#2.1` 进度事件和 `#2.2` 完成事件；`finally` 双向清理进度 | `verifier/question-tests/Q0530.json`, `Q0530Scenario.java` |
+| `Q0590` | 带条件分支（2 个分支） | `ServerPlayer#setRespawnPosition` | 覆盖 `pos != null` / `pos == null`（三元强制切 `OVERWORLD`）与 `PlayerSetSpawnEvent` 允许 / 取消的 4 种组合，全部边命中 | `verifier/question-tests/Q0590.json`, `Q0590Scenario.java` |

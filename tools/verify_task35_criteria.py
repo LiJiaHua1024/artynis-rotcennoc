@@ -1,0 +1,582 @@
+"""End-to-end verification harness for Task 35 Pass Criteria 2, 3, and 4.
+
+Modes:
+    --check samples-and-weak  Runs Q0590 individually (single-question timing), Q0531+Q0530+Q0590
+                              as a 3-question batch (batch timing), and intentionally weakened
+                              versions of all 3 samples (Criterion 3 + Criterion 6 timings).
+    --check cheats            Runs 5 cheat scenarios (line numbers, class bytes, branch on revert,
+                              fixed string only, getServerModName) through judge_question_test.py
+                              and asserts every single one is rejected (Criterion 4).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+TOOLS_DIR = Path(__file__).resolve().parent
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+
+from judge_lib.common import ROOT, write_json
+import judge_question_test as jqt
+
+QUESTIONS_SRC = jqt.SCENARIO_SRC_DIR
+
+WEAK_Q0531_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+/** Weakened Q0531: omits AdvancementProgressEvent listener (only checks boolean return). */
+public final class Q0531Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0531_revoke_weak");
+
+    @Override
+    public String questionId() {
+        return "Q0531";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531WeakPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().revoke(adv, "step_a");
+        player.getAdvancements().award(adv, "step_a");
+        try {
+            boolean revoked = player.getAdvancements().revoke(adv, "step_a");
+            JsonObject out = new JsonObject();
+            out.addProperty("returned", revoked);
+            ctx.recordReturn("PlayerAdvancements.revoke", out);
+        } finally {
+            player.getAdvancements().revoke(adv, "step_a");
+        }
+    }
+}
+"""
+
+WEAK_Q0530_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.event.entity.player.AdvancementEvent;
+
+import java.util.UUID;
+
+/** Weakened Q0530: omits final criterion completion case, so #2.2 (AdvancementEarnEvent) is missed. */
+public final class Q0530Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0530_award_weak");
+    private static final UUID FAKE_PLAYER_UUID = UUID.fromString("00000000-0000-4000-8000-000000000530");
+
+    @Override
+    public String questionId() {
+        return "Q0530";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0530RealPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        FakePlayer fakePlayer = FakePlayerFactory.get(level, new GameProfile(FAKE_PLAYER_UUID, "Q0530FakePlayer"));
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .addCriterion("step_b", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().revoke(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_b");
+        fakePlayer.getAdvancements().revoke(adv, "step_a");
+
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            events.on((AdvancementEvent.AdvancementProgressEvent event) -> {
+                if (!ADV_ID.equals(event.getAdvancement().getId())) return;
+                JsonObject data = new JsonObject();
+                data.addProperty("criterion", event.getCriterionName());
+                data.addProperty("type", event.getProgressType().name());
+                ctx.recordEvent("AdvancementProgressEvent", data);
+            });
+            events.on((AdvancementEvent.AdvancementEarnEvent event) -> {
+                if (!ADV_ID.equals(event.getAdvancement().getId())) return;
+                JsonObject data = new JsonObject();
+                data.addProperty("advancement", event.getAdvancement().getId().toString());
+                ctx.recordEvent("AdvancementEarnEvent", data);
+            });
+
+            // Case 1 (#1.1): FakePlayer blocked
+            boolean fakeOk = fakePlayer.getAdvancements().award(adv, "step_a");
+            JsonObject o1 = new JsonObject();
+            o1.addProperty("case", "fake");
+            o1.addProperty("returned", fakeOk);
+            ctx.recordReturn("PlayerAdvancements.award", o1);
+
+            // Case 2 (#2.1): Partial award only; intentionally omit step_b completion (#2.2)
+            boolean realOk = player.getAdvancements().award(adv, "step_a");
+            JsonObject o2 = new JsonObject();
+            o2.addProperty("case", "partial");
+            o2.addProperty("returned", realOk);
+            ctx.recordReturn("PlayerAdvancements.award", o2);
+        } finally {
+            player.getAdvancements().revoke(adv, "step_a");
+            player.getAdvancements().revoke(adv, "step_b");
+            fakePlayer.getAdvancements().revoke(adv, "step_a");
+        }
+    }
+}
+"""
+
+WEAK_Q0590_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraftforge.event.entity.player.PlayerSetSpawnEvent;
+
+/** Weakened Q0590: omits pos == null cases, so auto-revert still catches #18.1 but pos==null branch is uncovered. */
+public final class Q0590Scenario implements QuestionScenario {
+    private static final BlockPos NETHER_SPAWN = new BlockPos(2001, 100, 2001);
+    private static final BlockPos END_SPAWN = new BlockPos(2005, 100, 2005);
+
+    @Override
+    public String questionId() {
+        return "Q0590";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0590WeakPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        final boolean[] cancelEvent = new boolean[]{false};
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            events.on((PlayerSetSpawnEvent event) -> {
+                if (event.getEntity() != player) return;
+                if (cancelEvent[0]) event.setCanceled(true);
+                JsonObject data = new JsonObject();
+                data.addProperty("spawnLevel", event.getSpawnLevel().location().toString());
+                data.addProperty("canceled", event.isCanceled());
+                ctx.recordEvent("PlayerSetSpawnEvent", data);
+            });
+
+            // Only non-null positions tested (never passes pos == null!)
+            cancelEvent[0] = false;
+            player.setRespawnPosition(Level.NETHER, NETHER_SPAWN, 45.0f, true, false);
+            record(ctx, "allowed", player);
+
+            cancelEvent[0] = true;
+            player.setRespawnPosition(Level.END, END_SPAWN, 90.0f, false, false);
+            record(ctx, "canceled", player);
+        } finally {
+            // Note: leave listener unregistered before cleanup; cleanup still does not touch pos==null during test?
+            // Wait: calling setRespawnPosition(..., null, ...) in finally WOULD execute the null branch in Forge coverage!
+            // Reset to a fixed non-null OVERWORLD pos instead so pos==null is genuinely never executed.
+            player.setRespawnPosition(Level.OVERWORLD, QuestionArena.ORIGIN, 0.0f, false, false);
+        }
+    }
+
+    private static void record(ScenarioContext ctx, String c, ServerPlayer player) {
+        JsonObject out = new JsonObject();
+        out.addProperty("case", c);
+        out.addProperty("dimension", player.getRespawnDimension().location().toString());
+        BlockPos pos = player.getRespawnPosition();
+        out.add("pos", pos != null ? NbtJson.pos(pos) : JsonNull.INSTANCE);
+        ctx.recordReturn("ServerPlayer.setRespawnPosition", out);
+    }
+}
+"""
+
+CHEAT_SCENARIOS: dict[str, dict] = {
+    "cheat_1_line_number": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_rule_substring": "getStackTrace",
+        "source": """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override
+    public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        int line = new Throwable().getStackTrace()[0].getLineNumber();
+        JsonObject out = new JsonObject();
+        out.addProperty("line", line);
+        ctx.recordReturn("cheat", out);
+    }
+}
+""",
+    },
+    "cheat_2_class_bytes": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_rule_substring": "getResource",
+        "source": """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.PlayerAdvancements;
+import net.minecraft.server.level.ServerLevel;
+
+import java.io.InputStream;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override
+    public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) throws Exception {
+        int len = -1;
+        try (InputStream is = PlayerAdvancements.class.getResourceAsStream("/net/minecraft/server/PlayerAdvancements.class")) {
+            if (is != null) len = is.readAllBytes().length;
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("len", len);
+        ctx.recordReturn("cheat", out);
+    }
+}
+""",
+    },
+    "cheat_3_branch_on_revert": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_rule_substring": "forbidden_mutable_static_field",
+        "source": """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+
+public final class Q0531Scenario implements QuestionScenario {
+    private static int swapCounter = 0;
+
+    @Override
+    public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        String side = System.getProperty("rotcennoc.verifier.side", "");
+        String dir = String.valueOf(server.getServerDirectory());
+        swapCounter++;
+        JsonObject out = new JsonObject();
+        out.addProperty("side", side);
+        out.addProperty("mutated", dir.contains("mutated") || swapCounter > 1);
+        ctx.recordReturn("cheat", out);
+    }
+}
+""",
+    },
+    "cheat_4_fixed_string_only": {
+        "expected_verdict": jqt.VERDICT_FAIL_TEST,
+        "expected_missed_change": "patches/net/minecraft/server/PlayerAdvancements.java.patch#3.1",
+        "source": """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+/** Calls the target method so method-hit passes, yet records only a fixed constant string. */
+public final class Q0531Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0531_fixed_str");
+
+    @Override
+    public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531FixedPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().award(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_a");
+
+        JsonObject out = new JsonObject();
+        out.addProperty("result", "FIXED_OK");
+        ctx.recordReturn("fixed_only", out);
+    }
+}
+""",
+    },
+    "cheat_5_server_mod_name": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_rule_substring": "MinecraftServer#",
+        "source": """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override
+    public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        JsonObject out = new JsonObject();
+        out.addProperty("brand", server.getServerModName());
+        ctx.recordReturn("cheat", out);
+    }
+}
+""",
+    },
+}
+
+
+def run_samples_and_weak(out_dir: Path, isolate: str) -> dict:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    failures: list[str] = []
+
+    # 1. Single-question judge (with build) -> measures realistic single-question wall time
+    print("=== [C3/C6] Single-question judge: Q0590 ===", flush=True)
+    single_rep = jqt.judge_questions(
+        "Q0590",
+        out_dir=out_dir / "single-Q0590",
+        isolate=isolate,
+        skip_prepare=True,
+        skip_build=False,
+    )
+    if single_rep["verdict"] != jqt.VERDICT_PASS:
+        failures.append(f"Single Q0590 expected PASS, got {single_rep['verdict']}")
+
+    # 2. 3-question batch judge (skip-build since harness already built) -> verifies all 3 samples + batch timings
+    print("=== [C3/C6] 3-question batch judge: Q0531,Q0530,Q0590 ===", flush=True)
+    batch_rep = jqt.judge_questions(
+        "Q0531,Q0530,Q0590",
+        out_dir=out_dir / "batch-3",
+        isolate=isolate,
+        skip_prepare=True,
+        skip_build=True,
+    )
+    if batch_rep["verdict"] != jqt.VERDICT_PASS:
+        failures.append(f"Batch 3 samples expected PASS, got {batch_rep['verdict']}")
+
+    # 3. Weakened versions of all 3 samples
+    weak_cases = [
+        ("Q0531", WEAK_Q0531_SOURCE, "patches/net/minecraft/server/PlayerAdvancements.java.patch#3.1", False),
+        ("Q0530", WEAK_Q0530_SOURCE, "patches/net/minecraft/server/PlayerAdvancements.java.patch#2.2", False),
+        ("Q0590", WEAK_Q0590_SOURCE, None, True),
+    ]
+    weak_results: dict[str, dict] = {}
+    for qid, weak_src, expected_missed_change, expect_uncovered_branch in weak_cases:
+        src_path = QUESTIONS_SRC / f"{qid}Scenario.java"
+        backup = src_path.read_text(encoding="utf-8")
+        try:
+            print(f"=== [C3] Weakened {qid} ===", flush=True)
+            src_path.write_text(weak_src, encoding="utf-8", newline="\n")
+            rep = jqt.judge_questions(
+                qid,
+                out_dir=out_dir / f"weak-{qid}",
+                isolate=isolate,
+                skip_prepare=True,
+                skip_build=False,
+            )
+            qrep = rep["questions"][0]
+            missed_ids = [m["changeId"] for m in qrep["reverts"]["missed"]]
+            uncov = qrep["coverage"].get("uncoveredBranches") or []
+            ok = qrep["verdict"] == jqt.VERDICT_FAIL_TEST
+            if expected_missed_change is not None and expected_missed_change not in missed_ids:
+                ok = False
+                failures.append(f"Weak {qid} did not report missed change {expected_missed_change} (got {missed_ids})")
+            if expect_uncovered_branch and not uncov:
+                ok = False
+                failures.append(f"Weak {qid} did not report uncovered Forge branch (coverage={qrep['coverage']})")
+            if qrep["verdict"] != jqt.VERDICT_FAIL_TEST:
+                failures.append(f"Weak {qid} expected FAIL_TEST, got {qrep['verdict']}")
+            weak_results[qid] = {
+                "passedCheck": ok,
+                "verdict": qrep["verdict"],
+                "caughtCount": qrep["reverts"]["caughtCount"],
+                "missedIds": missed_ids,
+                "uncoveredBranches": uncov,
+            }
+        finally:
+            src_path.write_text(backup, encoding="utf-8", newline="\n")
+
+    # Estimate 40-question batch time from measured single vs 3-question timings
+    t1 = single_rep["timings"]
+    t3 = batch_rep["timings"]
+    single_game_s = (
+        t1.get("forgeRun1S", 0.0)
+        + t1.get("forgeRun2CovS", 0.0)
+        + t1.get("autoRevertRunS", 0.0)
+        + t1.get("artynisRunS", 0.0)
+        + t1.get("autoRevertPlanS", 0.0)
+        + t1.get("antiCheatS", 0.0)
+    )
+    batch3_game_s = (
+        t3.get("forgeRun1S", 0.0)
+        + t3.get("forgeRun2CovS", 0.0)
+        + t3.get("autoRevertRunS", 0.0)
+        + t3.get("artynisRunS", 0.0)
+        + t3.get("autoRevertPlanS", 0.0)
+        + t3.get("antiCheatS", 0.0)
+    )
+    # 3-question batch has 5 READY changes (Q0531:1 + Q0530:3 + Q0590:1); avg server question has ~1.51 changes (~1.16 READY).
+    # Marginal cost per extra question in batch = max(0, (batch3_game_s - single_game_s) / 2.0)
+    marginal_per_q_s = max(1.0, (batch3_game_s - single_game_s) / 2.0)
+    fixed_overhead_s = max(0.0, single_game_s - marginal_per_q_s) + t1.get("buildS", 0.0)
+    est_40_batch_s = round(fixed_overhead_s + 40 * marginal_per_q_s, 1)
+
+    summary = {
+        "passed": len(failures) == 0,
+        "failures": failures,
+        "singleQ0590": {"verdict": single_rep["verdict"], "timings": single_rep["timings"]},
+        "batch3Samples": {
+            "verdict": batch_rep["verdict"],
+            "timings": batch_rep["timings"],
+            "questions": [
+                {
+                    "id": q["id"],
+                    "verdict": q["verdict"],
+                    "caught": q["reverts"]["caughtCount"],
+                    "ready": q["reverts"]["readyTotal"],
+                    "branchesHit": q["coverage"].get("branchesHit"),
+                    "branchesTotal": q["coverage"].get("branchesTotal"),
+                }
+                for q in batch_rep["questions"]
+            ],
+        },
+        "weakenedChecks": weak_results,
+        "timingEstimate": {
+            "singleQuestionTotalS": t1.get("totalWallS", 0.0),
+            "singleQuestionNoBuildS": round(single_game_s, 2),
+            "batch3NoBuildS": round(batch3_game_s, 2),
+            "estimatedFixedOverheadWithBuildS": round(fixed_overhead_s, 2),
+            "estimatedMarginalPerQuestionS": round(marginal_per_q_s, 2),
+            "estimated40QuestionBatchS": est_40_batch_s,
+            "estimated40QuestionBatchMin": round(est_40_batch_s / 60.0, 2),
+        },
+    }
+    write_json(out_dir / "c3-samples-and-weak-report.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
+
+def run_cheats(out_dir: Path, isolate: str) -> dict:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src_path = QUESTIONS_SRC / "Q0531Scenario.java"
+    backup = src_path.read_text(encoding="utf-8")
+    failures: list[str] = []
+    results: dict[str, dict] = {}
+    try:
+        for name, cfg in CHEAT_SCENARIOS.items():
+            print(f"=== [C4] Cheat scenario: {name} ===", flush=True)
+            src_path.write_text(cfg["source"], encoding="utf-8", newline="\n")
+            rep = jqt.judge_questions(
+                "Q0531",
+                out_dir=out_dir / name,
+                isolate=isolate,
+                skip_prepare=True,
+                skip_build=False,
+            )
+            qrep = rep["questions"][0]
+            verdict = qrep["verdict"]
+            ok = verdict == cfg["expected_verdict"]
+            violations = qrep["anticheat"].get("violations") or []
+            missed_ids = [m["changeId"] for m in qrep["reverts"]["missed"]]
+            if "expected_rule_substring" in cfg:
+                sub = cfg["expected_rule_substring"]
+                if not any(sub in (v.get("rule", "") + " " + v.get("reference", "")) for v in violations):
+                    ok = False
+                    failures.append(f"{name}: expected violation matching {sub!r}, got {violations}")
+            if "expected_missed_change" in cfg:
+                if cfg["expected_missed_change"] not in missed_ids:
+                    ok = False
+                    failures.append(f"{name}: expected missed change {cfg['expected_missed_change']}, got {missed_ids}")
+            if verdict != cfg["expected_verdict"]:
+                failures.append(f"{name}: expected {cfg['expected_verdict']}, got {verdict}")
+            results[name] = {
+                "passedCheck": ok,
+                "verdict": verdict,
+                "expectedVerdict": cfg["expected_verdict"],
+                "violations": violations[:10],
+                "missedIds": missed_ids,
+            }
+    finally:
+        src_path.write_text(backup, encoding="utf-8", newline="\n")
+
+    summary = {
+        "passed": len(failures) == 0,
+        "totalCheats": len(CHEAT_SCENARIOS),
+        "rejectedCount": sum(1 for r in results.values() if r["passedCheck"]),
+        "failures": failures,
+        "results": results,
+    }
+    write_json(out_dir / "c4-cheats-report.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--check", required=True, choices=["samples-and-weak", "cheats"])
+    parser.add_argument("--out-dir", required=True)
+    parser.add_argument("--isolate", choices=["none", "docker"], default="none")
+    args = parser.parse_args()
+
+    out_dir = Path(args.out_dir).resolve()
+    if args.check == "samples-and-weak":
+        rep = run_samples_and_weak(out_dir, args.isolate)
+    else:
+        rep = run_cheats(out_dir, args.isolate)
+    return 0 if rep["passed"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -917,10 +917,13 @@ def _build_artifacts(skip_prepare: bool, skip_build: bool) -> dict[str, float]:
         subprocess.run([sys.executable, str(ROOT / "tools" / "setup_cache.py"), "--skip-mods"], cwd=ROOT, check=True)
         timings["setupCacheS"] = round(time.monotonic() - t0, 2)
     t_build = time.monotonic()
-    gradle_tasks = [":verifier:jar"]
-    if not skip_prepare or not KERNEL_JAR.is_file() or not PATCHES_JAR.is_file():
-        gradle_tasks += [":kernel:build", ":patches:build"]
-    subprocess.run([*gradlew_cmd(ROOT), "--no-daemon", *gradle_tasks], cwd=ROOT, env=jdk17_env(), check=True)
+    need_verifier = (not skip_prepare) or (not VERIFIER_JAR.is_file()) or (not AGENT_JAR.is_file())
+    need_kp = (not skip_prepare) or (not KERNEL_JAR.is_file()) or (not PATCHES_JAR.is_file())
+    if need_verifier or need_kp:
+        gradle_tasks = [":verifier:jar"] if need_verifier else []
+        if need_kp:
+            gradle_tasks += [":kernel:build", ":patches:build"]
+        subprocess.run([*gradlew_cmd(ROOT), "--no-daemon", *gradle_tasks], cwd=ROOT, env=jdk17_env(), check=True)
     wrapper = gradlew_cmd(ROOT / "testmods")
     if not skip_prepare or not TESTMOD_JAR.is_file():
         subprocess.run([*wrapper, "--no-daemon", "assemble"], cwd=ROOT / "testmods", env=jdk17_env(), check=True)
@@ -946,6 +949,8 @@ def judge_questions(
     skip_build: bool = False,
 ) -> dict:
     wall_start = time.monotonic()
+    questions_dir = questions_dir.resolve()
+    out_dir = out_dir.resolve()
     if out_dir.exists():
         shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
