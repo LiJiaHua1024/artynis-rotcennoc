@@ -300,7 +300,7 @@ public final class ForbiddenCallScanner {
                     entryNames.add(ze.getName());
                 }
             }
-            Collections.sort(entryNames);
+            java.util.Collections.sort(entryNames);
             for (String entryName : entryNames) {
                 byte[] bytes;
                 try (InputStream is = zf.getInputStream(zf.getEntry(entryName))) {
