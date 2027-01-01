@@ -1039,7 +1039,7 @@ public final class Q0530Scenario implements QuestionScenario {
         }
     }
 }
-""""
+"""
 ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
