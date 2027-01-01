@@ -493,7 +493,7 @@ public final class ArtynisMixinErrorHandler implements IMixinErrorHandler {
                     rawBytes
             );
         } catch (Throwable t) {
-            LOGGER.debug("FabricTransformer pre-Mixin pass skipped for {}: {}", targetCls, t.toString());
+            LOGGER.warn("FabricTransformer pre-Mixin pass failed for {}: {}", targetCls, t.toString());
             return rawBytes;
         }
     }

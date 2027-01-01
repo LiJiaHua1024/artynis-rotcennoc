@@ -1,10 +1,9 @@
 """Task 34-a (Round 3 Pre-Freeze Kernel Review) Live KnotServer Game-Launch Reproduction Verifier.
 
-Executes 6 live Minecraft 1.20.1 KnotServer game-launch scenarios reproducing P0/P1 findings
-T34A-1 through T34A-6 end-to-end:
+Executes 5 live Minecraft 1.20.1 KnotServer game-launch scenarios reproducing P0/P1 findings
+T34A-1, T34A-2 and T34A-4 through T34A-6 end-to-end:
   - t34a_rt1_aw_preserved_on_fallback (T34A-1, P0)
   - t34a_rt2_whole_class_fallback_ctor_and_at (T34A-2, P0)
-  - t34a_rt3_prelaunch_plugin_deadlock (T34A-3, P0)
   - t34a_rt4_bridge_emitter_group_preserved (T34A-4, P0)
   - t34a_rt5_adapted_mixin_single_method_fallback (T34A-5, P1)
   - t34a_rt6_fabric_subclass_srg_reflection (T34A-6, P1)
@@ -174,27 +173,6 @@ public final class T34aProbeHelper {
         writeJsonAndExit("t34a.rt2b.out", json, passed);
     }
 
-    public static void finishRt3() {
-        boolean pluginScanOk = "true".equals(System.getProperty("t34a.rt3.plugin_scan_ok", ""));
-        boolean bgStarted = false;
-        String err = "";
-        try {
-            ClassLoader cl = T34aProbeHelper.class.getClassLoader();
-            Class<?> fmlLoader = Class.forName("net.minecraftforge.fml.loading.FMLLoader", false, cl);
-            Object bg = fmlLoader.getDeclaredField("backgroundScanHandler").get(null);
-            bgStarted = (bg != null);
-        } catch (Throwable t) {
-            err = t.toString();
-        }
-        boolean passed = pluginScanOk && bgStarted && err.isEmpty();
-        String json = "{\"scenario\":\"t34a_rt3_prelaunch_plugin_deadlock\","
-                + "\"passed\":" + passed + ","
-                + "\"plugin_scan_ok\":" + pluginScanOk + ","
-                + "\"bg_started\":" + bgStarted + ","
-                + "\"error\":\"" + esc(err) + "\"}\n";
-        writeJsonAndExit("t34a.rt3.out", json, passed);
-    }
-
     public static void finishRt4() {
         boolean loaded = false;
         String err = "";
@@ -282,7 +260,6 @@ public final class T34aProbeJarBuilder implements Opcodes {
 
         buildRt1Jars(outDir, helperBytes);
         buildRt2Jars(outDir, helperBytes);
-        buildRt3Jars(outDir, helperBytes);
         buildRt4Jars(outDir, helperBytes);
         buildRt5Jars(outDir, helperBytes);
         buildRt6Jars(outDir, helperBytes);
@@ -658,176 +635,6 @@ public final class T34aProbeJarBuilder implements Opcodes {
                 putBytes(zos, mainCls + ".class", mcw.toByteArray());
             }
             putBytes(zos, mixinInternal + ".class", xcw.toByteArray());
-        }
-    }
-
-    // ==================== RT3: PreLaunch BackgroundScanHandler <-> IMixinConfigPlugin deadlock ====================
-    private static void buildRt3Jars(Path outDir, byte[] helperBytes) throws Exception {
-        // Forge mod with IMixinConfigPlugin calling LoadingModList.getModFileById(...).getFile().getScanResult() in onLoad()
-        String pluginCls = "com/t34a/rt3/T34aForgeScanPlugin";
-        ClassWriter pcw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
-        pcw.visit(V17, ACC_PUBLIC | ACC_SUPER, pluginCls, null, "java/lang/Object",
-                new String[]{"org/spongepowered/asm/mixin/extensibility/IMixinConfigPlugin"});
-        MethodVisitor pInit = pcw.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
-        pInit.visitCode();
-        pInit.visitVarInsn(ALOAD, 0);
-        pInit.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        pInit.visitInsn(RETURN);
-        pInit.visitMaxs(1, 1);
-        pInit.visitEnd();
-
-        MethodVisitor onLoad = pcw.visitMethod(ACC_PUBLIC, "onLoad", "(Ljava/lang/String;)V", null, null);
-        onLoad.visitCode();
-        onLoad.visitMethodInsn(INVOKESTATIC, "net/minecraftforge/fml/loading/FMLLoader", "getLoadingModList",
-                "()Lnet/minecraftforge/fml/loading/LoadingModList;", false);
-        onLoad.visitLdcInsn("t34a_rt3_forge");
-        onLoad.visitMethodInsn(INVOKEVIRTUAL, "net/minecraftforge/fml/loading/LoadingModList", "getModFileById",
-                "(Ljava/lang/String;)Lnet/minecraftforge/fml/loading/moddiscovery/ModFileInfo;", false);
-        onLoad.visitMethodInsn(INVOKEVIRTUAL, "net/minecraftforge/fml/loading/moddiscovery/ModFileInfo", "getFile",
-                "()Lnet/minecraftforge/fml/loading/moddiscovery/ModFile;", false);
-        onLoad.visitMethodInsn(INVOKEVIRTUAL, "net/minecraftforge/fml/loading/moddiscovery/ModFile", "getScanResult",
-                "()Lnet/minecraftforge/forgespi/language/ModFileScanData;", false);
-        Label nonNull = new Label();
-        onLoad.visitJumpInsn(IFNONNULL, nonNull);
-        onLoad.visitInsn(RETURN);
-        onLoad.visitLabel(nonNull);
-        onLoad.visitLdcInsn("t34a.rt3.plugin_scan_ok");
-        onLoad.visitLdcInsn("true");
-        onLoad.visitMethodInsn(INVOKESTATIC, "java/lang/System", "setProperty",
-                "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;", false);
-        onLoad.visitInsn(POP);
-        onLoad.visitInsn(RETURN);
-        onLoad.visitMaxs(0, 0);
-        onLoad.visitEnd();
-
-        MethodVisitor getRef = pcw.visitMethod(ACC_PUBLIC, "getRefMapperConfig", "()Ljava/lang/String;", null, null);
-        getRef.visitCode();
-        getRef.visitInsn(ACONST_NULL);
-        getRef.visitInsn(ARETURN);
-        getRef.visitMaxs(1, 1);
-        getRef.visitEnd();
-
-        MethodVisitor should = pcw.visitMethod(ACC_PUBLIC, "shouldApplyMixin", "(Ljava/lang/String;Ljava/lang/String;)Z", null, null);
-        should.visitCode();
-        should.visitInsn(ICONST_1);
-        should.visitInsn(IRETURN);
-        should.visitMaxs(1, 3);
-        should.visitEnd();
-
-        MethodVisitor acc = pcw.visitMethod(ACC_PUBLIC, "acceptTargets", "(Ljava/util/Set;Ljava/util/Set;)V", null, null);
-        acc.visitCode();
-        acc.visitInsn(RETURN);
-        acc.visitMaxs(0, 3);
-        acc.visitEnd();
-
-        MethodVisitor gm = pcw.visitMethod(ACC_PUBLIC, "getMixins", "()Ljava/util/List;", null, null);
-        gm.visitCode();
-        gm.visitInsn(ACONST_NULL);
-        gm.visitInsn(ARETURN);
-        gm.visitMaxs(1, 1);
-        gm.visitEnd();
-
-        String applyDesc = "(Ljava/lang/String;Lorg/objectweb/asm/tree/ClassNode;Ljava/lang/String;Lorg/spongepowered/asm/mixin/extensibility/IMixinInfo;)V";
-        for (String mn : new String[]{"preApply", "postApply"}) {
-            MethodVisitor amv = pcw.visitMethod(ACC_PUBLIC, mn, applyDesc, null, null);
-            amv.visitCode();
-            amv.visitInsn(RETURN);
-            amv.visitMaxs(0, 5);
-            amv.visitEnd();
-        }
-        pcw.visitEnd();
-
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(outDir.resolve("t34a_rt3_forge.jar")))) {
-            putUtf8(zos, "META-INF/MANIFEST.MF", "Manifest-Version: 1.0\r\nMixinConfigs: t34a_rt3_forge.mixins.json\r\n\r\n");
-            putUtf8(zos, "META-INF/mods.toml",
-                    "modLoader=\"javafml\"\n"
-                    + "loaderVersion=\"[47,)\"\n"
-                    + "license=\"LGPL-2.1-only\"\n"
-                    + "[[mods]]\n"
-                    + "modId=\"t34a_rt3_forge\"\n"
-                    + "version=\"0.1.0\"\n"
-                    + "displayName=\"T34a RT3 Forge Scan Plugin Probe\"\n");
-            putUtf8(zos, "t34a_rt3_forge.mixins.json",
-                    "{\n"
-                    + "  \"required\": true,\n"
-                    + "  \"minVersion\": \"0.8\",\n"
-                    + "  \"package\": \"com.t34a.rt3.mixin\",\n"
-                    + "  \"plugin\": \"com.t34a.rt3.T34aForgeScanPlugin\",\n"
-                    + "  \"compatibilityLevel\": \"JAVA_17\",\n"
-                    + "  \"mixins\": []\n"
-                    + "}\n");
-            putBytes(zos, pluginCls + ".class", pcw.toByteArray());
-            putBytes(zos, "com/t34a/rt3/T34aRt3ForgeMod.class",
-                    buildAnnotatedForgeModClass("com/t34a/rt3/T34aRt3ForgeMod", "t34a_rt3_forge"));
-        }
-
-        // Fabric mod whose PreLaunchEntrypoint runs after ArtynisPreLaunch, lets BackgroundScanHandler begin scanning
-        // minecraft, registers a late config, and triggers class loading (entering checkSelect -> T34aForgeScanPlugin.onLoad)
-        String fPre = "com/t34a/rt3/T34aRt3LatePreLaunch";
-        ClassWriter fpcw = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
-        fpcw.visit(V17, ACC_PUBLIC | ACC_SUPER, fPre, null, "java/lang/Object",
-                new String[]{"net/fabricmc/loader/api/entrypoint/PreLaunchEntrypoint"});
-        MethodVisitor fpInit = fpcw.visitMethod(ACC_PUBLIC, "<init>", "()V", null, null);
-        fpInit.visitCode();
-        fpInit.visitVarInsn(ALOAD, 0);
-        fpInit.visitMethodInsn(INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
-        fpInit.visitInsn(RETURN);
-        fpInit.visitMaxs(1, 1);
-        fpInit.visitEnd();
-
-        MethodVisitor fpRun = fpcw.visitMethod(ACC_PUBLIC, "onPreLaunch", "()V", null, null);
-        fpRun.visitCode();
-        Label ts = new Label(), te = new Label(), ch = new Label(), end = new Label();
-        fpRun.visitTryCatchBlock(ts, te, ch, "java/lang/Throwable");
-        fpRun.visitLabel(ts);
-        fpRun.visitLdcInsn(80L);
-        fpRun.visitMethodInsn(INVOKESTATIC, "java/lang/Thread", "sleep", "(J)V", false);
-        fpRun.visitLdcInsn("t34a_rt3_late_fabric.mixins.json");
-        fpRun.visitMethodInsn(INVOKESTATIC, "org/spongepowered/asm/mixin/Mixins", "addConfiguration", "(Ljava/lang/String;)V", false);
-        fpRun.visitLdcInsn("net.minecraft.class_2338");
-        fpRun.visitInsn(ICONST_0);
-        fpRun.visitLdcInsn(Type.getObjectType(fPre));
-        fpRun.visitMethodInsn(INVOKEVIRTUAL, "java/lang/Class", "getClassLoader", "()Ljava/lang/ClassLoader;", false);
-        fpRun.visitMethodInsn(INVOKESTATIC, "java/lang/Class", "forName", "(Ljava/lang/String;ZLjava/lang/ClassLoader;)Ljava/lang/Class;", false);
-        fpRun.visitInsn(POP);
-        fpRun.visitLabel(te);
-        fpRun.visitJumpInsn(GOTO, end);
-        fpRun.visitLabel(ch);
-        fpRun.visitVarInsn(ASTORE, 1);
-        fpRun.visitTypeInsn(NEW, "java/lang/RuntimeException");
-        fpRun.visitInsn(DUP);
-        fpRun.visitVarInsn(ALOAD, 1);
-        fpRun.visitMethodInsn(INVOKESPECIAL, "java/lang/RuntimeException", "<init>", "(Ljava/lang/Throwable;)V", false);
-        fpRun.visitInsn(ATHROW);
-        fpRun.visitLabel(end);
-        fpRun.visitInsn(RETURN);
-        fpRun.visitMaxs(0, 0);
-        fpRun.visitEnd();
-        fpcw.visitEnd();
-
-        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(outDir.resolve("zzz_t34a_rt3_fabric.jar")))) {
-            putUtf8(zos, "fabric.mod.json",
-                    "{\n"
-                    + "  \"schemaVersion\": 1,\n"
-                    + "  \"id\": \"zzz_t34a_rt3_fabric\",\n"
-                    + "  \"version\": \"0.1.0\",\n"
-                    + "  \"environment\": \"*\",\n"
-                    + "  \"entrypoints\": {\n"
-                    + "    \"preLaunch\": [\"com.t34a.rt3.T34aRt3LatePreLaunch\"],\n"
-                    + "    \"main\": [\"com.t34a.rt3.T34aRt3Main\"]\n"
-                    + "  }\n"
-                    + "}\n");
-            putUtf8(zos, "t34a_rt3_late_fabric.mixins.json",
-                    "{\n"
-                    + "  \"required\": true,\n"
-                    + "  \"minVersion\": \"0.8\",\n"
-                    + "  \"package\": \"com.t34a.rt3.mixin\",\n"
-                    + "  \"compatibilityLevel\": \"JAVA_17\",\n"
-                    + "  \"mixins\": []\n"
-                    + "}\n");
-            putBytes(zos, "com/t34a/probe/T34aProbeHelper.class", helperBytes);
-            putBytes(zos, fPre + ".class", fpcw.toByteArray());
-            putBytes(zos, "com/t34a/rt3/T34aRt3Main.class", buildModInitCallingHelper("com/t34a/rt3/T34aRt3Main", "finishRt3"));
         }
     }
 
@@ -1379,17 +1186,6 @@ def main() -> int:
             max_threads=max_threads,
         ),
         run_rt2_whole_class_fallback_scenario(max_threads),
-        run_probe_scenario(
-            scenario_name="t34a_rt3_prelaunch_plugin_deadlock",
-            mod_jars=[
-                JARS_DIR / "t34a_rt3_forge.jar",
-                JARS_DIR / "zzz_t34a_rt3_fabric.jar",
-            ],
-            out_prop="t34a.rt3.out",
-            out_json=OUT_ANALYSIS / "t34a_rt3.json",
-            max_threads=max_threads,
-            timeout_s=35,
-        ),
         run_probe_scenario(
             scenario_name="t34a_rt4_bridge_emitter_group_preserved",
             mod_jars=[

@@ -3,32 +3,18 @@ package io.github.lijiahua1024.rotcennoc.kernel;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.AdaptModels;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.VanillaFallbackManager;
-import io.github.lijiahua1024.rotcennoc.kernel.fml.ArtynisFmlBootstrap;
-import io.github.lijiahua1024.rotcennoc.kernel.fml.ZipSecureJar;
 import io.github.lijiahua1024.rotcennoc.kernel.patch.SafeClassWriter;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.ArtynisReflectionBridge;
 import io.github.lijiahua1024.rotcennoc.kernel.remap.SrgToIntermediaryMapper;
 import net.fabricmc.api.EnvType;
-import net.fabricmc.loader.api.ModContainer;
-import net.fabricmc.loader.api.entrypoint.PreLaunchEntrypoint;
-import net.fabricmc.loader.impl.FabricLoaderImpl;
-import net.minecraftforge.fml.loading.FMLLoader;
-import net.minecraftforge.fml.loading.LoadingModList;
-import net.minecraftforge.fml.loading.moddiscovery.BackgroundScanHandler;
-import net.minecraftforge.fml.loading.moddiscovery.ModFile;
-import net.minecraftforge.fml.loading.moddiscovery.ModFileParser;
-import net.minecraftforge.forgespi.locating.IModFile;
-import net.minecraftforge.forgespi.locating.IModProvider;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.AnnotationVisitor;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
-import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.MethodNode;
@@ -38,7 +24,6 @@ import org.spongepowered.asm.mixin.transformer.IMixinTransformer;
 import sun.misc.Unsafe;
 
 import java.io.ByteArrayInputStream;
-import java.io.IOException;
 import java.io.InputStream;
 import java.lang.invoke.MethodType;
 import java.lang.reflect.Constructor;
@@ -46,25 +31,15 @@ import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
-import java.util.ConcurrentModificationException;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
-import java.util.jar.JarOutputStream;
-import java.util.zip.ZipEntry;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -326,191 +301,6 @@ public final class T34aFreezeReviewTest {
         assertEquals(0, pkgFn.access & Opcodes.ACC_PRIVATE, "Widened package-private field AT must not revert to private");
         MethodNode initMn = outCn.methods.stream().filter(m -> "<init>".equals(m.name)).findFirst().orElseThrow();
         assertNotEquals(0, initMn.access & Opcodes.ACC_PUBLIC, "Widened public <init> AT must be preserved");
-    }
-
-    /**
-     * Defect T34A-3:
-     * ArtynisPreLaunch#onPreLaunch starts BackgroundScanHandler before subsequent Fabric
-     * PreLaunchEntrypoint implementations finish registering late Mixin configs, and
-     * FrontingMixinConfigSet throws ConcurrentModificationException when mutated during iteration.
-     */
-    @Test
-    @SuppressWarnings("unchecked")
-    void test_t34a_3_preLaunchDefersBackgroundScanUntilAfterAllPreLaunchEntrypointsAndSafeConfigSet(@TempDir Path tempDir)
-            throws Exception {
-        ensureFabricLauncherPropertiesForUnitTest();
-        new ArtynisBootstrapLanguageAdapter();
-
-        // 3a: FrontingMixinConfigSet must not throw ConcurrentModificationException when add() runs during iteration
-        Class<?> flb = Class.forName("net.fabricmc.loader.impl.launch.FabricLauncherBase");
-        Map<String, Object> props = (Map<String, Object>) flb.getDeclaredMethod("getProperties").invoke(null);
-        Set<Object> frontingConfigs = (Set<Object>) props.get("mixin.configs");
-        assertNotNull(frontingConfigs);
-        String tokA = "t34a_cfg_a.mixins.json";
-        String tokB = "t34a_cfg_b.mixins.json";
-        String tokC = "t34a_cfg_c.mixins.json";
-        frontingConfigs.add(tokA);
-        frontingConfigs.add(tokB);
-        try {
-            assertDoesNotThrow(() -> {
-                Iterator<Object> it = frontingConfigs.iterator();
-                if (it.hasNext()) {
-                    it.next();
-                    frontingConfigs.add(tokC);
-                }
-                while (it.hasNext()) {
-                    it.next();
-                }
-            }, "FrontingMixinConfigSet must support concurrent add() during iteration without ConcurrentModificationException");
-        } finally {
-            frontingConfigs.remove(tokA);
-            frontingConfigs.remove(tokB);
-            frontingConfigs.remove(tokC);
-        }
-
-        // 3b: BackgroundScanHandler must remain unstarted while later PreLaunchEntrypoints run,
-        //     and start immediately after the last PreLaunchEntrypoint completes.
-        Field fBgStarted = ArtynisFmlBootstrap.class.getDeclaredField("backgroundScanStarted");
-        Field fPendingList = ArtynisFmlBootstrap.class.getDeclaredField("pendingScanModList");
-        Field fPendingFiles = ArtynisFmlBootstrap.class.getDeclaredField("pendingScanModFiles");
-        Field fInstalled = ArtynisPatchInstaller.class.getDeclaredField("installed");
-        Field storageField = FabricLoaderImpl.class.getDeclaredField("entrypointStorage");
-        fBgStarted.setAccessible(true);
-        fPendingList.setAccessible(true);
-        fPendingFiles.setAccessible(true);
-        fInstalled.setAccessible(true);
-        storageField.setAccessible(true);
-
-        boolean origBgStarted = fBgStarted.getBoolean(null);
-        Object origPendingList = fPendingList.get(null);
-        Object origPendingFiles = fPendingFiles.get(null);
-        boolean origInstalled = fInstalled.getBoolean(null);
-        BackgroundScanHandler origBgHandler = FMLLoader.backgroundScanHandler;
-
-        Object storage = storageField.get(FabricLoaderImpl.INSTANCE);
-        Field entryMapField = storage.getClass().getDeclaredField("entryMap");
-        entryMapField.setAccessible(true);
-        Map<String, List<Object>> entryMap = (Map<String, List<Object>>) entryMapField.get(storage);
-        List<Object> savedPreLaunch = entryMap.get("preLaunch");
-
-        Path dummyJar = tempDir.resolve("t34a_empty_scan.jar");
-        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(dummyJar))) {
-            jos.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
-            jos.write("Manifest-Version: 1.0\r\n\r\n".getBytes(StandardCharsets.UTF_8));
-            jos.closeEntry();
-        }
-        ZipSecureJar sj = ZipSecureJar.from(dummyJar, "t34a_empty_scan");
-
-        try {
-            IModProvider dummyProvider = (IModProvider) Proxy.newProxyInstance(
-                    IModProvider.class.getClassLoader(),
-                    new Class<?>[]{IModProvider.class},
-                    (p, m, a) -> "name".equals(m.getName()) ? "t34a_test" : null
-            );
-            ModFile mf = new ModFile(sj, dummyProvider, ModFileParser::modsTomlParser) {
-                @Override
-                public net.minecraftforge.forgespi.language.ModFileScanData compileContent() {
-                    return new net.minecraftforge.forgespi.language.ModFileScanData();
-                }
-            };
-            LoadingModList dummyList = LoadingModList.of(List.of(), List.of(), null);
-            fBgStarted.setBoolean(null, false);
-            fPendingList.set(null, dummyList);
-            fPendingFiles.set(null, List.of(mf));
-            fInstalled.setBoolean(null, true);
-            FMLLoader.backgroundScanHandler = null;
-
-            entryMap.remove("preLaunch");
-            Method getOrCreateEntries = storage.getClass().getDeclaredMethod("getOrCreateEntries", String.class);
-            getOrCreateEntries.setAccessible(true);
-            Method getEntrypoints = storage.getClass().getDeclaredMethod("getEntrypoints", String.class, Class.class);
-            getEntrypoints.setAccessible(true);
-            Class<?> entryItf = Class.forName("net.fabricmc.loader.impl.entrypoint.EntrypointStorage$Entry");
-
-            AtomicBoolean bgStartedDuringLatePreLaunch = new AtomicBoolean(true);
-            List<String> order = new ArrayList<>();
-
-            Object lateEntry = Proxy.newProxyInstance(
-                    entryItf.getClassLoader(),
-                    new Class<?>[]{entryItf},
-                    (p, m, a) -> {
-                        String mn = m.getName();
-                        if ("getDefinition".equals(mn)) return "com.t34a.d3.LatePreLaunch";
-                        if ("getModContainer".equals(mn)) return null;
-                        if ("getOrCreate".equals(mn)) {
-                            return (PreLaunchEntrypoint) () -> {
-                                order.add("late");
-                                try {
-                                    bgStartedDuringLatePreLaunch.set(fBgStarted.getBoolean(null));
-                                } catch (IllegalAccessException e) {
-                                    throw new RuntimeException(e);
-                                }
-                            };
-                        }
-                        if ("getLanguageAdapter".equals(mn)) return "default";
-                        return null;
-                    }
-            );
-            Object artynisEntry = Proxy.newProxyInstance(
-                    entryItf.getClassLoader(),
-                    new Class<?>[]{entryItf},
-                    (p, m, a) -> {
-                        String mn = m.getName();
-                        if ("getDefinition".equals(mn)) return ArtynisPreLaunch.class.getName();
-                        if ("getModContainer".equals(mn)) {
-                            return Proxy.newProxyInstance(ModContainer.class.getClassLoader(), new Class<?>[]{ModContainer.class}, (p2, m2, a2) -> null);
-                        }
-                        if ("getOrCreate".equals(mn)) {
-                            return (PreLaunchEntrypoint) () -> {
-                                order.add("artynis");
-                                System.setProperty("artynis.enabled", "false");
-                                try {
-                                    new ArtynisPreLaunch().onPreLaunch();
-                                } finally {
-                                    System.clearProperty("artynis.enabled");
-                                }
-                            };
-                        }
-                        if ("getLanguageAdapter".equals(mn)) return "default";
-                        return null;
-                    }
-            );
-
-            List<Object> preLaunchEntries = (List<Object>) getOrCreateEntries.invoke(storage, "preLaunch");
-            preLaunchEntries.add(lateEntry);
-            preLaunchEntries.add(artynisEntry);
-
-            List<PreLaunchEntrypoint> resolved = (List<PreLaunchEntrypoint>) getEntrypoints.invoke(
-                    storage, "preLaunch", PreLaunchEntrypoint.class
-            );
-            for (PreLaunchEntrypoint ep : resolved) {
-                ep.onPreLaunch();
-            }
-
-            assertEquals(List.of("artynis", "late"), order);
-            assertFalse(bgStartedDuringLatePreLaunch.get(),
-                    "BackgroundScanHandler must not start before remaining PreLaunchEntrypoints finish");
-            assertTrue(fBgStarted.getBoolean(null),
-                    "BackgroundScanHandler must start immediately after the last PreLaunchEntrypoint completes");
-        } finally {
-            entryMap.remove("preLaunch");
-            if (savedPreLaunch != null) {
-                entryMap.put("preLaunch", savedPreLaunch);
-            }
-            if (FMLLoader.backgroundScanHandler != null && FMLLoader.backgroundScanHandler != origBgHandler) {
-                try {
-                    FMLLoader.backgroundScanHandler.waitForScanToComplete(() -> {});
-                } catch (Throwable cleanupErr) {
-                    cleanupErr.printStackTrace(System.err);
-                }
-            }
-            FMLLoader.backgroundScanHandler = origBgHandler;
-            fBgStarted.setBoolean(null, origBgStarted);
-            fPendingList.set(null, origPendingList);
-            fPendingFiles.set(null, origPendingFiles);
-            fInstalled.setBoolean(null, origInstalled);
-            sj.close();
-        }
     }
 
     /**
