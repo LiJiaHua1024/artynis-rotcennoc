@@ -1074,7 +1074,9 @@ def judge_questions(
         timings["forgeRun2CovS"] = round(time.monotonic() - t_f2, 2)
 
         # Determinism comparison (Run #1 vs Run #2)
-        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, out_dir / "compare-determinism")
+        det_dir = out_dir / "compare-determinism"
+        det_dir.mkdir(parents=True, exist_ok=True)
+        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, det_dir)
         det_verdicts_by_q = {v["scenario"]: v for v in det_verdicts}
 
         # Forge branch coverage evaluation
@@ -1115,7 +1117,9 @@ def judge_questions(
         act_run = _run_artynis_batch(out_dir / "server-actual", scenarios, actual_dir, seed, isolate)
         timings["artynisRunS"] = round(time.monotonic() - t_act, 2)
 
-        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, out_dir / "compare-parity")
+        par_dir = out_dir / "compare-parity"
+        par_dir.mkdir(parents=True, exist_ok=True)
+        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir)
         parity_verdicts_by_q = {v["scenario"]: v for v in parity_verdicts}
 
         err_diff = compare_log_pairs([

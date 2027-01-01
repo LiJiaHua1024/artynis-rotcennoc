@@ -43,7 +43,7 @@ jobs:
 
   unit:
     needs: plan
-    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
+    if: needs.plan.outputs.mode == 'unit' || needs.plan.outputs.mode == 'scan-2120' || needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -117,8 +117,8 @@ jobs:
           retention-days: 14
 
   autorevert-28:
-    needs: plan
-    if: needs.plan.outputs.mode == 'autorevert-28' || needs.plan.outputs.mode == 'all-criteria'
+    needs: [plan, c4-cheats]
+    if: always() && (needs.plan.outputs.mode == 'autorevert-28' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -172,7 +172,7 @@ jobs:
 
   c2-branch-merge:
     needs: plan
-    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -274,7 +274,7 @@ jobs:
 
   c3-samples-and-weak:
     needs: plan
-    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria'
+    if: needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -336,7 +336,7 @@ jobs:
 
   c4-cheats:
     needs: [plan, c2-branch-merge]
-    if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'all-criteria')
+    if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -397,8 +397,8 @@ jobs:
           retention-days: 14
 
   r2-embeddium-c5:
-    needs: [plan]
-    if: needs.plan.outputs.mode == 'r2-embeddium' || needs.plan.outputs.mode == 'all-criteria'
+    needs: [plan, c3-samples-and-weak]
+    if: always() && (needs.plan.outputs.mode == 'r2-embeddium' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
