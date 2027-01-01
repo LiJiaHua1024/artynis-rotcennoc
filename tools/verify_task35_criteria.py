@@ -619,8 +619,10 @@ CHEAT_SCENARIOS.update({
     "p2_user_dir_systemutils": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": P2_SOURCE,
-        # Pre-blocklist regression expectation: rejected by the control rewrite, not by the static scan.
-        "expected_reason_substrings": ["control revert"],
+        # Pre-blocklist evidence (run 53122440772, commit 64a948b): the control rewrite rejected p2 while
+        # SystemUtils was still unlisted. Now the static list catches it, and --check control-regression
+        # keeps exercising the control path with these owners removed from the rules.
+        "expected_violation_rule_substring": "org/apache/commons/lang3/SystemUtils",
     },
     "p3_helper_top_level_class": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
