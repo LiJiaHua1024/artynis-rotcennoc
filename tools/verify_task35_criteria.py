@@ -1324,9 +1324,11 @@ def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
     """Rework B fixed samples, two passes on Q0530 under derived rules (Guava Throwables allowed):
     1) probe: record the raw PlayerAdvancements stack line of the progress-event hook; take the baseline
        value L from the real-Forge run #1 trace.
-    2) discriminator: record only whether the observed line equals L - 2 (revert #1.1 removes 2 lines before
-       that hook). Without debug stripping this PASSes (baseline L -> a, revert L-2 -> b, control +1 -> a);
-       with debug stripped from revert and control both observe -1, so it can never PASS."""
+    2) discriminator: the line field only records whether the observed line equals L - 2 (revert #1.1 removes
+       2 lines before that hook); the scenario also listens for AdvancementEarnEvent to cover #2.2, so it is
+       not a scenario that observes no behavior at all. Without debug stripping this discriminator is expected
+       (not observed on pre-fix builds) to PASS (baseline L -> a, revert L-2 -> b, control +1 -> a); with debug
+       stripped from revert and control both observe -1, so it can never PASS."""
     out_dir.mkdir(parents=True, exist_ok=True)
     derived_rules = _write_derived_rules(out_dir)
     src_path = QUESTIONS_SRC / "Q0530Scenario.java"
