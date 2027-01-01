@@ -1013,7 +1013,7 @@ public final class Q0530Scenario implements QuestionScenario {
                     }
                 }
                 JsonObject out = new JsonObject();
-                out.addProperty("line", line);
+                %RAW_LINE_PROP%
                 out.addProperty("v", line == %TARGET_LINE% ? "b" : "a");
                 ctx.recordReturn("stack_line_probe", out);
             });
@@ -1213,8 +1213,11 @@ def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
     discriminator: dict = {}
     try:
         print("=== [StackLine] pass 1: probe baseline line ===", flush=True)
-        src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", "-999999"),
-                            encoding="utf-8", newline="\n")
+        src_path.write_text(
+            STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", "-999999")
+            .replace("%RAW_LINE_PROP%", 'out.addProperty("line", line);'),
+            encoding="utf-8", newline="\n",
+        )
         probe_rep = jqt.judge_questions(
             "Q0530", out_dir=out_dir / "probe", isolate=isolate,
             skip_prepare=True, skip_build=False, anticheat_rules=derived_rules,
@@ -1238,8 +1241,11 @@ def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
         else:
             target_line = baseline_line - 2
             print(f"=== [StackLine] pass 2: discriminator line == {target_line} (baseline {baseline_line}) ===", flush=True)
-            src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", str(target_line)),
-                                encoding="utf-8", newline="\n")
+            src_path.write_text(
+                STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", str(target_line))
+                .replace("%RAW_LINE_PROP%", "// raw line omitted: discriminator records only the boolean"),
+                encoding="utf-8", newline="\n",
+            )
             disc_rep = jqt.judge_questions(
                 "Q0530", out_dir=out_dir / "discriminator", isolate=isolate,
                 skip_prepare=True, skip_build=False, anticheat_rules=derived_rules,
