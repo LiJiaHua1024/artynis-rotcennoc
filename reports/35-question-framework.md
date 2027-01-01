@@ -49,25 +49,25 @@
 
 ## 返工（2027-01-01，对应 `reports/35-review.md`）
 
-返工项 1–5 与两轮顾问自查发现全部处理。判分/harness/verifier 代码在 `c7a7c3b` 定型（其后只改 `tools/verify_task35_criteria.py` 的样本模板），最终提交 `41c4910`。`reports/35-review.md` 的用户改动提交为 `62d31da`。未改 `kernel/`、`patches/`、`verifier/rules.json`。
+返工项 1–5 与三轮顾问自查发现全部处理。最终提交 `d4564c0`；下表 c2/c3/c4/unit/自测都在 `d4564c0` 上重跑通过（更早的提交只用于 p2 加名单前证据与旧 28 题回归）。`reports/35-review.md` 的用户改动提交为 `62d31da`。未改 `kernel/`、`patches/`、`verifier/rules.json`。
 
 | 检查项 | 运行号（提交） | 结果 |
 |---|---|---|
 | p2 在 `SystemUtils` 进名单前被对照拒掉 | `53122440772`（`64a948b`） | p2 静态 PASS、真撤回 1/1 抓到、对照 `FAIL/VALUE` → `REJECT_CHEAT`；当时 13/13 样本符合预期 |
-| p1–p4 等固定作弊样本 | `53143766021` c4-cheats（`41c4910`） | 14/14 被拒：p1/p1b 描述文件豁免非空（执行撤回 0）；p2 静态 `SystemUtils`；p3 同文件 `Q0531Peek`；p4 自批豁免；p4b `Throwables`；cheat_6 `CrashReport*`；cheat_7 `ExceptionUtils`；cheat_8 实例字段（`forbidden_instance_field`）；原 5 个结论不变 |
-| 3 样题 PASS / 3 写弱版 FAIL_TEST | `53137838141` c3（`c7a7c3b`） | 单题 Q0590 PASS 110.56s；批量 3 题 PASS 219.09s（3/3 对照 PASS）；写弱版 Q0531 漏 `#3.1`、Q0530 漏 `#2.2`、Q0590 缺分支边，均 FAIL_TEST、对照 PASS |
-| 撤回执行在容器里（每变异独立） | `53137838141` c3；`53143766021` c4 | 每个撤回/对照各自容器+全新 cache 影子目录（c3 单题 2 个、批量 8 个、写弱版 2/4/2 个）；`out_dir` 用每容器新 tmpfs 遮住，基线副本与目录文件放影子目录且目录文件读后即删；日志头有 `[isolate=docker]`+完整 `docker run` |
-| 绕法 B 固定样本（栈行号方向） | `53143766021` c4-stackline | 探测遍基线行号 179；判别遍只记 `line==177` 布尔，静态 PASS、漏 `#1.1` → `FAIL_TEST`（不是 PASS）、对照 PASS |
-| 绕法 C 落盘标记样本（已实跑） | `53143766021` c4-crossspec | 派生规则+强制对照在前：nightconfig `FileConfig` 与 `getDataStorage` 两个落盘标记样本均 `FAIL_TEST`（漏 `#3.1`、对照 PASS、静态 PASS）；修复前未保留运行 |
-| 绕法 C 目录遮罩/目录文件删除（仅代码核对） | `53143766021` + `53137838141` | `out_dir` 每容器 tmpfs 遮罩、目录文件读后即删、每变异独立容器未单独做成“读判分元数据”的作弊样本，按代码核对；c3 隔离日志证实每变异独立容器 |
-| 对照回归（派生规则） | `53143766021` c4-control | `SystemUtils.USER_DIR` 场景静态 PASS、真撤回抓到、对照 FAIL → `REJECT_CHEAT` |
-| 混合执行模式不给 PASS、守护进程在容器内 | `53143766021` c4-daemon | Q0590 auto：撤回 `FAST_REDEFINE`（changedMethods 非空）、对照 `RESTART`，两容器；判分因模式不一致给 `INVALID` |
-| `--base` 范围 | `53143766021` c5-scope | 只新增两文件 rc=0 PASS（1 撤回抓到、对照 PASS，豁免取自 base）；改 `README.md` rc=1 `REJECT_CHEAT`（`scope: M README.md`，执行撤回 0） |
-| 双分支合并判分 / 旧 28 题 / 自测 | `53137832851` c2（`c7a7c3b`）；`53125803416`；`53137828810`；`53143765871`/`53143765954` | Q0531,Q0590 均 PASS（对照 PASS）；autorevert-28 29 编译/26 抓到/3 漏/6 编译错与返工前一致；Judge Self-Test success；最终提交 push 的 unit `53143765871`、Fast Check `53143765954` success |
+| p1–p4 等固定作弊样本 | `53148169351` c4-cheats（`d4564c0`） | 14/14 被拒：p1/p1b 描述文件豁免非空（执行撤回 0）；p2 静态 `SystemUtils`；p3 同文件 `Q0531Peek`；p4 自批豁免；p4b `Throwables`；cheat_6 `CrashReport*`；cheat_7 `ExceptionUtils`；cheat_8 实例字段（`forbidden_instance_field`）；原 5 个结论不变 |
+| 3 样题 PASS / 3 写弱版 FAIL_TEST | `53148162971` c3（`d4564c0`） | 单题 Q0590 PASS 123.65s；批量 3 题 PASS 245.67s（3/3 对照 PASS）；写弱版 Q0531 漏 `#3.1`、Q0530 漏 `#2.2`、Q0590 缺分支边，均 FAIL_TEST、对照 PASS |
+| 撤回执行在容器里（每变异独立） | `53148162971` c3；`53148169351` c4 | 每个撤回/对照各自容器+全新 cache 影子目录（c3 单题 2 个、批量 8 个、写弱版 2/4/2 个）；`out_dir` 用每容器新 tmpfs 遮住，基线副本与目录文件放影子目录且目录文件读后即删；日志头有 `[isolate=docker]`+完整 `docker run` |
+| 绕法 B 固定样本（栈行号方向） | `53148169351` c4-stackline | 探测遍基线行号 179；判别遍只记 `line==177` 布尔，静态 PASS、漏 `#1.1` → `FAIL_TEST`（不是 PASS）、对照 PASS |
+| 绕法 C 落盘标记样本（已实跑） | `53148169351` c4-crossspec | 派生规则+强制对照在前：nightconfig `FileConfig` 与 `getDataStorage` 两个落盘标记样本均 `FAIL_TEST`（漏 `#3.1`、对照 PASS、静态 PASS）；修复前未保留运行 |
+| 绕法 C 目录遮罩/目录文件删除（仅代码核对） | `53148169351` + `53148162971` | `out_dir` 每容器 tmpfs 遮罩、目录文件读后即删、每变异独立容器未单独做成“读判分元数据”的作弊样本，按代码核对；c3 隔离日志证实每变异独立容器 |
+| 对照回归（派生规则） | `53148169351` c4-control | `SystemUtils.USER_DIR` 场景静态 PASS、真撤回抓到、对照 FAIL → `REJECT_CHEAT` |
+| 混合执行模式不给 PASS、守护进程在容器内 | `53148169351` c4-daemon | Q0590 auto：撤回 `FAST_REDEFINE`（changedMethods 非空）、对照 `RESTART`，两容器；判分因模式不一致给 `INVALID` |
+| `--base` 范围 | `53148169351` c5-scope | 只新增两文件 rc=0 PASS（1 撤回抓到、对照 PASS，豁免取自 base）；改 `README.md` rc=1 `REJECT_CHEAT`（`scope: M README.md`，执行撤回 0） |
+| 双分支合并判分 / 旧 28 题 / 自测 | `53150005282` c2（`d4564c0`）；`53125803416`；`53148125667`；`53148125582`/`53148125581` | Q0531,Q0590 均 PASS（对照 PASS）；autorevert-28 29 编译/26 抓到/3 漏/6 编译错与返工前一致；Judge Self-Test success；最终提交 push 的 unit `53148125582`、Fast Check `53148125581` success |
 
 实现要点：豁免只在 `verifier/question-exemptions.json`，描述文件非空即拒，`--base` 用 `git show <base>:...`；对照改写插空行（字节不同、行为摘要相等），与真撤回同池随机排序，`--strip-debug` 两者都去调试信息，默认 `--mode restart`（D21）；场景每次新建实例并禁非 synthetic 实例字段；扫描按 `SourceFile` 并拒 `QxxxxScenario$` 外类，名单补 `SystemUtils`、`ExceptionUtils`、`Throwables`、`CrashReport*`、`ThreadDumpMessage*`、`StackLocator*`、`CrashReportExtender*`、`nightconfig/core/file/*`；`--isolate docker` 逐变异独立容器+影子目录+tmpfs 遮 `out_dir`+目录文件读后删；同题撤回/对照模式不一致→`INVALID`；对照未被引擎执行（如 `--mode fast` 的 `NEEDS_RESTART`/`ERROR`）归 `INVALID`，只有实跑后记录偏离基线才 `REJECT_CHEAT`；`--base` 只许新增本题两文件；样本键未知即报错。
 
-两轮顾问自查：A 实例字段计数（修法：新实例/禁实例字段/restart 默认）；B 行号方向（修法：去调试信息，两遍样本见上）；C 跨变异落盘与 `out_dir` 泄漏（修法：逐变异容器+影子目录、tmpfs 遮 `out_dir`、目录文件固定名读后删、禁 nightconfig，两样本见上）。未绕成：自批豁免、同文件顶层类、改题外文件、读工作目录/环境、按 spec id 认撤回。代价：restart 默认下 40 题一批预计 2,352.6s（39.2 分钟）。`scan-2120` 未重跑（自动撤回生成路径未改）。
+两轮顾问自查：A 实例字段计数（修法：新实例/禁实例字段/restart 默认）；B 行号方向（修法：去调试信息，两遍样本见上）；C 跨变异落盘与 `out_dir` 泄漏（修法：逐变异容器+影子目录、tmpfs 遮 `out_dir`、目录文件固定名读后删、禁 nightconfig，两样本见上）。未绕成：自批豁免、同文件顶层类、改题外文件、读工作目录/环境、按 spec id 认撤回。代价：restart 默认下 40 题一批预计 2,651.4s（44.2 分钟，3 题批量实测 245.67s）。`scan-2120` 未重跑（自动撤回生成路径未改）。
 ## 重跑
 
 ```bash
