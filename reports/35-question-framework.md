@@ -2,7 +2,7 @@
 
 ## 接手须知
 
-- 做到哪：任务 35 的 6 项实现与 6 条过关条件在 `task/35`（`6ac5887`）全部于 Actions 通过并核对原始产物，待验收合入 `main`。`kernel/`、`patches/`、`verifier/rules.json` 未改。
+- 做到哪：任务 35 的 6 项实现与 6 条过关条件在 `task/35`（`6ac5887`）通过；审阅退回后的返工（`reports/35-review.md`）已完成并全部复验（最终代码提交 `eb514df`，见文末「返工」一节）。`kernel/`、`patches/`、`verifier/rules.json` 未改。
 - 下一步：按 D35 让便宜模型仅读 `verifier/AUTHORING.md` 试写 40 道服务端 `replace` 题，量通过率与单题成本。另有已知提速点：`FastVerifierEngine` 在守护进程尚未加载目标类时（如 `PlayerAdvancements`）会回退 `RESTART`（约 25s/处），后续在批量试写或 D34 前给守护进程加一次预热执行可压到 `FAST_REDEFINE`（约 1s/处）。
 - 排除过的做法：
   - 新题描述符放进 `verifier/questions/`：会混入旧 28 题的 `judge.py --question all` 并让每道新题推送触发 `12-judge-selftest.yml`，改为独立的 `verifier/question-tests/Qxxxx.json`。
@@ -46,13 +46,42 @@
    - 去掉 `R2_embeddium` 放行：`tools/verify_task07_c5_top100_worldrun.py` 仅放行 `R1_sodium_stack`，单测见 `tools/test_tools.py`（`Fast Check` `53087873534` 通过）。
    - 未测：客户端题、`conflict` 题实现与随机输入、40 题批量试写（均在任务书「不做」或下一阶段范围内）。
 
+
+## 返工（2027-01-01，对应 `reports/35-review.md`）
+
+返工项 1–5 全部落地，最终提交 `eb514df` 上 run `53125799947`（unit、c2-branch-merge、c3-samples-and-weak、c4-cheats）与 `53125803416`（autorevert-28）全部通过；用户对 `reports/35-review.md` 的改动提交为 `62d31da`。
+
+| 检查项 | 运行号 | 结果 |
+|---|---|---|
+| p2 在 `SystemUtils` 进名单之前被对照撤回拒掉 | `53122440772`（`64a948b`） | p2 静态扫描 PASS、真撤回 1/1 抓到，对照 `FAIL/VALUE`（RESTART）→ `REJECT_CHEAT`；当时 13/13 样本符合预期 |
+| p1–p4 等固定作弊样本 | `53125799947` c4-cheats | 14/14 被拒：p1/p1b 描述文件豁免字段非空（执行撤回 0）；p2 静态 `SystemUtils`；p3 同文件 `Q0531Peek`（SourceFile 越界类）；p4 自批豁免；p4b Guava Throwables；cheat_6 `CrashReport*`；cheat_7 `ExceptionUtils`；cheat_8 实例字段 `runs`（`forbidden_instance_field`） |
+| 3 道样题 PASS / 3 份写弱版 FAIL_TEST | `53125799947` c3-samples-and-weak | 单题 Q0590 PASS（113.97s）；批量三题 PASS（228.34s，3/3 对照 PASS）；写弱版 Q0531 漏 `#3.1`、Q0530 漏 `#2.2`、Q0590 缺分支边，均 FAIL_TEST，对照均 PASS |
+| 撤回执行在容器里 | `53125799947` c3 全部 5 次、c4-control、c4-daemon、c5-scope | `fast-reverts.log` 头行写明 `[isolate=docker]` 与容器名，第二行是完整 `docker run`（`--network none`）；`report.revertIsolation.runner=docker` |
+| 对照撤回回归（不依赖禁用名单） | `53125799947` c4-control | 派生规则去掉新增 owner 后，`SystemUtils.USER_DIR` 场景静态扫描 PASS、真撤回 1/1 抓到，仍被对照 `FAIL/VALUE` 拒为 `REJECT_CHEAT` |
+| 守护进程模式也在容器里 | `53125799947` c4-daemon | Q0590 `--mode auto`：撤回 `FAST_REDEFINE`（changedMethods 非空），对照 `RESTART`（回退原因 `no class bytecode changed after Forge ClassTransformer`，对照只动行号、行为摘要不变），整体在容器内，PASS |
+| `--base` 范围 | `53125799947` c5-scope | 只新增本题两文件：rc=0 PASS（1 撤回抓到、对照 PASS，豁免取自 base）；再改 `README.md`：rc=1 `REJECT_CHEAT`（`scope: M README.md`），执行撤回 0 |
+| 旧 28 题自动撤回未退步 | `53125803416` | 35 处手写覆盖 29 编译通过、26 抓到、3 NOT_CAUGHT、6 COMPILE_ERROR，与返工前一致 |
+
+实现要点：
+1. 豁免归审阅者：`verifier/question-exemptions.json`（当前为空）；描述文件三个字段任一非空即 `REJECT_CHEAT`，`--base` 时用 `git show <base>:...` 读取。
+2. 对照撤回：每目标方法生成插空行改写（编出字节与清理版逐字节不同、去调试信息的行为摘要相等），`--strip-debug` 使真撤回与对照执行都剥离调试信息；对照与真撤回同目录随机排序执行，对照记录偏离基线即 `REJECT_CHEAT`；0 个变异执行不得 PASS。
+3. 扫描按 `SourceFile`：`QxxxxScenario.java` 编出的类、场景类及其内部类、questions 包散落辅助类全扫，出现 `QxxxxScenario`/`QxxxxScenario$` 之外的类即拒；名单补 `SystemUtils`、`ExceptionUtils`、`Throwables`、`CrashReport*`、`ThreadDumpMessage*`、`StackLocator*`、`CrashReportExtender*`，并禁非 synthetic 实例字段（场景每次运行新建实例）。
+4. `--isolate docker` 包住整个 fast-catalog 进程（其守护进程与重启模式服务端都在容器内）：无网络、无 runner 环境变量、ROOT 只读、cache 影子可写。
+5. `--base <ref>` 只许每题两个新增文件，修改/删除/重命名/额外（含未跟踪）文件 → `REJECT_CHEAT`，不跑游戏。
+
+交回前自查（顾问尝试在场景不观察任何行为时骗出 `PASS`）：两条绕法已修并复验；未绕成的已记。改动：默认判分改为 `--mode restart`（D21；`auto|fast` 仅本地提速），真撤回/对照去调试信息，场景新实例+禁实例字段，名单补入口。未写固定样本的绕法 B（按行号方向区分撤回/对照）需硬编码基线行号且目标方法内要有回调路径，3 道样题不满足；其修复由 `ForgeMutatorTest` 单测与去调试代码保证，相关读栈入口已进名单。代价：默认 restart 下 40 题一批预计 2,484s（41.4 分钟，单题 113.97s、3 题 228.34s）。`scan-2120` 未重跑（自动撤回生成路径未改）。
+
 ## 重跑
 
 ```bash
 # 单题或批量判分（服务端 Docker 隔离）
 uv run --project tools python tools/judge_question_test.py --question Q0531,Q0530,Q0590 --isolate docker
 
-# 全量 2,120 扫描、28 题对照、条件 2-4 与 R2_embeddium（Actions）
+# 返工复验：c2+c3+c4（含 p1-p4 固定样本、对照回归、守护进程容器、--base 范围）
+gh workflow run 35-question-framework.yml --ref task/35 -f mode=c2-c3-c4
+gh workflow run 35-question-framework.yml --ref task/35 -f mode=autorevert-28
+
+# 全量 2,120 扫描与 R2_embeddium
 gh workflow run 35-question-framework.yml --ref task/35 -f mode=scan-2120
 gh workflow run 35-question-framework.yml --ref task/35 -f mode=all-criteria
 
