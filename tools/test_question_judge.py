@@ -210,6 +210,19 @@ class QuestionJudgeTests(unittest.TestCase):
         self.assertEqual(rep_missing["verdict"], jqt.VERDICT_INVALID)
         self.assertEqual(rep_missing["reverts"]["controls"][0]["status"], "NOT_RUN")
 
+        # Control passed but ran in a different execution mode than the revert -> INVALID, never PASS.
+        control_restart = {cid: caught_fast[cid],
+                            ctl: {"id": ctl, "outcome": "PASS", "cause": "NONE", "executionMode": "RESTART", "firstDiff": ""}}
+        rep_mixed = jqt.evaluate_question_verdict(
+            _make_qentry(), registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=control_restart, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_mixed["verdict"], jqt.VERDICT_INVALID)
+        self.assertTrue(any("different execution modes" in r for r in rep_mixed["infraReasons"]))
+
         # Scope violation from --base -> REJECT_CHEAT.
         qe_scope = _make_qentry()
         qe_scope["scopeErrors"] = ["scope: README.md (only new files are allowed)"]

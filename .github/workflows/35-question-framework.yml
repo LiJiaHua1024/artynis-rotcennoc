@@ -338,7 +338,7 @@ jobs:
     needs: [plan, c2-branch-merge]
     if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'c4-cheats' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -396,6 +396,12 @@ jobs:
             --check daemon-in-container \
             --isolate docker \
             --out-dir .cache/task35/c4-daemon
+      - name: Rework #2 - Stack-line direction cheat regression (3 residue variants, derived rules)
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check stack-line-regression \
+            --isolate docker \
+            --out-dir .cache/task35/c4-stackline
       - name: Rework #5 - --base allows only each question's two new files
         run: |
           set -euo pipefail
@@ -474,6 +480,11 @@ jobs:
             .cache/task35/c4-daemon/daemon-container/report.json
             .cache/task35/c4-daemon/daemon-container/summary.md
             .cache/task35/c4-daemon/daemon-container/*.log
+            .cache/task35/c4-stackline/stack-line-regression-report.json
+            .cache/task35/c4-stackline/derived-rules.json
+            .cache/task35/c4-stackline/variant-*/report.json
+            .cache/task35/c4-stackline/variant-*/summary.md
+            .cache/task35/c4-stackline/variant-*/*.log
             .cache/task35/c5-scope/scope-base-report.json
             .cache/task35/c5-scope/valid/report.json
             .cache/task35/c5-scope/valid/summary.md

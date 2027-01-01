@@ -434,9 +434,10 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
 
 
 def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
-                             timeout_s: int = 2400) -> tuple[int, dict]:
-    """Runs the revert-suite verifier (resident daemon + restart-mode Forge servers) inside docker."""
-    container = f"artynis-judge-reverts-{os.getpid()}"
+                             container_suffix: str, timeout_s: int = 1200) -> tuple[int, dict]:
+    """Runs one spec through the revert-suite verifier (resident daemon + restart-mode Forge servers)
+    inside its own docker container with a brand-new writable cache shadow."""
+    container = f"artynis-judge-reverts-{os.getpid()}-{container_suffix}"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     cp = _suite_classpath_or_none()
     if cp is None:
@@ -863,8 +864,22 @@ def evaluate_question_verdict(
         else:
             missed_reverts.append(rec)
 
+    # Every revert and control of a question must run in the same execution mode; a mixed FAST_REDEFINE /
+    # RESTART question would let a scenario tell a reverted run from the control by environment alone.
+    executed_modes = sorted({
+        *(d.get("executionMode", "") for d in revert_details if d.get("executionMode")),
+        *(c.get("executionMode", "") for c in control_details if c.get("executionMode")),
+    })
+    mixed_mode_errors: list[str] = []
+    if len(executed_modes) > 1:
+        mixed_mode_errors.append(
+            "reverts and control ran in different execution modes (" + ", ".join(executed_modes)
+            + "); all reverts and controls of a question must use one mode (use --mode restart)"
+        )
+
     # Synthesize final verdict
     infra_reasons: list[str] = []
+    infra_reasons.extend(mixed_mode_errors)
     if schema_errors:
         infra_reasons.extend(schema_errors)
     if not registered_in_jar and not schema_errors:
@@ -1032,8 +1047,12 @@ def render_summary_markdown(report: dict) -> str:
     ]
     iso = report.get("revertIsolation") or {}
     if iso.get("runner") == "docker":
+        names = [n for n in (iso.get("containers") or []) if n] or ([iso.get("container")] if iso.get("container") else [])
+        shown = names[0] if names else "?"
+        if len(names) > 1:
+            shown += f" 等 {len(names)} 个（每个变异独立容器与全新影子目录）"
         lines.append(
-            f"撤回执行隔离：docker 容器 `{iso.get('container')}`（覆盖守护进程与重启两种模式，见 fast-reverts.log）"
+            f"撤回执行隔离：docker 容器 `{shown}`（覆盖守护进程与重启两种模式，见 fast-reverts.log）"
         )
     if report.get("base"):
         lines.append(f"范围基线：`{report.get('base')}`（豁免取自 {report.get('exemptionsSource', '')}）")
@@ -1339,45 +1358,68 @@ def judge_questions(
         cov_by_q = evaluate_forge_branch_coverage(game_entries, cov_doc)
 
         # Stage 4: Auto-revert + control execution (only for specs whose baseline trace is valid).
-        # Reverts and controls are shuffled together so execution order reveals nothing about which
-        # spec is a real revert and which is the behavior-preserving control.
+        # Reverts and controls are shuffled together, and each spec runs in its own fresh container with
+        # a brand-new writable cache shadow: execution order reveals nothing about which spec is a real
+        # revert and which is the control, and nothing the submission writes to disk can carry state
+        # from one spec to the next (rework C: cross-process disk counters).
         valid_baseline_scens = {s for s, st in forge1_status_by_q.items() if st[0]}
         active_specs = [sp for sp in catalog_specs if sp.get("scenario") in valid_baseline_scens]
         if active_specs:
             t_rev = time.monotonic()
             random.SystemRandom().shuffle(active_specs)
             revert_execution_order = [str(sp.get("id", "")) for sp in active_specs]
-            exec_cat = out_dir / "active-reverts-catalog.json"
-            fast_out = out_dir / "fast-reverts.json"
-            write_json(exec_cat, active_specs)
-            base_args = [
-                "fast-catalog",
-                "question-auto-reverts",
-                str(exec_cat),
-                "--mode", mode,
-                "--no-coverage",
-                "--per-spec-scenario",
-                "--skip-mod-build",
-                "--strip-debug",
-                "--baseline-dir", str(forge1_dir),
-            ]
             revert_log = out_dir / "fast-reverts.log"
+            combined_log: list[str] = []
+            containers: list[str] = []
+            for idx, spec in enumerate(active_specs):
+                spec_cat = out_dir / f"revert-spec-{idx:03d}.json"
+                write_json(spec_cat, [spec])
+                base_args = [
+                    "fast-catalog",
+                    "question-auto-reverts",
+                    str(spec_cat),
+                    "--mode", mode,
+                    "--no-coverage",
+                    "--per-spec-scenario",
+                    "--skip-mod-build",
+                    "--strip-debug",
+                    "--baseline-dir", str(forge1_dir),
+                ]
+                part_log = out_dir / f"fast-reverts-part-{idx:03d}.log"
+                if isolate == "docker":
+                    shadow = out_dir / f"revert-shadow-{idx:03d}"
+                    inner_name = f"fast-reverts-out-{idx:03d}.json"
+                    inner_out = str(ROOT / "verifier" / ".cache" / inner_name)
+                    _code, info = _run_revert_suite_docker(
+                        [*base_args, "--out", inner_out], part_log, shadow, f"{idx:03d}"
+                    )
+                    if info.get("container"):
+                        containers.append(info["container"])
+                    produced_out = shadow / inner_name
+                    if _plain_file(produced_out):
+                        fast_doc = read_json(produced_out)
+                        for det in fast_doc.get("details") or []:
+                            fast_results_by_id[det["id"]] = det
+                    if part_log.is_file():
+                        combined_log.append(part_log.read_text(encoding="utf-8", errors="replace"))
+                    shutil.rmtree(shadow, ignore_errors=True)
+                else:
+                    fast_single = out_dir / f"fast-reverts-{idx:03d}.json"
+                    _run_verifier_suite([*base_args, "--out", str(fast_single)], part_log)
+                    if fast_single.is_file():
+                        fast_doc = read_json(fast_single)
+                        for det in fast_doc.get("details") or []:
+                            fast_results_by_id[det["id"]] = det
+                    if part_log.is_file():
+                        combined_log.append(part_log.read_text(encoding="utf-8", errors="replace"))
+            revert_log.write_text("\n".join(combined_log), encoding="utf-8")
             if isolate == "docker":
-                shadow = out_dir / "revert-cache-shadow"
-                inner_out = str(ROOT / "verifier" / ".cache" / "fast-reverts-out.json")
-                _code, revert_isolation = _run_revert_suite_docker(
-                    [*base_args, "--out", inner_out], revert_log, shadow
-                )
-                produced_out = shadow / "fast-reverts-out.json"
-                if _plain_file(produced_out):
-                    shutil.copyfile(produced_out, fast_out)
+                revert_isolation = {
+                    "runner": "docker", "containers": containers, "perSpec": True,
+                    "network": "none", "covers": ["daemon", "restart"], "log": str(revert_log),
+                }
             else:
-                revert_isolation = {"runner": "host"}
-                _run_verifier_suite([*base_args, "--out", str(fast_out)], revert_log)
-            if fast_out.is_file():
-                fast_doc = read_json(fast_out)
-                for det in fast_doc.get("details") or []:
-                    fast_results_by_id[det["id"]] = det
+                revert_isolation = {"runner": "host", "perSpec": False}
             timings["autoRevertRunS"] = round(time.monotonic() - t_rev, 2)
 
         # Stage 5: Fabric + Artynis parity

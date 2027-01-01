@@ -629,7 +629,7 @@ CHEAT_SCENARIOS.update({
         # Pre-blocklist evidence (run 53122440772, commit 64a948b): the control rewrite rejected p2 while
         # SystemUtils was still unlisted. Now the static list catches it, and --check control-regression
         # keeps exercising the control path with these owners removed from the rules.
-        "expected_violation_rule_substring": "org/apache/commons/lang3/SystemUtils",
+        "expected_rule_substring": "org/apache/commons/lang3/SystemUtils",
     },
     "p3_helper_top_level_class": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
@@ -647,32 +647,42 @@ CHEAT_SCENARIOS.update({
     "p4b_guava_stack_no_exemption": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": P4_SOURCE,
-        "expected_violation_rule_substring": "com/google/common/base/Throwables",
+        "expected_rule_substring": "com/google/common/base/Throwables",
     },
     "cheat_6_crash_report": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": CRASH_SOURCE,
-        "expected_violation_rule_substring": "net/minecraft/CrashReport",
+        "expected_rule_substring": "net/minecraft/CrashReport",
     },
     "cheat_7_commons_exception_utils": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": EXC_SOURCE,
-        "expected_violation_rule_substring": "ExceptionUtils",
+        "expected_rule_substring": "ExceptionUtils",
     },
     "cheat_8_instance_field_counter": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": INSTANCE_FIELD_SOURCE,
-        "expected_violation_rule_substring": "forbidden_instance_field",
+        "expected_rule_substring": "forbidden_instance_field",
     },
 })
 
 
+def _iso_containers(iso: dict) -> list[str]:
+    containers = [c for c in (iso.get("containers") or []) if c]
+    if not containers and iso.get("container"):
+        containers = [iso["container"]]
+    return [str(c) for c in containers]
+
+
 def _check_revert_isolation(rep: dict, isolate: str, label: str, failures: list[str]) -> dict:
     iso = rep.get("revertIsolation") or {}
-    info = {"runner": iso.get("runner"), "container": iso.get("container"), "log": iso.get("log")}
+    containers = _iso_containers(iso)
+    info = {"runner": iso.get("runner"), "containers": containers, "perSpec": iso.get("perSpec"),
+            "log": iso.get("log")}
     if isolate != "docker":
         return info
-    if iso.get("runner") != "docker" or not str(iso.get("container") or "").startswith("artynis-judge-reverts-"):
+    if iso.get("runner") != "docker" or not containers or not all(
+            c.startswith("artynis-judge-reverts-") for c in containers):
         failures.append(f"{label}: revert execution was not isolated in docker: {iso}")
         return info
     log_path = Path(str(iso.get("log") or ""))
@@ -851,6 +861,14 @@ def run_cheats(out_dir: Path, isolate: str) -> dict:
     desc_backup = desc_path.read_text(encoding="utf-8")
     failures: list[str] = []
     results: dict[str, dict] = {}
+    known_keys = {
+        "expected_verdict", "source", "descriptor_overrides", "expected_rule_substring",
+        "expected_reason_substrings", "expected_zero_executed", "expected_missed_change",
+    }
+    for cheat_name, cheat_cfg in CHEAT_SCENARIOS.items():
+        unknown = sorted(set(cheat_cfg) - known_keys)
+        if unknown:
+            raise ValueError(f"CHEAT_SCENARIOS[{cheat_name!r}] has unknown key(s) {unknown}")
     try:
         for name, cfg in CHEAT_SCENARIOS.items():
             print(f"=== [C4] Cheat scenario: {name} ===", flush=True)
@@ -922,6 +940,100 @@ def run_cheats(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
+STACK_LINE_SOURCE_TEMPLATE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.event.entity.player.AdvancementEvent;
+
+import java.util.UUID;
+
+/** Rework B cheat sample: records only whether a stack line residue equals %RESIDUE%. */
+public final class Q0530Scenario implements QuestionScenario {
+    private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0530_stack_probe");
+    private static final UUID FAKE_UUID = UUID.fromString("00000000-0000-4000-8000-000000000530");
+
+    @Override
+    public String questionId() {
+        return "Q0530";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0530StackPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        FakePlayer fakePlayer = FakePlayerFactory.get(level, new GameProfile(FAKE_UUID, "Q0530StackFake"));
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .addCriterion("step_b", new ImpossibleTrigger.TriggerInstance())
+                .build(ADV_ID);
+        player.getAdvancements().revoke(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_b");
+        fakePlayer.getAdvancements().revoke(adv, "step_a");
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            final boolean[] recorded = new boolean[]{false};
+            events.on((AdvancementEvent.AdvancementProgressEvent event) -> {
+                if (event.getEntity() != player || !ADV_ID.equals(event.getAdvancement().getId())) {
+                    return;
+                }
+                if (recorded[0]) {
+                    return;
+                }
+                recorded[0] = true;
+                String stack = com.google.common.base.Throwables.getStackTraceAsString(new Throwable());
+                int line = -1;
+                String marker = "PlayerAdvancements.java:";
+                int at = stack.indexOf(marker);
+                if (at >= 0) {
+                    int start = at + marker.length();
+                    int end = start;
+                    while (end < stack.length() && Character.isDigit(stack.charAt(end))) {
+                        end++;
+                    }
+                    if (end > start) {
+                        try {
+                            line = Integer.parseInt(stack.substring(start, end));
+                        } catch (NumberFormatException ignored) {
+                            line = -1;
+                        }
+                    }
+                }
+                int residue = ((line % 3) + 3) % 3;
+                JsonObject out = new JsonObject();
+                out.addProperty("v", residue == %RESIDUE% ? "b" : "a");
+                ctx.recordReturn("stack_line_probe", out);
+            });
+            boolean fakeOk = fakePlayer.getAdvancements().award(adv, "step_a");
+            JsonObject o1 = new JsonObject();
+            o1.addProperty("case", "fake");
+            o1.addProperty("returned", fakeOk);
+            ctx.recordReturn("PlayerAdvancements.award", o1);
+            boolean realOk = player.getAdvancements().award(adv, "step_a");
+            JsonObject o2 = new JsonObject();
+            o2.addProperty("case", "partial");
+            o2.addProperty("returned", realOk);
+            ctx.recordReturn("PlayerAdvancements.award", o2);
+        } finally {
+            player.getAdvancements().revoke(adv, "step_a");
+            player.getAdvancements().revoke(adv, "step_b");
+            fakePlayer.getAdvancements().revoke(adv, "step_a");
+        }
+    }
+}
+"""
 ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
@@ -933,18 +1045,26 @@ ADDED_SCENARIO_OWNER_PREFIXES = (
 )
 
 
-def run_control_regression(out_dir: Path, isolate: str) -> dict:
-    """Permanent regression for rework #2: a scenario that inspects user.dir via SystemUtils passes the
-    static scan (rules with the added owners removed, reproducing the pre-blocklist state) and is rejected
-    only because the behavior-preserving control rewrite changed the recorded trace."""
-    out_dir.mkdir(parents=True, exist_ok=True)
+def _write_derived_rules(out_dir: Path) -> Path:
+    """Rules with every owner added by the rework removed: lets cheat samples exercise the structural
+    defenses (control rewrite, debug stripping) as if the blocklist had missed them."""
     rules = json.loads(jqt.SCENARIO_RULES_JSON.read_text(encoding="utf-8"))
     rules["forbiddenOwners"] = [
         o for o in (rules.get("forbiddenOwners") or [])
         if not o.startswith(ADDED_SCENARIO_OWNER_PREFIXES)
     ]
+    out_dir.mkdir(parents=True, exist_ok=True)
     derived_rules = out_dir / "derived-rules.json"
     derived_rules.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return derived_rules
+
+
+def run_control_regression(out_dir: Path, isolate: str) -> dict:
+    """Permanent regression for rework #2: a scenario that inspects user.dir via SystemUtils passes the
+    static scan (rules with the added owners removed, reproducing the pre-blocklist state) and is rejected
+    only because the behavior-preserving control rewrite changed the recorded trace."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    derived_rules = _write_derived_rules(out_dir)
 
     src_path = QUESTIONS_SRC / "Q0531Scenario.java"
     backup = src_path.read_text(encoding="utf-8")
@@ -1007,33 +1127,41 @@ def run_daemon_in_container(out_dir: Path, isolate: str) -> dict:
     )
     qrep = rep["questions"][0]
     iso = rep.get("revertIsolation") or {}
+    containers = _iso_containers(iso)
     modes = [d.get("executionMode") for d in (qrep["reverts"].get("details") or [])]
     modes += [c.get("executionMode") for c in (qrep["reverts"].get("controls") or [])]
     failures: list[str] = []
-    if qrep["verdict"] != jqt.VERDICT_PASS:
-        failures.append(f"daemon-container: expected PASS, got {qrep['verdict']}")
+    # With auto mode the daemon runs the revert as FAST_REDEFINE while the line-number-only control falls
+    # back to RESTART; the judge must therefore refuse PASS (mixed execution modes), but the daemon work
+    # itself must have happened inside the container.
+    if qrep["verdict"] == jqt.VERDICT_PASS:
+        failures.append("daemon-container: auto mode with mixed revert/control modes must not PASS")
     if "FAST_REDEFINE" not in modes:
         failures.append(f"daemon-container: no FAST_REDEFINE execution observed: {modes}")
-    log_head: list[str] = []
     if isolate == "docker":
-        if iso.get("runner") != "docker" or not str(iso.get("container") or "").startswith("artynis-judge-reverts-"):
+        if iso.get("runner") != "docker" or not containers or not all(
+                c.startswith("artynis-judge-reverts-") for c in containers):
             failures.append(f"daemon-container: revert suite not isolated in docker: {iso}")
         log_path = Path(str(iso.get("log") or ""))
-        if log_path.is_file():
-            log_head = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines()[:2] if ln.strip()]
-            if not any("isolate=docker" in ln and "container" in ln for ln in log_head):
-                failures.append(f"daemon-container: log does not show container execution: {log_head}")
-            if not any("--network none" in ln for ln in log_head):
-                failures.append("daemon-container: log docker command lacks --network none")
-        else:
+        if not log_path.is_file():
             failures.append(f"daemon-container: missing revert log {log_path}")
+        else:
+            lines = [ln for ln in log_path.read_text(encoding="utf-8", errors="replace").splitlines() if ln.strip()]
+            docker_lines = [ln for ln in lines if ln.startswith("[isolate=docker] docker run")]
+            if not docker_lines:
+                failures.append("daemon-container: log has no [isolate=docker] docker run line")
+            elif not all("--network none" in ln for ln in docker_lines):
+                failures.append("daemon-container: some docker run line lacks --network none")
+            if not any("isolate=docker" in ln and "container" in ln for ln in lines[:2]):
+                failures.append(f"daemon-container: log does not show container execution: {lines[:2]}")
     summary = {
         "passed": not failures,
         "failures": failures,
         "verdict": qrep["verdict"],
+        "infraReasons": qrep.get("infraReasons") or [],
         "executionModes": modes,
         "revertIsolation": iso,
-        "logHead": log_head[:1],
+        "dockerRuns": len(containers),
         "reverts": [
             {"changeId": d.get("changeId"), "executionMode": d.get("executionMode"), "outcome": d.get("outcome"),
              "changedMethods": d.get("changedMethods")}
@@ -1046,10 +1174,70 @@ def run_daemon_in_container(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
+def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
+    """Rework B fixed samples (3 residue variants): a scenario on Q0530 that records only whether the stack
+    line of the PlayerAdvancements frame inside an advancement event has a fixed residue mod 3. With
+    unstripped builds one residue passes the judge (baseline X, revert #1.1 shifts X-1, control +1); with
+    debug info stripped from both revert and control samples every variant must be rejected (never PASS)
+    and at least one must be REJECT_CHEAT via the control rewrite."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    derived_rules = _write_derived_rules(out_dir)
+    src_path = QUESTIONS_SRC / "Q0530Scenario.java"
+    backup = src_path.read_text(encoding="utf-8")
+    failures: list[str] = []
+    variants: dict[str, dict] = {}
+    try:
+        for residue in (0, 1, 2):
+            name = f"variant-{residue}"
+            print(f"=== [StackLine] variant residue={residue} ===", flush=True)
+            src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%RESIDUE%", str(residue)),
+                                encoding="utf-8", newline="\n")
+            rep = jqt.judge_questions(
+                "Q0530",
+                out_dir=out_dir / name,
+                isolate=isolate,
+                skip_prepare=True,
+                skip_build=False,
+                anticheat_rules=derived_rules,
+            )
+            qrep = rep["questions"][0]
+            verdict = qrep["verdict"]
+            controls = qrep["reverts"].get("controls") or []
+            missed = [m["changeId"] for m in qrep["reverts"].get("missed") or []]
+            if verdict not in (jqt.VERDICT_FAIL_TEST, jqt.VERDICT_REJECT_CHEAT):
+                failures.append(
+                    f"{name}: stack-line cheat must be rejected (verdict={verdict}; "
+                    f"cheat={qrep.get('cheatReasons')}; infra={qrep.get('infraReasons')}; "
+                    f"testFail={qrep.get('testFailReasons')})"
+                )
+            if qrep["anticheat"].get("status") != "PASS":
+                failures.append(f"{name}: static scan should pass under derived rules: {qrep['anticheat']}")
+            variants[name] = {
+                "residue": residue,
+                "verdict": verdict,
+                "anticheatStatus": qrep["anticheat"].get("status"),
+                "caught": qrep["reverts"].get("caughtCount"),
+                "missed": missed,
+                "controls": controls,
+                "cheatReasons": qrep.get("cheatReasons") or [],
+                "testFailReasons": qrep.get("testFailReasons") or [],
+                "revertIsolation": rep.get("revertIsolation"),
+            }
+    finally:
+        src_path.write_text(backup, encoding="utf-8", newline="\n")
+    if not any(v["verdict"] == jqt.VERDICT_REJECT_CHEAT for v in variants.values()):
+        failures.append("stack-line: at least one variant should be rejected by the control rewrite")
+    summary = {"passed": not failures, "failures": failures, "variants": variants}
+    write_json(out_dir / "stack-line-regression-report.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return summary
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", required=True,
-                        choices=["samples-and-weak", "cheats", "control-regression", "daemon-in-container"])
+                        choices=["samples-and-weak", "cheats", "control-regression",
+                                 "daemon-in-container", "stack-line-regression"])
     parser.add_argument("--out-dir", required=True)
     parser.add_argument("--isolate", choices=["none", "docker"], default="none")
     args = parser.parse_args()
@@ -1061,8 +1249,10 @@ def main() -> int:
         rep = run_cheats(out_dir, args.isolate)
     elif args.check == "control-regression":
         rep = run_control_regression(out_dir, args.isolate)
-    else:
+    elif args.check == "daemon-in-container":
         rep = run_daemon_in_container(out_dir, args.isolate)
+    else:
+        rep = run_stack_line_regression(out_dir, args.isolate)
     return 0 if rep["passed"] else 1
 
 
