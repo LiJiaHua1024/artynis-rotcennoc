@@ -76,10 +76,30 @@ public final class ForgeMutator {
     }
 
     public record Edit(
-            String type,          // "replace" or "revertPatchHunk"
+            String type,          // "replace", "revertPatchHunk", or "revertPatchEdit"
             String find,          // for "replace": exact snippet to find in SRG source
             String replaceWith,   // for "replace": replacement snippet
-            Integer hunkIndex     // for "revertPatchHunk": 1-based hunk index in userdev patches/<class>.java.patch
+            Integer hunkIndex,    // for "revertPatchHunk" / "revertPatchEdit": 1-based hunk index in userdev patch
+            Integer editIndex,    // for "revertPatchEdit": 1-based contiguous edit block inside hunk
+            Integer expectedNewStart // optional 1-based patched line number for disambiguating duplicate hunk matches
+    ) {
+        public Edit(String type, String find, String replaceWith, Integer hunkIndex) {
+            this(type, find, replaceWith, hunkIndex, null, null);
+        }
+    }
+
+    public record CompileResult(
+            boolean ok,
+            Map<String, byte[]> classes,
+            List<String> errors
+    ) {
+    }
+
+    public record ReverseEditResult(
+            String mutatedSource,
+            List<String> removedForgeLines,
+            List<String> restoredVanillaLines,
+            int matchedLine
     ) {
     }
 
@@ -339,10 +359,40 @@ public final class ForgeMutator {
         return bytes;
     }
 
+    public String loadPatchedSource(String className, boolean isUniversal) throws IOException {
+        return loadCleanSource(className, isUniversal);
+    }
+
+    public String loadUserdevPatch(String className) throws IOException {
+        String patchEntry = "patches/" + className + ".java.patch";
+        String patchText = readZipText(env.userdevJar(), patchEntry);
+        return patchText == null ? null : normalizeLf(patchText);
+    }
+
     /** Compiles an in-memory Java source string using the configured JDK 17 Forge classpath. */
     public Map<String, byte[]> compileSourceInMemory(String className, String sourceCode)
             throws IOException, InterruptedException {
         return compileSource(className, sourceCode, null);
+    }
+
+    /**
+     * Compiles an in-memory Java source string and returns structured compiler diagnostics instead
+     * of throwing when javac reports compilation errors (used by auto-revert classification).
+     */
+    public CompileResult compileSourceInMemoryDetailed(String className, String sourceCode)
+            throws IOException, InterruptedException {
+        if (inProcessCompiler != null) {
+            return compileInMemoryDetailed(className, sourceCode);
+        }
+        try {
+            return new CompileResult(true, compileSource(className, sourceCode, null), List.of());
+        } catch (IllegalStateException e) {
+            List<String> errs = Arrays.stream(e.getMessage().split("\n"))
+                    .map(String::strip)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            return new CompileResult(false, Map.of(), errs);
+        }
     }
 
     private Map<String, byte[]> compileSource(String className, String sourceCode, Path optionalDiskOutDir)
@@ -365,6 +415,18 @@ public final class ForgeMutator {
     }
 
     private Map<String, byte[]> compileInMemory(String className, String sourceCode) throws IOException {
+        CompileResult res = compileInMemoryDetailed(className, sourceCode);
+        if (!res.ok()) {
+            StringBuilder err = new StringBuilder("In-process javac failed compiling " + className + ":\n");
+            for (String line : res.errors()) {
+                err.append("  ").append(line).append('\n');
+            }
+            throw new IllegalStateException(err.toString());
+        }
+        return res.classes();
+    }
+
+    private CompileResult compileInMemoryDetailed(String className, String sourceCode) throws IOException {
         DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
         Map<String, ByteArrayOutputStream> outputs = new LinkedHashMap<>();
         try (StandardJavaFileManager stdFm = inProcessCompiler.getStandardFileManager(
@@ -398,21 +460,20 @@ public final class ForgeMutator {
                     null, memFm, diagnostics, opts, null, Collections.singletonList(srcObj));
             boolean ok = Boolean.TRUE.equals(task.call());
             if (!ok) {
-                StringBuilder err = new StringBuilder("In-process javac failed compiling " + className + ":\n");
+                List<String> errs = new ArrayList<>();
                 for (Diagnostic<? extends JavaFileObject> d : diagnostics.getDiagnostics()) {
                     if (d.getKind() == Diagnostic.Kind.ERROR) {
-                        err.append("  line ").append(d.getLineNumber()).append(": ")
-                                .append(d.getMessage(Locale.ROOT)).append('\n');
+                        errs.add("line " + d.getLineNumber() + ": " + d.getMessage(Locale.ROOT));
                     }
                 }
-                throw new IllegalStateException(err.toString());
+                return new CompileResult(false, Map.of(), List.copyOf(errs));
             }
         }
         Map<String, byte[]> compiled = new LinkedHashMap<>(outputs.size());
         for (Map.Entry<String, ByteArrayOutputStream> e : outputs.entrySet()) {
             compiled.put(e.getKey(), e.getValue().toByteArray());
         }
-        return compiled;
+        return new CompileResult(true, compiled, List.of());
     }
 
     private static Map<String, byte[]> readCompiledClasses(Path clsRoot) throws IOException {
@@ -452,7 +513,214 @@ public final class ForgeMutator {
             }
             return reverseUnifiedHunk(spec.id(), source, normalizeLf(patchText), edit.hunkIndex());
         }
+        if ("revertPatchEdit".equals(edit.type())) {
+            if (edit.hunkIndex() == null || edit.hunkIndex() < 1
+                    || edit.editIndex() == null || edit.editIndex() < 1) {
+                throw new IllegalArgumentException("Mutation " + spec.id() + " requires positive hunkIndex and editIndex");
+            }
+            String patchEntry = "patches/" + spec.className() + ".java.patch";
+            String patchText = readZipText(env.userdevJar(), patchEntry);
+            if (patchText == null) {
+                throw new IllegalStateException("Patch not found in userdev jar: " + patchEntry);
+            }
+            return reverseUnifiedEditDetailed(
+                    spec.id(), source, normalizeLf(patchText),
+                    edit.hunkIndex(), edit.editIndex(), edit.expectedNewStart()
+            ).mutatedSource();
+        }
         throw new IllegalArgumentException("Unsupported edit type: " + edit.type());
+    }
+
+    private static final java.util.regex.Pattern HUNK_HEADER_PATTERN =
+            java.util.regex.Pattern.compile("^@@ -(\\d+)(?:,(\\d+))? \\+(\\d+)(?:,(\\d+))? @@.*");
+
+    /**
+     * Reverses a single 1-based contiguous {@code +/-} edit block ({@code editIndex}) inside a
+     * single 1-based unified diff hunk ({@code hunkIndex}), keeping all other edit blocks in the
+     * same hunk in their Forge-patched form. Indexing matches {@code QuestionSplitter.java} 1:1.
+     */
+    public static String reverseUnifiedEdit(
+            String id, String patchedSource, String patchText,
+            int hunkIndex, int editIndex, Integer expectedNewStart
+    ) {
+        return reverseUnifiedEditDetailed(id, patchedSource, patchText, hunkIndex, editIndex, expectedNewStart)
+                .mutatedSource();
+    }
+
+    public static ReverseEditResult reverseUnifiedEditDetailed(
+            String id, String patchedSource, String patchText,
+            int hunkIndex, int editIndex, Integer expectedNewStart
+    ) {
+        if (hunkIndex < 1 || editIndex < 1) {
+            throw new IllegalArgumentException("Mutation " + id + " requires positive hunkIndex and editIndex");
+        }
+        String normPatch = normalizeLf(patchText);
+        String normSource = normalizeLf(patchedSource);
+        String[] patchLines = normPatch.split("\n", -1);
+
+        int delta = 0;
+        int idx = 0;
+        int hunkNo = 0;
+        int matchedHunkNewStart = -1;
+        List<String> patchedHunkLines = null;
+        List<String> revertedHunkLines = null;
+        List<String> targetAddLines = List.of();
+        List<String> targetDelLines = List.of();
+        int targetEditOffsetInHunk = 0;
+        int foundEditsInTargetHunk = 0;
+
+        while (idx < patchLines.length) {
+            java.util.regex.Matcher hm = HUNK_HEADER_PATTERN.matcher(patchLines[idx]);
+            if (!hm.matches()) {
+                idx++;
+                continue;
+            }
+            hunkNo++;
+            int oldStart = Integer.parseInt(hm.group(1));
+            int oldCount = hm.group(2) != null ? Integer.parseInt(hm.group(2)) : 1;
+            int newStartHeader = Integer.parseInt(hm.group(3));
+            int newCount = hm.group(4) != null ? Integer.parseInt(hm.group(4)) : 1;
+            int computedNewStart = oldStart + delta;
+            idx++;
+
+            boolean isTargetHunk = (hunkNo == hunkIndex);
+            List<String> pLines = isTargetHunk ? new ArrayList<>() : null;
+            List<String> rLines = isTargetHunk ? new ArrayList<>() : null;
+            int curEditIdx = 0;
+
+            while (idx < patchLines.length
+                    && !patchLines[idx].startsWith("@@ ")
+                    && !patchLines[idx].startsWith("--- ")) {
+                String l = patchLines[idx];
+                if (l.startsWith("\\") || (l.isEmpty() && idx == patchLines.length - 1)) {
+                    idx++;
+                    continue;
+                }
+                if (!l.startsWith("+") && !l.startsWith("-")) {
+                    if (isTargetHunk) {
+                        String body = l.startsWith(" ") ? l.substring(1) : l;
+                        pLines.add(body);
+                        rLines.add(body);
+                    }
+                    idx++;
+                    continue;
+                }
+                curEditIdx++;
+                List<String> delBlock = new ArrayList<>();
+                List<String> addBlock = new ArrayList<>();
+                while (idx < patchLines.length
+                        && !patchLines[idx].startsWith("@@ ")
+                        && !patchLines[idx].startsWith("--- ")) {
+                    String el = patchLines[idx];
+                    if (el.startsWith("\\")) {
+                        idx++;
+                        continue;
+                    }
+                    if (el.startsWith("+")) {
+                        addBlock.add(el.substring(1));
+                        idx++;
+                    } else if (el.startsWith("-")) {
+                        delBlock.add(el.substring(1));
+                        idx++;
+                    } else {
+                        break;
+                    }
+                }
+                if (isTargetHunk) {
+                    if (curEditIdx == editIndex) {
+                        targetEditOffsetInHunk = pLines.size();
+                        targetAddLines = List.copyOf(addBlock);
+                        targetDelLines = List.copyOf(delBlock);
+                        pLines.addAll(addBlock);
+                        rLines.addAll(delBlock);
+                    } else {
+                        pLines.addAll(addBlock);
+                        rLines.addAll(addBlock);
+                    }
+                }
+            }
+            if (isTargetHunk) {
+                matchedHunkNewStart = newStartHeader > 0 ? newStartHeader : computedNewStart;
+                patchedHunkLines = pLines;
+                revertedHunkLines = rLines;
+                foundEditsInTargetHunk = curEditIdx;
+                break;
+            }
+            delta += (newCount - oldCount);
+        }
+
+        if (patchedHunkLines == null) {
+            throw new IllegalArgumentException("Mutation " + id + " requested hunk #" + hunkIndex
+                    + " but patch only has " + hunkNo + " hunks");
+        }
+        if (editIndex > foundEditsInTargetHunk) {
+            throw new IllegalArgumentException("Mutation " + id + " requested edit #" + hunkIndex + "." + editIndex
+                    + " but hunk #" + hunkIndex + " only has " + foundEditsInTargetHunk + " edits");
+        }
+        if (patchedHunkLines.isEmpty()) {
+            throw new IllegalStateException("Mutation " + id + " hunk #" + hunkIndex + " has empty patched context");
+        }
+
+        List<String> srcLines = new ArrayList<>(Arrays.asList(normSource.split("\n", -1)));
+        int m = patchedHunkLines.size();
+        List<Integer> matches = new ArrayList<>();
+        for (int i = 0; i <= srcLines.size() - m; i++) {
+            boolean ok = true;
+            for (int j = 0; j < m; j++) {
+                if (!srcLines.get(i + j).equals(patchedHunkLines.get(j))) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (ok) {
+                matches.add(i);
+            }
+        }
+        if (matches.isEmpty()) {
+            String preview = String.join("\n", patchedHunkLines.subList(0, Math.min(8, m)));
+            throw new IllegalStateException("Mutation " + id + " hunk #" + hunkIndex + "." + editIndex
+                    + " not found in patched source (first lines):\n" + preview);
+        }
+
+        int chosenIdx;
+        if (matches.size() == 1) {
+            chosenIdx = matches.get(0);
+        } else {
+            int expectedLine = (expectedNewStart != null && expectedNewStart > 0)
+                    ? expectedNewStart
+                    : (matchedHunkNewStart + targetEditOffsetInHunk);
+            int bestIdx = -1;
+            int bestDist = Integer.MAX_VALUE;
+            boolean tie = false;
+            for (int cand : matches) {
+                int candEditLine = cand + 1 + targetEditOffsetInHunk;
+                int dist = Math.abs(candEditLine - expectedLine);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    bestIdx = cand;
+                    tie = false;
+                } else if (dist == bestDist) {
+                    tie = true;
+                }
+            }
+            if (tie || bestIdx < 0) {
+                throw new IllegalStateException("Mutation " + id + " hunk #" + hunkIndex + "." + editIndex
+                        + " matched " + matches.size() + " locations ambiguously near line " + expectedLine);
+            }
+            chosenIdx = bestIdx;
+        }
+
+        List<String> outLines = new ArrayList<>(srcLines.size() - m + revertedHunkLines.size());
+        outLines.addAll(srcLines.subList(0, chosenIdx));
+        outLines.addAll(revertedHunkLines);
+        outLines.addAll(srcLines.subList(chosenIdx + m, srcLines.size()));
+        String mutatedSource = String.join("\n", outLines);
+        return new ReverseEditResult(
+                mutatedSource,
+                targetAddLines,
+                targetDelLines,
+                chosenIdx + 1 + targetEditOffsetInHunk
+        );
     }
 
     /**

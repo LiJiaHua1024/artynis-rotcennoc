@@ -63,10 +63,24 @@ public final class FastVerifierEngine {
             boolean persistentDaemon,
             int idleTimeoutSec,
             boolean faultInjectSkipRevert,
-            boolean faultInjectSkipBytecodeVerify
+            boolean faultInjectSkipBytecodeVerify,
+            boolean perSpecScenario
     ) {
+        public CheckOptions(
+                RunMode mode,
+                boolean selectByCoverage,
+                boolean verifyRevertSelfCheck,
+                boolean persistentDaemon,
+                int idleTimeoutSec,
+                boolean faultInjectSkipRevert,
+                boolean faultInjectSkipBytecodeVerify
+        ) {
+            this(mode, selectByCoverage, verifyRevertSelfCheck, persistentDaemon, idleTimeoutSec,
+                    faultInjectSkipRevert, faultInjectSkipBytecodeVerify, false);
+        }
+
         public static CheckOptions defaults(boolean persistentDaemon) {
-            return new CheckOptions(RunMode.AUTO, true, true, persistentDaemon, 600, false, false);
+            return new CheckOptions(RunMode.AUTO, true, true, persistentDaemon, 600, false, false, false);
         }
     }
 
@@ -223,7 +237,7 @@ public final class FastVerifierEngine {
         List<String> allScenarios = readScenarioList();
 
         if (opts.mode() == RunMode.RESTART) {
-            return runRestartFallback(spec, allScenarios, "explicit restart mode", List.of(), tAll0);
+            return runRestartFallback(spec, allScenarios, "explicit restart mode", List.of(), opts, tAll0);
         }
 
         // Compile clean (cached) & mutated classes in memory (zero jar repackaging!)
@@ -287,7 +301,9 @@ public final class FastVerifierEngine {
 
         List<String> explicitScenarios = null;
         if (!opts.selectByCoverage()) {
-            if (clientSide) {
+            if (opts.perSpecScenario() && scenario != null && !scenario.isBlank() && !"all".equalsIgnoreCase(scenario)) {
+                explicitScenarios = List.of(scenario);
+            } else if (clientSide) {
                 explicitScenarios = "all".equalsIgnoreCase(scenario)
                         ? allScenarios
                         : allScenarios.stream()
@@ -350,7 +366,7 @@ public final class FastVerifierEngine {
                         false, true, compileMs, daemonMs, 0.0, totalMs);
             }
             System.out.println("[FastVerifier] Falling back to RESTART for " + id + ": " + reason);
-            return runRestartFallback(specForFallback, allScenarios, reason, changedMethods, tAll0);
+            return runRestartFallback(specForFallback, allScenarios, reason, changedMethods, opts, tAll0);
         }
 
         // Layer 3: Verify post-revert self-comparison has 0 differences against clean baseline!
@@ -394,7 +410,7 @@ public final class FastVerifierEngine {
             String reason = scenarioThrewError
                     ? "mutated scenario threw JVM Error (" + resp.get("crashDetail").getAsString() + ")"
                     : "mutated scenario crashed (" + resp.get("crashDetail").getAsString() + ")";
-            return runRestartFallback(specForFallback, allScenarios, reason, changedMethods, tAll0);
+            return runRestartFallback(specForFallback, allScenarios, reason, changedMethods, opts, tAll0);
         }
 
         // Compare mutated traces against baseline using untouched CompareMain
@@ -420,7 +436,7 @@ public final class FastVerifierEngine {
 
     private FastCheckResult runRestartFallback(
             ForgeMutator.MutationSpec spec, List<String> allScenarios,
-            String reason, List<String> changedMethods, long tAll0
+            String reason, List<String> changedMethods, CheckOptions opts, long tAll0
     ) throws IOException, InterruptedException {
         Path mutBase = env.cacheDir().resolve(clientSide ? "fast-restart-fallback-client" : "fast-restart-fallback")
                 .resolve(sanitize(spec.id()));
@@ -431,7 +447,10 @@ public final class FastVerifierEngine {
         double compileMs = built.timings().totalBuildMs();
 
         List<String> targetScenarios;
-        if (clientSide) {
+        if (opts.perSpecScenario() && spec.scenario() != null && !spec.scenario().isBlank()
+                && !"all".equalsIgnoreCase(spec.scenario())) {
+            targetScenarios = List.of(spec.scenario());
+        } else if (clientSide) {
             targetScenarios = "all".equalsIgnoreCase(spec.scenario())
                     ? allScenarios
                     : allScenarios.stream()
@@ -877,6 +896,17 @@ public final class FastVerifierEngine {
     }
 
     private static String sanitize(String s) {
-        return s.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String clean = s.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (clean.length() <= 96) {
+            return clean;
+        }
+        try {
+            byte[] hash = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(s.getBytes(StandardCharsets.UTF_8));
+            String hex = java.util.HexFormat.of().formatHex(hash).substring(0, 12);
+            return clean.substring(0, 80) + "_" + hex;
+        } catch (Exception e) {
+            return clean.substring(0, 96);
+        }
     }
 }

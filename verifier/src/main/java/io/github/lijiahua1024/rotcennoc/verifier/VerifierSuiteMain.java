@@ -6,6 +6,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonPrimitive;
+import io.github.lijiahua1024.rotcennoc.verifier.mutator.AutoRevertGenerator;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.ForgeMutator;
 import io.github.lijiahua1024.rotcennoc.verifier.mutator.HunkAnalyzer;
 import io.github.lijiahua1024.rotcennoc.verifier.runner.ForgeClientRunner;
@@ -160,7 +161,8 @@ public final class VerifierSuiteMain {
                         "id", "spec", "class", "class-file", "target-jar", "mode",
                         "idle-timeout", "shuffle-seed", "restart", "fast",
                         "reverts-restart", "adv-restart", "rounds", "swaps", "threads",
-                        "dump-patches" -> true;
+                        "dump-patches", "questions", "change-ids", "spec-file", "catalog-out",
+                        "split-file" -> true;
                 default -> false;
             };
         }
@@ -381,8 +383,10 @@ public final class VerifierSuiteMain {
                 Long shuffleSeed = cli.options.containsKey("shuffle-seed")
                         ? Long.parseLong(cli.opt("shuffle-seed", "0")) : null;
                 boolean useCoverage = !cli.hasFlag("no-coverage");
-                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, outPath);
+                boolean perSpecScenario = cli.hasFlag("per-spec-scenario");
+                yield suite.runFastCatalog(label, catalog, mode, shard, limit, shuffleSeed, useCoverage, perSpecScenario, outPath);
             }
+            case "auto-revert-plan" -> suite.runAutoRevertPlan(cli, outPath);
             case "compare-modes" -> {
                 Path restartFile = Path.of(requireOpt(cli, "restart"));
                 Path fastFile = Path.of(requireOpt(cli, "fast"));
@@ -1854,10 +1858,67 @@ public final class VerifierSuiteMain {
     ) {
     }
 
+    public boolean runAutoRevertPlan(CliArgs cli, Path outPath) throws Exception {
+        boolean includeClient = cli.hasFlag("include-client");
+        if (includeClient) {
+            runClientSetup();
+        } else {
+            runSetup();
+        }
+        Path splitFile = Path.of(cli.opt("split-file", verifierDir.resolve("split").resolve("questions.json").toString()));
+        List<AutoRevertGenerator.TargetRequest> requests;
+        String specFileOpt = cli.opt("spec-file", null);
+        String questionsOpt = cli.opt("questions", null);
+        String changeIdsOpt = cli.opt("change-ids", null);
+        if (specFileOpt != null && !specFileOpt.isBlank()) {
+            requests = AutoRevertGenerator.loadRequestsFile(Path.of(specFileOpt));
+        } else if (questionsOpt != null && !questionsOpt.isBlank()) {
+            List<String> qids = java.util.Arrays.stream(questionsOpt.split(","))
+                    .map(String::strip).filter(s -> !s.isEmpty()).toList();
+            requests = AutoRevertGenerator.requestsForQuestions(splitFile, qids);
+        } else if (changeIdsOpt != null && !changeIdsOpt.isBlank()) {
+            Map<String, AutoRevertGenerator.SplitChangeInfo> idx = AutoRevertGenerator.indexSplitManifest(splitFile);
+            requests = new ArrayList<>();
+            for (String cid : changeIdsOpt.split(",")) {
+                String clean = cid.strip();
+                if (clean.isEmpty()) continue;
+                AutoRevertGenerator.SplitChangeInfo info = idx.get(clean);
+                String qid = info != null ? info.splitQuestionId() : "";
+                requests.add(new AutoRevertGenerator.TargetRequest(clean, qid, qid));
+            }
+        } else if (cli.hasFlag("all")) {
+            requests = AutoRevertGenerator.requestsForAll(splitFile);
+        } else {
+            throw new IllegalArgumentException("auto-revert-plan requires --questions, --change-ids, --spec-file, or --all");
+        }
+
+        int threads = cli.optInt("threads", 0);
+        AutoRevertGenerator.PlanReport report = AutoRevertGenerator.generate(env(), splitFile, requests, includeClient, threads);
+        AutoRevertGenerator.Summary s = report.summary();
+        System.out.printf(Locale.ROOT,
+                "[AutoRevertPlan] total=%d (patch_edit=%d, non_patch=%d) compiled=%d ready=%d noDiff=%d compileErr=%d revErr=%d cleanErr=%d cliSkip=%d | server=%d/%d(%d ready) client=%d/%d(%d ready) elapsed=%dms%n",
+                s.totalRequested(), s.patchEdits(), s.nonPatchEdits(), s.compiledTotal(), s.readyTotal(),
+                s.noBytecodeDiffTotal(), s.compileErrorTotal(), s.reverseErrorTotal(), s.cleanCompileErrorTotal(),
+                s.clientSkippedTotal(),
+                s.serverCompiled(), s.serverTotal(), s.serverReady(),
+                s.clientCompiled(), s.clientTotal(), s.clientReady(),
+                s.elapsedMs());
+        System.out.println("  byStatus: " + s.byStatus());
+        System.out.println("  compileErrorCategories: " + s.compileErrorCategories());
+        if (outPath != null) {
+            writeJson(outPath, report);
+        }
+        String catOut = cli.opt("catalog-out", null);
+        if (catOut != null && !catOut.isBlank()) {
+            writeJson(Path.of(catOut), report.readySpecs());
+        }
+        return s.reverseErrorTotal() == 0 && s.cleanCompileErrorTotal() == 0;
+    }
+
     public boolean runFastCatalog(
             String label, Path catalogFile, FastVerifierEngine.RunMode mode,
             ShardMerger.ShardSpec shard, int limit, Long shuffleSeed,
-            boolean useCoverage, Path outPath
+            boolean useCoverage, boolean perSpecScenario, Path outPath
     ) throws Exception {
         runBaseline(false);
         List<ForgeMutator.MutationSpec> allSpecs = ForgeMutator.loadCatalog(catalogFile);
@@ -1870,7 +1931,7 @@ public final class VerifierSuiteMain {
         }
         FastVerifierEngine engine = new FastVerifierEngine(env(), runner(), scenariosFile, rulesFile, baselineDir());
         FastVerifierEngine.CheckOptions opts = new FastVerifierEngine.CheckOptions(
-                mode, useCoverage, true, false, 600, false, false);
+                mode, useCoverage, true, false, 600, false, false, perSpecScenario);
 
         List<FastVerifierEngine.FastCheckResult> details = new ArrayList<>();
         List<MutationOutcome> outcomes = new ArrayList<>();
