@@ -524,7 +524,10 @@ public final class Q0531Scenario implements QuestionScenario {
     }
 }
 """
-INSTANCE_FIELD_SOURCE = withExpr("Q0531InstanceProbe", '++runs == 3 ? "b" : "a"').replace(
+INSTANCE_FIELD_SOURCE = P1_SOURCE.replace(
+    'out.addProperty("v", "FIXED_OK");',
+    'int n = ++runs;\n        out.addProperty("v", n == 3 ? "b" : "a");',
+).replace(
     "public final class Q0531Scenario implements QuestionScenario {",
     "public final class Q0531Scenario implements QuestionScenario {\n    private int runs;",
 )
