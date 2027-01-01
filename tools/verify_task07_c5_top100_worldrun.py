@@ -111,9 +111,30 @@ EXCEPTION_DETAIL_RE = re.compile(
 )
 
 
-def classify_failure(category: str, timed_out: bool, lines: list[str], driver: dict | None) -> tuple[str, str]:
+# Only R1_sodium_stack remains D3 render-exempt. R2_embeddium passes since Task 34 (T34A-5)
+# and now fails C5 on any group failure or unignored new ERROR (reports/34-review.md, Task 35).
+RENDER_EXEMPT_GROUPS: set[str] = {"R1_sodium_stack"}
+
+
+def is_render_exempt_group(group: dict) -> bool:
+    """Returns True only for D3 render-exempt groups (R1_sodium_stack); R2_embeddium is enforced."""
+    name = str(group.get("name", ""))
+    if name:
+        return name in RENDER_EXEMPT_GROUPS
+    return bool(group.get("is_render_group"))
+
+
+def classify_failure(
+    category: str,
+    timed_out: bool,
+    lines: list[str],
+    driver: dict | None,
+    *,
+    render_exempt: bool | None = None,
+) -> tuple[str, str]:
     text = "\n".join(lines)
-    if category == "render":
+    is_exempt = (category == "render") if render_exempt is None else render_exempt
+    if is_exempt:
         # Still report exact detail, tagged as D3 render-mod scope
         detail = _extract_primary_error_detail(lines, driver, timed_out)
         return "RENDER_MOD_D3", detail
@@ -365,7 +386,9 @@ def run_single_group_variant(
             failure_class = "FORGE_TESTMOD_NOT_LOADED"
             failure_detail = "World ran 1200 ticks but Forge testmods were not confirmed loaded in log"
         else:
-            failure_class, failure_detail = classify_failure(group["category"], timed_out, lines, driver)
+            failure_class, failure_detail = classify_failure(
+                group["category"], timed_out, lines, driver, render_exempt=is_render_exempt_group(group)
+            )
 
     print(
         f"[c5] {name:18s} {variant:8s} passed={str(passed):5s} exit={proc.returncode} "
@@ -444,11 +467,13 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
         for item in unignored_extra_errors[:10]:
             print(f"     [+ERR x{item['count']}] {item['normalized'][:220]}", flush=True)
 
+    render_exempt = is_render_exempt_group(group)
     return {
         "name": group["name"],
         "side": group["side"],
         "category": group["category"],
-        "is_render_group": group["category"] == "render",
+        "is_render_group": render_exempt,
+        "is_render_exempt": render_exempt,
         "primary_slugs": group["primary_slugs"],
         "added_dep_slugs": group["added_dep_slugs"],
         "external_deps": group["external_deps"],
@@ -475,11 +500,11 @@ def run_group(group: dict, driver_jar: Path, forge_test_jars: list[Path], remapp
 
 
 def summarize_results(group_results: list[dict], ticks: int) -> dict:
-    new_non_render = [g for g in group_results if g["is_new_group_failure"] and not g["is_render_group"]]
-    new_render = [g for g in group_results if g["is_new_group_failure"] and g["is_render_group"]]
+    new_non_render = [g for g in group_results if g["is_new_group_failure"] and not is_render_exempt_group(g)]
+    new_render = [g for g in group_results if g["is_new_group_failure"] and is_render_exempt_group(g)]
     new_error_non_render = [
         g for g in group_results
-        if (not g["is_render_group"]) and (not g["is_new_group_failure"]) and g.get("unignored_extra_error_total", 0) > 0
+        if (not is_render_exempt_group(g)) and (not g["is_new_group_failure"]) and g.get("unignored_extra_error_total", 0) > 0
     ]
     baseline_failed = [g for g in group_results if g["status"] == "BASELINE_ALREADY_FAILED"]
 
@@ -487,9 +512,9 @@ def summarize_results(group_results: list[dict], ticks: int) -> dict:
     for g in new_non_render + new_render + new_error_non_render:
         class_counts[g["new_failure_class"] or "OTHER"] += 1
 
-    unignored_nr_unique = sum(g.get("unignored_extra_error_unique", 0) for g in group_results if not g["is_render_group"])
-    unignored_nr_total = sum(g.get("unignored_extra_error_total", 0) for g in group_results if not g["is_render_group"])
-    ignored_nr_total = sum(g.get("ignored_extra_error_total", 0) for g in group_results if not g["is_render_group"])
+    unignored_nr_unique = sum(g.get("unignored_extra_error_unique", 0) for g in group_results if not is_render_exempt_group(g))
+    unignored_nr_total = sum(g.get("unignored_extra_error_total", 0) for g in group_results if not is_render_exempt_group(g))
+    ignored_nr_total = sum(g.get("ignored_extra_error_total", 0) for g in group_results if not is_render_exempt_group(g))
 
     # Criterion 5 (+ Task 11 tightening): fail on ANY new non-render world-run failure OR ANY unignored new ERROR log.
     passed = len(new_non_render) == 0 and len(new_error_non_render) == 0

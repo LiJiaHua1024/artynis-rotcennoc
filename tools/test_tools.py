@@ -209,7 +209,7 @@ class ToolsUnitTests(unittest.TestCase):
         self.assertEqual(res_fail["summary"]["unignored_extra_errors_non_render_total"], 2)
         self.assertEqual(res_fail["new_non_render_error_failures"][0]["group"], "NR1")
 
-        # 4. Render-group extra errors do not fail non-render gate (D3)
+        # 4. Only R1_sodium_stack remains D3 render-exempt; R2_embeddium failures/errors must fail C5
         g_render_err = make_c5_group(
             "R1_sodium_stack",
             [{"normalized": "[Render thread/ERROR]: Shader compile error", "count": 1, "sample_raw": "err"}],
@@ -217,6 +217,32 @@ class ToolsUnitTests(unittest.TestCase):
         )
         res_render = c5_worldrun.summarize_results([g_env_only, g_render_err], 1200)
         self.assertTrue(res_render["passed"])
+
+        g_embeddium_err = make_c5_group(
+            "R2_embeddium",
+            [{"normalized": "[Render thread/ERROR]: Embeddium crash", "count": 1, "sample_raw": "err"}],
+            is_render=True,
+        )
+        res_emb_err = c5_worldrun.summarize_results([g_env_only, g_embeddium_err], 1200)
+        self.assertFalse(res_emb_err["passed"])
+        self.assertEqual(res_emb_err["summary"]["new_error_groups_non_render"], 1)
+        self.assertEqual(res_emb_err["new_non_render_error_failures"][0]["group"], "R2_embeddium")
+
+        g_embeddium_fail = make_c5_group("R2_embeddium", [], is_render=True)
+        g_embeddium_fail["status"] = "NEW_FAILURE"
+        g_embeddium_fail["is_new_group_failure"] = True
+        g_embeddium_fail["new_failure_class"] = "WORLD_TICK_CRASH"
+        g_embeddium_fail["new_failure_detail"] = "crash"
+        res_emb_fail = c5_worldrun.summarize_results([g_env_only, g_embeddium_fail], 1200)
+        self.assertFalse(res_emb_fail["passed"])
+        self.assertEqual(res_emb_fail["summary"]["new_failures_non_render"], 1)
+        self.assertEqual(res_emb_fail["summary"]["new_failures_render_d3"], 0)
+
+        cls_emb, _ = c5_worldrun.classify_failure(
+            "render", False, ["MixinApplyError: failed"], None,
+            render_exempt=c5_worldrun.is_render_exempt_group({"name": "R2_embeddium", "category": "render"}),
+        )
+        self.assertEqual(cls_emb, "MIXIN_FAILURE_OTHER")
 
         # 5. Shard merge must fail when any non-render group has unignored extra errors
         with tempfile.TemporaryDirectory() as tmp:
