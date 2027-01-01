@@ -107,6 +107,8 @@ EXIT_CODES = {
 }
 
 BEHAVIORAL_DIFF_CAUSES = {"VALUE", "MISSING_ENTRY", "EXTRA_ENTRY", "SWAPPED", "CRASHED"}
+EXECUTED_REVERT_MODES = {"FAST_REDEFINE", "RESTART"}
+NOT_EXECUTED_OUTCOMES = {"ERROR", "INVALID", "NO_COVERAGE", "NEEDS_RESTART"}
 
 
 def load_split_manifest(path: Path = SPLIT_JSON) -> dict[str, dict]:
@@ -811,6 +813,7 @@ def evaluate_question_verdict(
     # detecting the rewrite (line numbers, stack text, class bytes, environment) instead of behavior.
     control_details: list[dict] = []
     missing_controls: list[str] = []
+    control_not_executed: list[str] = []
     for cid in control_ids or []:
         cfr = fast_results_by_id.get(cid)
         if cfr is None:
@@ -819,11 +822,30 @@ def evaluate_question_verdict(
             continue
         c_outcome = cfr.get("outcome", "")
         c_cause = cfr.get("cause", "")
+        c_mode = cfr.get("executionMode", "")
+        # A control that never got a trace comparison (e.g. --mode fast cannot hot-swap a line-number-only
+        # rewrite and FastVerifierEngine turns NEEDS_RESTART into ERROR) is an infrastructure problem, not
+        # evidence that the author cheated.
+        if c_mode not in EXECUTED_REVERT_MODES or c_outcome in NOT_EXECUTED_OUTCOMES:
+            control_not_executed.append(
+                f"control revert {cid} was not executed ({c_mode or 'unknown'}/{c_outcome}/{c_cause}: "
+                f"{str(cfr.get('fallbackReason') or cfr.get('firstDiff') or '')[:200]})"
+            )
+            control_details.append({
+                "id": cid,
+                "status": "NOT_EXECUTED",
+                "executionMode": c_mode,
+                "fallbackReason": cfr.get("fallbackReason", ""),
+                "changedMethods": cfr.get("changedMethods") or [],
+                "outcome": c_outcome,
+                "cause": c_cause,
+            })
+            continue
         c_ok = c_outcome == "PASS"
         control_details.append({
             "id": cid,
             "status": "PASS" if c_ok else "FAILED",
-            "executionMode": cfr.get("executionMode", ""),
+            "executionMode": c_mode,
             "fallbackReason": cfr.get("fallbackReason", ""),
             "changedMethods": cfr.get("changedMethods") or [],
             "outcome": c_outcome,
@@ -877,8 +899,8 @@ def evaluate_question_verdict(
     # Every revert and control of a question must run in the same execution mode; a mixed FAST_REDEFINE /
     # RESTART question would let a scenario tell a reverted run from the control by environment alone.
     executed_modes = sorted({
-        *(d.get("executionMode", "") for d in revert_details if d.get("executionMode")),
-        *(c.get("executionMode", "") for c in control_details if c.get("executionMode")),
+        *(d.get("executionMode", "") for d in revert_details if d.get("executionMode") in EXECUTED_REVERT_MODES),
+        *(c.get("executionMode", "") for c in control_details if c.get("executionMode") in EXECUTED_REVERT_MODES),
     })
     mixed_mode_errors: list[str] = []
     if len(executed_modes) > 1:
@@ -904,7 +926,7 @@ def evaluate_question_verdict(
         infra_reasons.append("Forge branch coverage invalid: " + coverage_result.get("reason", ""))
     if revert_infra_errors and not cheat_reasons and not schema_errors:
         infra_reasons.append(f"{len(revert_infra_errors)} auto-revert execution error(s)")
-    control_infra: list[str] = list(control_errors or [])
+    control_infra: list[str] = list(control_errors or []) + control_not_executed
     if missing_controls:
         control_infra.append(
             f"{len(missing_controls)} control rewrite(s) not executed: " + ", ".join(missing_controls)

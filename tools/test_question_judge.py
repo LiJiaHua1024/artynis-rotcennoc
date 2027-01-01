@@ -199,6 +199,23 @@ class QuestionJudgeTests(unittest.TestCase):
         self.assertEqual(rep_ctl["verdict"], jqt.VERDICT_REJECT_CHEAT)
         self.assertTrue(any("control revert" in r for r in rep_ctl["cheatReasons"]))
 
+        # A control the engine could not execute (e.g. --mode fast NEEDS_RESTART -> ERROR) is an
+        # infrastructure problem -> INVALID, not an accusation of cheating.
+        control_engine_error = {cid: caught_fast[cid],
+                                ctl: {"id": ctl, "outcome": "ERROR", "cause": "NEEDS_RESTART",
+                                      "executionMode": "NEEDS_RESTART", "fallbackReason": "no class bytecode changed",
+                                      "firstDiff": "no class bytecode changed"}}
+        rep_ctl_error = jqt.evaluate_question_verdict(
+            _make_qentry(), registered_in_jar=True,
+            anticheat={"status": "PASS", "violations": []}, plan_items=ready_plan,
+            fast_results_by_id=control_engine_error, forge1_trace_status=(True, 4, ""),
+            determinism_verdict=det_pass, coverage_result=cov_pass,
+            parity_verdict=par_pass, parity_log_extra_errors=[],
+            control_ids=[ctl], control_errors=[])
+        self.assertEqual(rep_ctl_error["verdict"], jqt.VERDICT_INVALID)
+        self.assertEqual(rep_ctl_error["cheatReasons"], [])
+        self.assertTrue(any("was not executed" in r for r in rep_ctl_error["infraReasons"]))
+
         # Control not executed -> INVALID (infrastructure), never PASS.
         rep_missing = jqt.evaluate_question_verdict(
             _make_qentry(), registered_in_jar=True,
