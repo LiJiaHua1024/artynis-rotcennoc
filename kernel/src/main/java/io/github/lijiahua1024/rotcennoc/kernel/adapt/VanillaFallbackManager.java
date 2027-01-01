@@ -655,6 +655,15 @@ public final class VanillaFallbackManager {
                 }
             }
         }
+        targetVanillaCn.nestMembers = union(targetVanillaCn.nestMembers, currentCn.nestMembers);
+        targetVanillaCn.permittedSubclasses = union(targetVanillaCn.permittedSubclasses, currentCn.permittedSubclasses);
+    }
+
+    private static List<String> union(List<String> base, List<String> extra) {
+        if (extra == null || extra.isEmpty()) return base;
+        Set<String> out = new LinkedHashSet<>(base != null ? base : List.of());
+        out.addAll(extra);
+        return new ArrayList<>(out);
     }
 
     private static boolean hasNonAccessDifferences(ClassNode widenedVanillaCn, ClassNode currentCn) {
