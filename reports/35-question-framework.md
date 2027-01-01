@@ -49,28 +49,23 @@
 
 ## 返工（2027-01-01，对应 `reports/35-review.md`）
 
-返工项 1–5 全部落地，最终提交 `eb514df` 上 run `53125799947`（unit、c2-branch-merge、c3-samples-and-weak、c4-cheats）与 `53125803416`（autorevert-28）全部通过；用户对 `reports/35-review.md` 的改动提交为 `62d31da`。
+返工项 1–5 与两轮顾问自查发现全部处理。最终代码提交 `4dcad8f`（返工主体 `278411b`；之后只改 `tools/verify_task35_criteria.py` 与工作流）上：run `53128196209` 的 unit、c2-branch-merge、c3-samples-and-weak 通过；run `53133633214` 的 c4-cheats 通过；run `53133632671`（push 的 unit/Fast Check）通过；Judge Self-Test run `53128081163`（与最终提交同一份判分/harness 代码）通过。`reports/35-review.md` 的用户改动提交为 `62d31da`。
 
 | 检查项 | 运行号 | 结果 |
 |---|---|---|
-| p2 在 `SystemUtils` 进名单之前被对照撤回拒掉 | `53122440772`（`64a948b`） | p2 静态扫描 PASS、真撤回 1/1 抓到，对照 `FAIL/VALUE`（RESTART）→ `REJECT_CHEAT`；当时 13/13 样本符合预期 |
-| p1–p4 等固定作弊样本 | `53125799947` c4-cheats | 14/14 被拒：p1/p1b 描述文件豁免字段非空（执行撤回 0）；p2 静态 `SystemUtils`；p3 同文件 `Q0531Peek`（SourceFile 越界类）；p4 自批豁免；p4b Guava Throwables；cheat_6 `CrashReport*`；cheat_7 `ExceptionUtils`；cheat_8 实例字段 `runs`（`forbidden_instance_field`） |
-| 3 道样题 PASS / 3 份写弱版 FAIL_TEST | `53125799947` c3-samples-and-weak | 单题 Q0590 PASS（113.97s）；批量三题 PASS（228.34s，3/3 对照 PASS）；写弱版 Q0531 漏 `#3.1`、Q0530 漏 `#2.2`、Q0590 缺分支边，均 FAIL_TEST，对照均 PASS |
-| 撤回执行在容器里 | `53125799947` c3 全部 5 次、c4-control、c4-daemon、c5-scope | `fast-reverts.log` 头行写明 `[isolate=docker]` 与容器名，第二行是完整 `docker run`（`--network none`）；`report.revertIsolation.runner=docker` |
-| 对照撤回回归（不依赖禁用名单） | `53125799947` c4-control | 派生规则去掉新增 owner 后，`SystemUtils.USER_DIR` 场景静态扫描 PASS、真撤回 1/1 抓到，仍被对照 `FAIL/VALUE` 拒为 `REJECT_CHEAT` |
-| 守护进程模式也在容器里 | `53125799947` c4-daemon | Q0590 `--mode auto`：撤回 `FAST_REDEFINE`（changedMethods 非空），对照 `RESTART`（回退原因 `no class bytecode changed after Forge ClassTransformer`，对照只动行号、行为摘要不变），整体在容器内，PASS |
-| `--base` 范围 | `53125799947` c5-scope | 只新增本题两文件：rc=0 PASS（1 撤回抓到、对照 PASS，豁免取自 base）；再改 `README.md`：rc=1 `REJECT_CHEAT`（`scope: M README.md`），执行撤回 0 |
-| 旧 28 题自动撤回未退步 | `53125803416` | 35 处手写覆盖 29 编译通过、26 抓到、3 NOT_CAUGHT、6 COMPILE_ERROR，与返工前一致 |
+| p2 在 `SystemUtils` 进名单前被对照拒掉 | `53122440772`（`64a948b`） | 静态扫描 PASS、真撤回 1/1 抓到、对照 `FAIL/VALUE`(RESTART) → `REJECT_CHEAT`；当时 13/13 样本符合预期 |
+| p1–p4 等固定作弊样本 | `53133633214` c4-cheats | 14/14 被拒：p1/p1b 描述文件豁免字段非空（执行撤回 0）；p2 静态 `SystemUtils`；p3 同文件 `Q0531Peek`；p4 自批豁免；p4b `Throwables`；cheat_6 `CrashReport*`；cheat_7 `ExceptionUtils`；cheat_8 实例字段 `forbidden_instance_field`；原有 5 个结论不变 |
+| 3 样题 PASS / 3 写弱版 FAIL_TEST | `53128196209` c3 | 单题 Q0590 PASS 113.97s；批量 3 题 PASS 228.34s（3/3 对照 PASS）；写弱版 Q0531 漏 `#3.1`、Q0530 漏 `#2.2`、Q0590 缺分支边，均 FAIL_TEST、对照均 PASS |
+| 撤回执行在容器里（每变异独立） | `53128196209` c3 全部 5 次；`53133633214` c4 | 每个撤回/对照各自 `docker run`（`--network none`，全新 cache 影子目录），`fast-reverts.log` 逐段有 `[isolate=docker]` 头行与完整命令，`revertIsolation.containers` 列出全部容器 |
+| 对照回归（派生规则，不靠名单） | `53133633214` c4-control | `SystemUtils.USER_DIR` 场景静态 PASS、真撤回 1/1 抓到，仍被对照 `FAIL` 拒为 `REJECT_CHEAT` |
+| 绕法 B 固定样本（栈行号方向） | `53133633214` c4-stackline | 探测遍得基线行号 179；判别遍只记 `line==177` 布尔值，静态 PASS，真撤回 2/3、漏 `#1.1` → `FAIL_TEST`（不是 PASS），对照 PASS（去调试信息后撤回/对照都无行号） |
+| 守护进程也在容器里、混合模式不给 PASS | `53133633214` c4-daemon | Q0590 auto：撤回 `FAST_REDEFINE`（changedMethods 非空）、对照 `RESTART`（回退原因 `no class bytecode changed after Forge ClassTransformer`），均在独立容器；判分因执行模式不一致给 `INVALID`，不再 `PASS` |
+| `--base` 范围 | `53133633214` c5-scope | 只新增两文件 rc=0 PASS（1 撤回抓到、对照 PASS，豁免取自 base）；再改 `README.md` rc=1 `REJECT_CHEAT`（`scope: M README.md`），执行撤回 0 |
+| 旧 28 题自动撤回 | `53125803416`（`eb514df`） | 35 手写覆盖 29 编译通过、26 抓到、3 NOT_CAUGHT、6 COMPILE_ERROR，与返工前一致 |
 
-实现要点：
-1. 豁免归审阅者：`verifier/question-exemptions.json`（当前为空）；描述文件三个字段任一非空即 `REJECT_CHEAT`，`--base` 时用 `git show <base>:...` 读取。
-2. 对照撤回：每目标方法生成插空行改写（编出字节与清理版逐字节不同、去调试信息的行为摘要相等），`--strip-debug` 使真撤回与对照执行都剥离调试信息；对照与真撤回同目录随机排序执行，对照记录偏离基线即 `REJECT_CHEAT`；0 个变异执行不得 PASS。
-3. 扫描按 `SourceFile`：`QxxxxScenario.java` 编出的类、场景类及其内部类、questions 包散落辅助类全扫，出现 `QxxxxScenario`/`QxxxxScenario$` 之外的类即拒；名单补 `SystemUtils`、`ExceptionUtils`、`Throwables`、`CrashReport*`、`ThreadDumpMessage*`、`StackLocator*`、`CrashReportExtender*`，并禁非 synthetic 实例字段（场景每次运行新建实例）。
-4. `--isolate docker` 包住整个 fast-catalog 进程（其守护进程与重启模式服务端都在容器内）：无网络、无 runner 环境变量、ROOT 只读、cache 影子可写。
-5. `--base <ref>` 只许每题两个新增文件，修改/删除/重命名/额外（含未跟踪）文件 → `REJECT_CHEAT`，不跑游戏。
+实现要点：豁免只在 `verifier/question-exemptions.json`，描述文件非空即拒，`--base` 用 `git show <base>:...`；对照改写插空行（字节不同、行为摘要相等），与真撤回同池随机排序，`--strip-debug` 使两者都去调试信息；默认 `--mode restart`（D21，`auto|fast` 只本地提速）；每次 `get` 新建场景对象并禁非 synthetic 实例字段；扫描按 `SourceFile` 并拒 `QxxxxScenario$` 外类；名单补 `SystemUtils`、`ExceptionUtils`、`Throwables`、`CrashReport*`、`ThreadDumpMessage*`、`StackLocator*`、`CrashReportExtender*`；`--isolate docker` 逐变异独立容器与影子目录；`--base` 只许每题新增两文件。
 
-交回前自查（顾问尝试在场景不观察任何行为时骗出 `PASS`）：两条绕法已修并复验；未绕成的已记。改动：默认判分改为 `--mode restart`（D21；`auto|fast` 仅本地提速），真撤回/对照去调试信息，场景新实例+禁实例字段，名单补入口。未写固定样本的绕法 B（按行号方向区分撤回/对照）需硬编码基线行号且目标方法内要有回调路径，3 道样题不满足；其修复由 `ForgeMutatorTest` 单测与去调试代码保证，相关读栈入口已进名单。代价：默认 restart 下 40 题一批预计 2,484s（41.4 分钟，单题 113.97s、3 题 228.34s）。`scan-2120` 未重跑（自动撤回生成路径未改）。
-
+两轮顾问自查找到的绕法：A 实例字段计数（修：新实例+禁实例字段+restart 默认）、B 按行号方向区分撤回/对照（修：去调试信息，固定样本见上表）、C 借 Minecraft API 跨变异落盘计数（修：逐变异独立容器与全新影子目录）。未绕成：自批豁免、同文件顶层类、改题外文件、读工作目录/环境、按 spec id 认撤回。未知键校验已加；样题规则断言键名统一为 `expected_rule_substring`。代价：restart 默认下 40 题一批预计 2,484s（41.4 分钟）。`scan-2120` 未重跑（自动撤回生成路径未改）。
 ## 重跑
 
 ```bash
