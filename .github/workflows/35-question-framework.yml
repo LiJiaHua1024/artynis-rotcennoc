@@ -399,6 +399,7 @@ jobs:
       - name: Rework #5 - --base allows only each question's two new files
         run: |
           set -euo pipefail
+          git clean -fd -q
           ORIG=$(git rev-parse HEAD)
           git config user.name "Task35 Base Scope"
           git config user.email "task35@example.invalid"
