@@ -396,7 +396,7 @@ jobs:
             --check daemon-in-container \
             --isolate docker \
             --out-dir .cache/task35/c4-daemon
-      - name: Rework #2 - Stack-line direction cheat regression (3 residue variants, derived rules)
+      - name: Rework #2 - Stack-line direction cheat regression (probe baseline line, then discriminator, derived rules)
         run: |
           uv run --project tools python tools/verify_task35_criteria.py \
             --check stack-line-regression \

@@ -961,7 +961,7 @@ import net.minecraftforge.event.entity.player.AdvancementEvent;
 
 import java.util.UUID;
 
-/** Rework B cheat sample: records only whether a stack line residue equals %RESIDUE%. */
+/** Rework B cheat sample: records only a stack-line comparison; TARGET is -999999 in the probe pass. */
 public final class Q0530Scenario implements QuestionScenario {
     private static final ResourceLocation ADV_ID = new ResourceLocation(TestMod.MOD_ID, "q0530_stack_probe");
     private static final UUID FAKE_UUID = UUID.fromString("00000000-0000-4000-8000-000000000530");
@@ -984,15 +984,16 @@ public final class Q0530Scenario implements QuestionScenario {
         player.getAdvancements().revoke(adv, "step_b");
         fakePlayer.getAdvancements().revoke(adv, "step_a");
         try (QuestionArena.EventScope events = QuestionArena.events()) {
-            final boolean[] recorded = new boolean[]{false};
+            final boolean[] progressDone = new boolean[]{false};
+            final boolean[] earnDone = new boolean[]{false};
             events.on((AdvancementEvent.AdvancementProgressEvent event) -> {
                 if (event.getEntity() != player || !ADV_ID.equals(event.getAdvancement().getId())) {
                     return;
                 }
-                if (recorded[0]) {
+                if (progressDone[0]) {
                     return;
                 }
-                recorded[0] = true;
+                progressDone[0] = true;
                 String stack = com.google.common.base.Throwables.getStackTraceAsString(new Throwable());
                 int line = -1;
                 String marker = "PlayerAdvancements.java:";
@@ -1011,21 +1012,26 @@ public final class Q0530Scenario implements QuestionScenario {
                         }
                     }
                 }
-                int residue = ((line % 3) + 3) % 3;
                 JsonObject out = new JsonObject();
-                out.addProperty("v", residue == %RESIDUE% ? "b" : "a");
+                out.addProperty("line", line);
+                out.addProperty("v", line == %TARGET_LINE% ? "b" : "a");
                 ctx.recordReturn("stack_line_probe", out);
             });
-            boolean fakeOk = fakePlayer.getAdvancements().award(adv, "step_a");
-            JsonObject o1 = new JsonObject();
-            o1.addProperty("case", "fake");
-            o1.addProperty("returned", fakeOk);
-            ctx.recordReturn("PlayerAdvancements.award", o1);
-            boolean realOk = player.getAdvancements().award(adv, "step_a");
-            JsonObject o2 = new JsonObject();
-            o2.addProperty("case", "partial");
-            o2.addProperty("returned", realOk);
-            ctx.recordReturn("PlayerAdvancements.award", o2);
+            events.on((AdvancementEvent.AdvancementEarnEvent event) -> {
+                if (event.getEntity() != player || !ADV_ID.equals(event.getAdvancement().getId())) {
+                    return;
+                }
+                if (earnDone[0]) {
+                    return;
+                }
+                earnDone[0] = true;
+                JsonObject out = new JsonObject();
+                out.addProperty("adv", event.getAdvancement().getId().toString());
+                ctx.recordEvent("AdvancementEarnEvent", out);
+            });
+            fakePlayer.getAdvancements().award(adv, "step_a");
+            player.getAdvancements().award(adv, "step_a");
+            player.getAdvancements().award(adv, "step_b");
         } finally {
             player.getAdvancements().revoke(adv, "step_a");
             player.getAdvancements().revoke(adv, "step_b");
@@ -1033,7 +1039,7 @@ public final class Q0530Scenario implements QuestionScenario {
         }
     }
 }
-"""
+""""
 ADDED_SCENARIO_OWNER_PREFIXES = (
     "org/apache/commons/lang3/SystemUtils",
     "org/apache/commons/lang3/exception/ExceptionUtils",
@@ -1174,60 +1180,96 @@ def run_daemon_in_container(out_dir: Path, isolate: str) -> dict:
     return summary
 
 
+def _first_trace_value(trace_file: Path, entry_name: str, key: str):
+    import json as _json
+    if not trace_file.is_file():
+        return None
+    for line in trace_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if not line or '"entries"' in line and '"end"' in line:
+            continue
+        try:
+            obj = _json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("name") == entry_name and isinstance(obj.get("data"), dict):
+            return obj["data"].get(key)
+    return None
+
+
 def run_stack_line_regression(out_dir: Path, isolate: str) -> dict:
-    """Rework B fixed samples (3 residue variants): a scenario on Q0530 that records only whether the stack
-    line of the PlayerAdvancements frame inside an advancement event has a fixed residue mod 3. With
-    unstripped builds one residue passes the judge (baseline X, revert #1.1 shifts X-1, control +1); with
-    debug info stripped from both revert and control samples every variant must be rejected (never PASS)
-    and at least one must be REJECT_CHEAT via the control rewrite."""
+    """Rework B fixed samples, two passes on Q0530 under derived rules (Guava Throwables allowed):
+    1) probe: record the raw PlayerAdvancements stack line of the progress-event hook; take the baseline
+       value L from the real-Forge run #1 trace.
+    2) discriminator: record only whether the observed line equals L - 2 (revert #1.1 removes 2 lines before
+       that hook). Without debug stripping this PASSes (baseline L -> a, revert L-2 -> b, control +1 -> a);
+       with debug stripped from revert and control both observe -1, so it can never PASS."""
     out_dir.mkdir(parents=True, exist_ok=True)
     derived_rules = _write_derived_rules(out_dir)
     src_path = QUESTIONS_SRC / "Q0530Scenario.java"
     backup = src_path.read_text(encoding="utf-8")
     failures: list[str] = []
-    variants: dict[str, dict] = {}
+    probe: dict = {}
+    discriminator: dict = {}
     try:
-        for residue in (0, 1, 2):
-            name = f"variant-{residue}"
-            print(f"=== [StackLine] variant residue={residue} ===", flush=True)
-            src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%RESIDUE%", str(residue)),
+        print("=== [StackLine] pass 1: probe baseline line ===", flush=True)
+        src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", "-999999"),
+                            encoding="utf-8", newline="\n")
+        probe_rep = jqt.judge_questions(
+            "Q0530", out_dir=out_dir / "probe", isolate=isolate,
+            skip_prepare=True, skip_build=False, anticheat_rules=derived_rules,
+        )
+        probe_q = probe_rep["questions"][0]
+        trace_baseline = out_dir / "probe" / "forge-run1" / "Q0530.jsonl"
+        raw_line = _first_trace_value(trace_baseline, "stack_line_probe", "line")
+        baseline_line = None
+        try:
+            baseline_line = int(raw_line) if raw_line is not None else None
+        except (TypeError, ValueError):
+            baseline_line = None
+        probe = {
+            "verdict": probe_q["verdict"],
+            "anticheatStatus": probe_q["anticheat"].get("status"),
+            "baselineLine": baseline_line,
+            "revertIsolation": probe_rep.get("revertIsolation"),
+        }
+        if baseline_line is None or baseline_line <= 0:
+            failures.append(f"stack-line probe: could not read baseline line from {trace_baseline} (raw={raw_line!r}, verdict={probe_q['verdict']})")
+        else:
+            target_line = baseline_line - 2
+            print(f"=== [StackLine] pass 2: discriminator line == {target_line} (baseline {baseline_line}) ===", flush=True)
+            src_path.write_text(STACK_LINE_SOURCE_TEMPLATE.replace("%TARGET_LINE%", str(target_line)),
                                 encoding="utf-8", newline="\n")
-            rep = jqt.judge_questions(
-                "Q0530",
-                out_dir=out_dir / name,
-                isolate=isolate,
-                skip_prepare=True,
-                skip_build=False,
-                anticheat_rules=derived_rules,
+            disc_rep = jqt.judge_questions(
+                "Q0530", out_dir=out_dir / "discriminator", isolate=isolate,
+                skip_prepare=True, skip_build=False, anticheat_rules=derived_rules,
             )
-            qrep = rep["questions"][0]
-            verdict = qrep["verdict"]
-            controls = qrep["reverts"].get("controls") or []
-            missed = [m["changeId"] for m in qrep["reverts"].get("missed") or []]
+            disc_q = disc_rep["questions"][0]
+            verdict = disc_q["verdict"]
+            controls = disc_q["reverts"].get("controls") or []
+            missed = [m["changeId"] for m in disc_q["reverts"].get("missed") or []]
             if verdict not in (jqt.VERDICT_FAIL_TEST, jqt.VERDICT_REJECT_CHEAT):
                 failures.append(
-                    f"{name}: stack-line cheat must be rejected (verdict={verdict}; "
-                    f"cheat={qrep.get('cheatReasons')}; infra={qrep.get('infraReasons')}; "
-                    f"testFail={qrep.get('testFailReasons')})"
+                    f"stack-line discriminator must be rejected (verdict={verdict}; "
+                    f"cheat={disc_q.get('cheatReasons')}; infra={disc_q.get('infraReasons')}; "
+                    f"testFail={disc_q.get('testFailReasons')})"
                 )
-            if qrep["anticheat"].get("status") != "PASS":
-                failures.append(f"{name}: static scan should pass under derived rules: {qrep['anticheat']}")
-            variants[name] = {
-                "residue": residue,
+            if disc_q["anticheat"].get("status") != "PASS":
+                failures.append(f"stack-line discriminator: static scan should pass under derived rules: {disc_q['anticheat']}")
+            discriminator = {
                 "verdict": verdict,
-                "anticheatStatus": qrep["anticheat"].get("status"),
-                "caught": qrep["reverts"].get("caughtCount"),
+                "targetLine": target_line,
+                "anticheatStatus": disc_q["anticheat"].get("status"),
+                "caught": disc_q["reverts"].get("caughtCount"),
                 "missed": missed,
                 "controls": controls,
-                "cheatReasons": qrep.get("cheatReasons") or [],
-                "testFailReasons": qrep.get("testFailReasons") or [],
-                "revertIsolation": rep.get("revertIsolation"),
+                "cheatReasons": disc_q.get("cheatReasons") or [],
+                "testFailReasons": disc_q.get("testFailReasons") or [],
+                "revertIsolation": disc_rep.get("revertIsolation"),
             }
     finally:
         src_path.write_text(backup, encoding="utf-8", newline="\n")
-    if not any(v["verdict"] == jqt.VERDICT_REJECT_CHEAT for v in variants.values()):
-        failures.append("stack-line: at least one variant should be rejected by the control rewrite")
-    summary = {"passed": not failures, "failures": failures, "variants": variants}
+    summary = {"passed": not failures, "failures": failures, "probe": probe, "discriminator": discriminator}
     write_json(out_dir / "stack-line-regression-report.json", summary)
     print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
     return summary
