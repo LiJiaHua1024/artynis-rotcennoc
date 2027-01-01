@@ -435,7 +435,7 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
 
 def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
                              container_suffix: str, ro_mounts: list[tuple[str, str]] | None = None,
-                             extra_ro_mounts: list[tuple[str, str]] | None = None,
+                             mask_dirs: list[str] | None = None,
                              timeout_s: int = 1200) -> tuple[int, dict]:
     """Runs one spec through the revert-suite verifier (resident daemon + restart-mode Forge servers)
     inside its own docker container with a brand-new writable cache shadow."""
@@ -457,7 +457,7 @@ def _run_revert_suite_docker(args: list[str], log_path: Path, shadow_dir: Path,
     ]
     if ro_mounts is None:
         ro_mounts = prepare_revert_cache_shadow(shadow_dir)
-    docker_cmd = isolated_revert_suite(inner_cmd, container, shadow_dir, ro_mounts, extra_ro_mounts)
+    docker_cmd = isolated_revert_suite(inner_cmd, container, shadow_dir, ro_mounts, mask_dirs)
     header = (
         f"[isolate=docker] revert execution (daemon + restart modes) runs inside container {container}\n"
         f"[isolate=docker] " + " ".join(docker_cmd) + "\n"
@@ -515,7 +515,7 @@ def _run_forge_batch(
     extra_jvm_args: list[str],
     isolate: str,
     tag: str,
-    extra_ro_mounts: list[tuple[str, str]] | None = None,
+    mask_dirs: list[str] | None = None,
 ) -> dict:
     mods = [(TESTMOD_JAR, TESTMOD_JAR.name), (HARNESS_JAR, HARNESS_JAR.name)]
     _fresh_fixed_server_dir(run_dir, mods)
@@ -536,7 +536,7 @@ def _run_forge_batch(
         f"@libraries/net/minecraftforge/forge/{FORGE_FULL}/{args_file}",
         "nogui",
     ]
-    code, timed_out, wall_ms = _run_fixed_proc(tag, cmd, run_dir, trace_dir / "server.log", 240, isolate, extra_ro_mounts)
+    code, timed_out, wall_ms = _run_fixed_proc(tag, cmd, run_dir, trace_dir / "server.log", 240, isolate, mask_dirs)
     for name in scenarios:
         src = produced / f"{name}.jsonl"
         if _plain_file(src):
@@ -562,10 +562,10 @@ def _run_artynis_batch(
     trace_dir: Path,
     seed: int,
     isolate: str,
-    extra_ro_mounts: list[tuple[str, str]] | None = None,
+    mask_dirs: list[str] | None = None,
 ) -> dict:
     if seed == FIXED_SEED:
-        res = run_fixed_actual(run_dir, PATCHES_JAR, scenarios, trace_dir, isolate, extra_ro_mounts)
+        res = run_fixed_actual(run_dir, PATCHES_JAR, scenarios, trace_dir, isolate, mask_dirs)
         res["wallMs"] = (res.get("timings") or {}).get("totalMs", 0)
         res["runDir"] = str(run_dir)
         return res
@@ -601,7 +601,7 @@ def _run_artynis_batch(
         "net.fabricmc.loader.impl.launch.knot.KnotServer",
         "nogui",
     ]
-    code, timed_out, wall_ms = _run_fixed_proc("question-actual", cmd, run_dir, trace_dir / "server.log", 240, isolate, extra_ro_mounts)
+    code, timed_out, wall_ms = _run_fixed_proc("question-actual", cmd, run_dir, trace_dir / "server.log", 240, isolate, mask_dirs)
     for name in scenarios:
         src = produced / f"{name}.jsonl"
         if _plain_file(src):
@@ -1214,11 +1214,9 @@ def judge_questions(
     out_dir.mkdir(parents=True, exist_ok=True)
     timings: dict[str, float] = {}
     # Docker game containers see ROOT read-only; out_dir holds judge metadata (spec catalogs, control ids,
-    # intermediate reports) that submission code must not observe. A read-only empty directory is mounted
-    # over out_dir for every game container.
-    game_mask = out_dir / ".game-mask"
-    game_mask.mkdir(exist_ok=True)
-    mask_mounts = [(str(game_mask), str(out_dir))]
+    # intermediate reports) that submission code must not observe. A fresh empty writable tmpfs is mounted
+    # over out_dir in every game container, so nothing written there can survive the container either.
+    mask_dirs = [str(out_dir)]
 
     split_index = load_split_manifest(SPLIT_JSON)
     base_ref = (base or "").strip() or None
@@ -1335,7 +1333,7 @@ def judge_questions(
         # Stage 3A: Real Forge Run #1 (clean baseline)
         t_f1 = time.monotonic()
         f1_run = _run_forge_batch(
-            out_dir / "server-forge-1", scenarios, forge1_dir, seed, [], isolate, "q-forge-1", mask_mounts
+            out_dir / "server-forge-1", scenarios, forge1_dir, seed, [], isolate, "q-forge-1", mask_dirs
         )
         timings["forgeRun1S"] = round(time.monotonic() - t_f1, 2)
         for scen in scenarios:
@@ -1360,7 +1358,7 @@ def judge_questions(
             cov_props["userdevJar"] = str(userdev_jar)
         _write_properties(cov_spec, cov_props)
         f2_jvm = [f"-javaagent:{AGENT_JAR}=branchSpec={cov_spec}"] if AGENT_JAR.is_file() and cov_targets else []
-        _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2", mask_mounts)
+        _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2", mask_dirs)
         timings["forgeRun2CovS"] = round(time.monotonic() - t_f2, 2)
 
         # Determinism comparison (Run #1 vs Run #2)
@@ -1418,7 +1416,7 @@ def judge_questions(
                     ]
                     _code, info = _run_revert_suite_docker(
                         base_args, part_log, shadow, f"{idx:03d}",
-                        ro_mounts=ro_mounts, extra_ro_mounts=mask_mounts,
+                        ro_mounts=ro_mounts, mask_dirs=mask_dirs,
                     )
                     if info.get("container"):
                         containers.append(info["container"])
@@ -1467,7 +1465,7 @@ def judge_questions(
 
         # Stage 5: Fabric + Artynis parity
         t_act = time.monotonic()
-        act_run = _run_artynis_batch(out_dir / "server-actual", scenarios, actual_dir, seed, isolate, mask_mounts)
+        act_run = _run_artynis_batch(out_dir / "server-actual", scenarios, actual_dir, seed, isolate, mask_dirs)
         timings["artynisRunS"] = round(time.monotonic() - t_act, 2)
 
         par_dir = out_dir / "compare-parity"
