@@ -28,7 +28,8 @@ public final class WorldResetter {
             new AABB(390, 90, 390, 412, 120, 412),
             new AABB(595, 95, 595, 605, 105, 605),
             new AABB(895, 95, 895, 905, 105, 905),
-            new AABB(995, 95, 995, 1005, 106, 1005)
+            new AABB(995, 95, 995, 1005, 106, 1005),
+            QuestionArena.ARENA_BOX
     );
 
     private WorldResetter() {
@@ -46,16 +47,22 @@ public final class WorldResetter {
     public static void resetBeforeScenario(MinecraftServer server, ServerLevel level, long seed, String scenarioName) {
         TestHooks.reset();
         stabilizeWorld(server, level);
-        Scenarios.forceLoadArenaChunks(level);
-        clearAllArenaEntities(level);
-        if ("s06_anvil_menu".equals(scenarioName)) {
-            level.setBlock(S06_ANVIL_POS, Blocks.AIR.defaultBlockState(), 3);
-        } else if ("s09_block_entity_save_reload".equals(scenarioName)) {
-            level.setBlock(Scenarios.S09_BE_POS, Blocks.AIR.defaultBlockState(), 3);
-        } else if ("s10_crop_random_tick".equals(scenarioName)) {
-            level.setBlock(S10_CROP_POS, Blocks.AIR.defaultBlockState(), 3);
-            level.setBlock(S10_CROP_POS.offset(0, 2, 0), Blocks.AIR.defaultBlockState(), 3);
-            ensureS10UnloadedAreaEvicted(server, level);
+        QuestionScenario qs = QuestionScenarioRegistry.get(scenarioName);
+        if (qs != null) {
+            QuestionArena.ensureArenaLoaded(level, qs.arenaPositions());
+            QuestionArena.clearArena(level);
+        } else {
+            Scenarios.forceLoadArenaChunks(level);
+            clearAllArenaEntities(level);
+            if ("s06_anvil_menu".equals(scenarioName)) {
+                level.setBlock(S06_ANVIL_POS, Blocks.AIR.defaultBlockState(), 3);
+            } else if ("s09_block_entity_save_reload".equals(scenarioName)) {
+                level.setBlock(Scenarios.S09_BE_POS, Blocks.AIR.defaultBlockState(), 3);
+            } else if ("s10_crop_random_tick".equals(scenarioName)) {
+                level.setBlock(S10_CROP_POS, Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(S10_CROP_POS.offset(0, 2, 0), Blocks.AIR.defaultBlockState(), 3);
+                ensureS10UnloadedAreaEvicted(server, level);
+            }
         }
         resetRandomSequences(level);
         level.random.setSeed(seed);
@@ -65,6 +72,9 @@ public final class WorldResetter {
         TestHooks.reset();
         stabilizeWorld(server, level);
         clearAllArenaEntities(level);
+        if (level.isPositionEntityTicking(QuestionArena.ORIGIN)) {
+            QuestionArena.clearArena(level);
+        }
         level.setBlock(S06_ANVIL_POS, Blocks.AIR.defaultBlockState(), 3);
         level.setBlock(Scenarios.S09_BE_POS, Blocks.AIR.defaultBlockState(), 3);
         level.setBlock(S10_CROP_POS, Blocks.AIR.defaultBlockState(), 3);

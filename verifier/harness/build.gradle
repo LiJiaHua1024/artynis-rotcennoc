@@ -29,7 +29,45 @@ dependencies {
     implementation files(verifierCoreJar)
 }
 
+def generatedScenarioResourcesDir = layout.buildDirectory.dir('generated/resources')
+
+sourceSets {
+    main {
+        resources {
+            srcDir(generatedScenarioResourcesDir)
+        }
+    }
+}
+
+def generateQuestionScenarioIndex = tasks.register('generateQuestionScenarioIndex') {
+    group = 'build'
+    description = 'Scans questions/*.java to generate META-INF/artynis-question-scenarios.txt without shared source edits'
+    def questionsDir = file('src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions')
+    def outFile = generatedScenarioResourcesDir.map { it.file('META-INF/artynis-question-scenarios.txt') }
+    inputs.dir(questionsDir).optional(true).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(outFile)
+    doLast {
+        def fqcns = new TreeSet<String>()
+        if (questionsDir.exists()) {
+            fileTree(dir: questionsDir, include: '**/*.java').each { File f ->
+                def text = f.getText('UTF-8')
+                def pkgM = (text =~ /(?m)^\s*package\s+([A-Za-z0-9_.]+)\s*;/)
+                if (!pkgM.find()) return
+                def pkg = pkgM.group(1)
+                def clsM = (text =~ /(?s)\bpublic\s+(?:final\s+)?class\s+([A-Za-z0-9_]+)\b[^{]*\bimplements\b[^{]*\bQuestionScenario\b/)
+                if (clsM.find()) {
+                    fqcns.add("${pkg}.${clsM.group(1)}")
+                }
+            }
+        }
+        def target = outFile.get().asFile
+        target.parentFile.mkdirs()
+        target.setText(fqcns.isEmpty() ? '' : fqcns.join('\n') + '\n', 'UTF-8')
+    }
+}
+
 tasks.named('processResources', ProcessResources) {
+    dependsOn(generateQuestionScenarioIndex)
     var replaceProperties = [
             minecraft_version      : minecraft_version,
             minecraft_version_range: minecraft_version_range,

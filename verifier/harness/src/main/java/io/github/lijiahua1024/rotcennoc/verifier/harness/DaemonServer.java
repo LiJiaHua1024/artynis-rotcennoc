@@ -297,8 +297,9 @@ public final class DaemonServer {
         Path scratchDir = Path.of(req.get("scratchDir").getAsString());
         Files.createDirectories(scratchDir);
 
+        List<String> allKnown = allScenarioNames();
         // Warm-load all scenarios cleanly first so every class referenced by any scenario is loaded in JVM
-        for (String scen : Scenarios.ALL) {
+        for (String scen : allKnown) {
             WorldResetter.resetBeforeScenario(server, level, seed, scen);
             runScenarioSinglePass(scen, scratchDir.resolve("warmup"), seed, "coverage-warmup", false);
         }
@@ -313,7 +314,7 @@ public final class DaemonServer {
         Map<String, List<String>> byMethod = new HashMap<>();
         Map<String, List<String>> byClass = new HashMap<>();
         try {
-            for (String scen : Scenarios.ALL) {
+            for (String scen : allKnown) {
                 WorldResetter.resetBeforeScenario(server, level, seed, scen);
                 mBeginRecording.invoke(null);
                 try {
@@ -666,12 +667,18 @@ public final class DaemonServer {
             }
         }
         List<String> ordered = new ArrayList<>();
-        for (String s : Scenarios.ALL) {
+        for (String s : allScenarioNames()) {
             if (hit.contains(s)) {
                 ordered.add(s);
             }
         }
         return ordered;
+    }
+
+    private static List<String> allScenarioNames() {
+        List<String> all = new ArrayList<>(Scenarios.ALL);
+        all.addAll(QuestionScenarioRegistry.allIds());
+        return all;
     }
 
     private record ScenarioRunOutcome(boolean crashed, boolean threwError, boolean needsRestart, String errorText) {

@@ -104,7 +104,23 @@ public final class VerifierHarnessMod {
         ticks++;
         if (!chunksForced && ticks == 2) {
             chunksForced = true;
-            Scenarios.forceLoadArenaChunks(event.getServer().overworld());
+            ServerLevel overworld = event.getServer().overworld();
+            String phase = System.getProperty("rotcennoc.verifier.phase", "main");
+            List<String> requested = resolveRequestedScenarios();
+            boolean needLegacy = "daemon".equals(phase) || "probe".equals(phase)
+                    || requested.stream().anyMatch(n -> !QuestionScenarioRegistry.contains(n));
+            if (needLegacy) {
+                Scenarios.forceLoadArenaChunks(overworld);
+            }
+            if ("daemon".equals(phase)) {
+                QuestionArena.ensureArenaLoaded(overworld, List.of(QuestionArena.ORIGIN));
+            }
+            for (String name : requested) {
+                QuestionScenario qs = QuestionScenarioRegistry.get(name);
+                if (qs != null) {
+                    QuestionArena.ensureArenaLoaded(overworld, qs.arenaPositions());
+                }
+            }
             return;
         }
         if (ticks < TRIGGER_TICK) {
@@ -120,10 +136,7 @@ public final class VerifierHarnessMod {
         String side = System.getProperty("rotcennoc.verifier.side", "forge-server");
         long seed = Long.parseLong(System.getProperty("rotcennoc.verifier.seed", "20261226"));
         String phase = System.getProperty("rotcennoc.verifier.phase", "main");
-        String scenProp = System.getProperty("rotcennoc.verifier.scenarios", "all");
-        List<String> requested = "all".equalsIgnoreCase(scenProp)
-                ? Scenarios.ALL
-                : Arrays.stream(scenProp.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList();
+        List<String> requested = resolveRequestedScenarios();
 
         if ("daemon".equals(phase)) {
             try {
@@ -381,6 +394,17 @@ public final class VerifierHarnessMod {
                 StandardCharsets.UTF_8);
     }
 
+    private static List<String> resolveRequestedScenarios() {
+        String scenProp = System.getProperty("rotcennoc.verifier.scenarios", "all");
+        if ("all".equalsIgnoreCase(scenProp)) {
+            return Scenarios.ALL;
+        }
+        if ("questions".equalsIgnoreCase(scenProp)) {
+            return QuestionScenarioRegistry.allIds();
+        }
+        return Arrays.stream(scenProp.split(",")).map(String::strip).filter(s -> !s.isEmpty()).toList();
+    }
+
     static void stabilizeWorld(MinecraftServer server, ServerLevel level) {
         GameRules rules = server.getGameRules();
         rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
@@ -392,6 +416,10 @@ public final class VerifierHarnessMod {
 
     private static void runSingleScenario(MinecraftServer server, ServerLevel level, Path outDir,
                                           String name, long seed, String side) throws IOException {
+        if (QuestionScenarioRegistry.contains(name)) {
+            stabilizeWorld(server, level);
+            level.random.setSeed(seed);
+        }
         Path traceFile = outDir.resolve(name + ".jsonl");
         try (ScenarioContext ctx = ScenarioContext.openTrace(server, traceFile, name, seed, side)) {
             TraceLogAppender.bind(ctx);

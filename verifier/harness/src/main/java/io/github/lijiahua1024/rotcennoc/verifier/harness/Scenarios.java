@@ -444,7 +444,35 @@ public final class Scenarios {
         case "s46_level_set_block" -> runS46LevelSetBlock(level, ctx);
         case "s47_natural_spawner" -> runS47NaturalSpawner(level, ctx);
         case "s48_structure_template" -> runS48StructureTemplate(level, ctx);
-            default -> throw new IllegalArgumentException("Unknown scenario: " + name);
+            default -> {
+                QuestionScenario qs = QuestionScenarioRegistry.get(name);
+                if (qs == null) {
+                    throw new IllegalArgumentException("Unknown scenario: " + name);
+                }
+                runQuestionScenario(qs, server, level, ctx, seed);
+            }
+        }
+    }
+
+    private static void runQuestionScenario(QuestionScenario qs, MinecraftServer server, ServerLevel level,
+                                            ScenarioContext ctx, long seed) {
+        QuestionArena.ensureArenaLoaded(level, qs.arenaPositions());
+        QuestionArena.clearArena(level);
+        TestHooks.reset();
+        level.random.setSeed(seed);
+        try {
+            qs.run(server, level, ctx, seed);
+        } catch (RuntimeException | Error e) {
+            throw e;
+        } catch (Exception e) {
+            throw new RuntimeException("QuestionScenario " + qs.questionId() + " failed", e);
+        } finally {
+            try {
+                qs.cleanup(server, level);
+            } finally {
+                TestHooks.reset();
+                QuestionArena.clearArena(level);
+            }
         }
     }
 
