@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | r2-embeddium | all-criteria'
+        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | c4-cheats | r2-embeddium | all-criteria'
         required: true
         default: 'unit'
 
@@ -336,7 +336,7 @@ jobs:
 
   c4-cheats:
     needs: [plan, c2-branch-merge]
-    if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
+    if: always() && (needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'c4-cheats' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
