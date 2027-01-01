@@ -1133,7 +1133,7 @@ public final class Q0531Scenario implements QuestionScenario {
                         return new ProbeData();
                     },
                     () -> new ProbeData(),
-                    "../../../../t35_saved_marker");
+                    "../../../t35_saved_marker");
             if (loaded[0]) {
                 verdict = "b";
             } else {
@@ -1153,6 +1153,11 @@ public final class Q0531Scenario implements QuestionScenario {
         public net.minecraft.nbt.CompoundTag save(net.minecraft.nbt.CompoundTag tag) {
             tag.putString("marker", "1");
             return tag;
+        }
+
+        @Override
+        public String toString() {
+            return "Q0531ProbeData";
         }
     }
 }
