@@ -80,7 +80,7 @@ public final class Q0780Scenario implements QuestionScenario {
         }
     }
 
-    private static final class ExposedCrossbowAttack extends CrossbowAttack<Pillager> {
+    private static final class ExposedCrossbowAttack extends CrossbowAttack<Pillager, net.minecraft.world.entity.LivingEntity> {
         boolean check(ServerLevel level, Pillager mob) {
             return this.checkExtraStartConditions(level, mob);
         }
