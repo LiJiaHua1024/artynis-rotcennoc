@@ -19,6 +19,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -50,16 +51,10 @@ public final class Q1264Scenario implements QuestionScenario {
         Item customCarver = getOrRegisterCustomCarver();
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1264Player", PUMPKIN_POS.south(), GameType.SURVIVAL, ctx);
-        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(customCarver));
-        level.setBlock(PUMPKIN_POS, Blocks.PUMPKIN.defaultBlockState(), Block.UPDATE_CLIENTS);
         BlockHitResult hit = new BlockHitResult(Vec3.atCenterOf(PUMPKIN_POS), Direction.NORTH, PUMPKIN_POS, false);
         try {
-            InteractionResult result = level.getBlockState(PUMPKIN_POS)
-                    .use(level, player, InteractionHand.MAIN_HAND, hit);
-            JsonObject out = new JsonObject();
-            out.addProperty("result", result.name());
-            out.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(PUMPKIN_POS).getBlock()).toString());
-            ctx.recordReturn("PumpkinBlock.use", out);
+            runCase(level, ctx, player, hit, "custom_carver", new ItemStack(customCarver));
+            runCase(level, ctx, player, hit, "stick_fails", new ItemStack(Items.STICK));
         } finally {
             for (Entity e : level.getEntitiesOfClass(ItemEntity.class, QuestionArena.ARENA_BOX)) {
                 e.discard();
@@ -67,6 +62,19 @@ public final class Q1264Scenario implements QuestionScenario {
             level.setBlock(PUMPKIN_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             player.discard();
         }
+    }
+
+    private static void runCase(ServerLevel level, ScenarioContext ctx, ServerPlayer player,
+                                BlockHitResult hit, String caseName, ItemStack held) {
+        level.setBlock(PUMPKIN_POS, Blocks.PUMPKIN.defaultBlockState(), Block.UPDATE_CLIENTS);
+        player.setItemInHand(InteractionHand.MAIN_HAND, held);
+        InteractionResult result = level.getBlockState(PUMPKIN_POS)
+                .use(level, player, InteractionHand.MAIN_HAND, hit);
+        JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
+        out.addProperty("result", result.name());
+        out.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(PUMPKIN_POS).getBlock()).toString());
+        ctx.recordReturn("PumpkinBlock.use", out);
     }
 
     @SuppressWarnings("unchecked")
