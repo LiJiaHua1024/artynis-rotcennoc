@@ -57,7 +57,7 @@ public final class Q0564Scenario implements QuestionScenario {
         ServerPlayer overworldPlayer = QuestionArena.createFakePlayer(
                 server, level, "Q0564Overworld", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
         ServerPlayer netherPlayer = QuestionArena.createFakePlayer(
-                server, nether, "Q0564Nether", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+                server, level, "Q0564Nether", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
 
         Connection overworldConn = new Connection(PacketFlow.SERVERBOUND) {
             @Override
@@ -95,17 +95,19 @@ public final class Q0564Scenario implements QuestionScenario {
                 }
             }
         };
-        overworldPlayer.connection = new ServerGamePacketListenerImpl(server, overworldConn, overworldPlayer);
-        netherPlayer.connection = new ServerGamePacketListenerImpl(server, netherConn, netherPlayer);
 
-        List<ServerPlayer> playerList = server.getPlayerList().getPlayers();
         boolean addedOverworld = false;
         boolean addedNether = false;
         try {
-            playerList.add(overworldPlayer);
+            server.getPlayerList().placeNewPlayer(overworldConn, overworldPlayer);
             addedOverworld = true;
-            playerList.add(netherPlayer);
+            server.getPlayerList().placeNewPlayer(netherConn, netherPlayer);
             addedNether = true;
+            netherPlayer.teleportTo(nether,
+                    QuestionArena.ORIGIN.getX() + 0.5,
+                    QuestionArena.ORIGIN.getY(),
+                    QuestionArena.ORIGIN.getZ() + 0.5,
+                    0.0f, 0.0f);
             rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(true, server);
             rules.getRule(GameRules.RULE_DAYLIGHT).set(false, server);
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
@@ -118,7 +120,10 @@ public final class Q0564Scenario implements QuestionScenario {
             capture[0] = true;
             level.tick(() -> true);
             capture[0] = false;
-            recordCase(ctx, "start_raining", level.isRaining(), overworldPackets, netherPackets);
+            recordCase(ctx, "start_raining", level.isRaining(),
+                    overworldPlayer.level().dimension() == Level.OVERWORLD,
+                    netherPlayer.level().dimension() == Level.NETHER,
+                    overworldPackets, netherPackets);
 
             // Case 2 (#7.2 + #7.4): raining -> clear emits STOP_RAINING, RAIN_LEVEL_CHANGE, THUNDER_LEVEL_CHANGE.
             level.setWeatherParameters(0, 1, true, false);
@@ -127,14 +132,17 @@ public final class Q0564Scenario implements QuestionScenario {
             capture[0] = true;
             level.tick(() -> true);
             capture[0] = false;
-            recordCase(ctx, "stop_raining", level.isRaining(), overworldPackets, netherPackets);
+            recordCase(ctx, "stop_raining", level.isRaining(),
+                    overworldPlayer.level().dimension() == Level.OVERWORLD,
+                    netherPlayer.level().dimension() == Level.NETHER,
+                    overworldPackets, netherPackets);
         } finally {
             capture[0] = false;
             if (addedOverworld) {
-                playerList.remove(overworldPlayer);
+                server.getPlayerList().remove(overworldPlayer);
             }
             if (addedNether) {
-                playerList.remove(netherPlayer);
+                server.getPlayerList().remove(netherPlayer);
             }
             rules.getRule(GameRules.RULE_WEATHER_CYCLE).set(origWeatherCycle, server);
             rules.getRule(GameRules.RULE_DAYLIGHT).set(origDaylight, server);
@@ -162,10 +170,13 @@ public final class Q0564Scenario implements QuestionScenario {
     }
 
     private static void recordCase(ScenarioContext ctx, String caseName, boolean isRainingAfter,
+                                   boolean overworldInOverworld, boolean netherInNether,
                                    List<String> overworldPackets, List<String> netherPackets) {
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("isRainingAfter", isRainingAfter);
+        out.addProperty("overworldInOverworld", overworldInOverworld);
+        out.addProperty("netherInNether", netherInNether);
         out.add("overworldPackets", toArray(overworldPackets));
         out.add("netherPackets", toArray(netherPackets));
         ctx.recordReturn("ServerLevel.advanceWeatherCycle", out);

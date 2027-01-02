@@ -92,7 +92,7 @@ public final class Q0574Scenario implements QuestionScenario {
             sleeper.startSleeping(BED_POS);
             level.updateSleepingPlayerList();
             for (int i = 0; i < 105; i++) {
-                sleeper.tick();
+                sleeper.doTick();
             }
             level.updateSleepingPlayerList();
 
@@ -124,12 +124,13 @@ public final class Q0574Scenario implements QuestionScenario {
 
             // Case 2 (#4.1): With no players and no vanilla forced chunks, Forge forced chunks keep entities ticking.
             rules.getRule(GameRules.RULE_DAYLIGHT).set(false, server);
-            level.getChunkSource().addRegionTicket(TicketType.START, originChunk, 2, Unit.INSTANCE);
-            ticketAdded = true;
+            level.getChunkSource().addRegionTicket(TicketType.START, originChunk, 3, Unit.INSTANCE);
             for (int i = 0; i < origForced.size(); i++) {
                 long packed = origForced.getLong(i);
                 level.setChunkForced(ChunkPos.getX(packed), ChunkPos.getZ(packed), false);
             }
+            level.getChunkSource().tick(() -> true, true);
+            ticketAdded = true;
 
             // Advance emptyTime past vanilla's 300-tick idle cutoff.
             for (int i = 0; i < 310; i++) {
@@ -149,7 +150,9 @@ public final class Q0574Scenario implements QuestionScenario {
             boolean addedForgeForce = ForgeChunkManager.forceChunk(
                     level, TestMod.MOD_ID, FORCE_OWNER, originChunk.x, originChunk.z, true, true);
             forgeForced = true;
+            level.getChunkSource().tick(() -> true, true);
             boolean hasForgeForced = ForgeChunkManager.hasForcedChunks(level);
+            boolean entityTicking = level.isPositionEntityTicking(QuestionArena.ORIGIN);
             int ticksBeforeForced = forcedCheckPig.tickCount;
             level.tick(() -> true);
             int deltaForced = forcedCheckPig.tickCount - ticksBeforeForced;
@@ -159,6 +162,7 @@ public final class Q0574Scenario implements QuestionScenario {
             forcedOut.addProperty("playersEmpty", level.players().isEmpty());
             forcedOut.addProperty("addedForgeForce", addedForgeForce);
             forcedOut.addProperty("hasForgeForced", hasForgeForced);
+            forcedOut.addProperty("entityTicking", entityTicking);
             forcedOut.addProperty("pigTickDeltaUnforced", deltaUnforced);
             forcedOut.addProperty("pigTickDeltaForced", deltaForced);
             ctx.recordReturn("ServerLevel.tick.forcedChunks", forcedOut);
@@ -272,7 +276,7 @@ public final class Q0574Scenario implements QuestionScenario {
                 level.setChunkForced(ChunkPos.getX(packed), ChunkPos.getZ(packed), true);
             }
             if (ticketAdded) {
-                level.getChunkSource().removeRegionTicket(TicketType.START, originChunk, 2, Unit.INSTANCE);
+                level.getChunkSource().removeRegionTicket(TicketType.START, originChunk, 3, Unit.INSTANCE);
             }
             level.setBlock(BED_POS, Blocks.AIR.defaultBlockState(), 3);
             level.setDayTime(origDayTime);
