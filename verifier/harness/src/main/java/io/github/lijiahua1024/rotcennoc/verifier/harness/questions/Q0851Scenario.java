@@ -40,11 +40,12 @@ public final class Q0851Scenario implements QuestionScenario {
         Item capItem = getOrRegisterStackableCapItem();
         int prev = TestHooks.defaultItemCapValue;
         try {
-            TestHooks.defaultItemCapValue = 1;
             ItemStack cap1 = new ItemStack(capItem, 1);
-            TestHooks.defaultItemCapValue = 2;
+            cap1.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(1));
             ItemStack cap2a = new ItemStack(capItem, 1);
+            cap2a.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(2));
             ItemStack cap2b = new ItemStack(capItem, 1);
+            cap2b.getCapability(TestCounterCapability.CAPABILITY).ifPresent(c -> c.setValue(2));
 
             record(ctx, "different_caps", ItemEntity.areMergable(cap1, cap2a));
             record(ctx, "same_caps", ItemEntity.areMergable(cap2a, cap2b));

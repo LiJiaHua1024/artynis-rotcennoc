@@ -1,7 +1,9 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.MappedRegistry;
@@ -40,15 +42,25 @@ public final class Q0781Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item customCrossbow = getOrRegisterCustomCrossbow();
         CrossbowAttack<Piglin, LivingEntity> behavior = new CrossbowAttack<>();
-
-        runCase(level, behavior, "custom_crossbow", new ItemStack(customCrossbow), true, ctx);
-        runCase(level, behavior, "vanilla_crossbow", new ItemStack(Items.CROSSBOW), true, ctx);
-        runCase(level, behavior, "stick", new ItemStack(Items.STICK), false, ctx);
+        final String[] currentCase = new String[]{""};
+        try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
+            runCase(level, behavior, "custom_crossbow", new ItemStack(customCrossbow), true, currentCase, ctx);
+            runCase(level, behavior, "vanilla_crossbow", new ItemStack(Items.CROSSBOW), true, currentCase, ctx);
+            runCase(level, behavior, "stick", new ItemStack(Items.STICK), false, currentCase, ctx);
+        }
     }
 
     private static void runCase(ServerLevel level, CrossbowAttack<Piglin, LivingEntity> behavior,
-                                String caseName, ItemStack held, boolean charge, ScenarioContext ctx) {
-        Piglin piglin = new Piglin(EntityType.PIGLIN, level);
+                                String caseName, ItemStack held, boolean charge,
+                                String[] currentCase, ScenarioContext ctx) {
+        currentCase[0] = caseName;
+        Piglin piglin = new Piglin(EntityType.PIGLIN, level) {
+            @Override
+            public void setChargingCrossbow(boolean charging) {
+                TestHooks.emit("Q0781.setChargingCrossbow", "charging", charging);
+                super.setChargingCrossbow(charging);
+            }
+        };
         try {
             if (charge) {
                 CrossbowItem.setCharged(held, true);
@@ -57,12 +69,10 @@ public final class Q0781Scenario implements QuestionScenario {
             if (charge) {
                 piglin.startUsingItem(InteractionHand.MAIN_HAND);
             }
-            piglin.setChargingCrossbow(true);
             behavior.doStop(level, piglin, 0L);
 
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
-            out.addProperty("isChargedAfter", charge && CrossbowItem.isCharged(piglin.getMainHandItem()));
             out.addProperty("isUsingAfter", piglin.isUsingItem());
             ctx.recordReturn("CrossbowAttack.stop", out);
         } finally {

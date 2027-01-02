@@ -37,6 +37,8 @@ public final class Q0894Scenario implements QuestionScenario {
         Item customCurrency = getOrRegisterCustomCurrency();
         Piglin piglin = new Piglin(EntityType.PIGLIN, level);
         piglin.setCanPickUpLoot(true);
+        // Hold a non-loved weapon so canReplaceCurrentItem returns false for customCurrency.
+        piglin.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, new ItemStack(Items.IRON_SWORD));
         try {
             record(ctx, "custom_currency", piglin.wantsToPickUp(new ItemStack(customCurrency)));
             record(ctx, "gold_ingot", piglin.wantsToPickUp(new ItemStack(Items.GOLD_INGOT)));

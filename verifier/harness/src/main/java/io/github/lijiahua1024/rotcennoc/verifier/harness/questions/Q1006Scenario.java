@@ -6,14 +6,11 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
-import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.tags.ItemTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -23,13 +20,11 @@ import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.common.ForgeHooks;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
-
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Q1006: {@code net/minecraft/world/inventory/ResultSlot#m_142406_} (onTake).
@@ -52,15 +47,6 @@ public final class Q1006Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item probeItem = getOrRegisterProbeItem();
-        Holder.Reference<Item> holder = BuiltInRegistries.ITEM
-                .getHolderOrThrow(BuiltInRegistries.ITEM.getResourceKey(probeItem).orElseThrow());
-        List<TagKey<Item>> origTags = new ArrayList<>();
-        holder.tags().forEach(origTags::add);
-        List<TagKey<Item>> plankTags = new ArrayList<>(origTags);
-        if (!plankTags.contains(ItemTags.PLANKS)) {
-            plankTags.add(ItemTags.PLANKS);
-        }
-
         Player player = QuestionArena.createFakePlayer(
                 server, level, "Q1006Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
         AbstractContainerMenu dummyMenu = new AbstractContainerMenu(null, 0) {
@@ -74,24 +60,52 @@ public final class Q1006Scenario implements QuestionScenario {
                 return true;
             }
         };
-        CraftingContainer craftSlots = new TransientCraftingContainer(dummyMenu, 2, 2);
-        craftSlots.setItem(0, new ItemStack(probeItem));
-        craftSlots.setItem(2, new ItemStack(probeItem));
+
+        // Measure exact getItem() call count used by getRecipeFor matching minecraft:stick (2 OAK_PLANKS vertically).
+        final int[] measureCalls = new int[]{0};
+        CraftingContainer measureGrid = new TransientCraftingContainer(dummyMenu, 2, 2) {
+            @Override
+            public ItemStack getItem(int slot) {
+                measureCalls[0]++;
+                if (slot == 0 || slot == 2) {
+                    return new ItemStack(Items.OAK_PLANKS);
+                }
+                return ItemStack.EMPTY;
+            }
+        };
+        boolean matchedStick = level.getRecipeManager()
+                .getRecipeFor(RecipeType.CRAFTING, measureGrid, level).isPresent();
+        int matchCallCount = measureCalls[0];
+
+        // During onTake: match minecraft:stick first, then return probeItem during getRemainingItems().
+        final int[] takeCalls = new int[]{0};
+        CraftingContainer craftSlots = new TransientCraftingContainer(dummyMenu, 2, 2) {
+            @Override
+            public ItemStack getItem(int slot) {
+                int call = takeCalls[0]++;
+                if (call < matchCallCount) {
+                    return (slot == 0 || slot == 2) ? new ItemStack(Items.OAK_PLANKS) : ItemStack.EMPTY;
+                }
+                if (call < matchCallCount + 4) {
+                    return slot == 0 ? new ItemStack(probeItem) : ItemStack.EMPTY;
+                }
+                return ItemStack.EMPTY;
+            }
+        };
         SimpleContainer resultContainer = new SimpleContainer(1);
         ResultSlot slot = new ResultSlot(player, craftSlots, resultContainer, 0, 0, 0);
 
         final String[] currentCase = new String[]{"on_take_probe"};
         try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
-            holder.bindTags(plankTags);
             ForgeHooks.setCraftingPlayer(null);
-            slot.onTake(player, new ItemStack(Items.STICK));
+            slot.onTake(player, new ItemStack(Items.STICK, 4));
             Player afterPlayer = ForgeHooks.getCraftingPlayer();
 
             JsonObject out = new JsonObject();
+            out.addProperty("matchedStick", matchedStick);
             out.addProperty("craftingPlayerNullAfter", afterPlayer == null);
             ctx.recordReturn("ResultSlot.onTake", out);
         } finally {
-            holder.bindTags(origTags);
             ForgeHooks.setCraftingPlayer(null);
         }
     }

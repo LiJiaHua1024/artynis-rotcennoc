@@ -53,7 +53,7 @@ public final class Q0857Scenario implements QuestionScenario {
 
         final String[] currentCase = new String[]{""};
         try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
-            runCase(level, target, "custom_bow_mainhand", new ItemStack(customBow), ItemStack.EMPTY, currentCase, ctx);
+            runCase(level, target, "custom_bow_main_vanilla_off", new ItemStack(customBow), new ItemStack(Items.BOW), currentCase, ctx);
             runCase(level, target, "custom_bow_offhand", new ItemStack(Items.STICK), new ItemStack(customBow), currentCase, ctx);
             runCase(level, target, "vanilla_bow_mainhand", new ItemStack(Items.BOW), ItemStack.EMPTY, currentCase, ctx);
         } finally {

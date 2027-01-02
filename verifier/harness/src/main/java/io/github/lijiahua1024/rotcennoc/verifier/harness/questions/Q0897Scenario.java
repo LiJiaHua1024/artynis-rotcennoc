@@ -73,6 +73,9 @@ public final class Q0897Scenario implements QuestionScenario {
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
             out.addProperty("hasWalkTarget", hasWalkTarget);
+            out.addProperty("zza", piglin.zza);
+            out.addProperty("xxa", piglin.xxa);
+            out.addProperty("speedMod", piglin.getMoveControl().getSpeedModifier());
             out.addProperty("walkTargetAway", hasWalkTarget
                     && brain.getMemory(MemoryModuleType.WALK_TARGET).get()
                     .getTarget().currentPosition().x < piglin.getX());
