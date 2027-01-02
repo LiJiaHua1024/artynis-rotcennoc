@@ -1,6 +1,5 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
@@ -12,6 +11,8 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.goal.MeleeAttackGoal;
+import net.minecraft.world.entity.ai.goal.RangedBowAttackGoal;
 import net.minecraft.world.entity.ai.goal.WrappedGoal;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.item.BowItem;
@@ -21,9 +22,6 @@ import net.minecraft.world.item.Items;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
 import java.util.UUID;
 
 /**
@@ -72,18 +70,23 @@ public final class Q0856Scenario implements QuestionScenario {
         skeleton.setItemInHand(InteractionHand.OFF_HAND, off);
         skeleton.reassessWeaponGoal();
 
-        List<String> goals = new ArrayList<>();
+        boolean hasBowGoal = false;
+        boolean hasMeleeGoal = false;
+        int goalCount = 0;
         for (WrappedGoal wg : skeleton.goalSelector.getAvailableGoals()) {
-            goals.add(wg.getGoal().getClass().getSimpleName());
-        }
-        Collections.sort(goals);
-        JsonArray arr = new JsonArray();
-        for (String g : goals) {
-            arr.add(g);
+            goalCount++;
+            if (wg.getGoal() instanceof RangedBowAttackGoal) {
+                hasBowGoal = true;
+            }
+            if (wg.getGoal() instanceof MeleeAttackGoal) {
+                hasMeleeGoal = true;
+            }
         }
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.add("goals", arr);
+        out.addProperty("hasBowGoal", hasBowGoal);
+        out.addProperty("hasMeleeGoal", hasMeleeGoal);
+        out.addProperty("goalCount", goalCount);
         ctx.recordReturn("AbstractSkeleton.reassessWeaponGoal", out);
     }
 

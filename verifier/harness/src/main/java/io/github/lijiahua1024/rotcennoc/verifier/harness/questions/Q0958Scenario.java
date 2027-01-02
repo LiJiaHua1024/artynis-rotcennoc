@@ -7,11 +7,13 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.level.BlockGetter;
@@ -25,6 +27,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -48,6 +52,8 @@ public final class Q0958Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customRail = getOrRegisterCustomRail();
+        Holder.Reference<Block> railHolder = customRail.builtInRegistryHolder();
+        railHolder.bindTags(Set.of(BlockTags.RAILS));
         Minecart cart = new Minecart(level, POS.getX() + 0.5, POS.getY(), POS.getZ() + 0.5);
         cart.setUUID(CART_UUID);
         level.addFreshEntity(cart);
@@ -62,6 +68,7 @@ public final class Q0958Scenario implements QuestionScenario {
             // No rail -> null.
             runCase(ctx, level, cart, Blocks.AIR.defaultBlockState(), "no_rail");
         } finally {
+            railHolder.bindTags(List.of());
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             cart.discard();
         }

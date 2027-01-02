@@ -37,7 +37,6 @@ public final class Q0886Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ProbeHoglin hoglin = new ProbeHoglin(level);
         hoglin.setUUID(HOGLIN_UUID);
-        hoglin.setNoAi(true);
         hoglin.setNoGravity(true);
         hoglin.moveTo(BASE.getX() + 0.5, BASE.getY(), BASE.getZ() + 0.5, 0.0F, 0.0F);
         hoglin.setImmuneToZombification(false);
