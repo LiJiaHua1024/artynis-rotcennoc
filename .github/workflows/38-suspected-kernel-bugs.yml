@@ -1186,133 +1186,36 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
           report = []
 
-          # 1. Exact javap evidence for Q1106 and Q1006 from verified D22-public mods
-          fixed_targets = [
+          # Extract untruncated javap for verified D22-public Forge mods (Q1106 & Q1009)
+          targets = [
               ("moonlight", "twkfQtEc", [
                   "net.mehvahdjukaar.moonlight.api.resources.recipe.forge.BlockTypeSwapIngredientImpl",
                   "net.mehvahdjukaar.moonlight.api.resources.recipe.forge.BlockTypeSwapIngredientImpl$1",
-                  "net.mehvahdjukaar.moonlight.api.platform.forge.RegHelperImpl",
               ]),
               ("farmers-delight", "R2OftAxM", [
+                  "vectorwing.farmersdelight.common.CommonSetup",
                   "vectorwing.farmersdelight.common.CommonSetup$2",
-                  "vectorwing.farmersdelight.common.crafting.FoodServingRecipe",
-                  "vectorwing.farmersdelight.common.crafting.CookingPotRecipe",
-                  "vectorwing.farmersdelight.common.item.ConsumableItem",
               ]),
-              ("bookshelf-lib", "uy4Cnpcm", [
-                  "net.darkhax.bookshelf.impl.util.InventoryHelperForge",
+              ("mythic-upgrades", "ERH7cFoy", [
+                  "net.trique.mythicupgrades.item.MythicArmorMaterials",
+              ]),
+              ("deeperdarker", "fnAffV0n", [
+                  "com.kyanite.deeperdarker.util.DDArmorMaterials",
+              ]),
+              ("enderite-cj-edition", "cKl6bfdo", [
+                  "craftjakob.enderite.core.util.ModArmorMaterials",
               ]),
           ]
-          report.append("================ Q1106 & Q1006 EXACT JAVAP EVIDENCE ================")
-          for slug, pid, classes in fixed_targets:
+          for slug, pid, classes in targets:
               sha8 = hashlib.sha256(pid.encode()).hexdigest()[:8]
               jar, fname = download_forge_mod(pid, out_dir)
-              report.append(f"\n### {slug} (project_id={pid}, sha256={sha8}, jar={fname})")
+              report.append(f"\n================ {slug} (project_id={pid}, sha256={sha8}, jar={fname}) ================")
               for cls in classes:
                   jp = javap(jar, cls)
-                  report.append(f"--- {cls} ---")
-                  report.append(jp[:5000])
-
-          # 2. Exact javap evidence for Q1009: ArmorMaterial with m_6649_() > 0 passed to ArmorItem.<init> without replacing defaultModifiers (f_40383_) or m_7167_
-          report.append("\n================ Q1009 EXACT ARMORITEM JAVAP EVIDENCE ================")
-          seen_pids = set()
-          cands = []
-          for q in ("armor", "netherite", "knight", "dungeon", "dragon"):
-              facets = json.dumps([["categories:forge"], ["versions:1.20.1"], ["project_type:mod"]])
-              url = f"https://api.modrinth.com/v2/search?limit=20&index=downloads&query={urllib.parse.quote(q)}&facets={urllib.parse.quote(facets)}"
-              hits = json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=25).read().decode("utf-8")).get("hits", [])
-              for h in hits:
-                  pid = h.get("project_id", "")
-                  slug = h.get("slug", "?")
-                  if not pid or pid in seen_pids or is_holdout(pid):
-                      continue
-                  seen_pids.add(pid)
-                  cands.append((slug, pid))
-
-          verified_q1009 = 0
-          for slug, pid in cands[:45]:
-              if verified_q1009 >= 3:
-                  break
-              try:
-                  jar, fname = download_forge_mod(pid, out_dir)
-                  if not jar:
-                      continue
-                  with zipfile.ZipFile(jar) as zf:
-                      names = [n for n in sorted(zf.namelist()) if n.endswith(".class")]
-                      mat_hits = []
-                      armor_subclasses = {}
-                      all_armor_new_callers = []
-                      for n in names:
-                          raw = zf.read(n)
-                          cls = n[:-6].replace("/", ".")
-                          if b"m_6649_" in raw:
-                              jp = javap(jar, cls)
-                              if "public float m_6649_();" in jp:
-                                  # Check if m_6649_ returns a field or positive float literal
-                                  floats = [float(x) for x in re.findall(r"float\s+([0-9.]+)f", jp)]
-                                  if any(0.0 < v <= 2.0 for v in floats) or "fconst_1" in jp:
-                                      mat_hits.append((cls, n[:-6], jp))
-                          if b"net/minecraft/world/item/ArmorItem" in raw:
-                              all_armor_new_callers.append((cls, n[:-6]))
-                      if not mat_hits:
-                          jar.unlink(missing_ok=True)
-                          continue
-                      # Inspect subclasses and registration classes referencing mat_hits
-                      clean_subclasses = {}
-                      direct_callers = []
-                      mat_internals = [mi for _, mi, _ in mat_hits]
-                      for cls, internal in all_armor_new_callers:
-                          jp = javap(jar, cls)
-                          first_line = next((l for l in jp.splitlines() if " class " in l), "")
-                          if "extends net.minecraft.world.item.ArmorItem" in first_line:
-                              replaces_mods = ("f_40383_" in jp) or ("m_7167_(" in jp)
-                              clean_subclasses[internal] = (cls, not replaces_mods, jp)
-                          # Does this class reference any positive material AND construct ArmorItem or a clean subclass?
-                          if any(mi in jp for mi in mat_internals):
-                              if 'Method net/minecraft/world/item/ArmorItem."<init>"' in jp:
-                                  direct_callers.append((cls, "direct ArmorItem", jp))
-                              else:
-                                  direct_callers.append((cls, "subclass_or_ref", jp))
-                      # Match direct ArmorItem or clean subclass
-                      matched = []
-                      for cls, kind, jp in direct_callers:
-                          if kind == "direct ArmorItem":
-                              matched.append((cls, None, jp))
-                          else:
-                              for sub_int, (sub_cls, is_clean, sub_jp) in clean_subclasses.items():
-                                  if is_clean and (sub_int + '."<init>"') in jp:
-                                      matched.append((cls, (sub_cls, sub_jp), jp))
-                                      break
-                      if matched:
-                          sha8 = hashlib.sha256(pid.encode()).hexdigest()[:8]
-                          verified_q1009 += 1
-                          print(f"VERIFIED Q1009: {slug} ({pid}, sha256={sha8}) mats={[m for m,_,_ in mat_hits]} matched={[x[0] for x in matched[:2]]}")
-                          report.append(f"\n### {slug} (project_id={pid}, sha256={sha8}, jar={fname})")
-                          for mc, _, mjp in mat_hits[:2]:
-                              report.append(f"--- MATERIAL {mc} ---")
-                              report.append(mjp[:5000])
-                          for reg_cls, sub_info, rjp in matched[:2]:
-                              if sub_info:
-                                  report.append(f"--- CLEAN ARMOR SUBCLASS (no defaultModifiers/m_7167_ override) {sub_info[0]} ---")
-                                  report.append(sub_info[1][:3000])
-                              report.append(f"--- INSTANTIATION CALLER {reg_cls} ---")
-                              # Extract lines around ArmorItem/subclass init and material reference
-                              lines = rjp.splitlines()
-                              snippets = []
-                              for idx, ln in enumerate(lines):
-                                  if any(mi in ln for mi in mat_internals) or 'ArmorItem."<init>"' in ln:
-                                      lo = max(0, idx - 5)
-                                      hi = min(len(lines), idx + 15)
-                                      snippets.append("\n".join(lines[lo:hi]))
-                                      if len(snippets) >= 3:
-                                          break
-                              report.append("\n...\n".join(snippets) if snippets else rjp[:3000])
-                  jar.unlink(missing_ok=True)
-              except Exception as e:
-                  print(f"Skip {slug}: {e}")
-
+                  report.append(f"--- {cls} (len={len(jp)}) ---")
+                  report.append(jp)
           Path("/tmp/t38_ev/exact_mod_evidence.txt").write_text("\n".join(report), encoding="utf-8")
-          print(f"Evidence extraction complete. verified_q1009={verified_q1009}")
+          print("Untruncated evidence extraction complete.")
           PYEOF
           python3 /tmp/t38_ev/extract.py
       - uses: actions/upload-artifact@v4
