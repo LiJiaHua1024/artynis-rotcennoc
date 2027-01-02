@@ -32,6 +32,8 @@ import net.minecraftforge.registries.ForgeRegistry;
 public final class Q1256Scenario implements QuestionScenario {
     private static final ResourceLocation CUSTOM_SOIL_ID =
             new ResourceLocation(TestMod.MOD_ID, "q1256_pitcher_soil");
+    private static final ResourceLocation OTHER_PITCHER_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q1256_other_pitcher");
     private static final BlockPos POS = QuestionArena.ORIGIN;
 
     @Override
@@ -43,6 +45,7 @@ public final class Q1256Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         QuestionArena.clearArena(level);
         Block customSoil = getOrRegisterCustomSoil();
+        Block otherPitcher = getOrRegisterOtherPitcher();
         BlockState lowerAge0 = Blocks.PITCHER_CROP.defaultBlockState();
         BlockState lowerAge3 = lowerAge0.setValue(PitcherCropBlock.AGE, 3);
         BlockState upper = lowerAge0.setValue(PitcherCropBlock.HALF, DoubleBlockHalf.UPPER);
@@ -54,6 +57,17 @@ public final class Q1256Scenario implements QuestionScenario {
             runCase(level, "farmland_age3_air_above", Blocks.FARMLAND.defaultBlockState(), lowerAge3, Blocks.AIR.defaultBlockState(), ctx);
             runCase(level, "farmland_age3_blocked_above", Blocks.FARMLAND.defaultBlockState(), lowerAge3, Blocks.STONE.defaultBlockState(), ctx);
             runCase(level, "upper_half", Blocks.FARMLAND.defaultBlockState(), upper, Blocks.AIR.defaultBlockState(), ctx);
+
+            // Call Blocks.PITCHER_CROP#canSurvive with a different PitcherCropBlock state so state.getBlock() != this.
+            BlockState otherState = otherPitcher.defaultBlockState();
+            level.setBlock(POS.below(), Blocks.FARMLAND.defaultBlockState(), 2);
+            level.setBlock(POS, otherState, 2);
+            level.setBlock(POS.above(), Blocks.AIR.defaultBlockState(), 2);
+            boolean otherCanSurvive = ((PitcherCropBlock) Blocks.PITCHER_CROP).canSurvive(otherState, level, POS);
+            JsonObject out = new JsonObject();
+            out.addProperty("case", "other_pitcher_block");
+            out.addProperty("canSurvive", otherCanSurvive);
+            ctx.recordReturn("PitcherCropBlock.canSurvive", out);
         } finally {
             level.setBlock(POS.below(), Blocks.STONE.defaultBlockState(), 3);
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), 3);
@@ -93,6 +107,26 @@ public final class Q1256Scenario implements QuestionScenario {
                 }
             };
             blockReg.register(CUSTOM_SOIL_ID, b);
+            return b;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Block getOrRegisterOtherPitcher() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(OTHER_PITCHER_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(OTHER_PITCHER_ID) && existing != null) {
+            return existing;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            Block b = new PitcherCropBlock(BlockBehaviour.Properties.copy(Blocks.PITCHER_CROP));
+            blockReg.register(OTHER_PITCHER_ID, b);
             return b;
         } finally {
             blockReg.freeze();

@@ -23,7 +23,6 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
 
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -51,7 +50,7 @@ public final class Q0393Scenario implements QuestionScenario {
                 .then(RequiredArgumentBuilder.<CommandSourceStack, EntitySelector>argument("target", EntityArgument.entities())
                         .executes(c -> 1)));
 
-        UUID opUuid = UUID.nameUUIDFromBytes("artynis-q0393-op".getBytes(StandardCharsets.UTF_8));
+        UUID opUuid = UUID.fromString("00000000-0000-4000-8000-000000000393");
         ServerPlayer opPlayer = new ServerPlayer(server, level, new GameProfile(opUuid, "Q0393Op")) {
             @Override
             public boolean hasPermissions(int perm) {
@@ -60,7 +59,7 @@ public final class Q0393Scenario implements QuestionScenario {
         };
         RecordingPacketListener.attach(server, opPlayer, ctx, false);
 
-        UUID lowUuid = UUID.nameUUIDFromBytes("artynis-q0393-low".getBytes(StandardCharsets.UTF_8));
+        UUID lowUuid = UUID.fromString("00000000-0000-4000-8000-000000000394");
         ServerPlayer lowPlayer = new ServerPlayer(server, level, new GameProfile(lowUuid, "Q0393Low")) {
             @Override
             public boolean hasPermissions(int perm) {

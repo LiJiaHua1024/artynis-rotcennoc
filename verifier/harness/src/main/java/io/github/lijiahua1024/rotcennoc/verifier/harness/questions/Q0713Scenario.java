@@ -7,6 +7,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.animal.Pig;
@@ -31,10 +32,13 @@ public final class Q0713Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         QuestionArena.clearArena(level);
+        Difficulty savedDifficulty = server.getWorldData().getDifficulty();
+        server.setDifficulty(Difficulty.NORMAL, true);
         try {
             runCase(level, "allow_strike", false, ctx);
             runCase(level, "cancel_strike", true, ctx);
         } finally {
+            server.setDifficulty(savedDifficulty, true);
             clearFireAndMobs(level);
             QuestionArena.clearArena(level);
         }
@@ -63,11 +67,15 @@ public final class Q0713Scenario implements QuestionScenario {
 
             for (int i = 0; i < 6; i++) {
                 bolt.tick();
+                if (eventFired[0] && (cancelEvent || pig.isRemoved())) {
+                    break;
+                }
             }
 
             List<ZombifiedPiglin> piglins = level.getEntitiesOfClass(ZombifiedPiglin.class, QuestionArena.ARENA_BOX);
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
+            out.addProperty("difficulty", level.getDifficulty().getSerializedName());
             out.addProperty("eventFired", eventFired[0]);
             out.addProperty("pigRemoved", pig.isRemoved());
             out.addProperty("piglinSpawned", !piglins.isEmpty());
