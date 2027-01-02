@@ -118,5 +118,68 @@ public final class Q0508Scenario implements QuestionScenario {
         JsonObject out = new JsonObject();
         out.add("placements", placements);
         ctx.recordReturn("PlaceRecipe.placeRecipe", out);
+
+        // Also cover non-IShapedRecipe branch (branch#0 IFEQ taken).
+        JsonArray unshapedPlacements = new JsonArray();
+        PlaceRecipe<String> unshapedPlacer = new PlaceRecipe<>() {
+            @Override
+            public void addItemToSlot(Iterator<String> it, int slot, int maxAmount, int y, int x) {
+                if (it.hasNext()) {
+                    JsonObject entry = new JsonObject();
+                    entry.addProperty("item", it.next());
+                    entry.addProperty("slot", slot);
+                    entry.addProperty("y", y);
+                    entry.addProperty("x", x);
+                    unshapedPlacements.add(entry);
+                }
+            }
+        };
+        net.minecraft.world.item.crafting.Recipe<Container> plainRecipe = new net.minecraft.world.item.crafting.Recipe<>() {
+            @Override
+            public boolean matches(Container container, Level lvl) {
+                return false;
+            }
+
+            @Override
+            public ItemStack assemble(Container container, RegistryAccess access) {
+                return ItemStack.EMPTY;
+            }
+
+            @Override
+            public boolean canCraftInDimensions(int w, int h) {
+                return true;
+            }
+
+            @Override
+            public ItemStack getResultItem(RegistryAccess access) {
+                return new ItemStack(Items.STICK);
+            }
+
+            @Override
+            public ResourceLocation getId() {
+                return RECIPE_ID;
+            }
+
+            @Override
+            public RecipeSerializer<?> getSerializer() {
+                return RecipeSerializer.SHAPELESS_RECIPE;
+            }
+
+            @Override
+            public RecipeType<?> getType() {
+                return RecipeType.CRAFTING;
+            }
+
+            @Override
+            public NonNullList<Ingredient> getIngredients() {
+                return NonNullList.of(Ingredient.EMPTY,
+                        Ingredient.of(Items.OAK_PLANKS),
+                        Ingredient.of(Items.STONE));
+            }
+        };
+        unshapedPlacer.placeRecipe(3, 3, -1, plainRecipe, List.of("x", "y").iterator(), 1);
+        JsonObject plainOut = new JsonObject();
+        plainOut.add("placements", unshapedPlacements);
+        ctx.recordReturn("PlaceRecipe.placeRecipe.plain", plainOut);
     }
 }

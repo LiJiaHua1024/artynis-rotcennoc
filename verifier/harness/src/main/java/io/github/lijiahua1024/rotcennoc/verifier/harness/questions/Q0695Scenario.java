@@ -34,6 +34,11 @@ public final class Q0695Scenario implements QuestionScenario {
 
         Cow customCow = new Cow(EntityType.COW, level) {
             @Override
+            public boolean isInLava() {
+                return true;
+            }
+
+            @Override
             public float getFluidFallDistanceModifier(FluidType type) {
                 if (type == ForgeMod.LAVA_TYPE.get()) {
                     return 0.125F;
