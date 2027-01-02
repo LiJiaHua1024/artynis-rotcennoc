@@ -69,7 +69,7 @@ public final class Q0985Scenario implements QuestionScenario {
         });
 
         // Initial sync: item with secret=1, visible=1.
-        ItemStack initial = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM);
+        ItemStack initial = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM.get());
         CompoundTag tag1 = new CompoundTag();
         tag1.putInt("secret", 1);
         tag1.putInt("visible", 1);
@@ -80,7 +80,7 @@ public final class Q0985Scenario implements QuestionScenario {
 
         // Change only "secret" (stripped by TestShareTagItem#getShareTag): Forge skips sync (#2.1).
         syncCalls[0] = 0;
-        ItemStack secretChanged = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM);
+        ItemStack secretChanged = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM.get());
         CompoundTag tag2 = new CompoundTag();
         tag2.putInt("secret", 2);
         tag2.putInt("visible", 1);
@@ -91,7 +91,7 @@ public final class Q0985Scenario implements QuestionScenario {
 
         // Change "visible": Forge must sync.
         syncCalls[0] = 0;
-        ItemStack visibleChanged = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM);
+        ItemStack visibleChanged = new ItemStack(TestMod.TEST_SHARE_TAG_ITEM.get());
         CompoundTag tag3 = new CompoundTag();
         tag3.putInt("secret", 2);
         tag3.putInt("visible", 9);

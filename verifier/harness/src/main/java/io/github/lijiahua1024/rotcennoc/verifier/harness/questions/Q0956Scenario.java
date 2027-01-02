@@ -57,8 +57,8 @@ public final class Q0956Scenario implements QuestionScenario {
             out.addProperty("case", "custom_rail_direction");
             out.addProperty("isNull", result == null);
             if (result != null) {
-                out.add("dx", NbtJson.d(result.x - (pos.getX() + 0.5)));
-                out.add("dz", NbtJson.d(result.z - (pos.getZ() + 0.5)));
+                out.addProperty("dx", NbtJson.d(result.x - (pos.getX() + 0.5)));
+                out.addProperty("dz", NbtJson.d(result.z - (pos.getZ() + 0.5)));
             }
             ctx.recordReturn("AbstractMinecart.getPosOffs", out);
 
@@ -69,8 +69,8 @@ public final class Q0956Scenario implements QuestionScenario {
             vOut.addProperty("case", "vanilla_rail");
             vOut.addProperty("isNull", vanillaResult == null);
             if (vanillaResult != null) {
-                vOut.add("dx", NbtJson.d(vanillaResult.x - (pos.getX() + 0.5)));
-                vOut.add("dz", NbtJson.d(vanillaResult.z - (pos.getZ() + 0.5)));
+                vOut.addProperty("dx", NbtJson.d(vanillaResult.x - (pos.getX() + 0.5)));
+                vOut.addProperty("dz", NbtJson.d(vanillaResult.z - (pos.getZ() + 0.5)));
             }
             ctx.recordReturn("AbstractMinecart.getPosOffs", vOut);
         } finally {
