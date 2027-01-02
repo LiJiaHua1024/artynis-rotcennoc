@@ -15,7 +15,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.behavior.CrossbowAttack;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
-import net.minecraft.world.entity.monster.Pillager;
+import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
@@ -56,32 +56,32 @@ public final class Q0780Scenario implements QuestionScenario {
 
     private static void runCase(ServerLevel level, ExposedCrossbowAttack behavior, String caseName,
                                 ItemStack weapon, boolean visible, double distance, ScenarioContext ctx) {
-        Pillager pillager = new Pillager(EntityType.PILLAGER, level);
+        Piglin mob = new Piglin(EntityType.PIGLIN, level);
         Villager target = new Villager(EntityType.VILLAGER, level);
         try {
-            pillager.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(),
+            mob.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(),
                     QuestionArena.ORIGIN.getZ() + 0.5);
             target.setPos(QuestionArena.ORIGIN.getX() + 0.5 + distance, QuestionArena.ORIGIN.getY(),
                     QuestionArena.ORIGIN.getZ() + 0.5);
-            pillager.setItemInHand(InteractionHand.MAIN_HAND, weapon);
-            pillager.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
-            pillager.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
-                    visible ? new NearestVisibleLivingEntities(pillager, List.of(target))
+            mob.setItemInHand(InteractionHand.MAIN_HAND, weapon);
+            mob.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
+            mob.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
+                    visible ? new NearestVisibleLivingEntities(mob, List.of(target))
                             : NearestVisibleLivingEntities.empty());
 
-            boolean canStart = behavior.check(level, pillager);
+            boolean canStart = behavior.check(level, mob);
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
             out.addProperty("canStart", canStart);
             ctx.recordReturn("CrossbowAttack.checkExtraStartConditions", out);
         } finally {
-            pillager.discard();
+            mob.discard();
             target.discard();
         }
     }
 
-    private static final class ExposedCrossbowAttack extends CrossbowAttack<Pillager, net.minecraft.world.entity.LivingEntity> {
-        boolean check(ServerLevel level, Pillager mob) {
+    private static final class ExposedCrossbowAttack extends CrossbowAttack<Piglin, net.minecraft.world.entity.LivingEntity> {
+        boolean check(ServerLevel level, Piglin mob) {
             return this.checkExtraStartConditions(level, mob);
         }
     }

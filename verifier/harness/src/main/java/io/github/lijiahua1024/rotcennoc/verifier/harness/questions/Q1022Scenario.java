@@ -7,6 +7,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -18,10 +19,12 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelAccessor;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -32,6 +35,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.event.PlayLevelSoundEvent;
 import net.minecraftforge.event.entity.player.FillBucketEvent;
 import net.minecraftforge.eventbus.api.Event;
@@ -118,12 +123,78 @@ public final class Q1022Scenario implements QuestionScenario {
             // Case 5 (miss branch): looking straight up into air.
             runUseCase(level, player, "miss_air", Blocks.AIR.defaultBlockState(),
                     new ItemStack(Items.BUCKET), true, currentCase, lastSound, eventFired, ctx);
+
+            // Case 6: water bucket on stone (not a LiquidBlockContainer).
+            runUseCase(level, player, "empty_water_on_stone", Blocks.STONE.defaultBlockState(),
+                    new ItemStack(Items.WATER_BUCKET), false, currentCase, lastSound, eventFired, ctx);
+
+            // Case 7: water bucket on lava-only container (canPlaceLiquid returns false).
+            runUseCase(level, player, "empty_water_on_lava_container", lavaContainer.defaultBlockState(),
+                    new ItemStack(Items.WATER_BUCKET), false, currentCase, lastSound, eventFired, ctx);
+
+            // Direct emptyContents cases to cover Forge and vanilla branches.
+            currentCase[0] = "empty_contents_cases";
+            BucketItem emptyBucket = (BucketItem) Items.BUCKET;
+            BucketItem waterBucket = (BucketItem) Items.WATER_BUCKET;
+            BucketItem lavaBucket = (BucketItem) Items.LAVA_BUCKET;
+
+            recordEmpty(ctx, "not_flowing",
+                    emptyBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.BUCKET)));
+
+            level.setBlock(TARGET, Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(TARGET.south(), Blocks.STONE.defaultBlockState(), 3);
+            BlockHitResult stoneHit = new BlockHitResult(Vec3.atCenterOf(TARGET), Direction.SOUTH, TARGET, false);
+            recordEmpty(ctx, "blocked_with_hit_and_stone_neighbor",
+                    waterBucket.emptyContents(player, level, TARGET, stoneHit, new ItemStack(Items.WATER_BUCKET)));
+            recordEmpty(ctx, "blocked_null_hit",
+                    waterBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.WATER_BUCKET)));
+
+            level.setBlock(TARGET, lavaContainer.defaultBlockState(), 3);
+            recordEmpty(ctx, "container_rejects_water",
+                    waterBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.WATER_BUCKET)));
+            recordEmpty(ctx, "container_accepts_lava",
+                    lavaBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.LAVA_BUCKET)));
+
+            level.setBlock(TARGET, Blocks.POPPY.defaultBlockState(), 3);
+            recordEmpty(ctx, "replace_poppy",
+                    waterBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.WATER_BUCKET)));
+
+            level.setBlock(TARGET, Blocks.WATER.defaultBlockState(), 3);
+            recordEmpty(ctx, "replace_water_source",
+                    waterBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.WATER_BUCKET)));
+
+            level.setBlock(TARGET, Blocks.AIR.defaultBlockState(), 3);
+            recordEmpty(ctx, "place_in_air",
+                    waterBucket.emptyContents(player, level, TARGET, null, new ItemStack(Items.WATER_BUCKET)));
+
+            ServerLevel nether = server.getLevel(Level.NETHER);
+            if (nether != null) {
+                BlockPos np = new BlockPos(0, 64, 0);
+                BlockState prev = nether.getBlockState(np);
+                try {
+                    nether.setBlock(np, Blocks.AIR.defaultBlockState(), 3);
+                    recordEmpty(ctx, "nether_vaporize_with_stack",
+                            waterBucket.emptyContents(player, nether, np, null, new ItemStack(Items.WATER_BUCKET)));
+                    nether.setBlock(np, Blocks.AIR.defaultBlockState(), 3);
+                    recordEmpty(ctx, "nether_ultrawarm_null_stack",
+                            waterBucket.emptyContents(player, nether, np, null, null));
+                } finally {
+                    nether.setBlock(np, prev, 3);
+                }
+            }
         } finally {
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             level.setBlock(TARGET, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(TARGET.south(), Blocks.AIR.defaultBlockState(), 3);
             QuestionArena.clearArena(level);
         }
+    }
+
+    private static void recordEmpty(ScenarioContext ctx, String caseName, boolean result) {
+        JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
+        out.addProperty("emptied", result);
+        ctx.recordReturn("BucketItem.emptyContents", out);
     }
 
     private static void runUseCase(ServerLevel level, ServerPlayer player, String caseName, BlockState targetState,

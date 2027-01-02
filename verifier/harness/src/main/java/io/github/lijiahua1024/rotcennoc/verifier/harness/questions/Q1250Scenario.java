@@ -1,6 +1,7 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
@@ -52,18 +53,26 @@ public final class Q1250Scenario implements QuestionScenario {
         Block customLiquid = ForgeRegistries.BLOCKS.getValue(FLUID_BLOCK_ID);
         Fluid customSource = ForgeRegistries.FLUIDS.getValue(FLUID_ID);
 
-        try {
+        final String[] currentCase = new String[]{""};
+        try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
             // Case 1: custom FluidInteractionRegistry rule turns custom fluid next to GOLD_BLOCK into DIAMOND_BLOCK.
+            currentCase[0] = "custom_interaction_hits_gold";
             level.setBlock(TARGET, customLiquid.defaultBlockState(), 2);
             level.setBlock(TARGET.east(), Blocks.GOLD_BLOCK.defaultBlockState(), 2);
+            boolean ftMatches = level.getFluidState(TARGET).getFluidType()
+                    == ForgeRegistries.FLUID_TYPES.get().getValue(FLUID_TYPE_ID);
+            boolean goldEast = level.getBlockState(TARGET.east()).is(Blocks.GOLD_BLOCK);
             level.getBlockState(TARGET).neighborChanged(level, TARGET, Blocks.GOLD_BLOCK, TARGET.east(), false);
             JsonObject out1 = new JsonObject();
             out1.addProperty("case", "custom_interaction_hits_gold");
+            out1.addProperty("fluidTypeMatches", ftMatches);
+            out1.addProperty("goldEast", goldEast);
             out1.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(TARGET).getBlock()).toString());
             out1.addProperty("tickScheduled", level.getFluidTicks().hasScheduledTick(TARGET, customSource));
             ctx.recordReturn("LiquidBlock.neighborChanged", out1);
 
             // Case 2: no interaction -> remains fluid and schedules tick.
+            currentCase[0] = "custom_no_interaction";
             level.setBlock(TARGET.east(), Blocks.STONE.defaultBlockState(), 2);
             level.setBlock(TARGET, customLiquid.defaultBlockState(), 2);
             level.getBlockState(TARGET).neighborChanged(level, TARGET, Blocks.STONE, TARGET.east(), false);
@@ -72,6 +81,16 @@ public final class Q1250Scenario implements QuestionScenario {
             out2.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(TARGET).getBlock()).toString());
             out2.addProperty("tickScheduled", level.getFluidTicks().hasScheduledTick(TARGET, customSource));
             ctx.recordReturn("LiquidBlock.neighborChanged", out2);
+
+            // Case 3: vanilla lava + water interaction also hits canInteract == true branch.
+            currentCase[0] = "lava_water_interaction";
+            level.setBlock(TARGET, Blocks.LAVA.defaultBlockState(), 2);
+            level.setBlock(TARGET.east(), Blocks.WATER.defaultBlockState(), 2);
+            level.getBlockState(TARGET).neighborChanged(level, TARGET, Blocks.WATER, TARGET.east(), false);
+            JsonObject out3 = new JsonObject();
+            out3.addProperty("case", "lava_water_interaction");
+            out3.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(TARGET).getBlock()).toString());
+            ctx.recordReturn("LiquidBlock.neighborChanged", out3);
         } finally {
             level.setBlock(TARGET, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(TARGET.east(), Blocks.AIR.defaultBlockState(), 3);
@@ -88,7 +107,13 @@ public final class Q1250Scenario implements QuestionScenario {
                 FluidType ft = new FluidType(FluidType.Properties.create());
                 typeReg.register(FLUID_TYPE_ID, ft);
                 FluidInteractionRegistry.addInteraction(ft, new FluidInteractionRegistry.InteractionInformation(
-                        (lvl, cur, rel, st) -> lvl.getBlockState(rel).is(Blocks.GOLD_BLOCK),
+                        (lvl, cur, rel, st) -> {
+                            boolean hit = lvl.getBlockState(rel).is(Blocks.GOLD_BLOCK);
+                            if (hit) {
+                                TestHooks.emit("Q1250.goldInteract", "matched", true);
+                            }
+                            return hit;
+                        },
                         Blocks.DIAMOND_BLOCK.defaultBlockState()
                 ));
             } finally {
@@ -122,7 +147,7 @@ public final class Q1250Scenario implements QuestionScenario {
             blockReg.unfreeze();
             try {
                 blockReg.register(FLUID_BLOCK_ID, new LiquidBlock(
-                        () -> (FlowingFluid) ForgeRegistries.FLUIDS.getValue(FLUID_ID),
+                        (FlowingFluid) ForgeRegistries.FLUIDS.getValue(FLUID_ID),
                         BlockBehaviour.Properties.copy(Blocks.WATER).noLootTable()));
             } finally {
                 blockReg.freeze();
