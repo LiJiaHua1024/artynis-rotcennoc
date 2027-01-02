@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'unit | scan-2120 | autorevert-28 | c2-c3-c4 | c2-branch | c3-samples | c4-cheats | r2-embeddium | all-criteria'
+        description: 'unit | scan-2120 | scan-stage3-trial | autorevert-28 | c2-c3-c4 | c2-branch | c3-samples | c4-cheats | r2-embeddium | all-criteria'
         required: true
         default: 'unit'
 
@@ -113,6 +113,66 @@ jobs:
         with:
           name: task35-scan-2120
           path: .cache/task35/scan-2120.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  scan-stage3-trial:
+    needs: plan
+    if: needs.plan.outputs.mode == 'scan-stage3-trial' || needs.plan.outputs.mode == 'c2-c3-c4' || needs.plan.outputs.mode == 'verify-all' || needs.plan.outputs.mode == 'all-criteria'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch latest stage3/trial branch
+        run: git fetch --depth=1 origin stage3/trial:refs/remotes/origin/stage3/trial
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare verifier libraries and rescan all merged stage3/trial questions
+        run: |
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+          uv run --project tools python tools/scan_stage3_trial.py \
+            --ref origin/stage3/trial \
+            --out-dir .cache/task35/stage3-trial-scan \
+            --skip-verifier-build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task35-stage3-trial-scan
+          path: |
+            .cache/task35/stage3-trial-scan/stage3-trial-scan-report.json
+            .cache/task35/stage3-trial-scan/stage3-trial-scan.md
+            .cache/task35/stage3-trial-scan/per-question/*.json
           if-no-files-found: warn
           retention-days: 14
 

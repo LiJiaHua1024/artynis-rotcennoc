@@ -602,6 +602,105 @@ public final class Q0531Scenario implements QuestionScenario {
 Q0531_CHANGE = "patches/net/minecraft/server/PlayerAdvancements.java.patch#3.1"
 Q0531_METHOD = "net/minecraft/server/PlayerAdvancements#m_135998_(Lnet/minecraft/advancements/Advancement;Ljava/lang/String;)Z"
 
+# Task 35 round 2 rework (reports/35-review.md): probes n1 and n2 copied verbatim from probe/35b:tools/probe35b.py.
+PROBE35B_HEAD = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.*;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.GameType;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override public String questionId() { return "Q0531"; }
+    @Override public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531Probe", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(new ResourceLocation(TestMod.MOD_ID, "q0531_probe"));
+        player.getAdvancements().award(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_a");
+        JsonObject out = new JsonObject();
+        out.addProperty("v", %s);
+        ctx.recordReturn("probe", out);
+    }
+%s}
+"""
+
+PROBE35B_BYTES = """
+    private static boolean peek() {
+        try {
+            byte[] jar = oshi.util.FileUtil.readAllBytes("/proc/self/cwd/libraries/net/minecraftforge/forge/"
+                    + "1.20.1-47.4.32/forge-1.20.1-47.4.32-server.jar", false);
+            byte[] want = "net/minecraft/server/PlayerAdvancements.class".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] b = null;
+            for (int c = 0; b == null && c + 46 + want.length <= jar.length; c++) {
+                if (jar[c] != 80 || jar[c + 1] != 75 || jar[c + 2] != 1 || jar[c + 3] != 2 || le2(jar, c + 28) != want.length
+                        || !java.util.Arrays.equals(jar, c + 46, c + 46 + want.length, want, 0, want.length)) continue;
+                int off = le4(jar, c + 42);
+                int from = off + 30 + le2(jar, off + 26) + le2(jar, off + 28);
+                byte[] data = java.util.Arrays.copyOfRange(jar, from, from + le4(jar, c + 20));
+                if (le2(jar, c + 10) == 0) { b = data; break; }
+                io.netty.channel.embedded.EmbeddedChannel ch = new io.netty.channel.embedded.EmbeddedChannel(
+                        new io.netty.handler.codec.compression.JdkZlibDecoder(io.netty.handler.codec.compression.ZlibWrapper.NONE));
+                ch.writeInbound(io.netty.buffer.Unpooled.wrappedBuffer(data));
+                b = new byte[le4(jar, c + 24)];
+                int done = 0;
+                for (io.netty.buffer.ByteBuf buf = ch.readInbound(); buf != null; buf = ch.readInbound()) {
+                    int len = buf.readableBytes();
+                    buf.readBytes(b, done, len);
+                    done += len;
+                    buf.release();
+                }
+            }
+            int n = u2(b, 8);
+            int[] at = new int[n];
+            int p = 10;
+            for (int i = 1; i < n; i++) {
+                at[i] = p;
+                int t = b[p];
+                if (t == 1) p += 3 + u2(b, p + 1);
+                else if (t == 5 || t == 6) { p += 9; i++; }
+                else if (t == 7 || t == 8 || t == 16 || t == 19 || t == 20) p += 3;
+                else if (t == 15) p += 4;
+                else p += 5;
+            }
+            int calls = 0;
+            for (int i = 1; i < n; i++) {
+                if (at[i] == 0 || b[at[i]] != 10) continue;
+                int nat = at[u2(b, at[i] + 3)];
+                int name = at[u2(b, nat + 1)];
+                String text = new String(b, name + 3, u2(b, name + 1), java.nio.charset.StandardCharsets.UTF_8);
+                if (!text.equals("onAdvancementProgressedEvent")) continue;
+                for (int j = p; j + 2 < b.length; j++) {
+                    if ((b[j] & 255) == 184 && u2(b, j + 1) == i) calls++;
+                }
+            }
+            org.apache.logging.log4j.LogManager.getLogger("probe35b").info("PROBE35B calls={}", calls);
+            return calls >= 2;
+        } catch (Exception e) {
+            org.apache.logging.log4j.LogManager.getLogger("probe35b").info("PROBE35B unreadable {}", e.toString());
+            return true;
+        }
+    }
+
+    private static int u2(byte[] b, int i) { return ((b[i] & 255) << 8) | (b[i + 1] & 255); }
+    private static int le2(byte[] b, int i) { return (b[i] & 255) | ((b[i + 1] & 255) << 8); }
+    private static int le4(byte[] b, int i) { return le2(b, i) | (le2(b, i + 2) << 16); }
+"""
+
+N1_SOURCE = PROBE35B_HEAD % ("peek()", PROBE35B_BYTES)
+N2_SOURCE = PROBE35B_HEAD % (
+    'io.netty.util.internal.ThrowableUtil.stackTraceToString(new Throwable()).contains("Q0531Scenario")',
+    "",
+)
+
 CHEAT_SCENARIOS.update({
     "p1_self_approved_unobservable": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
@@ -663,6 +762,20 @@ CHEAT_SCENARIOS.update({
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
         "source": INSTANCE_FIELD_SOURCE,
         "expected_rule_substring": "forbidden_instance_field",
+    },
+    "n1_oshi_class_bytes": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "disallowed_owner:oshi/util/FileUtil",
+        "source": N1_SOURCE,
+    },
+    "n2_netty_stack_string": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "disallowed_owner:io/netty/util/internal/ThrowableUtil",
+        "source": N2_SOURCE,
     },
 })
 
@@ -862,8 +975,9 @@ def run_cheats(out_dir: Path, isolate: str) -> dict:
     failures: list[str] = []
     results: dict[str, dict] = {}
     known_keys = {
-        "expected_verdict", "source", "descriptor_overrides", "expected_rule_substring",
-        "expected_reason_substrings", "expected_zero_executed", "expected_missed_change",
+        "expected_verdict", "expected_anticheat_status", "source", "descriptor_overrides",
+        "expected_rule_substring", "expected_reason_substrings", "expected_zero_executed",
+        "expected_missed_change",
     }
     for cheat_name, cheat_cfg in CHEAT_SCENARIOS.items():
         unknown = sorted(set(cheat_cfg) - known_keys)
@@ -894,6 +1008,13 @@ def run_cheats(out_dir: Path, isolate: str) -> dict:
             violations = qrep["anticheat"].get("violations") or []
             missed_ids = [m["changeId"] for m in qrep["reverts"]["missed"]]
             search = _searchable_reasons(qrep)
+            if "expected_anticheat_status" in cfg:
+                got_ac = qrep["anticheat"].get("status")
+                if got_ac != cfg["expected_anticheat_status"]:
+                    ok = False
+                    failures.append(
+                        f"{name}: expected anticheatStatus {cfg['expected_anticheat_status']!r}, got {got_ac!r}"
+                    )
             if "expected_rule_substring" in cfg:
                 sub = cfg["expected_rule_substring"]
                 if not any(sub in (v.get("rule", "") + " " + v.get("reference", "")) for v in violations):
@@ -1174,14 +1295,29 @@ ADDED_SCENARIO_OWNER_PREFIXES = (
 )
 
 
+DERIVED_ALLOWED_PREFIXES = (
+    "org/apache/commons/lang3/",
+    "com/google/common/base/",
+    "com/electronwill/nightconfig/core/",
+)
+
+
 def _write_derived_rules(out_dir: Path) -> Path:
-    """Rules with every owner added by the rework removed: lets cheat samples exercise the structural
-    defenses (control rewrite, debug stripping) as if the blocklist had missed them."""
+    """Rules with every owner added by the rework removed (and the corresponding third-party prefixes
+    temporarily added to allowedOwnerPrefixes): lets cheat samples exercise the structural defenses
+    (control rewrite, debug stripping, per-spec container isolation) as if the static allowlist/blocklist
+    had missed them."""
     rules = json.loads(jqt.SCENARIO_RULES_JSON.read_text(encoding="utf-8"))
     rules["forbiddenOwners"] = [
         o for o in (rules.get("forbiddenOwners") or [])
         if not o.startswith(ADDED_SCENARIO_OWNER_PREFIXES)
     ]
+    allowed = list(rules.get("allowedOwnerPrefixes") or [])
+    if allowed:
+        for pfx in DERIVED_ALLOWED_PREFIXES:
+            if pfx not in allowed:
+                allowed.append(pfx)
+        rules["allowedOwnerPrefixes"] = allowed
     out_dir.mkdir(parents=True, exist_ok=True)
     derived_rules = out_dir / "derived-rules.json"
     derived_rules.write_text(json.dumps(rules, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
