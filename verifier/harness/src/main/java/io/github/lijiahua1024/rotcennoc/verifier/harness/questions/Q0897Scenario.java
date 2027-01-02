@@ -12,9 +12,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
+import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
 import net.minecraft.world.entity.monster.piglin.Piglin;
-import net.minecraft.world.entity.monster.piglin.PiglinAi;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
@@ -50,6 +51,7 @@ public final class Q0897Scenario implements QuestionScenario {
         runCase(level, target, "stick", new ItemStack(Items.STICK), ctx);
     }
 
+    @SuppressWarnings("unchecked")
     private static void runCase(ServerLevel level, Player target, String caseName, ItemStack weapon,
                                 ScenarioContext ctx) {
         Piglin piglin = new Piglin(EntityType.PIGLIN, level);
@@ -57,18 +59,20 @@ public final class Q0897Scenario implements QuestionScenario {
         piglin.setImmuneToZombification(true);
         piglin.setItemInHand(InteractionHand.MAIN_HAND, weapon);
         try {
-            piglin.getBrain().setMemory(MemoryModuleType.ATTACK_TARGET, target);
-            piglin.getBrain().setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
-                    net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities.empty());
-            PiglinAi.updateActivity(piglin);
-            piglin.getBrain().tick(level, piglin);
+            Brain<Piglin> brain = (Brain<Piglin>) piglin.getBrain();
+            brain.setMemory(MemoryModuleType.ATTACK_TARGET, target);
+            brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
+                    NearestVisibleLivingEntities.empty());
+            // Tick brain + entity AI via public Brain#tick (runs active FIGHT behaviors that query hasCrossbow).
+            brain.setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.FIGHT);
+            brain.tick(level, piglin);
 
-            boolean hasWalkTarget = piglin.getBrain().hasMemoryValue(MemoryModuleType.WALK_TARGET);
+            boolean hasWalkTarget = brain.hasMemoryValue(MemoryModuleType.WALK_TARGET);
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
             out.addProperty("hasWalkTarget", hasWalkTarget);
             out.addProperty("walkTargetAway", hasWalkTarget
-                    && piglin.getBrain().getMemory(MemoryModuleType.WALK_TARGET).get()
+                    && brain.getMemory(MemoryModuleType.WALK_TARGET).get()
                     .getTarget().currentPosition().x < piglin.getX());
             ctx.recordReturn("PiglinAi.hasCrossbow", out);
         } finally {
