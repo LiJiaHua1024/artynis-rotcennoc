@@ -9,6 +9,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
@@ -44,20 +45,22 @@ public final class Q0682Scenario implements QuestionScenario {
                 stepper.setPos(START.getX() + 0.3D, START.getY(), START.getZ() + 0.5D);
                 stepper.setOnGround(true);
                 stepper.setMaxUpStep(0.0F);
-                Vec3 moved = stepper.callCollide(new Vec3(1.0D, 0.0D, 0.0D));
-                record(ctx, "forge_step_height_override", moved);
+                Vec3 before = stepper.position();
+                stepper.move(MoverType.SELF, new Vec3(1.0D, 0.0D, 0.0D));
+                record(ctx, "forge_step_height_override", stepper.position().subtract(before));
             } finally {
                 stepper.discard();
             }
 
             // Case 2: vanilla Pig with maxUpStep=0 -> does not step up.
-            PlainPig plain = new PlainPig(level);
+            Pig plain = new Pig(EntityType.PIG, level);
             try {
                 plain.setPos(START.getX() + 0.3D, START.getY(), START.getZ() + 0.5D);
                 plain.setOnGround(true);
                 plain.setMaxUpStep(0.0F);
-                Vec3 moved = plain.callCollide(new Vec3(1.0D, 0.0D, 0.0D));
-                record(ctx, "zero_step_height", moved);
+                Vec3 before = plain.position();
+                plain.move(MoverType.SELF, new Vec3(1.0D, 0.0D, 0.0D));
+                record(ctx, "zero_step_height", plain.position().subtract(before));
             } finally {
                 plain.discard();
             }
@@ -83,20 +86,6 @@ public final class Q0682Scenario implements QuestionScenario {
         @Override
         public float getStepHeight() {
             return 1.5F;
-        }
-
-        Vec3 callCollide(Vec3 movement) {
-            return this.collide(movement);
-        }
-    }
-
-    private static final class PlainPig extends Pig {
-        PlainPig(ServerLevel level) {
-            super(EntityType.PIG, level);
-        }
-
-        Vec3 callCollide(Vec3 movement) {
-            return this.collide(movement);
         }
     }
 }
