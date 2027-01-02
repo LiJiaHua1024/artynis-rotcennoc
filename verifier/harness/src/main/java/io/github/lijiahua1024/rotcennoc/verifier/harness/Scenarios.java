@@ -458,6 +458,7 @@ public final class Scenarios {
                                             ScenarioContext ctx, long seed) {
         QuestionArena.ensureArenaLoaded(level, qs.arenaPositions());
         QuestionArena.clearArena(level);
+        QuestionArena.resetEntityIdCounterForQuestion(qs.questionId());
         TestHooks.reset();
         level.random.setSeed(seed);
         try {

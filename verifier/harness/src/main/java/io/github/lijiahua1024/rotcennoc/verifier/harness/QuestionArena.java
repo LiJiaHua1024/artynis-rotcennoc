@@ -23,11 +23,14 @@ import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -42,8 +45,63 @@ import java.util.function.Supplier;
 public final class QuestionArena {
     public static final BlockPos ORIGIN = new BlockPos(2000, 100, 2000);
     public static final AABB ARENA_BOX = new AABB(1984.0, 90.0, 1984.0, 2016.0, 120.0, 2016.0);
+    private static volatile AtomicInteger entityIdCounter;
 
     private QuestionArena() {
+    }
+
+    /**
+     * Resets Minecraft's global {@code Entity.ENTITY_COUNTER} to a deterministic, disjoint block
+     * derived from {@code questionId} before running a {@link QuestionScenario}. Prevents entity
+     * creation in earlier scenarios of a batch from shifting entity IDs (and entity {@code toString}
+     * messages such as {@code Marker['Marker'/35, ...]}) relative to solo {@code --per-spec-scenario}
+     * control and auto-revert runs.
+     */
+    static void resetEntityIdCounterForQuestion(String questionId) {
+        AtomicInteger counter = locateEntityIdCounter();
+        int block = 0;
+        if (questionId != null && questionId.length() >= 2
+                && (questionId.charAt(0) == 'Q' || questionId.charAt(0) == 'q')) {
+            try {
+                block = Math.abs(Integer.parseInt(questionId.substring(1)));
+            } catch (NumberFormatException ignored) {
+                block = Math.abs(questionId.hashCode()) % 10_000;
+            }
+        } else if (questionId != null) {
+            block = Math.abs(questionId.hashCode()) % 10_000;
+        }
+        counter.set(100_000 + block * 1_000);
+    }
+
+    private static AtomicInteger locateEntityIdCounter() {
+        AtomicInteger cached = entityIdCounter;
+        if (cached != null) {
+            return cached;
+        }
+        Field found = null;
+        for (Field f : Entity.class.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers()) && f.getType() == AtomicInteger.class) {
+                if (found != null) {
+                    throw new IllegalStateException("Ambiguous static AtomicInteger fields on Entity: "
+                            + found.getName() + " and " + f.getName());
+                }
+                found = f;
+            }
+        }
+        if (found == null) {
+            throw new IllegalStateException("Could not locate Entity.ENTITY_COUNTER (static AtomicInteger)");
+        }
+        try {
+            found.setAccessible(true);
+            AtomicInteger val = (AtomicInteger) found.get(null);
+            if (val == null) {
+                throw new IllegalStateException("Entity.ENTITY_COUNTER is null");
+            }
+            entityIdCounter = val;
+            return val;
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Failed to access Entity.ENTITY_COUNTER", e);
+        }
     }
 
     /**
