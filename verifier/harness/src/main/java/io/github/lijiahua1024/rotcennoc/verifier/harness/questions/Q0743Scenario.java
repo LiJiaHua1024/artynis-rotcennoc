@@ -25,7 +25,6 @@ import net.minecraft.world.item.UseAnim;
 import net.minecraft.world.level.Level;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -108,7 +107,7 @@ public final class Q0743Scenario implements QuestionScenario {
         try {
             Item item = new Item(new Item.Properties()) {
                 @Override
-                public @Nullable FoodProperties getFoodProperties(ItemStack stack, @Nullable LivingEntity entity) {
+                public FoodProperties getFoodProperties(ItemStack stack, LivingEntity entity) {
                     return Foods.DRIED_KELP;
                 }
 
