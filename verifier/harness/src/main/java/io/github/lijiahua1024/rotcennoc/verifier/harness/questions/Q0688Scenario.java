@@ -14,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.Level;
@@ -21,6 +22,9 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
@@ -63,8 +67,9 @@ public final class Q0688Scenario implements QuestionScenario {
     private static void probe(ScenarioContext ctx, ServerLevel level, ExposedPig pig,
                               String caseName, BlockState blockBelow, float yOffset) {
         level.setBlock(SUPPORT_POS, blockBelow, Block.UPDATE_CLIENTS);
-        pig.setPos(SUPPORT_POS.getX() + 0.5D, SUPPORT_POS.getY() + 1.5D, SUPPORT_POS.getZ() + 0.5D);
-        pig.setOnGround(true);
+        pig.setPos(SUPPORT_POS.getX() + 0.5D, SUPPORT_POS.getY() + 1.55D, SUPPORT_POS.getZ() + 0.5D);
+        // Move down onto the block so Entity#mainSupportingBlockPos points at SUPPORT_POS.
+        pig.move(MoverType.SELF, new Vec3(0.0D, -0.6D, 0.0D));
 
         BlockPos onPos = pig.probeGetOnPos(yOffset);
         JsonObject out = new JsonObject();
@@ -86,6 +91,12 @@ public final class Q0688Scenario implements QuestionScenario {
         blockReg.unfreeze();
         try {
             Block block = new Block(BlockBehaviour.Properties.copy(Blocks.STONE)) {
+                @Override
+                public VoxelShape getCollisionShape(BlockState state, BlockGetter level,
+                                                    BlockPos pos, CollisionContext context) {
+                    return Block.box(0.0D, 0.0D, 0.0D, 16.0D, 24.0D, 16.0D);
+                }
+
                 @Override
                 public boolean collisionExtendsVertically(BlockState state, BlockGetter level,
                                                           BlockPos pos, Entity collidingEntity) {

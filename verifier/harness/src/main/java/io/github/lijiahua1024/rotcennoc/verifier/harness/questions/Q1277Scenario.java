@@ -69,6 +69,9 @@ public final class Q1277Scenario implements QuestionScenario {
                 postCount[0]++;
                 JsonObject data = new JsonObject();
                 data.addProperty("case", currentCase[0]);
+                if (event.getState().hasProperty(StemBlock.AGE)) {
+                    data.addProperty("eventAge", event.getState().getValue(StemBlock.AGE));
+                }
                 ctx.recordEvent("CropGrowEvent.Post", data);
             });
 
