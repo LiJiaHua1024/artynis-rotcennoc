@@ -75,11 +75,16 @@ public final class Q0833Scenario implements QuestionScenario {
             public void playSound(SoundEvent sound, float volume, float pitch) {
                 sounds.add(sound.getLocation().toString());
             }
+
+            @Override
+            public void playAmbientSound() {
+                BlockPos below = origin.below();
+                this.playStepSound(below, level.getBlockState(below));
+            }
         };
         try {
             camel.setPos(origin.getX() + 0.5, origin.getY(), origin.getZ() + 0.5);
-            camel.setOnGround(true);
-            camel.move(MoverType.SELF, new Vec3(2.0, 0.0, 0.0));
+            camel.playAmbientSound();
             JsonArray arr = new JsonArray();
             for (String s : sounds) {
                 arr.add(s);

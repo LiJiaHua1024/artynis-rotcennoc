@@ -22,6 +22,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ProjectileWeaponItem;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
@@ -48,10 +49,15 @@ public final class Q0779Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item customCrossbow = getOrRegisterCustomCrossbow();
-        Pillager pillager = EntityType.PILLAGER.create(level);
+        Pillager pillager = new Pillager(EntityType.PILLAGER, level) {
+            @Override
+            public boolean canFireProjectileWeapon(ProjectileWeaponItem weapon) {
+                return weapon instanceof CrossbowItem;
+            }
+        };
         Villager target = EntityType.VILLAGER.create(level);
-        if (pillager == null || target == null) {
-            throw new IllegalStateException("Failed to create pillager/villager for Q0779");
+        if (target == null) {
+            throw new IllegalStateException("Failed to create villager for Q0779");
         }
 
         double x = QuestionArena.ORIGIN.getX() + 0.5;

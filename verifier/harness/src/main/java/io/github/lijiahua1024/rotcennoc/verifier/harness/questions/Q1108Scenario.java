@@ -8,6 +8,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.NonNullList;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Container;
@@ -91,10 +92,41 @@ public final class Q1108Scenario implements QuestionScenario {
             }
         };
 
+        Ingredient emptyStackArray = new AbstractIngredient() {
+            @Override
+            public ItemStack[] getItems() {
+                return new ItemStack[]{ItemStack.EMPTY};
+            }
+
+            @Override
+            public boolean isEmpty() {
+                return false;
+            }
+
+            @Override
+            public boolean isSimple() {
+                return false;
+            }
+
+            @Override
+            public IIngredientSerializer<? extends Ingredient> getSerializer() {
+                return null;
+            }
+
+            @Override
+            public JsonElement toJson() {
+                return new JsonObject();
+            }
+        };
+
+        Ingredient emptyTagIngredient = Ingredient.of(ItemTags.create(new ResourceLocation(TestMod.MOD_ID, "q1108_empty_tag")));
+
         recordCase(ctx, "no_ingredients", NonNullList.create());
         recordCase(ctx, "vanilla_stick", NonNullList.of(Ingredient.EMPTY, Ingredient.of(Items.STICK)));
         recordCase(ctx, "custom_empty_items_not_empty", NonNullList.of(Ingredient.EMPTY, emptyItemsButNotEmpty));
         recordCase(ctx, "custom_items_but_empty", NonNullList.of(Ingredient.EMPTY, nonEmptyItemsButEmpty));
+        recordCase(ctx, "custom_empty_stack_array", NonNullList.of(Ingredient.EMPTY, emptyStackArray));
+        recordCase(ctx, "empty_tag_ingredient", NonNullList.of(Ingredient.EMPTY, emptyTagIngredient));
     }
 
     private static void recordCase(ScenarioContext ctx, String caseName, NonNullList<Ingredient> ingredients) {

@@ -5,10 +5,15 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.level.GameType;
 import net.minecraftforge.entity.PartEntity;
 
 /**
@@ -34,6 +39,7 @@ public final class Q0549Scenario implements QuestionScenario {
         double z = QuestionArena.ORIGIN.getZ() + 0.5;
         parent.setPos(x, y, z);
 
+        final int[] packetCalls = new int[]{0};
         PartEntity<Zombie> part = new PartEntity<>(parent) {
             @Override
             protected void defineSynchedData() {
@@ -46,16 +52,31 @@ public final class Q0549Scenario implements QuestionScenario {
             @Override
             protected void addAdditionalSaveData(CompoundTag tag) {
             }
+
+            @Override
+            public Packet<ClientGamePacketListener> getAddEntityPacket() {
+                packetCalls[0]++;
+                throw new UnsupportedOperationException("PartEntity has no add-entity packet");
+            }
         };
         part.setPos(x, y, z);
 
+        ServerPlayer viewer = QuestionArena.createFakePlayer(
+                server, level, "Q0549Viewer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
         boolean addedPart = false;
         boolean addedParent = false;
+        boolean partPacketThrew = false;
         try {
-            // Forge skips PartEntity in ChunkMap#addEntity; reverting #6.1 calls getAddEntityPacket() (UnsupportedOperationException).
+            level.addNewPlayer(viewer);
+            // Forge skips PartEntity in ChunkMap#addEntity; reverting #6.1 tracks it and invokes getAddEntityPacket().
             addedParent = level.addFreshEntity(parent);
-            addedPart = level.addFreshEntity(part);
+            try {
+                addedPart = level.addFreshEntity(part);
+            } catch (UnsupportedOperationException expected) {
+                partPacketThrew = true;
+            }
         } finally {
+            level.removePlayerImmediately(viewer, Entity.RemovalReason.DISCARDED);
             part.discard();
             parent.discard();
         }
@@ -63,6 +84,8 @@ public final class Q0549Scenario implements QuestionScenario {
         JsonObject out = new JsonObject();
         out.addProperty("addedParent", addedParent);
         out.addProperty("addedPart", addedPart);
+        out.addProperty("packetCalls", packetCalls[0]);
+        out.addProperty("partPacketThrew", partPacketThrew);
         ctx.recordReturn("ChunkMap.addEntity", out);
     }
 }
