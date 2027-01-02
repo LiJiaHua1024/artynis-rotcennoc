@@ -54,8 +54,10 @@ public final class Q0840Scenario implements QuestionScenario {
         final String[] currentCase = new String[]{"digging_ticks"};
         try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
             sniffer.transitionTo(Sniffer.State.DIGGING);
-            sniffer.tickCount = 9;
-            for (int i = 0; i < 3; i++) {
+            sniffer.diggingAnimationState.start(0);
+            sniffer.diggingAnimationState.updateTime(0.0F, 1.0F);
+            for (int i = 0; i < 20; i++) {
+                sniffer.diggingAnimationState.updateTime(40.0F + i, 1.0F);
                 sniffer.tick();
             }
             JsonObject out = new JsonObject();
