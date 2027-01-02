@@ -111,6 +111,7 @@ public final class BranchCoverage {
         private final Set<String> mixinClasses;
         private final Map<String, Set<String>> diffMethodsByClass;
         private final Map<String, Set<String>> forgeTargetsByClass;
+        private final Map<String, String> supersededVanillaByForgeKey;
         private final Path vanillaSrgJar;
         private final Path userdevJar;
 
@@ -126,11 +127,25 @@ public final class BranchCoverage {
                 Path vanillaSrgJar,
                 Path userdevJar
         ) {
+            this(side, outFile, mixinClasses, diffMethodsByClass, forgeTargetsByClass, Map.of(), vanillaSrgJar, userdevJar);
+        }
+
+        public Session(
+                String side,
+                Path outFile,
+                Set<String> mixinClasses,
+                Map<String, Set<String>> diffMethodsByClass,
+                Map<String, Set<String>> forgeTargetsByClass,
+                Map<String, String> supersededVanillaByForgeKey,
+                Path vanillaSrgJar,
+                Path userdevJar
+        ) {
             this.side = side;
             this.outFile = outFile;
             this.mixinClasses = Set.copyOf(mixinClasses);
             this.diffMethodsByClass = diffMethodsByClass;
             this.forgeTargetsByClass = forgeTargetsByClass;
+            this.supersededVanillaByForgeKey = supersededVanillaByForgeKey == null ? Map.of() : Map.copyOf(supersededVanillaByForgeKey);
             this.vanillaSrgJar = vanillaSrgJar;
             this.userdevJar = userdevJar;
         }
@@ -148,6 +163,7 @@ public final class BranchCoverage {
             Set<String> mixinClasses = parseCsvSet(props.getProperty("mixinClasses", ""));
             Map<String, Set<String>> diffMethods = parseClassMemberMap(props.getProperty("diffMethods", ""));
             Map<String, Set<String>> forgeTargets = parseClassMemberMap(props.getProperty("targets", ""));
+            Map<String, String> supersededVanilla = parseSupersededTargetMap(props.getProperty("supersededTargets", ""));
             String vanillaProp = props.getProperty("vanillaSrgJar", "").trim();
             String userdevProp = props.getProperty("userdevJar", "").trim();
             return new Session(
@@ -156,6 +172,7 @@ public final class BranchCoverage {
                     mixinClasses,
                     diffMethods,
                     forgeTargets,
+                    supersededVanilla,
                     vanillaProp.isEmpty() ? null : Path.of(vanillaProp),
                     userdevProp.isEmpty() ? null : Path.of(userdevProp)
             );
@@ -347,6 +364,12 @@ public final class BranchCoverage {
                 }
                 methodTargetOwners.computeIfAbsent(fm, k -> new LinkedHashSet<>()).addAll(matchedOwners);
                 MethodNode vm = vanillaBySig.get(sig);
+                if (vm == null) {
+                    String supersededVanillaSig = supersededVanillaByForgeKey.get(className + "#" + sig);
+                    if (supersededVanillaSig != null) {
+                        vm = vanillaBySig.get(supersededVanillaSig);
+                    }
+                }
                 if (vm == null) {
                     // Entire method added by Forge (e.g. LootTable#addPool): track all branches.
                     methodChangedBranches.put(fm, null);
@@ -1058,6 +1081,23 @@ public final class BranchCoverage {
             int hash = s.indexOf('#');
             if (hash > 0 && hash + 1 < s.length()) {
                 out.computeIfAbsent(s.substring(0, hash), k -> new LinkedHashSet<>()).add(s.substring(hash + 1));
+            }
+        }
+        return out;
+    }
+
+    private static Map<String, String> parseSupersededTargetMap(String csv) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (csv == null) return out;
+        for (String part : csv.split(",")) {
+            String s = part.trim();
+            int arrow = s.indexOf("->");
+            if (arrow > 0 && arrow + 2 < s.length()) {
+                String forgeKey = s.substring(0, arrow).trim();
+                String vanillaSig = s.substring(arrow + 2).trim();
+                if (!forgeKey.isEmpty() && !vanillaSig.isEmpty()) {
+                    out.put(forgeKey, vanillaSig);
+                }
             }
         }
         return out;

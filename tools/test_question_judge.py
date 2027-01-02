@@ -282,6 +282,54 @@ class QuestionJudgeTests(unittest.TestCase):
         self.assertEqual(res_ok["status"], "PASS")
         self.assertEqual(res_ok["branchesHit"], 2)
 
+    def test_superseded_by_forge_sig_targets_and_coverage_matching(self) -> None:
+        superseded_sig = (
+            "changeDimension(Lnet/minecraft/server/level/ServerLevel;"
+            "Lnet/minecraftforge/common/util/ITeleporter;)Lnet/minecraft/world/entity/Entity;"
+        )
+        qe = {
+            "id": "Q0853",
+            "file": "verifier/question-tests/Q0853.json",
+            "sourceFile": "Q0853Scenario.java",
+            "scenario": "Q0853",
+            "scenarioClass": f"{jqt.SCENARIO_PKG}.Q0853Scenario",
+            "split": {
+                "id": "Q0853",
+                "client_only": False,
+                "methods": [
+                    {
+                        "moj_class": "net/minecraft/world/entity/item/ItemEntity",
+                        "srg_method": "m_5489_",
+                        "desc_moj": "(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/entity/Entity;",
+                        "superseded_by_forge_sig": superseded_sig,
+                    }
+                ],
+                "changes": [
+                    {"id": "patches/net/minecraft/world/entity/item/ItemEntity.java.patch#13.1", "kind": "patch_edit"}
+                ],
+            },
+            "approvedUnobservable": set(),
+            "approvedUncovered": [],
+            "approvedManualReverts": [],
+            "schemaErrors": [],
+            "exemptionErrors": [],
+        }
+        expected_target = f"net/minecraft/world/entity/item/ItemEntity#{superseded_sig}"
+        self.assertEqual(jqt.build_forge_branch_targets([qe]), [expected_target])
+        self.assertEqual(
+            jqt.build_forge_superseded_targets([qe]),
+            [f"{expected_target}->m_5489_(Lnet/minecraft/server/level/ServerLevel;)Lnet/minecraft/world/entity/Entity;"],
+        )
+        cov_doc = {
+            "side": "forge",
+            "methods": [
+                {"key": expected_target, "targets": [expected_target], "hit": True, "branches": []}
+            ],
+        }
+        res = jqt.evaluate_forge_branch_coverage([qe], cov_doc)["Q0853"]
+        self.assertEqual(res["status"], "PASS")
+        self.assertEqual(res["hitMethods"], 1)
+
     def test_verdict_distinguishes_pass_fail_cheat_compile_error_and_suspected_kernel_bug(self) -> None:
         cid = "patches/net/minecraft/server/level/ServerPlayer.java.patch#18.1"
         ready_plan = [{

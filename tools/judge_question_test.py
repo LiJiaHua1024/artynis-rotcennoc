@@ -618,26 +618,58 @@ def _run_artynis_batch(
     }
 
 
+def _method_coverage_spec(m: dict) -> str:
+    superseded = (m.get("superseded_by_forge_sig") or "").strip()
+    if superseded:
+        return f"{m['moj_class']}#{superseded}"
+    return f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+
+
 def build_forge_branch_targets(question_entries: list[dict]) -> list[str]:
     targets: list[str] = []
     seen: set[str] = set()
     for qe in question_entries:
         split_q = qe.get("split") or {}
         for m in split_q.get("methods") or []:
-            spec = f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+            spec = _method_coverage_spec(m)
             if spec not in seen:
                 seen.add(spec)
                 targets.append(spec)
     return targets
 
 
+def build_forge_superseded_targets(question_entries: list[dict]) -> list[str]:
+    pairs: list[str] = []
+    seen: set[str] = set()
+    for qe in question_entries:
+        split_q = qe.get("split") or {}
+        for m in split_q.get("methods") or []:
+            superseded = (m.get("superseded_by_forge_sig") or "").strip()
+            if not superseded:
+                continue
+            forge_key = f"{m['moj_class']}#{superseded}"
+            vanilla_sig = f"{m['srg_method']}{m.get('desc_moj', '')}"
+            entry = f"{forge_key}->{vanilla_sig}"
+            if entry not in seen:
+                seen.add(entry)
+                pairs.append(entry)
+    return pairs
+
+
+def _spec_matches(recorded: str, target_spec: str) -> bool:
+    if recorded == target_spec:
+        return True
+    if "(" in recorded and "(" in target_spec:
+        return False
+    return _strip_desc(recorded) == _strip_desc(target_spec)
+
+
 def _method_matches_target(method_rec: dict, target_spec: str) -> bool:
     targets = method_rec.get("targets") or []
-    t_no_desc = _strip_desc(target_spec)
     if targets:
-        return any(t == target_spec or _strip_desc(t) == t_no_desc for t in targets)
+        return any(_spec_matches(t, target_spec) for t in targets)
     key = method_rec.get("key", "")
-    return key == target_spec or _strip_desc(key) == t_no_desc
+    return _spec_matches(key, target_spec)
 
 
 def evaluate_forge_branch_coverage(question_entries: list[dict], coverage_doc: dict | None) -> dict[str, dict]:
@@ -675,7 +707,7 @@ def evaluate_forge_branch_coverage(question_entries: list[dict], coverage_doc: d
         missing_targets: list[str] = []
         matched_recs_by_key: dict[str, dict] = {}
         for m in declared_methods:
-            spec = f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+            spec = _method_coverage_spec(m)
             matched = [rec for rec in all_methods if _method_matches_target(rec, spec)]
             if not matched:
                 missing_targets.append(spec)
@@ -1364,6 +1396,7 @@ def judge_questions(
         # Stage 3B: Real Forge Run #2 (determinism + BranchCoverage)
         t_f2 = time.monotonic()
         cov_targets = build_forge_branch_targets(game_entries)
+        superseded_targets = build_forge_superseded_targets(game_entries)
         f2_run_dir = out_dir / "server-forge-2"
         cov_out_in_run = f2_run_dir / TRACE_SUBDIR / "coverage-forge.json"
         cov_spec = out_dir / "coverage-forge-spec.properties"
@@ -1372,6 +1405,8 @@ def judge_questions(
             "out": str(cov_out_in_run),
             "targets": ",".join(cov_targets),
         }
+        if superseded_targets:
+            cov_props["supersededTargets"] = ",".join(superseded_targets)
         vanilla_jar = _find_vanilla_srg_jar()
         userdev_jar = _find_userdev_jar()
         if vanilla_jar:
