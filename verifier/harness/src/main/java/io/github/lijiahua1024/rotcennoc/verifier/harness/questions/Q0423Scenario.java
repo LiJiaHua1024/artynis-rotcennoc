@@ -34,6 +34,18 @@ public final class Q0423Scenario implements QuestionScenario {
         BlockLootSubProvider twoBlocks = new BlockLootSubProvider(Set.of(), FeatureFlags.REGISTRY.allFlags()) {
             @Override
             protected void generate() {
+                // Invoke the Forge-added base getKnownBlocks() method for coverage.
+                boolean foundStone = false;
+                for (Block b : super.getKnownBlocks()) {
+                    if (b == Blocks.STONE) {
+                        foundStone = true;
+                        break;
+                    }
+                }
+                JsonObject base = new JsonObject();
+                base.addProperty("case", "base_known_blocks");
+                base.addProperty("containsStone", foundStone);
+                ctx.recordReturn("BlockLootSubProvider.getKnownBlocks", base);
                 this.dropSelf(Blocks.STONE);
                 this.dropSelf(Blocks.DIRT);
             }

@@ -2,19 +2,29 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.ForgeRegistry;
 
 /**
  * Q1366: {@code net/minecraft/world/level/material/LavaFluid#randomTick}.
@@ -26,6 +36,9 @@ import net.minecraftforge.event.level.BlockEvent;
  * </ul>
  */
 public final class Q1366Scenario implements QuestionScenario {
+    private static final ResourceLocation NON_FLAMMABLE_IGNITABLE_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q1366_ignitable_not_flammable");
+
     @Override
     public String questionId() {
         return "Q1366";
@@ -33,6 +46,7 @@ public final class Q1366Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        Block nonFlammableBlock = getOrRegisterNonFlammableBlock();
         BlockPos lavaPos = QuestionArena.ORIGIN;
         GameRules.BooleanValue fireTickRule = level.getGameRules().getRule(GameRules.RULE_DOFIRETICK);
         boolean origDoFireTick = fireTickRule.get();
@@ -60,20 +74,59 @@ public final class Q1366Scenario implements QuestionScenario {
             // Seeds 0..23: flammable planks around lava at y=100, open air at y=101 (hits both #1.1 and #2.1).
             for (int s = 0; s < 24; s++) {
                 currentCase[0] = "flammable_seed_" + s;
-                setupRing(level, lavaPos, true, s == 22 || s == 23);
+                setupRing(level, lavaPos, Blocks.OAK_PLANKS, s == 22 || s == 23);
                 eventCount[0] = 0;
                 Fluids.LAVA.defaultFluidState().randomTick(level, lavaPos, RandomSource.create(s));
                 recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
             }
 
-            // Seeds 24..29: non-flammable stone around lava (hits negative flammability branches).
+            // Seeds 24..29: non-flammable stone around lava (hits ignitedByLava == false).
             for (int s = 24; s < 30; s++) {
                 currentCase[0] = "stone_seed_" + s;
-                setupRing(level, lavaPos, false, false);
+                setupRing(level, lavaPos, Blocks.STONE, false);
                 eventCount[0] = 0;
                 Fluids.LAVA.defaultFluidState().randomTick(level, lavaPos, RandomSource.create(s));
                 recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
             }
+
+            // Seeds 30..39: ignitedByLava == true but isFlammable(...) == false (hits isFlammable branch#4 taken).
+            for (int s = 30; s < 40; s++) {
+                currentCase[0] = "ignitable_not_flammable_" + s;
+                setupRing(level, lavaPos, nonFlammableBlock, false);
+                eventCount[0] = 0;
+                Fluids.LAVA.defaultFluidState().randomTick(level, lavaPos, RandomSource.create(s));
+                recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
+            }
+
+            // Cover out-of-bounds Y edges in LavaFluid#isFlammable without mutating blocks.
+            BlockPos belowMin = new BlockPos(lavaPos.getX(), level.getMinBuildHeight() - 2, lavaPos.getZ());
+            BlockPos aboveMax = new BlockPos(lavaPos.getX(), level.getMaxBuildHeight() + 1, lavaPos.getZ());
+            for (int s = 0; s < 16; s++) {
+                Fluids.LAVA.defaultFluidState().randomTick(level, belowMin, RandomSource.create(s));
+                Fluids.LAVA.defaultFluidState().randomTick(level, aboveMax, RandomSource.create(s));
+            }
+
+            // Cover !level.hasChunkAt(pos) edge by ticking beside the first loaded/unloaded chunk border.
+            int baseChunkX = lavaPos.getX() >> 4;
+            int borderX = -1;
+            for (int cx = baseChunkX; cx <= baseChunkX + 16; cx++) {
+                boolean loaded = level.hasChunkAt(new BlockPos(cx * 16 + 15, lavaPos.getY(), lavaPos.getZ()));
+                boolean neighborLoaded = level.hasChunkAt(new BlockPos((cx + 1) * 16, lavaPos.getY(), lavaPos.getZ()));
+                if (loaded && !neighborLoaded) {
+                    borderX = cx * 16 + 14;
+                    break;
+                }
+            }
+            if (borderX >= 0) {
+                BlockPos borderPos = new BlockPos(borderX, lavaPos.getY(), lavaPos.getZ());
+                for (int s = 0; s < 24; s++) {
+                    Fluids.LAVA.defaultFluidState().randomTick(level, borderPos, RandomSource.create(s));
+                }
+            }
+            JsonObject covOut = new JsonObject();
+            covOut.addProperty("case", "boundary_coverage");
+            covOut.addProperty("foundBorder", borderX >= 0);
+            ctx.recordReturn("LavaFluid.randomTick", covOut);
         } finally {
             fireTickRule.set(origDoFireTick, server);
             for (int dx = -1; dx <= 1; dx++) {
@@ -86,14 +139,14 @@ public final class Q1366Scenario implements QuestionScenario {
         }
     }
 
-    private static void setupRing(ServerLevel level, BlockPos lavaPos, boolean flammable, boolean blockAbove) {
+    private static void setupRing(ServerLevel level, BlockPos lavaPos, Block ringBlock, boolean blockAbove) {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 BlockPos base = lavaPos.offset(dx, 0, dz);
                 if (dx == 0 && dz == 0) {
                     level.setBlock(base, Blocks.LAVA.defaultBlockState(), 3);
                 } else {
-                    level.setBlock(base, (flammable ? Blocks.OAK_PLANKS : Blocks.STONE).defaultBlockState(), 3);
+                    level.setBlock(base, ringBlock.defaultBlockState(), 3);
                 }
                 BlockPos above = lavaPos.offset(dx, 1, dz);
                 if (blockAbove && (dx != 0 || dz != 0)) {
@@ -102,6 +155,31 @@ public final class Q1366Scenario implements QuestionScenario {
                     level.setBlock(above, Blocks.AIR.defaultBlockState(), 3);
                 }
             }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Block getOrRegisterNonFlammableBlock() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(NON_FLAMMABLE_IGNITABLE_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(NON_FLAMMABLE_IGNITABLE_ID) && existing != null) {
+            return existing;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            Block custom = new Block(BlockBehaviour.Properties.copy(Blocks.OAK_PLANKS).ignitedByLava()) {
+                @Override
+                public boolean isFlammable(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+                    return false;
+                }
+            };
+            blockReg.register(NON_FLAMMABLE_IGNITABLE_ID, custom);
+            return custom;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
         }
     }
 

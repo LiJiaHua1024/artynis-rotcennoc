@@ -50,14 +50,14 @@ public final class Q0926Scenario implements QuestionScenario {
             cancelEvent[0] = false;
             player.invulnerableTime = 0;
             player.setHealth(player.getMaxHealth());
-            boolean allowedResult = player.hurt(level.damageSources().generic(), 2.0F);
+            boolean allowedResult = player.hurt(level.damageSources().fellOutOfWorld(), 2.0F);
             recordResult(ctx, currentCase[0], allowedResult, player.getHealth());
 
             currentCase[0] = "attack_canceled";
             cancelEvent[0] = true;
             player.invulnerableTime = 0;
             player.setHealth(player.getMaxHealth());
-            boolean canceledResult = player.hurt(level.damageSources().generic(), 3.0F);
+            boolean canceledResult = player.hurt(level.damageSources().fellOutOfWorld(), 3.0F);
             recordResult(ctx, currentCase[0], canceledResult, player.getHealth());
         } finally {
             player.invulnerableTime = 0;
