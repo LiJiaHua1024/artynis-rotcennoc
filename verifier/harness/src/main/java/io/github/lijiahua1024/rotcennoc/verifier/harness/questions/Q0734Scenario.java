@@ -54,14 +54,14 @@ public final class Q0734Scenario implements QuestionScenario {
             record(ctx, "custom_shield_early", early);
             record(ctx, "custom_shield_after_ticks", pig.isBlocking());
 
-            // Case 2: vanilla stick -> false.
+            // Case 2: usable non-shield item (BOW) held >= 5 ticks -> canPerformAction(SHIELD_BLOCK) returns false.
             pig.stopUsingItem();
-            pig.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.STICK));
+            pig.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.BOW));
             pig.startUsingItem(InteractionHand.MAIN_HAND);
             for (int i = 0; i < 6; i++) {
                 pig.tick();
             }
-            record(ctx, "stick_after_ticks", pig.isBlocking());
+            record(ctx, "bow_after_ticks", pig.isBlocking());
         } finally {
             pig.discard();
         }

@@ -52,7 +52,24 @@ public final class Q0682Scenario implements QuestionScenario {
                 stepper.discard();
             }
 
-            // Case 2: vanilla Pig with maxUpStep=0 -> does not step up.
+            // Case 2: ceiling limits vertical step-up clearance below stepHeight=1.5 (vec32.y < stepHeight).
+            level.setBlock(START.above(2), Blocks.STONE.defaultBlockState(), 3);
+            level.setBlock(WALL.above(2), Blocks.STONE.defaultBlockState(), 3);
+            TestablePig ceilingStepper = new TestablePig(level);
+            try {
+                ceilingStepper.setPos(START.getX() + 0.3D, START.getY(), START.getZ() + 0.5D);
+                ceilingStepper.setOnGround(true);
+                ceilingStepper.setMaxUpStep(0.0F);
+                Vec3 before = ceilingStepper.position();
+                ceilingStepper.move(MoverType.SELF, new Vec3(1.0D, 0.0D, 0.0D));
+                record(ctx, "ceiling_limited_step_up", ceilingStepper.position().subtract(before));
+            } finally {
+                ceilingStepper.discard();
+                level.setBlock(START.above(2), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(WALL.above(2), Blocks.AIR.defaultBlockState(), 3);
+            }
+
+            // Case 3: vanilla Pig with maxUpStep=0 -> does not step up.
             Pig plain = new Pig(EntityType.PIG, level);
             try {
                 plain.setPos(START.getX() + 0.3D, START.getY(), START.getZ() + 0.5D);
