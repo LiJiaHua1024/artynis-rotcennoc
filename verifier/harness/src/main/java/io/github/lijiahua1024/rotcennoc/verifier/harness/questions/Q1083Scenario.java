@@ -22,6 +22,7 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.RecipeManager;
@@ -158,17 +159,14 @@ public final class Q1083Scenario implements QuestionScenario {
     }
 
     private static final class FakeClientLevel extends Level {
-        private final ServerLevel delegate;
-
-        FakeClientLevel(ServerLevel delegate) {
-            super((WritableLevelData) delegate.getLevelData(), delegate.dimension(), delegate.registryAccess(),
-                    delegate.dimensionTypeRegistration(), delegate::getProfiler, true, false, 0L, 0);
-            this.delegate = delegate;
+        FakeClientLevel(ServerLevel template) {
+            super((WritableLevelData) template.getLevelData(), template.dimension(), template.registryAccess(),
+                    template.dimensionTypeRegistration(), template::getProfiler, true, false, 0L, 0);
         }
 
         @Override
         public FeatureFlagSet enabledFeatures() {
-            return delegate.enabledFeatures();
+            return FeatureFlags.DEFAULT_FLAGS;
         }
 
         @Override

@@ -87,7 +87,7 @@ public final class Q0849Scenario implements QuestionScenario {
                 fbe2.discard();
             }
 
-            // Case 3: fast-moving powder entity over open air (raycast hits no fluid; covers branch#8 taken).
+            // Case 3: fast-moving powder entity over open air (raycast misses).
             level.setBlock(pos3Start, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(pos3Start.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(pos3Start.below(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -102,6 +102,23 @@ public final class Q0849Scenario implements QuestionScenario {
                 recordCase(ctx, "raycast_air", level.getBlockState(pos3Start.below(2)).getBlock(), fbe3.isRemoved());
             } finally {
                 fbe3.discard();
+            }
+
+            // Case 4: fast-moving powder entity raycasting into WATER (non-hydrating for custom powder; covers branch#8 taken).
+            level.setBlock(pos3Start, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(2), Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+            FallingBlockEntity fbe4 = FallingBlockEntity.fall(level, pos3Start, powder.defaultBlockState());
+            fbe4.setUUID(UUID.fromString("00000000-0000-4000-8000-00000000084c"));
+            fbe4.xo = pos3Start.getX() + 0.5;
+            fbe4.yo = pos3Start.getY();
+            fbe4.zo = pos3Start.getZ() + 0.5;
+            fbe4.setDeltaMovement(0.0, -2.0, 0.0);
+            try {
+                fbe4.tick();
+                recordCase(ctx, "raycast_water", level.getBlockState(pos3Start.below(2)).getBlock(), fbe4.isRemoved());
+            } finally {
+                fbe4.discard();
             }
         } finally {
             level.setBlock(pos1, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);

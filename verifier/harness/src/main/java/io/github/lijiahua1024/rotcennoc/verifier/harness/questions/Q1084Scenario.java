@@ -46,6 +46,7 @@ import net.minecraftforge.common.ToolAction;
 import net.minecraftforge.common.ToolActions;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+import net.minecraftforge.server.ServerLifecycleHooks;
 
 import java.util.List;
 
@@ -135,12 +136,17 @@ public final class Q1084Scenario implements QuestionScenario {
     }
 
     private static final class NonEmptyBlockLevel extends Level {
-        private final ServerLevel delegate;
+        NonEmptyBlockLevel(ServerLevel template) {
+            super((WritableLevelData) template.getLevelData(), template.dimension(), template.registryAccess(),
+                    template.dimensionTypeRegistration(), template::getProfiler, false, false, 0L, 0);
+        }
 
-        NonEmptyBlockLevel(ServerLevel delegate) {
-            super((WritableLevelData) delegate.getLevelData(), delegate.dimension(), delegate.registryAccess(),
-                    delegate.dimensionTypeRegistration(), delegate::getProfiler, false, false, 0L, 0);
-            this.delegate = delegate;
+        private ServerLevel backingLevel() {
+            ServerLevel lvl = ServerLifecycleHooks.getCurrentServer().getLevel(this.dimension());
+            if (lvl == null) {
+                throw new IllegalStateException("Missing backing ServerLevel for " + this.dimension());
+            }
+            return lvl;
         }
 
         @Override
@@ -150,64 +156,64 @@ public final class Q1084Scenario implements QuestionScenario {
 
         @Override
         public boolean setBlock(BlockPos pos, BlockState state, int flags, int recursionLeft) {
-            return delegate.setBlock(pos, state, flags, recursionLeft);
+            return backingLevel().setBlock(pos, state, flags, recursionLeft);
         }
 
         @Override
         public void sendBlockUpdated(BlockPos pos, BlockState oldState, BlockState newState, int flags) {
-            delegate.sendBlockUpdated(pos, oldState, newState, flags);
+            backingLevel().sendBlockUpdated(pos, oldState, newState, flags);
         }
 
         @Override
         public void playSeededSound(Player player, double x, double y, double z, Holder<SoundEvent> sound,
                                     SoundSource source, float volume, float pitch, long seed) {
-            delegate.playSeededSound(player, x, y, z, sound, source, volume, pitch, seed);
+            backingLevel().playSeededSound(player, x, y, z, sound, source, volume, pitch, seed);
         }
 
         @Override
         public void playSeededSound(Player player, Entity entity, Holder<SoundEvent> sound,
                                     SoundSource source, float volume, float pitch, long seed) {
-            delegate.playSeededSound(player, entity, sound, source, volume, pitch, seed);
+            backingLevel().playSeededSound(player, entity, sound, source, volume, pitch, seed);
         }
 
         @Override
         public String gatherChunkSourceStats() {
-            return delegate.gatherChunkSourceStats();
+            return backingLevel().gatherChunkSourceStats();
         }
 
         @Override
         public Entity getEntity(int id) {
-            return delegate.getEntity(id);
+            return backingLevel().getEntity(id);
         }
 
         @Override
         public MapItemSavedData getMapData(String mapName) {
-            return delegate.getMapData(mapName);
+            return backingLevel().getMapData(mapName);
         }
 
         @Override
         public void setMapData(String mapName, MapItemSavedData data) {
-            delegate.setMapData(mapName, data);
+            backingLevel().setMapData(mapName, data);
         }
 
         @Override
         public int getFreeMapId() {
-            return delegate.getFreeMapId();
+            return backingLevel().getFreeMapId();
         }
 
         @Override
         public void destroyBlockProgress(int breakerId, BlockPos pos, int progress) {
-            delegate.destroyBlockProgress(breakerId, pos, progress);
+            backingLevel().destroyBlockProgress(breakerId, pos, progress);
         }
 
         @Override
         public Scoreboard getScoreboard() {
-            return delegate.getScoreboard();
+            return backingLevel().getScoreboard();
         }
 
         @Override
         public RecipeManager getRecipeManager() {
-            return delegate.getRecipeManager();
+            return backingLevel().getRecipeManager();
         }
 
         @Override
@@ -217,47 +223,47 @@ public final class Q1084Scenario implements QuestionScenario {
 
         @Override
         public LevelTickAccess<Block> getBlockTicks() {
-            return delegate.getBlockTicks();
+            return backingLevel().getBlockTicks();
         }
 
         @Override
         public LevelTickAccess<Fluid> getFluidTicks() {
-            return delegate.getFluidTicks();
+            return backingLevel().getFluidTicks();
         }
 
         @Override
         public ChunkSource getChunkSource() {
-            return delegate.getChunkSource();
+            return backingLevel().getChunkSource();
         }
 
         @Override
         public void levelEvent(Player player, int type, BlockPos pos, int data) {
-            delegate.levelEvent(player, type, pos, data);
+            backingLevel().levelEvent(player, type, pos, data);
         }
 
         @Override
         public void gameEvent(GameEvent event, Vec3 position, GameEvent.Context context) {
-            delegate.gameEvent(event, position, context);
+            backingLevel().gameEvent(event, position, context);
         }
 
         @Override
         public List<? extends Player> players() {
-            return delegate.players();
+            return backingLevel().players();
         }
 
         @Override
         public Holder<Biome> getUncachedNoiseBiome(int x, int y, int z) {
-            return delegate.getUncachedNoiseBiome(x, y, z);
+            return backingLevel().getUncachedNoiseBiome(x, y, z);
         }
 
         @Override
         public float getShade(Direction direction, boolean shade) {
-            return delegate.getShade(direction, shade);
+            return backingLevel().getShade(direction, shade);
         }
 
         @Override
         public FeatureFlagSet enabledFeatures() {
-            return delegate.enabledFeatures();
+            return backingLevel().enabledFeatures();
         }
     }
 }
