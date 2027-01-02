@@ -50,8 +50,8 @@ public final class Q0891Scenario implements QuestionScenario {
             // Case 2: aggressive + vanilla crossbow -> CROSSBOW_HOLD.
             runCase(ctx, piglin, "aggressive_vanilla_crossbow", true, false, new ItemStack(Items.CROSSBOW));
 
-            // Case 3: aggressive + non-crossbow -> DEFAULT (lambda returns false).
-            runCase(ctx, piglin, "aggressive_sword", true, false, new ItemStack(Items.IRON_SWORD));
+            // Case 3: aggressive + non-melee non-crossbow item -> reaches line 296 with lambda false (DEFAULT).
+            runCase(ctx, piglin, "aggressive_stick", true, false, new ItemStack(Items.STICK));
 
             // Case 4: passive + custom crossbow -> DEFAULT (isAggressive false).
             runCase(ctx, piglin, "passive_custom_crossbow", false, false, new ItemStack(customCrossbow));
