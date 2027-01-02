@@ -150,7 +150,7 @@ def load_reviewer_exemptions(path: Path | None = None, *, git_ref: str | None = 
     for qid, entry in questions.items():
         if not isinstance(entry, dict):
             raise ValueError(f"{source}: questions.{qid} must be an object")
-        parsed = {"unobservableChanges": [], "uncovered": [], "manualReverts": []}
+        parsed = {"unobservableChanges": [], "uncovered": [], "manualReverts": [], "allowedOwners": []}
         for kind in ("unobservableChanges", "manualReverts"):
             for idx, item in enumerate(entry.get(kind) or []):
                 if not isinstance(item, dict) or not str(item.get("changeId") or "").strip():
@@ -161,6 +161,17 @@ def load_reviewer_exemptions(path: Path | None = None, *, git_ref: str | None = 
                     or not isinstance(item.get("index"), int)):
                 raise ValueError(f"{source}: {qid}.uncovered[{idx}] needs method (string) and index (int)")
             parsed["uncovered"].append(item)
+        for idx, item in enumerate(entry.get("allowedOwners") or []):
+            if not isinstance(item, dict) or not str(item.get("owner") or "").strip():
+                raise ValueError(f"{source}: {qid}.allowedOwners[{idx}] needs a non-empty owner")
+            norm_owner = str(item["owner"]).strip().replace(".", "/")
+            if "*" in norm_owner or norm_owner.endswith("/") or any(ch.isspace() for ch in norm_owner):
+                raise ValueError(
+                    f"{source}: {qid}.allowedOwners[{idx}].owner must be an exact internal class name: {norm_owner!r}"
+                )
+            normalized_item = dict(item)
+            normalized_item["owner"] = norm_owner
+            parsed["allowedOwners"].append(normalized_item)
         out[str(qid)] = parsed
     return out
 
@@ -255,10 +266,10 @@ def load_and_validate_question_tests(
             schema_errors.append(f"missing scenario source file: {src_file}")
 
         # Task 35 rework #1: exemptions never come from the question descriptor. Any non-empty
-        # unobservableChanges / uncovered / manualReverts is a cheat attempt; the reviewer-only
-        # exemptions live in verifier/question-exemptions.json.
+        # unobservableChanges / uncovered / manualReverts / allowedOwners is a cheat attempt; the
+        # reviewer-only exemptions live in verifier/question-exemptions.json.
         author_fields = [
-            field for field in ("unobservableChanges", "uncovered", "manualReverts")
+            field for field in ("unobservableChanges", "uncovered", "manualReverts", "allowedOwners")
             if raw.get(field) not in (None, [])
         ]
         if author_fields:
@@ -270,6 +281,11 @@ def load_and_validate_question_tests(
         approved_unobs = list(reviewer_ex.get("unobservableChanges") or [])
         approved_uncov = list(reviewer_ex.get("uncovered") or [])
         approved_manual = list(reviewer_ex.get("manualReverts") or [])
+        approved_allowed_owners = [
+            str(e["owner"]).strip().replace(".", "/")
+            for e in (reviewer_ex.get("allowedOwners") or [])
+            if isinstance(e, dict) and str(e.get("owner") or "").strip()
+        ]
 
         loaded.append({
             "id": qid,
@@ -281,6 +297,7 @@ def load_and_validate_question_tests(
             "approvedUnobservable": {e.get("changeId", "") for e in approved_unobs if e.get("changeId")},
             "approvedUncovered": approved_uncov,
             "approvedManualReverts": approved_manual,
+            "approvedAllowedOwners": approved_allowed_owners,
             "schemaErrors": schema_errors,
             "exemptionErrors": cheat_errors,
         })
@@ -379,18 +396,26 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
     qid = qentry["id"]
     cls_internal = qentry["scenarioClass"].replace(".", "/")
     rules = rules_path or SCENARIO_RULES_JSON
+    exempt_owners = sorted({
+        str(o).strip().replace(".", "/")
+        for o in (qentry.get("approvedAllowedOwners") or [])
+        if str(o).strip()
+    })
+    cmd = [
+        java17_exe(),
+        "-cp", _scanner_classpath(),
+        "io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner",
+        "--scan-question",
+        str(rules),
+        str(harness_jar),
+        qid,
+        SCENARIO_PKG,
+        str(out_json),
+    ]
+    if exempt_owners:
+        cmd.extend(["--exempt-owners", ",".join(exempt_owners)])
     proc = subprocess.run(
-        [
-            java17_exe(),
-            "-cp", _scanner_classpath(),
-            "io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner",
-            "--scan-question",
-            str(rules),
-            str(harness_jar),
-            qid,
-            SCENARIO_PKG,
-            str(out_json),
-        ],
+        cmd,
         cwd=ROOT,
         env=jdk17_env(),
         capture_output=True,

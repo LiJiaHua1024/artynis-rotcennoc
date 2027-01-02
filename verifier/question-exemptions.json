@@ -1,1 +1,62 @@
-{ "format": 1, "note": "Reviewer-owned exemptions for Stage 3 question tests (D11 / D35). Authors cannot write here: question descriptors must keep unobservableChanges, uncovered and manualReverts empty. Entries: questions.<Qxxxx>.unobservableChanges[{changeId, reason}], uncovered[{method, index, reason}], manualReverts[{changeId, reason, mutationSpec?}].", "questions": {} }
+{
+  "format": 1,
+  "note": "Reviewer-owned exemptions for Stage 3 question tests (D11 / D35). Authors cannot write here: question descriptors must keep unobservableChanges, uncovered, manualReverts and allowedOwners empty. Entries: questions.<Qxxxx>.unobservableChanges[{changeId, reason}], uncovered[{method, index, reason}], manualReverts[{changeId, reason, mutationSpec?}], allowedOwners[{owner, reason}].",
+  "questions": {
+    "Q0011": {
+      "allowedOwners": [
+        {
+          "owner": "net/minecraft/CrashReport",
+          "reason": "Target class of Q0011 (CrashReport#getDetails)"
+        },
+        {
+          "owner": "net/minecraft/CrashReportCategory",
+          "reason": "Category entries formatted by CrashReport#getDetails"
+        }
+      ]
+    },
+    "Q0012": {
+      "allowedOwners": [
+        {
+          "owner": "net/minecraft/CrashReport",
+          "reason": "Target class of Q0012 (CrashReport#getExceptionMessage)"
+        }
+      ]
+    },
+    "Q0013": {
+      "allowedOwners": [
+        {
+          "owner": "net/minecraft/CrashReport",
+          "reason": "Target class of Q0013 (CrashReport#getFriendlyReport)"
+        },
+        {
+          "owner": "net/minecraft/CrashReportCategory",
+          "reason": "Category entries included in CrashReport#getFriendlyReport"
+        }
+      ]
+    },
+    "Q0014": {
+      "allowedOwners": [
+        {
+          "owner": "net/minecraft/CrashReportCategory",
+          "reason": "Target class of Q0014 (CrashReportCategory#fillInStackTrace)"
+        },
+        {
+          "owner": "net/minecraft/CrashReport",
+          "reason": "Creates CrashReportCategory instances for CrashReportCategory#fillInStackTrace"
+        }
+      ]
+    },
+    "Q0015": {
+      "allowedOwners": [
+        {
+          "owner": "net/minecraft/CrashReportCategory",
+          "reason": "Target class of Q0015 (CrashReportCategory#getDetails)"
+        },
+        {
+          "owner": "net/minecraft/CrashReport",
+          "reason": "Creates CrashReportCategory instances for CrashReportCategory#getDetails"
+        }
+      ]
+    }
+  }
+}

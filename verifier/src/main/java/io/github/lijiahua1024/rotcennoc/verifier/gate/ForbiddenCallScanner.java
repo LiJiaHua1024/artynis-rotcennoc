@@ -141,8 +141,13 @@ public final class ForbiddenCallScanner {
     private final Rules rules;
     private final Set<String> allowedBootstrapSet;
     private final Set<String> bridgeMemberSet;
+    private final Set<String> exemptOwners;
 
     public ForbiddenCallScanner(Rules rules) {
+        this(rules, Set.of());
+    }
+
+    public ForbiddenCallScanner(Rules rules, Set<String> exemptOwners) {
         this.rules = rules;
         this.allowedBootstrapSet = new HashSet<>(rules.allowedBootstraps != null ? rules.allowedBootstraps : List.of());
         this.bridgeMemberSet = new HashSet<>(
@@ -150,6 +155,24 @@ public final class ForbiddenCallScanner {
                         ? rules.bridgeException.members
                         : List.of()
         );
+        Set<String> normalizedExempt = new HashSet<>();
+        if (exemptOwners != null) {
+            for (String raw : exemptOwners) {
+                if (raw == null) {
+                    continue;
+                }
+                String clean = raw.trim().replace('.', '/');
+                if (clean.isEmpty()) {
+                    continue;
+                }
+                if (clean.contains("*") || clean.endsWith("/")) {
+                    throw new IllegalArgumentException(
+                            "Per-question exempt owner must be an exact internal class name (no wildcards or package prefixes): " + raw);
+                }
+                normalizedExempt.add(clean);
+            }
+        }
+        this.exemptOwners = Set.copyOf(normalizedExempt);
     }
 
     public static Rules loadRules(Path path) throws IOException {
@@ -182,13 +205,22 @@ public final class ForbiddenCallScanner {
             System.exit(result.violations().isEmpty() ? 0 : 1);
             return;
         }
-        if (args.length == 6 && "--scan-question".equals(args[0])) {
+        if ((args.length == 6 || (args.length == 8 && "--exempt-owners".equals(args[6]))) && "--scan-question".equals(args[0])) {
             Rules rules = loadRules(Path.of(args[1]));
             Path targetJar = Path.of(args[2]);
             String questionId = args[3].trim();
             String packageInternal = args[4].trim().replace('.', '/');
             Path outFile = Path.of(args[5]);
-            ForbiddenCallScanner scanner = new ForbiddenCallScanner(rules);
+            Set<String> exemptOwners = new LinkedHashSet<>();
+            if (args.length == 8) {
+                for (String part : args[7].split(",")) {
+                    String s = part.trim();
+                    if (!s.isEmpty()) {
+                        exemptOwners.add(s);
+                    }
+                }
+            }
+            ForbiddenCallScanner scanner = new ForbiddenCallScanner(rules, exemptOwners);
             QuestionScanResult result = scanner.scanQuestionJar(targetJar, questionId, packageInternal);
             if (outFile.getParent() != null) {
                 Files.createDirectories(outFile.getParent());
@@ -970,6 +1002,9 @@ public final class ForbiddenCallScanner {
 
     private void checkOwner(String className, String method, String owner, String reference, Set<Violation> out) {
         if (owner == null || owner.isEmpty()) {
+            return;
+        }
+        if (exemptOwners.contains(owner)) {
             return;
         }
         if (rules.forbiddenOwners != null) {

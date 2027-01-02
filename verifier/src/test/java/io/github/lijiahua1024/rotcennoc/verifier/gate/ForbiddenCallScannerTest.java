@@ -519,4 +519,66 @@ class ForbiddenCallScannerTest {
 
         assertEquals(List.of(), scanner.scanClass(cwLambda.toByteArray()));
     }
+
+    @Test
+    void perQuestionExemptOwnersAllowExactListedClassOnly() throws Exception {
+        ForbiddenCallScanner.Rules rules = ForbiddenCallScanner.loadRules(scenarioRulesFile());
+        String cls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0012Scenario";
+
+        ClassWriter cwCrash = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwCrash.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cls, null, "java/lang/Object", null);
+        MethodVisitor mv = cwCrash.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "ok", "()Ljava/lang/String;", null, null);
+        mv.visitCode();
+        mv.visitTypeInsn(Opcodes.NEW, "net/minecraft/CrashReport");
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitLdcInsn("title");
+        mv.visitTypeInsn(Opcodes.NEW, "java/lang/IllegalStateException");
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/IllegalStateException", "<init>", "()V", false);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "net/minecraft/CrashReport", "<init>", "(Ljava/lang/String;Ljava/lang/Throwable;)V", false);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/CrashReport", "getExceptionMessage", "()Ljava/lang/String;", false);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cwCrash.visitEnd();
+
+        // Without exemption: CrashReport is still rejected.
+        ForbiddenCallScanner defaultScanner = new ForbiddenCallScanner(rules);
+        assertTrue(defaultScanner.scanClass(cwCrash.toByteArray()).stream()
+                .anyMatch(v -> v.rule().equals("forbidden_owner:net/minecraft/CrashReport*")));
+
+        // With exact exemption for net/minecraft/CrashReport: Q0012 passes.
+        ForbiddenCallScanner exemptScanner = new ForbiddenCallScanner(rules, java.util.Set.of("net/minecraft/CrashReport"));
+        assertEquals(List.of(), exemptScanner.scanClass(cwCrash.toByteArray()));
+
+        // Sibling forbidden classes (CrashReportCategory, CrashReportExtender, SystemReport) and forbidden members stay blocked.
+        ClassWriter cwExtra = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwExtra.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cls, null, "java/lang/Object", null);
+        MethodVisitor mv2 = cwExtra.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "bad", "()V", null, null);
+        mv2.visitCode();
+        mv2.visitLdcInsn(Type.getObjectType("net/minecraft/CrashReportCategory"));
+        mv2.visitInsn(Opcodes.POP);
+        mv2.visitLdcInsn(Type.getObjectType("net/minecraftforge/logging/CrashReportExtender"));
+        mv2.visitInsn(Opcodes.POP);
+        mv2.visitTypeInsn(Opcodes.NEW, "java/lang/Throwable");
+        mv2.visitInsn(Opcodes.DUP);
+        mv2.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Throwable", "<init>", "()V", false);
+        mv2.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Throwable", "getStackTrace", "()[Ljava/lang/StackTraceElement;", false);
+        mv2.visitInsn(Opcodes.POP);
+        mv2.visitInsn(Opcodes.RETURN);
+        mv2.visitMaxs(0, 0);
+        mv2.visitEnd();
+        cwExtra.visitEnd();
+
+        List<ForbiddenCallScanner.Violation> vExtra = exemptScanner.scanClass(cwExtra.toByteArray());
+        assertTrue(vExtra.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraft/CrashReport*")));
+        assertTrue(vExtra.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/logging/CrashReportExtender*")));
+        assertTrue(vExtra.stream().anyMatch(x -> x.rule().startsWith("forbidden_member:java/lang/Throwable#getStackTrace")));
+
+        // Wildcard or package-prefix exempt owners are rejected immediately.
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new ForbiddenCallScanner(rules, java.util.Set.of("net/minecraft/CrashReport*")));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new ForbiddenCallScanner(rules, java.util.Set.of("net/minecraft/")));
+    }
 }

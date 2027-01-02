@@ -118,6 +118,73 @@ class QuestionJudgeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 jqt.load_reviewer_exemptions(path=ex_path)
 
+            # allowedOwners must be exact internal class names (no wildcards or package prefixes).
+            ex_path.write_text(json.dumps({
+                "format": 1,
+                "questions": {"Q0012": {"allowedOwners": [{"owner": "net/minecraft/CrashReport", "reason": "target"}]}},
+            }), encoding="utf-8")
+            loaded_ao = jqt.load_reviewer_exemptions(path=ex_path)
+            self.assertEqual(loaded_ao["Q0012"]["allowedOwners"][0]["owner"], "net/minecraft/CrashReport")
+
+            for bad_owner in ("net/minecraft/CrashReport*", "net/minecraft/"):
+                ex_path.write_text(json.dumps({
+                    "format": 1,
+                    "questions": {"Q0012": {"allowedOwners": [{"owner": bad_owner, "reason": "too broad"}]}},
+                }), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    jqt.load_reviewer_exemptions(path=ex_path)
+
+            # Real verifier/question-exemptions.json defines exact CrashReport exemptions for Q0011..Q0015.
+            real_ex = jqt.load_reviewer_exemptions()
+            for qid in ("Q0011", "Q0012", "Q0013", "Q0014", "Q0015"):
+                owners = [e["owner"] for e in real_ex[qid]["allowedOwners"]]
+                self.assertTrue(owners, f"{qid} missing allowedOwners")
+            self.assertEqual([e["owner"] for e in real_ex["Q0012"]["allowedOwners"]], ["net/minecraft/CrashReport"])
+
+    def test_descriptor_allowed_owners_rejected_and_exemptions_edit_under_base_rejected(self) -> None:
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            td = Path(tmp)
+            qdir = td / "questions"
+            sdir = td / "src"
+            qdir.mkdir()
+            sdir.mkdir()
+            (sdir / "Q0590Scenario.java").write_text("public class Q0590Scenario {}\n", encoding="utf-8")
+            (qdir / "Q0590.json").write_text(json.dumps({
+                "format": 2,
+                "id": "Q0590",
+                "scenario": "Q0590",
+                "scenarioClass": f"{jqt.SCENARIO_PKG}.Q0590Scenario",
+                "allowedOwners": [{"owner": "net/minecraft/CrashReport", "reason": "self"}],
+            }), encoding="utf-8")
+            entries = jqt.load_and_validate_question_tests("Q0590", qdir, _sample_split_index(), scenario_src_dir=sdir)
+            self.assertTrue(any("allowedOwners" in e for e in entries[0]["exemptionErrors"]))
+
+            # Modifying verifier/question-exemptions.json on a writer branch must fail scope check.
+            repo = td / "repo"
+            repo.mkdir()
+
+            def git(*args: str) -> str:
+                proc = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
+                                      encoding="utf-8", errors="replace", check=True)
+                return proc.stdout.strip()
+
+            git("init", "-q")
+            git("config", "user.email", "t@example.invalid")
+            git("config", "user.name", "t")
+            (repo / "verifier").mkdir()
+            (repo / "verifier" / "question-exemptions.json").write_text('{"format": 1, "questions": {}}\n', encoding="utf-8")
+            git("add", "verifier/question-exemptions.json")
+            git("commit", "-q", "-m", "base")
+            base = git("rev-parse", "HEAD")
+
+            (repo / "verifier" / "question-exemptions.json").write_text(
+                '{"format": 1, "questions": {"Q0531": {"allowedOwners": [{"owner": "net/minecraft/CrashReport"}]}}}\n',
+                encoding="utf-8",
+            )
+            errs = jqt.check_scope_against_base(base, ["Q0531"], repo=repo)
+            self.assertTrue(any("verifier/question-exemptions.json" in e for e in errs), errs)
+
     def test_scope_against_base_allows_only_two_new_question_files(self) -> None:
         import subprocess
         with tempfile.TemporaryDirectory() as tmp:
