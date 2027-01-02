@@ -20,7 +20,6 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.network.ServerHandshakePacketListenerImpl;
 import net.minecraft.server.network.ServerStatusPacketListenerImpl;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -95,7 +94,7 @@ public final class Q0609Scenario implements QuestionScenario {
             }
 
             @Override
-            public void send(Packet<?> pkt, @Nullable PacketSendListener sendListener) {
+            public void send(Packet<?> pkt, PacketSendListener sendListener) {
                 if (pkt instanceof ClientboundStatusResponsePacket statusPkt) {
                     gotStatusPacket[0] = true;
                     FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());

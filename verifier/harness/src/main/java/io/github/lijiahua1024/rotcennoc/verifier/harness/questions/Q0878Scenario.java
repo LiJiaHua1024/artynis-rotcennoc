@@ -46,6 +46,7 @@ public final class Q0878Scenario implements QuestionScenario {
                     return;
                 }
                 if (cancelPre[0]) {
+                    event.setConversionTimer(10);
                     event.setCanceled(true);
                 }
                 JsonObject data = new JsonObject();
