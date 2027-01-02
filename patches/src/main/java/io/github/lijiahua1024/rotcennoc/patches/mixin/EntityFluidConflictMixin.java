@@ -7,9 +7,11 @@ import io.github.lijiahua1024.rotcennoc.kernel.KernelConfig;
 import io.github.lijiahua1024.rotcennoc.patches.bridge.EntityFluidBridge;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.phys.Vec3;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -22,6 +24,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(value = Entity.class, priority = 1500)
 public abstract class EntityFluidConflictMixin {
+    @Shadow
+    private Level level;
+
     @Inject(
             method = "updateFluidHeightAndDoFluidPushing(Lnet/minecraft/tags/TagKey;D)Z",
             at = @At("HEAD")
@@ -30,7 +35,7 @@ public abstract class EntityFluidConflictMixin {
         if (!KernelConfig.isEnabled()) {
             return;
         }
-        EntityFluidBridge.begin((Entity) (Object) this, tag);
+        EntityFluidBridge.begin((Entity) (Object) this, this.level, tag);
     }
 
     @ModifyReturnValue(
