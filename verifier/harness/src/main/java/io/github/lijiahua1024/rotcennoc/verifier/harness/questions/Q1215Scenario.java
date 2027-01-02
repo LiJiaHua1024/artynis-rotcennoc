@@ -44,13 +44,29 @@ public final class Q1215Scenario implements QuestionScenario {
         Block customPowder = getOrRegisterCustomPowder();
         BlockState powderState = customPowder.defaultBlockState();
 
+        BlockState origBelow = level.getBlockState(POS.below());
+        BlockState origEast = level.getBlockState(POS.east());
         try {
+            level.setBlock(POS.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(POS.east(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             // Discriminator: replacedState is LAVA (vanilla canBeHydrated is false); fallingState hydrates in LAVA.
             runCase(ctx, level, customPowder, powderState, Blocks.LAVA.defaultBlockState(), "land_in_lava");
             // Non-hydrating air case (covers false branch).
             runCase(ctx, level, customPowder, powderState, Blocks.AIR.defaultBlockState(), "land_in_air");
+            // Adjacent lava below only (covers Direction.DOWN skip inside touchesLiquid).
+            level.setBlock(POS.below(), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+            runCase(ctx, level, customPowder, powderState, Blocks.AIR.defaultBlockState(), "land_above_lava_only");
+            // Adjacent water on east (non-hydrating fluid for custom powder; covers touchesLiquid false edge).
+            level.setBlock(POS.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(POS.east(), Blocks.WATER.defaultBlockState(), Block.UPDATE_CLIENTS);
+            runCase(ctx, level, customPowder, powderState, Blocks.AIR.defaultBlockState(), "land_beside_water");
+            // Adjacent lava on east (hydrating fluid; covers shouldSolidify/touchesLiquid true edges).
+            level.setBlock(POS.east(), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
+            runCase(ctx, level, customPowder, powderState, Blocks.AIR.defaultBlockState(), "land_beside_lava");
         } finally {
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(POS.below(), origBelow, Block.UPDATE_CLIENTS);
+            level.setBlock(POS.east(), origEast, Block.UPDATE_CLIENTS);
         }
     }
 

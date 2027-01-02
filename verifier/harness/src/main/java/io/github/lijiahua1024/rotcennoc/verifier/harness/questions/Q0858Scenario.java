@@ -92,9 +92,10 @@ public final class Q0858Scenario implements QuestionScenario {
     private static void runCase(ScenarioContext ctx, ServerLevel level, Pillager pillager, Pig target,
                                 String caseName, ItemStack main, ItemStack off) {
         discardArrows(level);
+        pillager.setTarget(target);
         pillager.setItemInHand(InteractionHand.MAIN_HAND, main);
         pillager.setItemInHand(InteractionHand.OFF_HAND, off);
-        pillager.performCrossbowAttack(target, 1.0F);
+        pillager.performCrossbowAttack(pillager, 1.0F);
 
         int arrowCount = level.getEntitiesOfClass(AbstractArrow.class, scanBox()).size();
         JsonObject out = new JsonObject();

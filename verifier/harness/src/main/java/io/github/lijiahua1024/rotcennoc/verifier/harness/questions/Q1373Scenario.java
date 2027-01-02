@@ -153,7 +153,7 @@ public final class Q1373Scenario implements QuestionScenario {
                     blockReg.register(BLOCK_OVERRIDE_ID, b);
                 }
                 if (!blockReg.containsKey(LOGGABLE_FLUID_BLOCK_ID)) {
-                    Block fb = new Block(BlockBehaviour.Properties.copy(Blocks.AIR).noCollission()) {
+                    Block fb = new Block(BlockBehaviour.Properties.copy(Blocks.GRASS).noCollission()) {
                         @Override
                         public FluidState getFluidState(BlockState state) {
                             return ForgeRegistries.FLUIDS.getValue(FLUID_SRC_ID).defaultFluidState();

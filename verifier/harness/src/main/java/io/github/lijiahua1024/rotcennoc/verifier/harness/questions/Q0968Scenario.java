@@ -69,6 +69,7 @@ public final class Q0968Scenario implements QuestionScenario {
         LavaBoat boat = new LavaBoat(level, center.getX() + 0.5, center.getY(), center.getZ() + 0.5);
         boat.setUUID(boatId);
         boat.setNoGravity(true);
+        boat.setInvulnerable(true);
         Pig pig = EntityType.PIG.create(level);
         pig.setUUID(pigId);
         pig.setNoAi(true);
@@ -99,6 +100,7 @@ public final class Q0968Scenario implements QuestionScenario {
         LavaBoat boat = new LavaBoat(level, center.getX() + 0.5, center.getY() + 0.9, center.getZ() + 0.5);
         boat.setUUID(boatId);
         boat.setNoGravity(true);
+        boat.setInvulnerable(true);
         Pig pig = EntityType.PIG.create(level);
         pig.setUUID(pigId);
         pig.setNoAi(true);
