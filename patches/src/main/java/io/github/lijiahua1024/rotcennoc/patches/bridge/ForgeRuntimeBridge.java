@@ -143,6 +143,10 @@ public final class ForgeRuntimeBridge {
     private static volatile Map<?, ?> forgeIngredientSerializers;
     private static volatile MethodHandle forgeCraftingHelperGetIngredientFromNetwork;
 
+    // Task 38 (Q0535): fabric-resource-conditions-api-v1 sync reload ThreadLocal preservation
+    private static volatile Boolean fabricResourceConditionsLoaded;
+    private static volatile ThreadLocal<Object> fabricConditionCurrentRegistries;
+
     private ForgeRuntimeBridge() {}
 
     public static RuntimeException unwrap(Throwable t) {
@@ -1124,5 +1128,44 @@ public final class ForgeRuntimeBridge {
         } catch (Throwable t) {
             throw unwrap(t);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Task 38 (Q0535): Preserve Fabric resource condition registries on sync reload
+    // -------------------------------------------------------------------------
+    @SuppressWarnings("unchecked")
+    public static Runnable wrapLootParsePreservingFabricRegistries(Runnable task) {
+        Boolean loaded = fabricResourceConditionsLoaded;
+        if (loaded == null) {
+            loaded = FabricLoader.getInstance().isModLoaded("fabric-resource-conditions-api-v1");
+            fabricResourceConditionsLoaded = loaded;
+        }
+        if (!loaded) {
+            return task;
+        }
+        return () -> {
+            ThreadLocal<Object> tl = fabricConditionCurrentRegistries;
+            if (tl == null) {
+                try {
+                    Class<?> cls = Class.forName("net.fabricmc.fabric.impl.resource.conditions.ResourceConditionsImpl");
+                    Field f = cls.getField("CURRENT_REGISTRIES");
+                    tl = (ThreadLocal<Object>) f.get(null);
+                    fabricConditionCurrentRegistries = tl;
+                } catch (Throwable t) {
+                    throw unwrap(t);
+                }
+            }
+            Object prev = tl.get();
+            if (prev == null) {
+                task.run();
+                return;
+            }
+            tl.remove();
+            try {
+                task.run();
+            } finally {
+                tl.set(prev);
+            }
+        };
     }
 }

@@ -49,6 +49,7 @@
     "LivingEntityFallConflictMixin",
     "LivingEntityItemUseConflictMixin",
     "LivingEntityMobEffectConflictMixin",
+    "LootDataManagerSyncReloadMixin",
     "LootDataTypeMixin",
     "LootTableMixin",
     "LootTableReloadMixin",
