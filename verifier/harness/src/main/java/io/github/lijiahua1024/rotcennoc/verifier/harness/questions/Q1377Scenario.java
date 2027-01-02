@@ -10,14 +10,13 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 
-import java.util.List;
-
 /**
  * Q1377: {@code net/minecraft/world/level/storage/PlayerDataStorage#save(Player)}.
  *
  * <p>Covers {@code PlayerDataStorage.java.patch#1.1}:
  * {@code ForgeEventFactory.firePlayerSavingEvent(player, playerDir, player.getStringUUID())}.
- * Triggered via {@code server.getPlayerList().saveAll()} without touching {@code java.io.File}.
+ * Triggered via {@code server.getPlayerList().remove(player)} (which calls {@code save(player)}
+ * without touching {@code java.io.File} or the unmodifiable player list view).
  */
 public final class Q1377Scenario implements QuestionScenario {
     @Override
@@ -29,8 +28,6 @@ public final class Q1377Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1377Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
-        List<ServerPlayer> players = server.getPlayerList().getPlayers();
-        boolean added = false;
         final int[] eventCount = new int[]{0};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
@@ -45,15 +42,7 @@ public final class Q1377Scenario implements QuestionScenario {
                 ctx.recordEvent("PlayerEvent.SaveToFile", ev);
             });
 
-            if (!players.contains(player)) {
-                players.add(player);
-                added = true;
-            }
-            server.getPlayerList().saveAll();
-        } finally {
-            if (added) {
-                players.remove(player);
-            }
+            server.getPlayerList().remove(player);
         }
 
         JsonObject out = new JsonObject();

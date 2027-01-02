@@ -30,7 +30,8 @@ public final class Q0967Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         BlockPos origin = QuestionArena.ORIGIN;
         double x = origin.getX() + 0.5;
-        double y = origin.getY() + 0.1;
+        // Position boat partially above fluid surface so getStatus() reaches checkInWater() instead of returning UNDER_WATER.
+        double y = origin.getY() + 0.5;
         double z = origin.getZ() + 0.5;
 
         try {

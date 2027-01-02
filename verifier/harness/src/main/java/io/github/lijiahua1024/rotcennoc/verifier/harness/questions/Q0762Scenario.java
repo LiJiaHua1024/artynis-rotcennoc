@@ -30,6 +30,7 @@ public final class Q0762Scenario implements QuestionScenario {
         if (zombie == null) {
             throw new IllegalStateException("Failed to create zombie for Q0762");
         }
+        zombie.setNoAi(true);
         final String[] currentCase = new String[]{""};
         final int[] eventCount = new int[]{0};
 
@@ -52,16 +53,19 @@ public final class Q0762Scenario implements QuestionScenario {
             currentCase[0] = "add_speed";
             eventCount[0] = 0;
             zombie.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 0, false, true));
+            zombie.tick();
             recordSummary(ctx, currentCase[0], eventCount[0], zombie.isInvisible());
 
             currentCase[0] = "add_ambient_invisibility";
             eventCount[0] = 0;
             zombie.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 200, 0, true, false));
+            zombie.tick();
             recordSummary(ctx, currentCase[0], eventCount[0], zombie.isInvisible());
 
             currentCase[0] = "remove_all";
             eventCount[0] = 0;
             zombie.removeAllEffects();
+            zombie.tick();
             recordSummary(ctx, currentCase[0], eventCount[0], zombie.isInvisible());
         } finally {
             zombie.discard();
