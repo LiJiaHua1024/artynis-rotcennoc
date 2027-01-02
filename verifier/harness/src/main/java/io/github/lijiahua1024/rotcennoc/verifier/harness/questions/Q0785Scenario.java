@@ -15,6 +15,8 @@ import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
+import java.util.function.BiPredicate;
+
 /**
  * Q0785: {@code net/minecraft/world/entity/ai/behavior/Swim#m_6114_} (checkExtraStartConditions).
  *
@@ -38,9 +40,9 @@ public final class Q0785Scenario implements QuestionScenario {
             }
         };
         try {
-            boolean customFluid = runCase(level, swim, TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState());
-            boolean water = runCase(level, swim, Blocks.WATER.defaultBlockState());
-            boolean air = runCase(level, swim, Blocks.AIR.defaultBlockState());
+            boolean customFluid = runCase(level, swim::checkExtraStartConditions, TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState());
+            boolean water = runCase(level, swim::checkExtraStartConditions, Blocks.WATER.defaultBlockState());
+            boolean air = runCase(level, swim::checkExtraStartConditions, Blocks.AIR.defaultBlockState());
 
             JsonObject out = new JsonObject();
             out.addProperty("customFluidCanSwim", customFluid);
@@ -53,7 +55,7 @@ public final class Q0785Scenario implements QuestionScenario {
         }
     }
 
-    private static boolean runCase(ServerLevel level, Swim swim, BlockState fluidState) {
+    private static boolean runCase(ServerLevel level, BiPredicate<ServerLevel, Mob> check, BlockState fluidState) {
         level.setBlock(POS, fluidState, 2);
         level.setBlock(POS.above(), fluidState, 2);
         Pig pig = EntityType.PIG.create(level);
@@ -65,7 +67,7 @@ public final class Q0785Scenario implements QuestionScenario {
             pig.setNoAi(true);
             pig.setNoGravity(true);
             pig.baseTick();
-            return swim.checkExtraStartConditions(level, pig);
+            return check.test(level, pig);
         } finally {
             pig.discard();
         }
