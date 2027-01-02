@@ -1,0 +1,138 @@
+package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.MoverType;
+import net.minecraft.world.entity.animal.Pig;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.fluids.FluidType;
+
+/**
+ * Q0698: {@code net/minecraft/world/entity/Entity#m_6478_} (move).
+ *
+ * <p>Covers all 4 Forge edits in {@code Entity.java.patch} hunks 8 and 9:
+ * double-precision {@code moveDist} addition, {@code canFluidExtinguish} checks for
+ * extinguishing sound and fire ticks, and {@code this.level.getProfiler().pop()}.
+ */
+public final class Q0698Scenario implements QuestionScenario {
+    private static final BlockPos CENTER = QuestionArena.ORIGIN;
+    private static final float PRECISION_START = 16777217.0F;
+    private static final double PRECISION_STEP = 0.49999999D / 0.6D;
+
+    @Override
+    public String questionId() {
+        return "Q0698";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        final int[] levelCalls = new int[]{0};
+        final boolean[] allowExtinguish = new boolean[]{true};
+        FireProbePig pig = new FireProbePig(level) {
+            @Override
+            public boolean canFluidExtinguish(FluidType type) {
+                return allowExtinguish[0] && super.canFluidExtinguish(type);
+            }
+
+            @Override
+            public Level level() {
+                levelCalls[0]++;
+                return super.level();
+            }
+        };
+        pig.setInvulnerable(true);
+        pig.setNoAi(true);
+        pig.setNoGravity(true);
+
+        try {
+            buildTankWalls(level, Blocks.STONE.defaultBlockState());
+
+            // Case 1 (#8.1 + #9.3): Precision rounding difference on moveDist + level() call count.
+            setTankInterior(level, Blocks.AIR.defaultBlockState());
+            pig.setPos(CENTER.getX() + 0.5D, CENTER.getY(), CENTER.getZ() + 0.5D);
+            pig.setOnGround(true);
+            pig.setRemainingFireTicks(0);
+            pig.walkDist = PRECISION_START;
+            pig.moveDist = PRECISION_START;
+            pig.flyDist = PRECISION_START;
+            levelCalls[0] = 0;
+            pig.move(MoverType.SELF, new Vec3(PRECISION_STEP, 0.0D, 0.0D));
+            JsonObject precisionOut = new JsonObject();
+            precisionOut.addProperty("case", "precision_move");
+            precisionOut.addProperty("walkDist", NbtJson.f(pig.walkDist));
+            precisionOut.addProperty("moveDist", NbtJson.f(pig.moveDist));
+            precisionOut.addProperty("flyDist", NbtJson.f(pig.flyDist));
+            precisionOut.addProperty("levelCalls", levelCalls[0]);
+            ctx.recordReturn("Entity.move", precisionOut);
+
+            // Case 2 (#9.1 + #9.2 true): On fire inside TEST_EXTINGUISH_FLUID -> extinguished on Forge, stays burning on revert.
+            BlockState extFluid = TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState();
+            runFireCase(ctx, level, pig, allowExtinguish, extFluid, "extinguish_fluid_allowed", true);
+
+            // Case 3 (#9.1 + #9.2 false): canFluidExtinguish returns false -> stays burning.
+            runFireCase(ctx, level, pig, allowExtinguish, extFluid, "extinguish_fluid_denied", false);
+        } finally {
+            setTankInterior(level, Blocks.AIR.defaultBlockState());
+            buildTankWalls(level, Blocks.AIR.defaultBlockState());
+            pig.clearFire();
+            pig.discard();
+        }
+    }
+
+    private static void runFireCase(ScenarioContext ctx, ServerLevel level, FireProbePig pig, boolean[] allowExtinguish,
+                                    BlockState fill, String caseName, boolean allow) {
+        allowExtinguish[0] = allow;
+        setTankInterior(level, fill);
+        pig.setPos(CENTER.getX() + 0.5D, CENTER.getY(), CENTER.getZ() + 0.5D);
+        pig.setOnGround(false);
+        pig.setRemainingFireTicks(100);
+        pig.markWasOnFire();
+        pig.baseTick();
+        pig.setRemainingFireTicks(100);
+        pig.markWasOnFire();
+        pig.move(MoverType.SELF, new Vec3(0.1D, 0.0D, 0.0D));
+
+        JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
+        out.addProperty("fireTicksAfter", pig.getRemainingFireTicks());
+        out.addProperty("onFireAfter", pig.isOnFire());
+        ctx.recordReturn("Entity.move", out);
+        pig.clearFire();
+    }
+
+    private static void setTankInterior(ServerLevel level, BlockState state) {
+        level.setBlock(CENTER, state, Block.UPDATE_CLIENTS);
+        level.setBlock(CENTER.above(), state, Block.UPDATE_CLIENTS);
+    }
+
+    private static void buildTankWalls(ServerLevel level, BlockState wall) {
+        for (int dy = 0; dy <= 1; dy++) {
+            level.setBlock(CENTER.offset(1, dy, 0), wall, Block.UPDATE_CLIENTS);
+            level.setBlock(CENTER.offset(-1, dy, 0), wall, Block.UPDATE_CLIENTS);
+            level.setBlock(CENTER.offset(0, dy, 1), wall, Block.UPDATE_CLIENTS);
+            level.setBlock(CENTER.offset(0, dy, -1), wall, Block.UPDATE_CLIENTS);
+        }
+    }
+
+    private static class FireProbePig extends Pig {
+        FireProbePig(Level level) {
+            super(EntityType.PIG, level);
+        }
+
+        void markWasOnFire() {
+            this.wasOnFire = true;
+        }
+    }
+}
