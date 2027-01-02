@@ -440,7 +440,7 @@ class QuestionJudgeTests(unittest.TestCase):
         self.assertIn("advisor_2_gson_field_reflect", v35.CHEAT_SCENARIOS)
         self.assertIn("advisor_3_subclass_and_logging_stack", v35.CHEAT_SCENARIOS)
         self.assertIn("advisor_4_static_object_holder", v35.CHEAT_SCENARIOS)
-        self.assertEqual(len(v35.CHEAT_SCENARIOS), 20)
+        self.assertEqual(len(v35.CHEAT_SCENARIOS), 21)
 
 
 if __name__ == "__main__":
