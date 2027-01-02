@@ -83,11 +83,8 @@ public final class Q0565Scenario implements QuestionScenario {
         listener.connection = new ServerGamePacketListenerImpl(server, conn, listener);
 
         final String[] mode = new String[]{"allow"};
-        boolean playerAdded = false;
         try (QuestionArena.EventScope events = QuestionArena.events()) {
-            server.getPlayerList().getPlayers().add(listener);
-            playerAdded = true;
-
+            // PlayerList#getPlayers() returns an unmodifiable view; observe PlayLevelSoundEvent.AtEntity directly.
             events.on((PlayLevelSoundEvent.AtEntity event) -> {
                 if (event.getEntity() != target) {
                     return;
@@ -121,9 +118,6 @@ public final class Q0565Scenario implements QuestionScenario {
             runCase(ctx, level, target, currentCase, mode, packetCount, "cancel");
             runCase(ctx, level, target, currentCase, mode, packetCount, "null_sound");
         } finally {
-            if (playerAdded) {
-                server.getPlayerList().getPlayers().remove(listener);
-            }
             target.discard();
         }
     }
