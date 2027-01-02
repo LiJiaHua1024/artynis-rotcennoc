@@ -2,7 +2,6 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
-import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
@@ -107,7 +106,7 @@ public final class Q0867Scenario implements QuestionScenario {
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("sawArrow", sawArrow[0]);
-        out.addProperty("baseDamage", NbtJson.d(lastDamage[0]));
+        out.addProperty("isCustomDamage", lastDamage[0] == 7.5D);
         ctx.recordReturn("Illusioner.performRangedAttack", out);
     }
 
