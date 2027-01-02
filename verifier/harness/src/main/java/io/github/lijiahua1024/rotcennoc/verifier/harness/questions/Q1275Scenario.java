@@ -21,11 +21,9 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class Q1275Scenario implements QuestionScenario {
     private static final ChunkPos LOADED_CHUNK = new ChunkPos(6400, 6400);
-    private static final ChunkPos UNLOADED_NEIGHBOR = new ChunkPos(6399, 6400);
     private static final ChunkPos CENTER_CHUNK = new ChunkPos(6410, 6410);
     private static final BlockPos EDGE_POS = new BlockPos(LOADED_CHUNK.getMinBlockX(), 100, LOADED_CHUNK.getMinBlockZ() + 8);
-    private static final BlockPos NEAR_EDGE_POS = new BlockPos(LOADED_CHUNK.getMinBlockX() + 2, 100, LOADED_CHUNK.getMinBlockZ() + 8);
-    private static final BlockPos SPREAD_TARGET = NEAR_EDGE_POS.east();
+    private static final BlockPos ABOVE_MAX_POS = new BlockPos(CENTER_CHUNK.getMinBlockX() + 8, 323, CENTER_CHUNK.getMinBlockZ() + 8);
     private static final BlockPos CENTER_DECAY_POS = new BlockPos(CENTER_CHUNK.getMinBlockX() + 8, 100, CENTER_CHUNK.getMinBlockZ() + 8);
     private static final BlockPos CENTER_SPREAD_POS = new BlockPos(CENTER_CHUNK.getMinBlockX() + 8, 100, CENTER_CHUNK.getMinBlockZ() + 12);
     private static final BlockPos CENTER_TARGET_POS = CENTER_SPREAD_POS.east();
@@ -38,7 +36,6 @@ public final class Q1275Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         level.getChunk(LOADED_CHUNK.x, LOADED_CHUNK.z);
-        boolean neighborUnloaded = level.getChunkSource().getChunkNow(UNLOADED_NEIGHBOR.x, UNLOADED_NEIGHBOR.z) == null;
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 level.getChunk(CENTER_CHUNK.x + dx, CENTER_CHUNK.z + dz);
@@ -47,33 +44,32 @@ public final class Q1275Scenario implements QuestionScenario {
 
         BlockState grassState = Blocks.GRASS_BLOCK.defaultBlockState();
         try {
-            // Case 1 (#1.1): !canBeGrass (stone above) at chunk edge -> isAreaLoaded(pos, 1) is false.
+            // Case 1 (#1.1): !canBeGrass (stone above) at chunk edge.
             level.setBlock(EDGE_POS, grassState, Block.UPDATE_CLIENTS);
             level.setBlock(EDGE_POS.above(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
+            boolean edgeArea1 = level.isAreaLoaded(EDGE_POS, 1);
             grassState.randomTick(level, EDGE_POS, RandomSource.create(1L));
 
             JsonObject out1 = new JsonObject();
-            out1.addProperty("case", "edge_decay_blocked");
-            out1.addProperty("neighborUnloaded", neighborUnloaded);
+            out1.addProperty("case", "edge_decay");
+            out1.addProperty("isAreaLoaded1", edgeArea1);
             out1.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(EDGE_POS).getBlock()).toString());
             ctx.recordReturn("SpreadingSnowyDirtBlock.randomTick", out1);
 
-            // Case 2 (#1.2): canBeGrass is true (open sky at y=100) 2 blocks from edge -> isAreaLoaded(pos, 3) is false.
-            level.setBlock(NEAR_EDGE_POS, grassState, Block.UPDATE_CLIENTS);
-            level.setBlock(NEAR_EDGE_POS.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            level.setBlock(SPREAD_TARGET, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
-            level.setBlock(SPREAD_TARGET.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            RandomSource rngEdge = RandomSource.create(42L);
-            for (int i = 0; i < 64; i++) {
-                grassState.randomTick(level, NEAR_EDGE_POS, rngEdge);
-            }
+            // Case 2 (#1.2): above maxBuildHeight (y=323 -> minY=320 >= 320), so isAreaLoaded(pos, 3) is strictly false.
+            // Forge returns immediately without advancing rng; reverted vanilla consumes rng calls.
+            RandomSource rngAbove = RandomSource.create(42L);
+            boolean aboveArea3 = level.isAreaLoaded(ABOVE_MAX_POS, 3);
+            grassState.randomTick(level, ABOVE_MAX_POS, rngAbove);
+            int rngNextAfter = rngAbove.nextInt(1_000_000);
 
             JsonObject out2 = new JsonObject();
-            out2.addProperty("case", "near_edge_spread_blocked");
-            out2.addProperty("targetAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(SPREAD_TARGET).getBlock()).toString());
+            out2.addProperty("case", "above_max_spread_blocked");
+            out2.addProperty("isAreaLoaded3", aboveArea3);
+            out2.addProperty("rngNextAfter", rngNextAfter);
             ctx.recordReturn("SpreadingSnowyDirtBlock.randomTick", out2);
 
-            // Case 3: loaded 3x3 chunk area, !canBeGrass -> decays to dirt (branch#1 notTaken).
+            // Case 3: loaded 3x3 chunk area, !canBeGrass -> decays to dirt (branch#1 taken).
             level.setBlock(CENTER_DECAY_POS, grassState, Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_DECAY_POS.above(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
             grassState.randomTick(level, CENTER_DECAY_POS, RandomSource.create(2L));
@@ -83,7 +79,7 @@ public final class Q1275Scenario implements QuestionScenario {
             out3.addProperty("blockAfter", BuiltInRegistries.BLOCK.getKey(level.getBlockState(CENTER_DECAY_POS).getBlock()).toString());
             ctx.recordReturn("SpreadingSnowyDirtBlock.randomTick", out3);
 
-            // Case 4: loaded 3x3 chunk area, canBeGrass -> isAreaLoaded(pos, 3) is true (branch#2 notTaken).
+            // Case 4: loaded 3x3 chunk area, canBeGrass -> isAreaLoaded(pos, 3) is true (branch#2 taken).
             level.setBlock(CENTER_SPREAD_POS, grassState, Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_SPREAD_POS.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_TARGET_POS, Blocks.DIRT.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -100,8 +96,6 @@ public final class Q1275Scenario implements QuestionScenario {
         } finally {
             level.setBlock(EDGE_POS.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(EDGE_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            level.setBlock(NEAR_EDGE_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            level.setBlock(SPREAD_TARGET, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_DECAY_POS.above(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_DECAY_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(CENTER_SPREAD_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
