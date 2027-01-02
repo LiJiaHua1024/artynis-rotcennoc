@@ -43,6 +43,8 @@ public final class Q0564Scenario implements QuestionScenario {
         int origRandomTick = rules.getInt(GameRules.RULE_RANDOMTICKING);
         boolean origRaining = level.isRaining();
         boolean origThundering = level.isThundering();
+        float origRainLevel = level.getRainLevel(1.0f);
+        float origThunderLevel = level.getThunderLevel(1.0f);
 
         List<String> overworldPackets = new ArrayList<>();
         List<String> netherPackets = new ArrayList<>();
@@ -68,24 +70,34 @@ public final class Q0564Scenario implements QuestionScenario {
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(false, server);
             rules.getRule(GameRules.RULE_RANDOMTICKING).set(0, server);
 
-            // Case 1 (#7.3 + #7.4): clear -> raining emits START_RAINING and level-change packets only in Overworld.
-            level.setWeatherParameters(0, 1, false, false);
+            // Start cleanly below the 0.2f isRaining() threshold.
+            level.setRainLevel(0.0f);
+            level.setThunderLevel(0.0f);
+
+            // Case 1 (#7.3 + #7.4): clear -> raining crosses rainLevel > 0.2f, firing START_RAINING,
+            // RAIN_LEVEL_CHANGE, and THUNDER_LEVEL_CHANGE only to Overworld players.
+            level.setWeatherParameters(0, 6000, true, false);
             overworldPackets.clear();
             netherPackets.clear();
             capture[0] = true;
-            level.tick(() -> true);
+            for (int i = 0; i < 25; i++) {
+                level.tick(() -> true);
+            }
             capture[0] = false;
             recordCase(ctx, "start_raining", level.isRaining(),
                     overworldPlayer.player().level().dimension() == Level.OVERWORLD,
                     netherPlayer.player().level().dimension() == Level.NETHER,
                     overworldPackets, netherPackets);
 
-            // Case 2 (#7.2 + #7.4): raining + thundering -> clear emits STOP_RAINING and level-change packets only in Overworld.
-            level.setWeatherParameters(0, 1, true, true);
+            // Case 2 (#7.2 + #7.4): raining -> clear crosses rainLevel <= 0.2f, firing STOP_RAINING,
+            // RAIN_LEVEL_CHANGE, and THUNDER_LEVEL_CHANGE only to Overworld players.
+            level.setWeatherParameters(6000, 0, false, false);
             overworldPackets.clear();
             netherPackets.clear();
             capture[0] = true;
-            level.tick(() -> true);
+            for (int i = 0; i < 10; i++) {
+                level.tick(() -> true);
+            }
             capture[0] = false;
             recordCase(ctx, "stop_raining", level.isRaining(),
                     overworldPlayer.player().level().dimension() == Level.OVERWORLD,
@@ -98,6 +110,8 @@ public final class Q0564Scenario implements QuestionScenario {
             rules.getRule(GameRules.RULE_DOMOBSPAWNING).set(origMobSpawning, server);
             rules.getRule(GameRules.RULE_RANDOMTICKING).set(origRandomTick, server);
             level.setWeatherParameters(origRaining ? 0 : 6000, origRaining ? 6000 : 0, origRaining, origThundering);
+            level.setRainLevel(origRainLevel);
+            level.setThunderLevel(origThunderLevel);
         }
     }
 
