@@ -232,7 +232,7 @@ jobs:
                                   r = subprocess.run(["javap", "-c", "-p", "-cp", str(dest), cls], capture_output=True, text=True)
                                   rc_lines.append(r.stdout)
           (OUT / "fabric_resource_conditions_all.txt").write_text("\n".join(rc_lines), encoding="utf-8")
-          # Also check Fabric API mixins targeting the orphan-lambda host classes
+          # Also check Fabric API mixins targeting the orphan-lambda host classes (dump their @Inject/@Redirect annotations)
           orphan_hosts = [
               b"net/minecraft/server/MinecraftServer",
               b"net/minecraft/class_7766",
@@ -255,7 +255,12 @@ jobs:
                               raw = szf.read(e)
                               matched = [h.decode() for h in orphan_hosts if h in raw]
                               if matched:
-                                  oh_hits.append(f"{dest.name} :: {e} -> {matched}")
+                                  oh_hits.append(f"=== {dest.name} :: {e} -> {matched} ===")
+                                  if any(k in e for k in ("SerializableRegistriesMixin", "SpriteAtlasTextureMixin", "MinecraftServerMixin", "LivingEntityMixin", "TagGroupLoaderMixin")):
+                                      r = subprocess.run(["javap", "-v", "-p", "-cp", str(dest), e[:-6].replace("/", ".")], capture_output=True, text=True)
+                                      for ln in r.stdout.splitlines():
+                                          if any(w in ln for w in ("method=[", "value=\"", "target=", "org.spongepowered.asm.mixin", "private ", "public ")):
+                                              oh_hits.append("  " + ln)
           (OUT / "orphan_host_fapi_mixins.txt").write_text("\n".join(oh_hits), encoding="utf-8")
           print("Static Python checks done.")
           PYEOF
@@ -502,7 +507,7 @@ jobs:
                           System.out.println("[T38_PURE_FABRIC_Q0535] Starting pure-Fabric ReloadableServerResources.loadResources with Runnable::run");
                           ClassLoader cl = server.getClass().getClassLoader();
                           Class<?> packTypeCls = Class.forName("net.minecraft.class_3264", true, cl);
-                          Object serverData = Enum.valueOf((Class<Enum>) packTypeCls, "field_14190");
+                          Object serverData = packTypeCls.getEnumConstants()[1]; // SERVER_DATA
                           Class<?> multiPackCls = Class.forName("net.minecraft.class_6861", true, cl);
                           Constructor<?> mpCtor = multiPackCls.getConstructor(packTypeCls, List.class);
                           AutoCloseable emptyRes = (AutoCloseable) mpCtor.newInstance(serverData, List.of());
@@ -511,7 +516,7 @@ jobs:
                               Object saveProps = server.getClass().getMethod("method_27728").invoke(server);
                               Object enabledFeatures = saveProps.getClass().getMethod("method_45560").invoke(saveProps);
                               Class<?> envCls = Class.forName("net.minecraft.class_2170$class_5364", true, cl);
-                              Object dedicated = Enum.valueOf((Class<Enum>) envCls, "field_25420");
+                              Object dedicated = envCls.getEnumConstants()[1]; // DEDICATED
                               Class<?> rsrCls = Class.forName("net.minecraft.class_5350", true, cl);
                               Method reloadM = null;
                               for (Method m : rsrCls.getDeclaredMethods()) {
@@ -551,9 +556,11 @@ jobs:
           JSONEOF
           FL_JAR=$(realpath "$(find .cache/fabric-server/libraries -name 'fabric-loader-*.jar' | head -n1)")
           FAPI_JAR=$(realpath "$(ls .cache/downloads/fabric-api-*.jar | head -n1)")
-          mkdir -p /tmp/t38pf/fapi_jij
+          mkdir -p /tmp/t38pf/fapi_jij /tmp/t38pf/stub/net/minecraft/server /tmp/t38pf/stub_cls
+          echo 'package net.minecraft.server; public class MinecraftServer {}' > /tmp/t38pf/stub/net/minecraft/server/MinecraftServer.java
+          javac -d /tmp/t38pf/stub_cls /tmp/t38pf/stub/net/minecraft/server/MinecraftServer.java
           (cd /tmp/t38pf/fapi_jij && jar xf "$FAPI_JAR" META-INF/jars)
-          PF_CP="$FL_JAR:$(find /tmp/t38pf/fapi_jij/META-INF/jars -name '*.jar' | paste -sd: -)"
+          PF_CP="/tmp/t38pf/stub_cls:$FL_JAR:$(find /tmp/t38pf/fapi_jij/META-INF/jars -name '*.jar' | paste -sd: -)"
           javac -cp "$PF_CP" -d /tmp/t38pf/out /tmp/t38pf/src/t38pf/PureFabricQ0535Mod.java
           jar cf /tmp/t38pf/t38_pure_fabric_q0535.jar -C /tmp/t38pf/out .
 
