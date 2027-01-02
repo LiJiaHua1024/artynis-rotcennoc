@@ -36,6 +36,7 @@
     "EntityFluidConflictMixin",
     "ExplosionConflictMixin",
     "HopperConflictMixin",
+    "IngredientNetworkConflictMixin",
     "ItemEntityConflictMixin",
     "ItemReachMixin",
     "ItemStackConflictMixin",

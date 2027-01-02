@@ -21,8 +21,8 @@ on:
         default: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
 
 env:
-  PUSH_MODE: 'diagnose'
-  PUSH_QUESTIONS: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
+  PUSH_MODE: 'none'
+  PUSH_QUESTIONS: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0698'
 
 concurrency:
   group: task38-${{ github.ref }}-${{ inputs.mode || 'push' }}
