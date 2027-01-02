@@ -72,6 +72,9 @@ public final class Q1277Scenario implements QuestionScenario {
                 if (event.getState().hasProperty(StemBlock.AGE)) {
                     data.addProperty("eventAge", event.getState().getValue(StemBlock.AGE));
                 }
+                if (event.getOriginalState().hasProperty(StemBlock.AGE)) {
+                    data.addProperty("originalEventAge", event.getOriginalState().getValue(StemBlock.AGE));
+                }
                 ctx.recordEvent("CropGrowEvent.Post", data);
             });
 
