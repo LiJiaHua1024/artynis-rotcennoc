@@ -23,7 +23,6 @@ import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.ServerChatEvent;
 
 import java.util.BitSet;
-import java.util.List;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -47,8 +46,7 @@ public final class Q0606Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q0606Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
-        List<ServerPlayer> players = server.getPlayerList().getPlayers();
-        boolean added = false;
+        boolean placed = false;
 
         final String[] currentCase = new String[]{""};
         final boolean[] cancelEvent = new boolean[]{false};
@@ -81,7 +79,7 @@ public final class Q0606Scenario implements QuestionScenario {
                     lastChatText[0] = disguised.message().getString();
                 } else if (packet instanceof ClientboundSystemChatPacket sys) {
                     String s = sys.content().getString();
-                    if (s.contains("Q0606") || s.contains("hello")) {
+                    if (s.contains("Q0606_MODIFIED") || s.contains("hello_q0606")) {
                         chatPackets[0]++;
                         lastChatText[0] = s;
                     }
@@ -93,8 +91,6 @@ public final class Q0606Scenario implements QuestionScenario {
                 disconnected[0] = true;
             }
         };
-        ServerGamePacketListenerImpl listener = new ServerGamePacketListenerImpl(server, captureNet, player);
-        player.connection = listener;
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((ServerChatEvent event) -> {
@@ -115,10 +111,9 @@ public final class Q0606Scenario implements QuestionScenario {
                 ctx.recordEvent("ServerChatEvent", ev);
             });
 
-            if (!players.contains(player)) {
-                players.add(player);
-                added = true;
-            }
+            server.getPlayerList().placeNewPlayer(captureNet, player);
+            placed = true;
+            ServerGamePacketListenerImpl listener = player.connection;
 
             runChatCase(server, listener, ctx, currentCase, cancelEvent, modifyEvent,
                     eventCount, chatPackets, lastChatText, disconnected,
@@ -132,8 +127,8 @@ public final class Q0606Scenario implements QuestionScenario {
                     eventCount, chatPackets, lastChatText, disconnected,
                     "allow_plain", "hello_q0606_three", 3000L, false, false);
         } finally {
-            if (added) {
-                players.remove(player);
+            if (placed) {
+                server.getPlayerList().remove(player);
             }
             player.connection = prevConn;
         }

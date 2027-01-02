@@ -9,7 +9,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.Blocks;
@@ -21,7 +21,8 @@ import net.minecraftforge.eventbus.api.Event;
  *
  * <p>Covers {@code TurtleEggBlock.java.patch#1.1}: calling
  * {@code ForgeEventFactory.getMobGriefingEvent(level, entity)} instead of directly reading
- * {@code GameRules.RULE_MOBGRIEFING}.
+ * {@code GameRules.RULE_MOBGRIEFING}. Uses {@link Pig} because {@code TurtleEggBlock#fallOn}
+ * skips {@code Zombie}.
  */
 public final class Q1289Scenario implements QuestionScenario {
     @Override
@@ -34,9 +35,9 @@ public final class Q1289Scenario implements QuestionScenario {
         BlockPos eggPos = QuestionArena.ORIGIN;
         GameRules.BooleanValue mobGriefingRule = level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING);
         boolean origRule = mobGriefingRule.get();
-        Zombie zombie = EntityType.ZOMBIE.create(level);
-        if (zombie == null) {
-            throw new IllegalStateException("Failed to create zombie for Q1289");
+        Pig pig = EntityType.PIG.create(level);
+        if (pig == null) {
+            throw new IllegalStateException("Failed to create pig for Q1289");
         }
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1289Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
@@ -47,7 +48,7 @@ public final class Q1289Scenario implements QuestionScenario {
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((EntityMobGriefingEvent event) -> {
-                if (event.getEntity() != zombie) {
+                if (event.getEntity() != pig) {
                     return;
                 }
                 eventCount[0]++;
@@ -61,7 +62,7 @@ public final class Q1289Scenario implements QuestionScenario {
             eventCount[0] = 0;
             level.setBlock(eggPos, Blocks.TURTLE_EGG.defaultBlockState(), 3);
             for (int i = 0; i < 30; i++) {
-                Blocks.TURTLE_EGG.fallOn(level, level.getBlockState(eggPos), eggPos, zombie, 10.0F);
+                Blocks.TURTLE_EGG.fallOn(level, level.getBlockState(eggPos), eggPos, pig, 10.0F);
             }
             recordResult(ctx, currentCase[0], eventCount[0] > 0, level.getBlockState(eggPos).is(Blocks.TURTLE_EGG));
 
@@ -72,7 +73,7 @@ public final class Q1289Scenario implements QuestionScenario {
             eventCount[0] = 0;
             level.setBlock(eggPos, Blocks.TURTLE_EGG.defaultBlockState(), 3);
             for (int i = 0; i < 30 && level.getBlockState(eggPos).is(Blocks.TURTLE_EGG); i++) {
-                Blocks.TURTLE_EGG.fallOn(level, level.getBlockState(eggPos), eggPos, zombie, 10.0F);
+                Blocks.TURTLE_EGG.fallOn(level, level.getBlockState(eggPos), eggPos, pig, 10.0F);
             }
             recordResult(ctx, currentCase[0], eventCount[0] > 0, level.getBlockState(eggPos).is(Blocks.TURTLE_EGG));
 
@@ -89,7 +90,7 @@ public final class Q1289Scenario implements QuestionScenario {
         } finally {
             mobGriefingRule.set(origRule, server);
             level.setBlock(eggPos, Blocks.AIR.defaultBlockState(), 3);
-            zombie.discard();
+            pig.discard();
         }
     }
 
