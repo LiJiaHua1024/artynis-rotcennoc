@@ -560,6 +560,55 @@ class QuestionJudgeTests(unittest.TestCase):
         self.assertIn("advisor_4_static_object_holder", v35.CHEAT_SCENARIOS)
         self.assertEqual(len(v35.CHEAT_SCENARIOS), 21)
 
+    def test_server_fabric_classpath_excludes_bundler_oshi_duplicate(self) -> None:
+        import verify_fabric_api as vfa
+
+        self.assertTrue(vfa._is_excluded_server_mc_lib("/cache/mc-client-libs/com/github/oshi/oshi-core/6.2.2/oshi-core-6.2.2.jar"))
+        self.assertTrue(vfa._is_excluded_server_mc_lib(r"E:\cache\mc-client-libs\com\github\oshi\oshi-core\6.2.2\oshi-core-6.2.2.jar"))
+        self.assertTrue(vfa._is_excluded_server_mc_lib("/cache/mc-client-libs/org/ow2/asm/asm/9.3/asm-9.3.jar"))
+        self.assertFalse(vfa._is_excluded_server_mc_lib("/cache/mc-client-libs/com/google/guava/guava/31.1-jre/guava-31.1-jre.jar"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            fver = cache / "fabric-client" / "versions" / "fabric-loader-0.20.1-1.20.1" / "fabric-loader-0.20.1-1.20.1.json"
+            fver.parent.mkdir(parents=True)
+            loader_jar = cache / "fabric-client" / "libraries" / "net" / "fabricmc" / "fabric-loader" / "0.20.1" / "fabric-loader-0.20.1.jar"
+            loader_jar.parent.mkdir(parents=True)
+            loader_jar.write_bytes(b"")
+            fver.write_text(json.dumps({"libraries": [{"name": "net.fabricmc:fabric-loader:0.20.1"}]}), encoding="utf-8")
+
+            oshi_jar = cache / "mc-client-libs" / "com" / "github" / "oshi" / "oshi-core" / "6.2.2" / "oshi-core-6.2.2.jar"
+            oshi_jar.parent.mkdir(parents=True)
+            oshi_jar.write_bytes(b"")
+            guava_jar = cache / "mc-client-libs" / "com" / "google" / "guava" / "guava" / "31.1-jre" / "guava-31.1-jre.jar"
+            guava_jar.parent.mkdir(parents=True)
+            guava_jar.write_bytes(b"")
+            client_jar = cache / "client.jar"
+            client_jar.write_bytes(b"")
+            srv_jar = cache / "fabric-server" / "server.jar"
+            srv_jar.parent.mkdir(parents=True)
+            srv_jar.write_bytes(b"")
+
+            meta_path = cache / "client_launch_meta.json"
+            meta_path.write_text(
+                json.dumps({"mc_libs": [str(oshi_jar), str(guava_jar)], "client_jar": str(client_jar)}),
+                encoding="utf-8",
+            )
+            orig_cache, orig_meta = vfa.CACHE, vfa.META_PATH
+            try:
+                vfa.CACHE = cache
+                vfa.META_PATH = meta_path
+                srv_cp, _ = vfa.get_fabric_classpath("server")
+                cli_cp, _ = vfa.get_fabric_classpath("client")
+            finally:
+                vfa.CACHE, vfa.META_PATH = orig_cache, orig_meta
+
+            self.assertNotIn(str(oshi_jar), srv_cp)
+            self.assertIn(str(guava_jar), srv_cp)
+            self.assertIn(str(srv_jar), srv_cp)
+            self.assertIn(str(oshi_jar), cli_cp)
+            self.assertIn(str(client_jar), cli_cp)
+
 
 if __name__ == "__main__":
     unittest.main()
