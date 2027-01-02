@@ -8,11 +8,10 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.Connection;
-import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.ai.village.VillageSiege;
 import net.minecraft.world.entity.ai.village.poi.PoiType;
 import net.minecraft.world.entity.ai.village.poi.PoiTypes;
@@ -59,7 +58,6 @@ public final class Q0805Scenario implements QuestionScenario {
         ServerPlayer player = new ServerPlayer(server, level, new GameProfile(PLAYER_UUID, "Q0805Player"));
         player.setGameMode(GameType.SURVIVAL);
         player.setPos(villagePos.getX() + 0.5, villagePos.getY(), villagePos.getZ() + 0.5);
-        Connection captureNet = new Connection(PacketFlow.SERVERBOUND);
 
         String[] currentCase = {""};
         boolean[] cancelEvent = {false};
@@ -87,7 +85,7 @@ public final class Q0805Scenario implements QuestionScenario {
                 level.getPoiManager().add(villagePos, homePoi);
                 addedPoi = true;
             }
-            server.getPlayerList().placeNewPlayer(captureNet, player);
+            level.addNewPlayer(player);
 
             // Case 1: allow VillageSiegeEvent -> setup succeeds.
             currentCase[0] = "allow";
@@ -104,8 +102,18 @@ public final class Q0805Scenario implements QuestionScenario {
             level.getRandom().setSeed(805001L);
             boolean cancelActivated = triggerSiege(level, eventCount);
             recordOutcome(ctx, "cancel", cancelActivated, eventCount[0], level.isVillage(villagePos));
+
+            // Case 3: player airborne in same village section so findRandomSpawnPos returns null (IFNULL taken).
+            currentCase[0] = "no_spawn_pos";
+            cancelEvent[0] = false;
+            eventCount[0] = 0;
+            player.setNoGravity(true);
+            player.setPos(villagePos.getX() + 0.5, villagePos.getY() + 10.0, villagePos.getZ() + 0.5);
+            level.getRandom().setSeed(805002L);
+            boolean airActivated = triggerSiege(level, eventCount);
+            recordOutcome(ctx, "no_spawn_pos", airActivated, eventCount[0], level.isVillage(player.blockPosition()));
         } finally {
-            server.getPlayerList().remove(player);
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
             if (addedPoi) {
                 level.getPoiManager().remove(villagePos);
             }

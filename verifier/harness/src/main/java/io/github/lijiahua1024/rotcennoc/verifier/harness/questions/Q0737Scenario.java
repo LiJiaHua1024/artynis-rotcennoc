@@ -141,6 +141,7 @@ public final class Q0737Scenario implements QuestionScenario {
         level.addFreshEntity(cow);
         try {
             if (killer != null) {
+                cow.setLastHurtByMob(killer);
                 cow.die(level.damageSources().mobAttack(killer));
             } else {
                 cow.die(level.damageSources().generic());

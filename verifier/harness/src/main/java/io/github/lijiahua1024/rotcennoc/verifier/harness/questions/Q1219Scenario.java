@@ -74,17 +74,25 @@ public final class Q1219Scenario implements QuestionScenario {
             currentCase[0] = "unloaded_edge";
             boolean threwOnEdge = false;
             boolean areaLoadedOnEdge = unloadedEdge != null && level.isAreaLoaded(unloadedEdge, 1);
+            boolean neighborLoadedBefore = false;
+            boolean neighborLoadedAfter = false;
             if (unloadedEdge != null) {
+                int edgeChunkX = unloadedEdge.getX() >> 4;
+                int edgeChunkZ = unloadedEdge.getZ() >> 4;
+                neighborLoadedBefore = level.getChunkSource().getChunkNow(edgeChunkX + 1, edgeChunkZ) != null;
                 try {
                     wheat.randomTick(young, level, unloadedEdge, RandomSource.create(1L));
                 } catch (RuntimeException ex) {
                     threwOnEdge = true;
                 }
+                neighborLoadedAfter = level.getChunkSource().getChunkNow(edgeChunkX + 1, edgeChunkZ) != null;
             }
             JsonObject edgeOut = new JsonObject();
             edgeOut.addProperty("case", currentCase[0]);
             edgeOut.addProperty("foundEdge", unloadedEdge != null);
             edgeOut.addProperty("areaLoaded", areaLoadedOnEdge);
+            edgeOut.addProperty("neighborLoadedBefore", neighborLoadedBefore);
+            edgeOut.addProperty("neighborLoadedAfter", neighborLoadedAfter);
             edgeOut.addProperty("threw", threwOnEdge);
             ctx.recordReturn("CropBlock.randomTick", edgeOut);
 
