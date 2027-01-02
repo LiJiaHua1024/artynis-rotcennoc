@@ -1,6 +1,9 @@
 name: Task 38 Suspected Kernel Bugs
 
 on:
+  push:
+    branches:
+      - task/38
   workflow_dispatch:
     inputs:
       mode:
@@ -8,6 +11,7 @@ on:
         type: choice
         default: diagnose
         options:
+          - none
           - diagnose
           - judge-8
           - judge-branches
@@ -16,16 +20,38 @@ on:
         type: string
         default: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
 
+env:
+  PUSH_MODE: 'diagnose'
+  PUSH_QUESTIONS: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
+
 concurrency:
-  group: task38-${{ github.ref }}-${{ inputs.mode }}
+  group: task38-${{ github.ref }}-${{ inputs.mode || 'push' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+      questions: ${{ steps.resolve.outputs.questions }}
+    steps:
+      - id: resolve
+        run: |
+          MODE="${{ inputs.mode }}"
+          if [ -z "$MODE" ]; then MODE="$PUSH_MODE"; fi
+          QS="${{ inputs.questions }}"
+          if [ -z "$QS" ]; then QS="$PUSH_QUESTIONS"; fi
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "questions=$QS" >> "$GITHUB_OUTPUT"
+          echo "Task 38 resolved mode=$MODE questions=$QS"
+
   diagnose:
-    if: inputs.mode == 'diagnose'
+    needs: plan
+    if: needs.plan.outputs.mode == 'diagnose'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -651,7 +677,8 @@ jobs:
           retention-days: 7
 
   judge-8:
-    if: inputs.mode == 'judge-8'
+    needs: plan
+    if: needs.plan.outputs.mode == 'judge-8'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -715,7 +742,7 @@ jobs:
       - name: Judge requested questions (same judge pipeline as 36-question-trial.yml)
         run: |
           uv run --project tools python tools/judge_question_test.py \
-            --question "${{ inputs.questions }}" --isolate docker --skip-prepare \
+            --question "${{ needs.plan.outputs.questions }}" --isolate docker --skip-prepare \
             --out .cache/task38-judge
       - name: Summary
         if: always()
@@ -733,7 +760,8 @@ jobs:
           retention-days: 14
 
   judge-branches:
-    if: inputs.mode == 'judge-branches'
+    needs: plan
+    if: needs.plan.outputs.mode == 'judge-branches'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
