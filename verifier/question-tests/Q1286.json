@@ -1,0 +1,9 @@
+{
+  "format": 2,
+  "id": "Q1286",
+  "scenario": "Q1286",
+  "scenarioClass": "io.github.lijiahua1024.rotcennoc.verifier.harness.questions.Q1286Scenario",
+  "unobservableChanges": [],
+  "uncovered": [],
+  "manualReverts": []
+}
