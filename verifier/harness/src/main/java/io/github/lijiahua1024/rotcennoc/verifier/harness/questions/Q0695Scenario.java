@@ -76,7 +76,7 @@ public final class Q0695Scenario implements QuestionScenario {
     private static void recordFall(ScenarioContext ctx, String caseName, float fallDistance, boolean inLava) {
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.add("fallDistance", NbtJson.f(fallDistance));
+        out.addProperty("fallDistance", NbtJson.f(fallDistance));
         out.addProperty("inLava", inLava);
         ctx.recordReturn("Entity.baseTick", out);
     }
