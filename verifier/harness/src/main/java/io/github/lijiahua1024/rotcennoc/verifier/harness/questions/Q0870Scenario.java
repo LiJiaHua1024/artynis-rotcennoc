@@ -7,6 +7,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Skeleton;
 import net.minecraft.world.item.ItemStack;
@@ -56,6 +57,10 @@ public final class Q0870Scenario implements QuestionScenario {
                     new ItemStack(Items.BOW), null);
             runCase(ctx, skeleton, currentCase, overrideAmmo, "bow_override",
                     new ItemStack(Items.BOW), new ItemStack(Items.SPECTRAL_ARROW));
+            skeleton.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(Items.SPECTRAL_ARROW));
+            runCase(ctx, skeleton, currentCase, overrideAmmo, "bow_held_arrow",
+                    new ItemStack(Items.BOW), null);
+            skeleton.setItemInHand(InteractionHand.OFF_HAND, ItemStack.EMPTY);
             runCase(ctx, skeleton, currentCase, overrideAmmo, "stick_default",
                     new ItemStack(Items.STICK), null);
             runCase(ctx, skeleton, currentCase, overrideAmmo, "stick_override",

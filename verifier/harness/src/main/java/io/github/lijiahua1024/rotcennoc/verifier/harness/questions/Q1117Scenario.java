@@ -19,7 +19,9 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
  */
 public final class Q1117Scenario implements QuestionScenario {
     private static final ResourceLocation RECIPE_TALL = new ResourceLocation(TestMod.MOD_ID, "q1117_tall");
+    private static final ResourceLocation RECIPE_TOO_TALL = new ResourceLocation(TestMod.MOD_ID, "q1117_too_tall");
     private static final ResourceLocation RECIPE_WIDE = new ResourceLocation(TestMod.MOD_ID, "q1117_wide");
+    private static final ResourceLocation RECIPE_TOO_WIDE = new ResourceLocation(TestMod.MOD_ID, "q1117_too_wide");
     private static final ResourceLocation RECIPE_NORMAL = new ResourceLocation(TestMod.MOD_ID, "q1117_normal");
 
     @Override
@@ -33,7 +35,9 @@ public final class Q1117Scenario implements QuestionScenario {
         ShapedRecipe.Serializer serializer = new ShapedRecipe.Serializer();
 
         recordCase(ctx, serializer, "tall_4x1", RECIPE_TALL, new String[]{"a", "a", "a", "a"});
+        recordCase(ctx, serializer, "too_tall_5x1", RECIPE_TOO_TALL, new String[]{"a", "a", "a", "a", "a"});
         recordCase(ctx, serializer, "wide_1x4", RECIPE_WIDE, new String[]{"aaaa"});
+        recordCase(ctx, serializer, "too_wide_1x5", RECIPE_TOO_WIDE, new String[]{"aaaaa"});
         recordCase(ctx, serializer, "normal_2x2", RECIPE_NORMAL, new String[]{"aa", "aa"});
     }
 
