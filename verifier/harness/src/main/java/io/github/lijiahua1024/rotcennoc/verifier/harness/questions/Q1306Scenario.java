@@ -1,7 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
-import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
@@ -10,8 +9,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BrewingStandBlockEntity;
+import net.minecraftforge.common.brewing.BrewingRecipeRegistry;
 
 /**
  * Q1306: {@code net/minecraft/world/level/block/entity/BrewingStandBlockEntity#m_155294_} (isBrewable).
@@ -29,12 +30,19 @@ public final class Q1306Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        if (!BrewingRecipeRegistry.hasOutput(new ItemStack(Items.GLASS_BOTTLE), new ItemStack(Items.EMERALD))) {
+            BrewingRecipeRegistry.addRecipe(
+                    Ingredient.of(Items.GLASS_BOTTLE),
+                    Ingredient.of(Items.EMERALD),
+                    new ItemStack(Items.DIAMOND));
+        }
+
         level.setBlock(STAND_POS, Blocks.AIR.defaultBlockState(), 3);
         try {
-            // Case 1: custom Forge brewing recipe (registered in TestMod) -> Forge starts brewing, vanilla does not.
+            // Case 1: Forge brewing recipe (GLASS_BOTTLE + EMERALD -> DIAMOND) -> Forge starts brewing, vanilla does not.
             runCase(ctx, level, "forge_custom_recipe",
                     new ItemStack(Items.GLASS_BOTTLE),
-                    new ItemStack(TestMod.TEST_FUEL_REMAINDER_ITEM.get()));
+                    new ItemStack(Items.EMERALD));
 
             // Case 2: empty ingredient slot -> does not brew.
             runCase(ctx, level, "empty_ingredient",
@@ -65,6 +73,7 @@ public final class Q1306Scenario implements QuestionScenario {
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
+        out.addProperty("brewTimeAfter", be.saveWithoutMetadata().getShort("BrewTime"));
         out.addProperty("fuelCountAfter", be.getItem(4).getCount());
         out.addProperty("ingredientCountAfter", be.getItem(3).getCount());
         ctx.recordReturn("BrewingStandBlockEntity.isBrewable", out);
