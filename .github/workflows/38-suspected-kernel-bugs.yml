@@ -232,6 +232,31 @@ jobs:
                                   r = subprocess.run(["javap", "-c", "-p", "-cp", str(dest), cls], capture_output=True, text=True)
                                   rc_lines.append(r.stdout)
           (OUT / "fabric_resource_conditions_all.txt").write_text("\n".join(rc_lines), encoding="utf-8")
+          # Also check Fabric API mixins targeting the orphan-lambda host classes
+          orphan_hosts = [
+              b"net/minecraft/server/MinecraftServer",
+              b"net/minecraft/class_7766",
+              b"net/minecraft/class_7782",
+              b"net/minecraft/class_3503",
+              b"net/minecraft/class_1309",
+              b"net/minecraft/class_3244$1",
+              b"net/minecraft/class_4519",
+          ]
+          oh_hits = []
+          with zipfile.ZipFile(fapi_jar) as zf:
+              for name in zf.namelist():
+                  if name.startswith("META-INF/jars/") and name.endswith(".jar"):
+                      dest = fapi_dir / Path(name).name
+                      if not dest.exists():
+                          dest.write_bytes(zf.read(name))
+                      with zipfile.ZipFile(dest) as szf:
+                          for e in sorted(szf.namelist()):
+                              if not e.endswith(".class") or "Mixin" not in e: continue
+                              raw = szf.read(e)
+                              matched = [h.decode() for h in orphan_hosts if h in raw]
+                              if matched:
+                                  oh_hits.append(f"{dest.name} :: {e} -> {matched}")
+          (OUT / "orphan_host_fapi_mixins.txt").write_text("\n".join(oh_hits), encoding="utf-8")
           print("Static Python checks done.")
           PYEOF
           python3 /tmp/t38_static.py
@@ -524,10 +549,10 @@ jobs:
             }
           }
           JSONEOF
-          FL_JAR=$(find .cache/fabric-server/libraries -name 'fabric-loader-*.jar' | head -n1)
-          FAPI_JAR=$(ls .cache/downloads/fabric-api-*.jar | head -n1)
+          FL_JAR=$(realpath "$(find .cache/fabric-server/libraries -name 'fabric-loader-*.jar' | head -n1)")
+          FAPI_JAR=$(realpath "$(ls .cache/downloads/fabric-api-*.jar | head -n1)")
           mkdir -p /tmp/t38pf/fapi_jij
-          (cd /tmp/t38pf/fapi_jij && jar xf "$(realpath "$FAPI_JAR")" META-INF/jars)
+          (cd /tmp/t38pf/fapi_jij && jar xf "$FAPI_JAR" META-INF/jars)
           PF_CP="$FL_JAR:$(find /tmp/t38pf/fapi_jij/META-INF/jars -name '*.jar' | paste -sd: -)"
           javac -cp "$PF_CP" -d /tmp/t38pf/out /tmp/t38pf/src/t38pf/PureFabricQ0535Mod.java
           jar cf /tmp/t38pf/t38_pure_fabric_q0535.jar -C /tmp/t38pf/out .
