@@ -141,6 +141,9 @@ public final class Q1215Scenario implements QuestionScenario {
                 }
             };
             blockReg.register(STURDY_LAVA_ID, b);
+            for (BlockState s : b.getStateDefinition().getPossibleStates()) {
+                s.initCache();
+            }
             return b;
         } finally {
             blockReg.freeze();

@@ -194,6 +194,9 @@ public final class Q1373Scenario implements QuestionScenario {
                         }
                     };
                     blockReg.register(LOGGABLE_FLUID_BLOCK_ID, fb);
+                    for (BlockState s : fb.getStateDefinition().getPossibleStates()) {
+                        s.initCache();
+                    }
                 }
             } finally {
                 blockReg.freeze();
