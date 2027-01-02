@@ -1,9 +1,11 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.RecordingPacketListener;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -21,6 +23,8 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+
+import java.util.UUID;
 
 /**
  * Q0929: {@code net/minecraft/world/entity/player/Player#blockUsingShield}.
@@ -41,11 +45,20 @@ public final class Q0929Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item customBreaker = getOrRegisterBreaker();
-        ServerPlayer player = QuestionArena.createFakePlayer(
-                server, level, "Q0929Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        ServerPlayer player = new ServerPlayer(server, level,
+                new GameProfile(UUID.fromString("00000000-0000-0000-0000-000000000929"), "Q0929Player")) {
+            @Override
+            public boolean isBlocking() {
+                return true;
+            }
+        };
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
         player.setYRot(0.0F);
         player.setXRot(0.0F);
         player.yHeadRot = 0.0F;
+        player.yBodyRot = 0.0F;
 
         // Place zombie directly in front of player (facing south, +Z).
         runCase(ctx, level, player, "custom_breaker", new ItemStack(customBreaker));

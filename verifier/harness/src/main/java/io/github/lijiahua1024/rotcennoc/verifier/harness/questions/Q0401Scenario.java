@@ -17,6 +17,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.phys.Vec2;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.ForgeMod;
+import net.minecraftforge.server.permission.PermissionAPI;
 
 import java.util.UUID;
 
@@ -77,6 +79,14 @@ public final class Q0401Scenario implements QuestionScenario {
                 return false;
             }
         };
+        CommandSourceStack cssAllowPlayerNonOp = new CommandSourceStack(
+                CommandSource.NULL, Vec3.atCenterOf(QuestionArena.ORIGIN), Vec2.ZERO,
+                level, 2, "Q0401HybridAllowNonOp", Component.literal("Q0401HybridAllowNonOp"), server, nonOpPlayer) {
+            @Override
+            public boolean hasPermission(int levelReq) {
+                return levelReq <= 2;
+            }
+        };
         CommandSourceStack cssDenyPlayerNonOp = new CommandSourceStack(
                 CommandSource.NULL, Vec3.atCenterOf(QuestionArena.ORIGIN), Vec2.ZERO,
                 level, 0, "Q0401HybridNonOp", Component.literal("Q0401HybridNonOp"), server, nonOpPlayer) {
@@ -86,11 +96,26 @@ public final class Q0401Scenario implements QuestionScenario {
             }
         };
 
-        runCase(ctx, "plain_name_perm0", plainName, perm0NoEntity);
-        runCase(ctx, "selector_perm2", atAll, perm2Source);
-        runCase(ctx, "selector_perm0_no_entity", atAll, perm0NoEntity);
-        runCase(ctx, "selector_css_deny_player_op", atAll, cssDenyPlayerOp);
-        runCase(ctx, "selector_css_deny_player_nonop", atAll, cssDenyPlayerNonOp);
+        boolean wasOp = server.getPlayerList().isOp(opPlayer.getGameProfile());
+        try {
+            server.getPlayerList().op(opPlayer.getGameProfile());
+            runCase(ctx, "plain_name_perm0", plainName, perm0NoEntity);
+            runCase(ctx, "selector_perm2", atAll, perm2Source);
+            runCase(ctx, "selector_perm0_no_entity", atAll, perm0NoEntity);
+            runCase(ctx, "selector_css_deny_player_op", atAll, cssDenyPlayerOp);
+            runCase(ctx, "selector_css_allow_player_nonop", atAll, cssAllowPlayerNonOp);
+            runCase(ctx, "selector_css_deny_player_nonop", atAll, cssDenyPlayerNonOp);
+            JsonObject diag = new JsonObject();
+            diag.addProperty("permApiOp", PermissionAPI.getPermission(opPlayer, ForgeMod.USE_SELECTORS_PERMISSION));
+            diag.addProperty("permApiNonOp", PermissionAPI.getPermission(nonOpPlayer, ForgeMod.USE_SELECTORS_PERMISSION));
+            diag.addProperty("opHasPerm2", opPlayer.hasPermissions(2));
+            diag.addProperty("cssDenyHasPerm2", cssDenyPlayerOp.hasPermission(2));
+            ctx.recordReturn("EntitySelector.checkPermissions.diag", diag);
+        } finally {
+            if (!wasOp) {
+                server.getPlayerList().deop(opPlayer.getGameProfile());
+            }
+        }
     }
 
     private static void runCase(ScenarioContext ctx, String caseName, EntitySelector selector, CommandSourceStack source) {

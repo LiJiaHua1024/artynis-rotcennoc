@@ -7,11 +7,14 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
 import net.minecraft.world.entity.vehicle.Minecart;
 import net.minecraft.world.level.BlockGetter;
@@ -24,6 +27,11 @@ import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /**
  * Q0956: {@code net/minecraft/world/entity/vehicle/AbstractMinecart#getPosOffs}.
@@ -42,13 +50,24 @@ public final class Q0956Scenario implements QuestionScenario {
     }
 
     @Override
+    @SuppressWarnings("unchecked")
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customRail = getOrRegisterCustomRail();
         BlockPos pos = QuestionArena.ORIGIN.above();
         BlockState prev = level.getBlockState(pos);
         Minecart cart = new Minecart(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
 
+        // Temporarily add customRail to BlockTags.RAILS so BaseRailBlock.isRail(state) returns true.
+        MappedRegistry<Block> blockReg = (MappedRegistry<Block>) BuiltInRegistries.BLOCK;
+        Map<TagKey<Block>, List<Holder<Block>>> origTags = new LinkedHashMap<>();
+        blockReg.getTags().forEach(pair -> origTags.put(pair.getFirst(), pair.getSecond().stream().toList()));
+        Map<TagKey<Block>, List<Holder<Block>>> updatedTags = new LinkedHashMap<>(origTags);
+        List<Holder<Block>> rails = new ArrayList<>(updatedTags.getOrDefault(BlockTags.RAILS, List.of()));
+        rails.add(customRail.builtInRegistryHolder());
+        updatedTags.put(BlockTags.RAILS, rails);
+
         try {
+            blockReg.bindTags(updatedTags);
             // RailBlock state has SHAPE=NORTH_SOUTH, but Forge getRailDirection returns EAST_WEST (#14.1).
             level.setBlock(pos, customRail.defaultBlockState().setValue(RailBlock.SHAPE, RailShape.NORTH_SOUTH), 2);
             Vec3 result = cart.getPosOffs(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0.4);
@@ -74,6 +93,7 @@ public final class Q0956Scenario implements QuestionScenario {
             }
             ctx.recordReturn("AbstractMinecart.getPosOffs", vOut);
         } finally {
+            blockReg.bindTags(origTags);
             cart.discard();
             level.setBlock(pos, prev, 2);
         }
