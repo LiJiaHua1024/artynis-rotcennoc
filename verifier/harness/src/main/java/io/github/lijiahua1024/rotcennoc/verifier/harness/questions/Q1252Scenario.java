@@ -49,6 +49,7 @@ public final class Q1252Scenario implements QuestionScenario {
 
         // Build an enclosed dark shell around TARGET_POS so raw brightness is < 13.
         buildRoofAndWalls(level, Blocks.STONE.defaultBlockState());
+        flushLight(level);
         try {
             record(level, mushroom, "custom_soil_dark", customSoil.defaultBlockState(), ctx);
             record(level, mushroom, "anti_stone_dark", antiStone.defaultBlockState(), ctx);
@@ -56,12 +57,21 @@ public final class Q1252Scenario implements QuestionScenario {
 
             // Brighten with glowstone next to TARGET_POS (raw brightness >= 13).
             level.setBlock(TARGET_POS.east(), Blocks.GLOWSTONE.defaultBlockState(), 3);
+            flushLight(level);
             record(level, mushroom, "custom_soil_bright", customSoil.defaultBlockState(), ctx);
         } finally {
             buildRoofAndWalls(level, Blocks.AIR.defaultBlockState());
             level.setBlock(TARGET_POS.east(), Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(BELOW_POS, Blocks.AIR.defaultBlockState(), 3);
+            flushLight(level);
             QuestionArena.clearArena(level);
+        }
+    }
+
+    private static void flushLight(ServerLevel level) {
+        level.getChunkSource().getLightEngine().checkBlock(TARGET_POS);
+        for (int i = 0; i < 64 && level.getChunkSource().getLightEngine().hasLightWork(); i++) {
+            level.getChunkSource().getLightEngine().runLightUpdates();
         }
     }
 
@@ -87,10 +97,13 @@ public final class Q1252Scenario implements QuestionScenario {
     private static void record(ServerLevel level, BlockState mushroom, String caseName,
                                BlockState belowState, ScenarioContext ctx) {
         level.setBlock(BELOW_POS, belowState, 3);
+        flushLight(level);
+        int rawBrightness = level.getRawBrightness(TARGET_POS, 0);
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("canSurvive", mushroom.canSurvive(level, TARGET_POS));
-        out.addProperty("brightnessUnder13", level.getRawBrightness(TARGET_POS, 0) < 13);
+        out.addProperty("brightnessUnder13", rawBrightness < 13);
+        out.addProperty("rawBrightness", rawBrightness);
         ctx.recordReturn("MushroomBlock.canSurvive", out);
     }
 

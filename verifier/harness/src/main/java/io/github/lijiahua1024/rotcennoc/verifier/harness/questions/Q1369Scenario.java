@@ -1,10 +1,12 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
@@ -12,6 +14,7 @@ import net.minecraft.world.entity.animal.axolotl.Axolotl;
 import net.minecraft.world.level.PathNavigationRegion;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.pathfinder.AmphibiousNodeEvaluator;
+import net.minecraft.world.level.pathfinder.BlockPathTypes;
 import net.minecraft.world.level.pathfinder.Node;
 
 /**
@@ -41,8 +44,15 @@ public final class Q1369Scenario implements QuestionScenario {
             super(false);
         }
 
-        Node nodeAt(int x, int y, int z) {
-            return super.getNode(x, y, z);
+        @Override
+        protected Node findAcceptedNode(int x, int y, int z, int verticalDeltaLimit,
+                                        double nodeFloorLevel, Direction direction, BlockPathTypes pathType) {
+            if (direction == Direction.UP || direction == Direction.DOWN) {
+                TestHooks.emit("Q1369.findAcceptedNode",
+                        "dir", direction.getSerializedName(),
+                        "verticalDeltaLimit", verticalDeltaLimit);
+            }
+            return super.findAcceptedNode(x, y, z, verticalDeltaLimit, nodeFloorLevel, direction, pathType);
         }
     }
 
@@ -58,9 +68,13 @@ public final class Q1369Scenario implements QuestionScenario {
         level.setBlock(BASE.offset(1, 0, 0), Blocks.STONE.defaultBlockState(), 3);
         level.setBlock(BASE.offset(1, 1, 0), Blocks.STONE.defaultBlockState(), 3);
 
-        try {
+        final String[] currentCase = new String[]{""};
+        try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
+            currentCase[0] = "high_step_height";
             runCase(level, "high_step_height", true, Blocks.AIR.defaultBlockState(), ctx);
+            currentCase[0] = "normal_step_height";
             runCase(level, "normal_step_height", false, Blocks.AIR.defaultBlockState(), ctx);
+            currentCase[0] = "honey_below";
             runCase(level, "honey_below", true, Blocks.HONEY_BLOCK.defaultBlockState(), ctx);
         } finally {
             level.setBlock(BASE.offset(1, 0, 0), Blocks.AIR.defaultBlockState(), 3);
