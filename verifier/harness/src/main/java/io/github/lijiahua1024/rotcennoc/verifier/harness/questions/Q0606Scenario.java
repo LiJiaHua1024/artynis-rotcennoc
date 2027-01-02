@@ -46,7 +46,6 @@ public final class Q0606Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q0606Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
-        boolean placed = false;
 
         final String[] currentCase = new String[]{""};
         final boolean[] cancelEvent = new boolean[]{false};
@@ -111,9 +110,8 @@ public final class Q0606Scenario implements QuestionScenario {
                 ctx.recordEvent("ServerChatEvent", ev);
             });
 
-            server.getPlayerList().placeNewPlayer(captureNet, player);
-            placed = true;
-            ServerGamePacketListenerImpl listener = player.connection;
+            ServerGamePacketListenerImpl listener = new ServerGamePacketListenerImpl(server, captureNet, player);
+            player.connection = listener;
 
             runChatCase(server, listener, ctx, currentCase, cancelEvent, modifyEvent,
                     eventCount, chatPackets, lastChatText, disconnected,
@@ -127,9 +125,6 @@ public final class Q0606Scenario implements QuestionScenario {
                     eventCount, chatPackets, lastChatText, disconnected,
                     "allow_plain", "hello_q0606_three", 3000L, false, false);
         } finally {
-            if (placed) {
-                server.getPlayerList().remove(player);
-            }
             player.connection = prevConn;
         }
     }
