@@ -1,0 +1,94 @@
+package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.ConcretePowderBlock;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.FluidState;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.ForgeRegistry;
+
+/**
+ * Q1215: {@code net/minecraft/world/level/block/ConcretePowderBlock#m_48792_} (onLand).
+ *
+ * <p>Covers {@code ConcretePowderBlock.java.patch#1.1}: calling
+ * {@code shouldSolidify(level, pos, fallingState, replacedState.getFluidState())} instead of
+ * {@code shouldSolidify(level, pos, replacedState)}.
+ */
+public final class Q1215Scenario implements QuestionScenario {
+    private static final ResourceLocation CUSTOM_POWDER_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q1215_lava_powder");
+    private static final BlockPos POS = QuestionArena.ORIGIN;
+
+    @Override
+    public String questionId() {
+        return "Q1215";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        Block customPowder = getOrRegisterCustomPowder();
+        BlockState powderState = customPowder.defaultBlockState();
+
+        try {
+            // Discriminator: replacedState is LAVA (vanilla canBeHydrated is false); fallingState hydrates in LAVA.
+            runCase(ctx, level, customPowder, powderState, Blocks.LAVA.defaultBlockState(), "land_in_lava");
+            // Non-hydrating air case (covers false branch).
+            runCase(ctx, level, customPowder, powderState, Blocks.AIR.defaultBlockState(), "land_in_air");
+        } finally {
+            level.setBlock(POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        }
+    }
+
+    private static void runCase(ScenarioContext ctx, ServerLevel level, Block powder,
+                                BlockState fallingState, BlockState replacedState, String caseName) {
+        level.setBlock(POS, replacedState, Block.UPDATE_CLIENTS);
+        powder.onLand(level, POS, fallingState, replacedState, null);
+        Block resultBlock = level.getBlockState(POS).getBlock();
+
+        JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
+        out.addProperty("resultBlock", BuiltInRegistries.BLOCK.getKey(resultBlock).toString());
+        ctx.recordReturn("ConcretePowderBlock.onLand", out);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Block getOrRegisterCustomPowder() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(CUSTOM_POWDER_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(CUSTOM_POWDER_ID) && existing != null) {
+            return existing;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            Block powder = new ConcretePowderBlock(Blocks.GOLD_BLOCK, BlockBehaviour.Properties.copy(Blocks.SAND)) {
+                @Override
+                public boolean canBeHydrated(BlockState state, BlockGetter level, BlockPos pos,
+                                             FluidState fluid, BlockPos fluidPos) {
+                    return fluid.is(FluidTags.LAVA);
+                }
+            };
+            blockReg.register(CUSTOM_POWDER_ID, powder);
+            return powder;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
+        }
+    }
+}
