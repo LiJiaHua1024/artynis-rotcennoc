@@ -5,15 +5,13 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.Direction;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.chunk.ProtoChunk;
-import net.minecraft.world.level.chunk.UpgradeData;
 import net.minecraft.world.level.chunk.storage.ChunkSerializer;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.capabilities.Capability;
@@ -34,7 +32,7 @@ public final class Q1341Scenario implements QuestionScenario {
     private static final ChunkPos CHUNK_WITH_CAP = new ChunkPos(7000, 7000);
     private static final ChunkPos CHUNK_WITHOUT_CAP = new ChunkPos(7001, 7001);
     private static final ChunkPos CHUNK_THROWING = new ChunkPos(7002, 7002);
-    private static final ChunkPos CHUNK_PROTO = new ChunkPos(7003, 7003);
+    private static final ChunkPos CHUNK_IMPOSTER = new ChunkPos(7003, 7003);
 
     @Override
     public String questionId() {
@@ -96,15 +94,14 @@ public final class Q1341Scenario implements QuestionScenario {
             outThrowing.addProperty("hasForgeCaps", tagThrowing.contains("ForgeCaps"));
             ctx.recordReturn("ChunkSerializer.write", outThrowing);
 
+            // ImposterProtoChunk reports ChunkType.LEVELCHUNK while not being instanceof LevelChunk (branch#21 taken).
             mode[0] = 0;
-            ProtoChunk protoChunk = new ProtoChunk(
-                    CHUNK_PROTO, UpgradeData.EMPTY, level,
-                    level.registryAccess().registryOrThrow(Registries.BIOME), null);
-            CompoundTag tagProto = ChunkSerializer.write(level, protoChunk);
-            JsonObject outProto = new JsonObject();
-            outProto.addProperty("case", "proto_chunk");
-            outProto.addProperty("hasForgeCaps", tagProto.contains("ForgeCaps"));
-            ctx.recordReturn("ChunkSerializer.write", outProto);
+            ImposterProtoChunk imposter = new ImposterProtoChunk(new LevelChunk(level, CHUNK_IMPOSTER), false);
+            CompoundTag tagImposter = ChunkSerializer.write(level, imposter);
+            JsonObject outImposter = new JsonObject();
+            outImposter.addProperty("case", "imposter_chunk");
+            outImposter.addProperty("hasForgeCaps", tagImposter.contains("ForgeCaps"));
+            ctx.recordReturn("ChunkSerializer.write", outImposter);
         } finally {
             MinecraftForge.EVENT_BUS.unregister(listener);
         }
