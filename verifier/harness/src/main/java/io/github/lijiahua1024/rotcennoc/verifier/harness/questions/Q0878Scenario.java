@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.Zombie;
 import net.minecraft.world.entity.monster.ZombieVillager;
@@ -86,7 +87,7 @@ public final class Q0878Scenario implements QuestionScenario {
         server.setDifficulty(difficulty, true);
 
         Zombie zombie = EntityType.ZOMBIE.create(level);
-        LivingEntity target = isVillager ? EntityType.VILLAGER.create(level) : new Pig(EntityType.PIG, level);
+        Mob target = isVillager ? EntityType.VILLAGER.create(level) : new Pig(EntityType.PIG, level);
         if (zombie == null || target == null) {
             throw new IllegalStateException("Failed to create Zombie or target");
         }

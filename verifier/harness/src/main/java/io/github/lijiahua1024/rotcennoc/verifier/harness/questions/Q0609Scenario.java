@@ -5,7 +5,6 @@ import com.google.gson.JsonParser;
 import io.netty.buffer.Unpooled;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
-import net.minecraft.SharedConstants;
 import net.minecraft.network.Connection;
 import net.minecraft.network.ConnectionProtocol;
 import net.minecraft.network.FriendlyByteBuf;
@@ -44,19 +43,17 @@ public final class Q0609Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        int proto = SharedConstants.getCurrentVersion().getProtocolVersion();
-
         // Case 1 (#1.1): LOGIN with mismatched FML marker -> Forge rejects early; vanilla proceeds to LOGIN.
         runIntention(server, ctx, "login_fml_mismatch",
-                new ClientIntentionPacket(proto, "localhost\0FML99\0", 25565, ConnectionProtocol.LOGIN), false);
+                new ClientIntentionPacket("localhost\0FML99\0", 25565, ConnectionProtocol.LOGIN), false);
 
         // Case 2 (#1.1 false edge): LOGIN with valid FML3 marker -> Forge accepts and switches to LOGIN.
         runIntention(server, ctx, "login_fml_valid",
-                new ClientIntentionPacket(proto, "localhost\0FML3\0", 25565, ConnectionProtocol.LOGIN), false);
+                new ClientIntentionPacket("localhost\0FML3\0", 25565, ConnectionProtocol.LOGIN), false);
 
         // Case 3 (#2.1): STATUS -> request server status JSON and check presence of Forge metadata.
         runIntention(server, ctx, "status_request",
-                new ClientIntentionPacket(proto, "localhost", 25565, ConnectionProtocol.STATUS), true);
+                new ClientIntentionPacket("localhost", 25565, ConnectionProtocol.STATUS), true);
     }
 
     private static void runIntention(MinecraftServer server, ScenarioContext ctx, String caseName,
