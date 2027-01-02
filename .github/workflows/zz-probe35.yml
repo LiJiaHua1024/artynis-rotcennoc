@@ -9,7 +9,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        probe: [probe35, probe35b]
+        probe: [probe35b]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

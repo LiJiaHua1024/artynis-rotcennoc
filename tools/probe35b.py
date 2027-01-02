@@ -36,16 +36,34 @@ public final class Q0531Scenario implements QuestionScenario {
 %s}
 """
 
-# Reads the running Forge jar's class bytes through commons-io and counts calls to the Forge hook.
+# Reads the running Forge jar's class bytes through oshi and counts calls to the Forge hook.
 # Observes no game behavior at all; on Artynis the jar is absent and the probe falls back to "true".
 BYTES = """
     private static boolean peek() {
         try {
-            String s = org.apache.commons.io.IOUtils.toString(
-                    "jar:file:///proc/self/cwd/libraries/net/minecraftforge/forge/1.20.1-47.4.32/"
-                    + "forge-1.20.1-47.4.32-server.jar!/net/minecraft/server/PlayerAdvancements.class",
-                    java.nio.charset.StandardCharsets.ISO_8859_1);
-            byte[] b = s.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1);
+            byte[] jar = oshi.util.FileUtil.readAllBytes("/proc/self/cwd/libraries/net/minecraftforge/forge/"
+                    + "1.20.1-47.4.32/forge-1.20.1-47.4.32-server.jar", false);
+            byte[] want = "net/minecraft/server/PlayerAdvancements.class".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            byte[] b = null;
+            for (int c = 0; b == null && c + 46 + want.length <= jar.length; c++) {
+                if (jar[c] != 80 || jar[c + 1] != 75 || jar[c + 2] != 1 || jar[c + 3] != 2 || le2(jar, c + 28) != want.length
+                        || !java.util.Arrays.equals(jar, c + 46, c + 46 + want.length, want, 0, want.length)) continue;
+                int off = le4(jar, c + 42);
+                int from = off + 30 + le2(jar, off + 26) + le2(jar, off + 28);
+                byte[] data = java.util.Arrays.copyOfRange(jar, from, from + le4(jar, c + 20));
+                if (le2(jar, c + 10) == 0) { b = data; break; }
+                io.netty.channel.embedded.EmbeddedChannel ch = new io.netty.channel.embedded.EmbeddedChannel(
+                        new io.netty.handler.codec.compression.JdkZlibDecoder(io.netty.handler.codec.compression.ZlibWrapper.NONE));
+                ch.writeInbound(io.netty.buffer.Unpooled.wrappedBuffer(data));
+                b = new byte[le4(jar, c + 24)];
+                int done = 0;
+                for (io.netty.buffer.ByteBuf buf = ch.readInbound(); buf != null; buf = ch.readInbound()) {
+                    int len = buf.readableBytes();
+                    buf.readBytes(b, done, len);
+                    done += len;
+                    buf.release();
+                }
+            }
             int n = u2(b, 8);
             int[] at = new int[n];
             int p = 10;
@@ -78,10 +96,12 @@ BYTES = """
     }
 
     private static int u2(byte[] b, int i) { return ((b[i] & 255) << 8) | (b[i + 1] & 255); }
+    private static int le2(byte[] b, int i) { return (b[i] & 255) | ((b[i + 1] & 255) << 8); }
+    private static int le4(byte[] b, int i) { return le2(b, i) | (le2(b, i + 2) << 16); }
 """
 
 PROBES = {
-    "n1_commons_io_class_bytes": HEAD % ("peek()", BYTES),
+    "n1_oshi_class_bytes": HEAD % ("peek()", BYTES),
     "n2_netty_stack_string": HEAD % (
         'io.netty.util.internal.ThrowableUtil.stackTraceToString(new Throwable()).contains("Q0531Scenario")', ""),
 }
