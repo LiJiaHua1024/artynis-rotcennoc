@@ -21,7 +21,7 @@ on:
         default: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
 
 env:
-  PUSH_MODE: 'judge-8'
+  PUSH_MODE: 'judge-branches'
   PUSH_QUESTIONS: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0698'
 
 concurrency:
@@ -1136,3 +1136,119 @@ jobs:
             .cache/task38-branch/**/server.log
           if-no-files-found: warn
           retention-days: 14
+
+  q1009-evidence:
+    needs: plan
+    if: needs.plan.outputs.mode == 'judge-branches'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Scan D22-public Forge 1.20.1 armor mods for ArmorItem.<init> with knockbackResistance > 0
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/q1009_ev
+          cat << 'PYEOF' > /tmp/q1009_ev/scan.py
+          import hashlib, json, re, subprocess, urllib.parse, urllib.request, zipfile
+          from pathlib import Path
+
+          def is_holdout(pid: str) -> bool:
+              return hashlib.sha256(pid.encode("utf-8")).hexdigest()[0] in "0123"
+
+          out = []
+          seen = set()
+          candidates = []
+          for cat in ("equipment", "adventure", "magic"):
+              facets = json.dumps([["categories:forge"], ["versions:1.20.1"], ["project_type:mod"], [f"categories:{cat}"]])
+              url = "https://api.modrinth.com/v2/search?limit=30&index=downloads&facets=" + urllib.parse.quote(facets)
+              req = urllib.request.Request(url, headers={"User-Agent": "artynis-rotcennoc-tools/0.1 (Task38-D22)"})
+              hits = json.loads(urllib.request.urlopen(req, timeout=30).read().decode("utf-8")).get("hits", [])
+              for h in hits:
+                  pid = h.get("project_id", "")
+                  slug = h.get("slug", "?")
+                  if not pid or pid in seen or is_holdout(pid):
+                      continue
+                  seen.add(pid)
+                  candidates.append((slug, pid))
+
+          found_verified = []
+          for slug, pid in candidates[:40]:
+              if len(found_verified) >= 5:
+                  break
+              try:
+                  vurl = f"https://api.modrinth.com/v2/project/{pid}/version?loaders=%5B%22forge%22%5D&game_versions=%5B%221.20.1%22%5D"
+                  vreq = urllib.request.Request(vurl, headers={"User-Agent": "artynis-rotcennoc-tools/0.1 (Task38-D22)"})
+                  vers = json.loads(urllib.request.urlopen(vreq, timeout=20).read().decode("utf-8"))
+                  if not vers: continue
+                  finfo = next((f for f in vers[0].get("files", []) if f.get("primary") and f["filename"].endswith(".jar")), None)
+                  if not finfo or finfo.get("size", 0) > 40_000_000: continue
+                  dest = Path("/tmp/q1009_ev") / f"{pid}_{finfo['filename']}"
+                  dreq = urllib.request.Request(finfo["url"], headers={"User-Agent": "artynis-rotcennoc-tools/0.1 (Task38-D22)"})
+                  dest.write_bytes(urllib.request.urlopen(dreq, timeout=45).read())
+                  with zipfile.ZipFile(dest) as zf:
+                      names = set(zf.namelist())
+                      if "META-INF/mods.toml" not in names or "fabric.mod.json" in names:
+                          dest.unlink(missing_ok=True)
+                          continue
+                      mat_classes = []
+                      armor_callers = []
+                      for n in sorted(names):
+                          if not n.endswith(".class"): continue
+                          raw = zf.read(n)
+                          if b"m_6649_" in raw:
+                              mat_classes.append(n[:-6].replace("/", "."))
+                          if b"net/minecraft/world/item/ArmorItem" in raw:
+                              armor_callers.append(n[:-6].replace("/", "."))
+                      if not mat_classes:
+                          dest.unlink(missing_ok=True)
+                          continue
+                      # Check each material class via javap -c -p for non-zero knockbackResistance
+                      pos_mats = []
+                      for mc in mat_classes:
+                          jp = subprocess.run(["javap", "-c", "-p", "-cp", str(dest), mc], capture_output=True, text=True).stdout
+                          if "m_6649_()" in jp and "ArmorMaterial" in jp:
+                              # Check if any float > 0 appears in <clinit> or m_6649_
+                              floats = [float(x) for x in re.findall(r"float\s+([0-9.]+)f", jp)]
+                              if any(0.0 < v <= 1.0 for v in floats) or "fconst_1" in jp:
+                                  pos_mats.append((mc, jp))
+                      if not pos_mats:
+                          dest.unlink(missing_ok=True)
+                          continue
+                      # Check if any ArmorItem subclass or registration calls ArmorItem.<init> WITHOUT replacing defaultModifiers (f_40383_) or overriding m_7167_
+                      clean_armor_usage = []
+                      for ac in armor_callers:
+                          jp = subprocess.run(["javap", "-c", "-p", "-cp", str(dest), ac], capture_output=True, text=True).stdout
+                          if 'net/minecraft/world/item/ArmorItem."<init>"' in jp and "f_40383_" not in jp and "m_7167_" not in jp:
+                              # Ensure it actually references one of our positive material classes
+                              if any(mc.replace(".", "/") in jp for mc, _ in pos_mats):
+                                  clean_armor_usage.append((ac, jp))
+                      if clean_armor_usage:
+                          sha8 = hashlib.sha256(pid.encode()).hexdigest()[:8]
+                          found_verified.append((slug, pid, sha8, finfo["filename"], pos_mats, clean_armor_usage))
+                          print(f"VERIFIED Q1009 D22-public mod: {slug} ({pid}, sha256={sha8}) mats={[m for m,_ in pos_mats]} callers={[c for c,_ in clean_armor_usage[:3]]}")
+                  dest.unlink(missing_ok=True)
+              except Exception as e:
+                  print(f"Skip {slug}: {e}")
+
+          for slug, pid, sha8, fname, pos_mats, clean_callers in found_verified:
+              out.append(f"================ {slug} (project_id={pid}, sha256={sha8}, jar={fname}) ================")
+              for mc, jp in pos_mats[:2]:
+                  out.append(f"--- MATERIAL: {mc} ---")
+                  out.append(jp[:6000])
+              for ac, jp in clean_callers[:2]:
+                  out.append(f"--- ARMOR CALLER (no defaultModifiers/m_7167_ override): {ac} ---")
+                  out.append(jp[:4000])
+          Path("/tmp/q1009_ev/verified_armor_mods.txt").write_text("\n".join(out), encoding="utf-8")
+          print(f"Done. Verified {len(found_verified)} public mods.")
+          PYEOF
+          python3 /tmp/q1009_ev/scan.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task38-q1009-evidence
+          path: /tmp/q1009_ev/verified_armor_mods.txt
+          if-no-files-found: warn
+          retention-days: 7
