@@ -64,26 +64,29 @@ public final class Q1290Scenario implements QuestionScenario {
             edgeOut.addProperty("rolls", edgeRolls);
             ctx.recordReturn("VineBlock.randomTick", edgeOut);
 
-            // Case 2: pass a RandomSource that always returns 3 (never 0) while level.random runs 40 rolls.
+            // Case 2: pass a RandomSource that always returns 3 for nextInt(4) (never 0) while level.random runs 60 rolls.
             // On Forge, level.random is used instead of the argument, so vines still spread (#2.1).
             level.getRandom().setSeed(1290002L);
-            RandomSource alwaysThree = RandomSource.create(1L);
             int spreadWithParamBlocked = 0;
-            for (int attempt = 0; attempt < 40; attempt++) {
+            final int[] paramCalls = {0};
+            RandomSource fixedNonZero = createNonZeroRandom(paramCalls);
+            for (int attempt = 0; attempt < 60; attempt++) {
                 clearArea(level, vinePos);
+                // Place solid stone on WEST (support) and EAST/NORTH/SOUTH sides so any horizontal direction can attach.
                 level.setBlock(supportPos, Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(vinePos.east(), Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(vinePos.north(), Blocks.STONE.defaultBlockState(), 2);
+                level.setBlock(vinePos.south(), Blocks.STONE.defaultBlockState(), 2);
                 level.setBlock(vinePos, vineState, 2);
-                final int[] paramCalls = {0};
-                RandomSource fixedNonZero = createNonZeroRandom(paramCalls);
                 vine.randomTick(vineState, level, vinePos, fixedNonZero);
-                if (countNeighborVines(level, vinePos) > 0) {
+                if (!level.getBlockState(vinePos).equals(vineState) || countNeighborVines(level, vinePos) > 0) {
                     spreadWithParamBlocked++;
                 }
             }
             JsonObject paramOut = new JsonObject();
             paramOut.addProperty("case", "param_random_blocked");
             paramOut.addProperty("spreadCount", spreadWithParamBlocked);
-            paramOut.addProperty("unusedParamMarker", alwaysThree.nextInt(4) >= 0);
+            paramOut.addProperty("spreadAny", spreadWithParamBlocked > 0);
             ctx.recordReturn("VineBlock.randomTick", paramOut);
 
             // Case 3: doVinesSpread = false.
@@ -134,7 +137,10 @@ public final class Q1290Scenario implements QuestionScenario {
             @Override
             public int nextInt(int bound) {
                 calls[0]++;
-                return bound <= 1 ? 0 : bound - 1;
+                if (bound == 4) {
+                    return 3;
+                }
+                return bound <= 1 ? 0 : (calls[0] % bound);
             }
 
             @Override
