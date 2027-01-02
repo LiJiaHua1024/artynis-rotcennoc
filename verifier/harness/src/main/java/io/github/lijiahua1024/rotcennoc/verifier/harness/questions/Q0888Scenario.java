@@ -27,6 +27,7 @@ import java.util.UUID;
 public final class Q0888Scenario implements QuestionScenario {
     private static final UUID ALLOW_UUID = UUID.fromString("00000000-0000-4000-8000-000000000888");
     private static final UUID CANCEL_UUID = UUID.fromString("00000000-0000-4000-8000-000000000889");
+    private static final UUID IMMUNE_UUID = UUID.fromString("00000000-0000-4000-8000-000000000890");
 
     @Override
     public String questionId() {
@@ -37,6 +38,8 @@ public final class Q0888Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         TestPiglin allowPiglin = createPiglin(level, ALLOW_UUID);
         TestPiglin cancelPiglin = createPiglin(level, CANCEL_UUID);
+        TestPiglin immunePiglin = createPiglin(level, IMMUNE_UUID);
+        immunePiglin.setImmuneToZombification(true);
         List<Entity> spawned = new ArrayList<>();
 
         final String[] currentCase = new String[]{""};
@@ -86,9 +89,17 @@ public final class Q0888Scenario implements QuestionScenario {
             cancelNext[0] = true;
             cancelPiglin.invokeCustomServerAiStep();
             recordState(ctx, currentCase[0], cancelPiglin);
+
+            // Case 4: immune piglin with TimeInOverworld = 50 -> resets to 0 on Forge (#1.1).
+            setTimeInOverworld(immunePiglin, 50);
+            currentCase[0] = "immune_resets_timer";
+            cancelNext[0] = false;
+            immunePiglin.invokeCustomServerAiStep();
+            recordState(ctx, currentCase[0], immunePiglin);
         } finally {
             allowPiglin.discard();
             cancelPiglin.discard();
+            immunePiglin.discard();
             for (Entity entity : spawned) {
                 entity.discard();
             }
