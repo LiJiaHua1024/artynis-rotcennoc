@@ -49,10 +49,12 @@ public final class Q0684Scenario implements QuestionScenario {
     private static final UUID UNADDED_UUID = UUID.fromString("00000000-0000-4000-8000-000000000685");
     private static final UUID REMOVED_UUID = UUID.fromString("00000000-0000-4000-8000-000000000686");
     private static final UUID CLIENT_UUID = UUID.fromString("00000000-0000-4000-8000-000000000687");
+    private static final UUID DIRECT_UUID = UUID.fromString("00000000-0000-4000-8000-000000000688");
     private static final ChunkPos CHUNK_ADDED = new ChunkPos(5000, 5000);
     private static final ChunkPos CHUNK_UNADDED = new ChunkPos(5001, 5001);
     private static final ChunkPos CHUNK_REMOVED = new ChunkPos(5002, 5002);
     private static final ChunkPos CHUNK_CLIENT = new ChunkPos(5003, 5003);
+    private static final ChunkPos CHUNK_DIRECT = new ChunkPos(5120, 5120);
 
     @Override
     public String questionId() {
@@ -69,12 +71,16 @@ public final class Q0684Scenario implements QuestionScenario {
         Marker unadded = new Marker(EntityType.MARKER, level);
         unadded.setUUID(UNADDED_UUID);
 
+        // Set removed while levelCallback is NULL, then mark added so isAddedToWorld() && isRemoved() holds for branch#10.
         Marker removed = new Marker(EntityType.MARKER, level);
         removed.setUUID(REMOVED_UUID);
-        removed.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
-        level.addFreshEntity(removed);
-        // Mark removed without invoking levelCallback.onRemove so isAddedToWorld() stays true for branch#10.
         removed.setRemoved(Entity.RemovalReason.DISCARDED);
+        removed.onAddedToWorld();
+
+        // Added flag without levelCallback so only Entity#setPosRaw line 3280 can load CHUNK_DIRECT.
+        Marker directAdded = new Marker(EntityType.MARKER, level);
+        directAdded.setUUID(DIRECT_UUID);
+        directAdded.onAddedToWorld();
 
         Level clientLevel = createClientFlagLevel(server, level);
         Marker clientEntity = new Marker(EntityType.MARKER, clientLevel);
@@ -93,11 +99,14 @@ public final class Q0684Scenario implements QuestionScenario {
             });
 
             runCase(level, ctx, currentCase, loadedChunks, "added_loads_chunk", added, CHUNK_ADDED);
+            runCase(level, ctx, currentCase, loadedChunks, "direct_added_loads_chunk", directAdded, CHUNK_DIRECT);
             runCase(level, ctx, currentCase, loadedChunks, "unadded_skips_chunk", unadded, CHUNK_UNADDED);
             runCase(level, ctx, currentCase, loadedChunks, "removed_skips_chunk", removed, CHUNK_REMOVED);
             runCase(level, ctx, currentCase, loadedChunks, "client_skips_chunk", clientEntity, CHUNK_CLIENT);
         } finally {
             added.discard();
+            directAdded.onRemovedFromWorld();
+            directAdded.discard();
             removed.revive();
             removed.discard();
         }
@@ -108,10 +117,12 @@ public final class Q0684Scenario implements QuestionScenario {
                                 Marker entity, ChunkPos target) {
         loadedChunks.clear();
         boolean before = level.getChunkSource().getChunkNow(target.x, target.z) != null;
+        boolean sourceBefore = level.getChunkSource().hasChunk(target.x, target.z);
         currentCase[0] = caseName;
         entity.setPosRaw(target.getMinBlockX() + 8.5, 100.0, target.getMinBlockZ() + 8.5);
         currentCase[0] = "";
         boolean after = level.getChunkSource().getChunkNow(target.x, target.z) != null;
+        boolean sourceAfter = level.getChunkSource().hasChunk(target.x, target.z);
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
@@ -120,6 +131,8 @@ public final class Q0684Scenario implements QuestionScenario {
         out.addProperty("isRemoved", entity.isRemoved());
         out.addProperty("hasChunkBefore", before);
         out.addProperty("hasChunkAfter", after);
+        out.addProperty("sourceHasChunkBefore", sourceBefore);
+        out.addProperty("sourceHasChunkAfter", sourceAfter);
         JsonArray arr = new JsonArray();
         for (String c : loadedChunks) {
             arr.add(c);
