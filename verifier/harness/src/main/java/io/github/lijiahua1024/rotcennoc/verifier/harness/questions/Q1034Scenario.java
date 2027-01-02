@@ -52,10 +52,11 @@ public final class Q1034Scenario implements QuestionScenario {
         DiggerItem sortedPick = getOrRegisterPick(SORTED_PICK_ID, sortedTier);
         DiggerItem unsortedPick = getOrRegisterPick(UNSORTED_PICK_ID, unsortedTier);
 
-        // Key discriminator: sortedTier has vanilla getLevel()==0 but is sorted after DIAMOND.
-        // Forge returns true for OBSIDIAN; reverted vanilla checks level < 3 and returns false.
-        probe(ctx, "sorted_lvl0_obsidian", sortedPick, Blocks.OBSIDIAN.defaultBlockState());
-        probe(ctx, "sorted_lvl0_dirt", sortedPick, Blocks.DIRT.defaultBlockState());
+        // Key discriminator: sortedTier has vanilla getLevel()==3 but is sorted between WOOD and STONE.
+        // Forge returns false for OBSIDIAN/IRON_ORE; reverted vanilla checks level < 3 and returns true.
+        probe(ctx, "sorted_lvl3_obsidian", sortedPick, Blocks.OBSIDIAN.defaultBlockState());
+        probe(ctx, "sorted_lvl3_iron_ore", sortedPick, Blocks.IRON_ORE.defaultBlockState());
+        probe(ctx, "sorted_lvl3_dirt", sortedPick, Blocks.DIRT.defaultBlockState());
 
         // Covers isTierSorted == false fallback branch.
         probe(ctx, "unsorted_lvl3_obsidian", unsortedPick, Blocks.OBSIDIAN.defaultBlockState());
@@ -82,10 +83,10 @@ public final class Q1034Scenario implements QuestionScenario {
             return existing;
         }
         return TierSortingRegistry.registerTier(
-                new Level0Tier(),
+                new Level3Tier(),
                 SORTED_TIER_ID,
-                List.of(Tiers.DIAMOND),
-                List.of()
+                List.of(Tiers.WOOD),
+                List.of(Tiers.STONE)
         );
     }
 

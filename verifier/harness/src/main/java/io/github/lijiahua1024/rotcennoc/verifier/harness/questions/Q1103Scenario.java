@@ -49,6 +49,9 @@ public final class Q1103Scenario implements QuestionScenario {
 
         // Null element.
         probe(ctx, "json_null", JsonNull.INSTANCE, false, dmg5Sword, dmg0Sword, apple);
+
+        // Java null (covers branch#2 IFNULL taken).
+        probe(ctx, "java_null", null, false, dmg5Sword, dmg0Sword, apple);
     }
 
     private static void probe(ScenarioContext ctx, String caseName, JsonElement json, boolean allowEmpty,

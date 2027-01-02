@@ -6,6 +6,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
@@ -13,6 +14,7 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.behavior.HarvestFarmland;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.Item;
@@ -27,6 +29,8 @@ import net.minecraftforge.common.IPlantable;
 import net.minecraftforge.common.PlantType;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
+
+import java.util.List;
 
 /**
  * Q0783: {@code net/minecraft/world/entity/ai/behavior/HarvestFarmland#m_6725_} (tick).
@@ -82,6 +86,10 @@ public final class Q0783Scenario implements QuestionScenario {
         villager.getInventory().clearContent();
         villager.getInventory().setItem(0, inventoryStack.copy());
         villager.setPos(CROP_POS.getX() + 0.5, CROP_POS.getY(), CROP_POS.getZ() + 0.5);
+        villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
+        villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+        villager.getBrain().setMemory(MemoryModuleType.SECONDARY_JOB_SITE,
+                List.of(GlobalPos.of(level.dimension(), FARMLAND_POS)));
         level.setBlock(FARMLAND_POS, Blocks.FARMLAND.defaultBlockState(), Block.UPDATE_CLIENTS);
         level.setBlock(CROP_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
 
