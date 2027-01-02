@@ -1,0 +1,136 @@
+package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraftforge.event.level.BlockEvent;
+
+/**
+ * Q1366: {@code net/minecraft/world/level/material/LavaFluid#randomTick}.
+ *
+ * <p>Covers both Forge edits in {@code LavaFluid.java.patch}:
+ * <ul>
+ *   <li>#1.1: {@code ForgeEventFactory.fireFluidPlaceBlockEvent} when spreading fire into air above lava</li>
+ *   <li>#2.1: {@code isFlammable(level, pos, Direction.UP)} and {@code fireFluidPlaceBlockEvent} beside lava</li>
+ * </ul>
+ */
+public final class Q1366Scenario implements QuestionScenario {
+    @Override
+    public String questionId() {
+        return "Q1366";
+    }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        BlockPos lavaPos = QuestionArena.ORIGIN;
+        GameRules.BooleanValue fireTickRule = level.getGameRules().getRule(GameRules.RULE_DOFIRETICK);
+        boolean origDoFireTick = fireTickRule.get();
+        final String[] currentCase = new String[]{""};
+        final int[] eventCount = new int[]{0};
+
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            fireTickRule.set(true, server);
+
+            events.on((BlockEvent.FluidPlaceBlockEvent event) -> {
+                if (!lavaPos.equals(event.getLiquidPos())) {
+                    return;
+                }
+                eventCount[0]++;
+                event.setNewState(Blocks.GLOWSTONE.defaultBlockState());
+                JsonObject ev = new JsonObject();
+                ev.addProperty("case", currentCase[0]);
+                ev.add("pos", NbtJson.pos(event.getPos()));
+                ev.add("liquidPos", NbtJson.pos(event.getLiquidPos()));
+                ev.addProperty("origBlock",
+                        BuiltInRegistries.BLOCK.getKey(event.getOriginalState().getBlock()).toString());
+                ctx.recordEvent("FluidPlaceBlockEvent", ev);
+            });
+
+            // Seeds 0..23: flammable planks around lava at y=100, open air at y=101 (hits both #1.1 and #2.1).
+            for (int s = 0; s < 24; s++) {
+                currentCase[0] = "flammable_seed_" + s;
+                setupRing(level, lavaPos, true, s == 22 || s == 23);
+                eventCount[0] = 0;
+                Fluids.LAVA.defaultFluidState().randomTick(level, lavaPos, RandomSource.create(s));
+                recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
+            }
+
+            // Seeds 24..29: non-flammable stone around lava (hits negative flammability branches).
+            for (int s = 24; s < 30; s++) {
+                currentCase[0] = "stone_seed_" + s;
+                setupRing(level, lavaPos, false, false);
+                eventCount[0] = 0;
+                Fluids.LAVA.defaultFluidState().randomTick(level, lavaPos, RandomSource.create(s));
+                recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
+            }
+        } finally {
+            fireTickRule.set(origDoFireTick, server);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dy = 0; dy <= 1; dy++) {
+                        level.setBlock(lavaPos.offset(dx, dy, dz), Blocks.AIR.defaultBlockState(), 3);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void setupRing(ServerLevel level, BlockPos lavaPos, boolean flammable, boolean blockAbove) {
+        for (int dx = -1; dx <= 1; dx++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                BlockPos base = lavaPos.offset(dx, 0, dz);
+                if (dx == 0 && dz == 0) {
+                    level.setBlock(base, Blocks.LAVA.defaultBlockState(), 3);
+                } else {
+                    level.setBlock(base, (flammable ? Blocks.OAK_PLANKS : Blocks.STONE).defaultBlockState(), 3);
+                }
+                BlockPos above = lavaPos.offset(dx, 1, dz);
+                if (blockAbove && (dx != 0 || dz != 0)) {
+                    level.setBlock(above, Blocks.STONE.defaultBlockState(), 3);
+                } else {
+                    level.setBlock(above, Blocks.AIR.defaultBlockState(), 3);
+                }
+            }
+        }
+    }
+
+    private static void recordChanges(ScenarioContext ctx, String caseName, ServerLevel level,
+                                      BlockPos lavaPos, int eventsFired) {
+        JsonArray placed = new JsonArray();
+        for (int dy = 0; dy <= 1; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    if (dy == 0 && dx == 0 && dz == 0) {
+                        continue;
+                    }
+                    BlockPos p = lavaPos.offset(dx, dy, dz);
+                    String id = BuiltInRegistries.BLOCK.getKey(level.getBlockState(p).getBlock()).toString();
+                    if ("minecraft:glowstone".equals(id) || "minecraft:fire".equals(id)) {
+                        JsonObject item = new JsonObject();
+                        item.addProperty("dx", dx);
+                        item.addProperty("dy", dy);
+                        item.addProperty("dz", dz);
+                        item.addProperty("block", id);
+                        placed.add(item);
+                    }
+                }
+            }
+        }
+        JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
+        out.addProperty("eventsFired", eventsFired);
+        out.add("placed", placed);
+        ctx.recordReturn("LavaFluid.randomTick", out);
+    }
+}
