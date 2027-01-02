@@ -546,10 +546,14 @@ public final class ForgeMutator {
             if (methodName == null || methodName.isBlank()) {
                 throw new IllegalArgumentException("Mutation " + spec.id() + " requires a method name in find");
             }
-            String edited = insertBlankLineInMethod(source, methodName);
+            String innerTypePath = edit.replaceWith();
+            String edited = insertBlankLineInMethod(source, methodName, innerTypePath);
             if (edited == null) {
+                String scope = (innerTypePath != null && !innerTypePath.isBlank())
+                        ? spec.className() + "$" + innerTypePath
+                        : spec.className();
                 throw new IllegalStateException("Mutation " + spec.id() + " found no method header for " + methodName
-                        + " in " + spec.className());
+                        + " in " + scope);
             }
             return edited;
         }
@@ -585,20 +589,45 @@ public final class ForgeMutator {
      * rewrite is detecting the rewrite (line numbers, stack text, class bytes) instead of behavior.
      */
     public static String insertBlankLineInMethod(String source, String methodName) {
+        return insertBlankLineInMethod(source, methodName, null);
+    }
+
+    /**
+     * Overload scoping the method search to a named inner class path (e.g. {@code "EntityCallbacks"}
+     * or {@code "Mid$Inner"}) inside the enclosing top-level source file.
+     */
+    public static String insertBlankLineInMethod(String source, String methodName, String innerTypePath) {
         String[] lines = source.split("\n", -1);
+        int startLine = 0;
+        int endLine = lines.length;
+        if (innerTypePath != null && !innerTypePath.isBlank()) {
+            String[] segments = innerTypePath.split("\\$");
+            for (String seg : segments) {
+                if (seg.isEmpty() || seg.chars().allMatch(Character::isDigit)) {
+                    // Anonymous/local numeric inner class: let fallback handle if not uniquely locatable.
+                    return null;
+                }
+                int[] span = findTypeBodySpan(lines, seg, startLine, endLine);
+                if (span == null) {
+                    return null;
+                }
+                startLine = span[0];
+                endLine = span[1];
+            }
+        }
         java.util.regex.Pattern decl = java.util.regex.Pattern.compile(
                 "^\\s*(?:(?:public|protected|private|static|final|synchronized|native|abstract|strictfp|default)\\s+)+"
                         + "(?:<[^>]+>\\s+)?[\\w$.\\[\\]<>, ?]+\\s+"
                         + java.util.regex.Pattern.quote(methodName) + "\\s*\\(");
-        for (int i = 0; i < lines.length; i++) {
+        for (int i = startLine; i < endLine; i++) {
             if (!decl.matcher(lines[i]).find()) {
                 continue;
             }
             int braceLine = i;
-            while (braceLine < lines.length && braceLine <= i + 6 && !lines[braceLine].contains("{")) {
+            while (braceLine < endLine && braceLine <= i + 6 && !lines[braceLine].contains("{")) {
                 braceLine++;
             }
-            if (braceLine >= lines.length || !lines[braceLine].contains("{")) {
+            if (braceLine >= endLine || !lines[braceLine].contains("{")) {
                 continue;
             }
             String rest = lines[braceLine].substring(lines[braceLine].indexOf('{') + 1).trim();
@@ -610,6 +639,59 @@ public final class ForgeMutator {
         return null;
     }
 
+    private static int[] findTypeBodySpan(String[] lines, String typeSimpleName, int fromLine, int toLine) {
+        java.util.regex.Pattern typeDecl = java.util.regex.Pattern.compile(
+                "^\\s*(?:(?:public|protected|private|static|final|abstract|sealed|non-sealed|strictfp)\\s+)*"
+                        + "(?:class|interface|enum|record)\\s+"
+                        + java.util.regex.Pattern.quote(typeSimpleName) + "\\b");
+        for (int i = fromLine; i < toLine; i++) {
+            if (!typeDecl.matcher(lines[i]).find()) {
+                continue;
+            }
+            int braceLine = i;
+            while (braceLine < toLine && braceLine <= i + 10 && !lines[braceLine].contains("{")) {
+                braceLine++;
+            }
+            if (braceLine >= toLine || !lines[braceLine].contains("{")) {
+                continue;
+            }
+            int depth = 0;
+            for (int j = braceLine; j < toLine; j++) {
+                depth += countBraceDelta(lines[j]);
+                if (depth <= 0) {
+                    return new int[]{braceLine + 1, j + 1};
+                }
+            }
+            return new int[]{braceLine + 1, toLine};
+        }
+        return null;
+    }
+
+    private static int countBraceDelta(String line) {
+        int delta = 0;
+        boolean inStr = false;
+        boolean inChar = false;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (!inStr && !inChar && c == '/' && i + 1 < line.length() && line.charAt(i + 1) == '/') {
+                break;
+            }
+            if (c == '\\' && (inStr || inChar)) {
+                i++;
+                continue;
+            }
+            if (c == '"' && !inChar) {
+                inStr = !inStr;
+            } else if (c == '\'' && !inStr) {
+                inChar = !inChar;
+            } else if (!inStr && !inChar) {
+                if (c == '{') delta++;
+                else if (c == '}') delta--;
+            }
+        }
+        return delta;
+    }
+
     /** Fallback behavior-preserving rewrite: one empty line right after the class/interface/enum declaration. */
     public static String insertBlankLineAfterTypeDeclaration(String source) {
         String[] lines = source.split("\n", -1);
@@ -617,8 +699,15 @@ public final class ForgeMutator {
                 "^\\s*(?:(?:public|protected|private|static|final|abstract|sealed|non-sealed|strictfp)\\s+)*"
                         + "(?:class|interface|enum|record)\\s+\\w+");
         for (int i = 0; i < lines.length; i++) {
-            if (typeDecl.matcher(lines[i]).find() && lines[i].contains("{")) {
-                return insertBlankAfterLine(lines, i);
+            if (!typeDecl.matcher(lines[i]).find()) {
+                continue;
+            }
+            int braceLine = i;
+            while (braceLine < lines.length && braceLine <= i + 10 && !lines[braceLine].contains("{")) {
+                braceLine++;
+            }
+            if (braceLine < lines.length && lines[braceLine].contains("{")) {
+                return insertBlankAfterLine(lines, braceLine);
             }
         }
         return null;
