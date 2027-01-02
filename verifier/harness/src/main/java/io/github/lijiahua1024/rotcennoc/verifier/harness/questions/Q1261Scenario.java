@@ -18,7 +18,7 @@ import net.minecraft.world.level.block.PoweredRailBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.EnumProperty;
 import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.block.state.properties.RailShape;
 import net.minecraftforge.event.level.BlockEvent;
@@ -67,25 +67,25 @@ public final class Q1261Scenario implements QuestionScenario {
             level.setBlock(NORTH_POS, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(POWER_POS, Blocks.REDSTONE_BLOCK.defaultBlockState(), Block.UPDATE_CLIENTS);
 
-            // Case 1: getShapeProperty() (RAIL_SHAPE) is ASCENDING_NORTH, while SHAPE is NORTH_SOUTH.
+            // Case 1: getShapeProperty() (custom_shape) is ASCENDING_NORTH, while SHAPE is NORTH_SOUTH.
             // Forge calls updateNeighborsAt(pos.above(), this); reverted vanilla skips pos.above().
             BlockState ascendingCustom = customRail.defaultBlockState()
-                    .setValue(BlockStateProperties.RAIL_SHAPE, RailShape.ASCENDING_NORTH)
+                    .setValue(customShapeProp(), RailShape.ASCENDING_NORTH)
                     .setValue(PoweredRailBlock.SHAPE, RailShape.NORTH_SOUTH)
                     .setValue(PoweredRailBlock.POWERED, false);
             runCase(level, ctx, currentCase, notifiedDy, customRail, "ascending_turn_on", ascendingCustom);
 
-            // Case 2: getShapeProperty() (RAIL_SHAPE) is NORTH_SOUTH, while SHAPE is ASCENDING_NORTH.
+            // Case 2: getShapeProperty() (custom_shape) is NORTH_SOUTH, while SHAPE is ASCENDING_NORTH.
             // Covers the isAscending() == false branch on Forge.
             BlockState flatCustom = customRail.defaultBlockState()
-                    .setValue(BlockStateProperties.RAIL_SHAPE, RailShape.NORTH_SOUTH)
+                    .setValue(customShapeProp(), RailShape.NORTH_SOUTH)
                     .setValue(PoweredRailBlock.SHAPE, RailShape.ASCENDING_NORTH)
                     .setValue(PoweredRailBlock.POWERED, false);
             runCase(level, ctx, currentCase, notifiedDy, customRail, "flat_turn_on", flatCustom);
 
             // Case 3: already powered -> flag1 == flag, no state change or neighbor notify.
             BlockState alreadyPowered = customRail.defaultBlockState()
-                    .setValue(BlockStateProperties.RAIL_SHAPE, RailShape.ASCENDING_NORTH)
+                    .setValue(customShapeProp(), RailShape.ASCENDING_NORTH)
                     .setValue(PoweredRailBlock.SHAPE, RailShape.NORTH_SOUTH)
                     .setValue(PoweredRailBlock.POWERED, true);
             runCase(level, ctx, currentCase, notifiedDy, customRail, "ascending_already_powered", alreadyPowered);
@@ -120,6 +120,10 @@ public final class Q1261Scenario implements QuestionScenario {
         ctx.recordReturn("PoweredRailBlock.updateState", out);
     }
 
+    private static EnumProperty<RailShape> customShapeProp() {
+        return EnumProperty.create("custom_shape", RailShape.class);
+    }
+
     @SuppressWarnings("unchecked")
     private static PoweredRailBlock getOrRegisterCustomRail() {
         Block existing = ForgeRegistries.BLOCKS.getValue(CUSTOM_RAIL_ID);
@@ -134,13 +138,13 @@ public final class Q1261Scenario implements QuestionScenario {
             PoweredRailBlock custom = new PoweredRailBlock(BlockBehaviour.Properties.copy(Blocks.POWERED_RAIL)) {
                 @Override
                 public Property<RailShape> getShapeProperty() {
-                    return BlockStateProperties.RAIL_SHAPE;
+                    return customShapeProp();
                 }
 
                 @Override
                 protected void registerDefaultState() {
                     this.registerDefaultState(this.stateDefinition.any()
-                            .setValue(BlockStateProperties.RAIL_SHAPE, RailShape.NORTH_SOUTH)
+                            .setValue(customShapeProp(), RailShape.NORTH_SOUTH)
                             .setValue(PoweredRailBlock.SHAPE, RailShape.NORTH_SOUTH)
                             .setValue(PoweredRailBlock.POWERED, Boolean.FALSE)
                             .setValue(PoweredRailBlock.WATERLOGGED, Boolean.FALSE));
@@ -148,7 +152,7 @@ public final class Q1261Scenario implements QuestionScenario {
 
                 @Override
                 protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
-                    builder.add(BlockStateProperties.RAIL_SHAPE, PoweredRailBlock.SHAPE,
+                    builder.add(customShapeProp(), PoweredRailBlock.SHAPE,
                             PoweredRailBlock.POWERED, PoweredRailBlock.WATERLOGGED);
                 }
             };

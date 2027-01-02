@@ -100,7 +100,6 @@ public final class Q0883Scenario implements QuestionScenario {
     private static Zombie createZombie(ServerLevel level, UUID uuid) {
         Zombie z = new Zombie(level);
         z.setUUID(uuid);
-        z.setNoAi(true);
         z.setNoGravity(true);
         z.setPersistenceRequired();
         z.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.IRON_HELMET));
