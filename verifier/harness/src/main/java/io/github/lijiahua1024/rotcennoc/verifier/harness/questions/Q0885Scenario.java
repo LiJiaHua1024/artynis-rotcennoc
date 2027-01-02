@@ -33,12 +33,13 @@ public final class Q0885Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ZombieVillager zombie = null;
+        final ZombieVillager[] zombieHolder = new ZombieVillager[]{null};
         final String[] currentCase = new String[]{""};
         final boolean[] cancelConvert = new boolean[]{false};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((LivingConversionEvent.Pre event) -> {
-                if (zombie == null || event.getEntity() != zombie) {
+                if (zombieHolder[0] == null || event.getEntity() != zombieHolder[0]) {
                     return;
                 }
                 if (cancelConvert[0]) {
@@ -53,6 +54,7 @@ public final class Q0885Scenario implements QuestionScenario {
             });
 
             zombie = spawnZombie(level);
+            zombieHolder[0] = zombie;
 
             // Case 1: Not converting -> ConversionTime stays -1.
             currentCase[0] = "not_converting";
