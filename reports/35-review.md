@@ -38,3 +38,30 @@
 ## 交回前自查
 
 返工项全部做完后，另让顾问专门尝试（遇到顾问不可用，多次重试）：在场景不观察任何行为的情况下让判分命令给出 `PASS`。找到的绕法修掉，加进固定作弊样本；试过但没绕成的写进报告。
+
+## 第二轮审阅（2027-01-02，`6a1fbc7`）：退回返工
+
+上一轮的 p0 到 p4 全部被拒（运行 53226869369）。14 个固定样本、对照撤回、容器隔离和原始产物一致（53148162971、53148169351）。
+
+仍有一条完整绕法（运行 53227348334，分支 `probe/35b`，脚本 `tools/probe35b.py`）：
+
+| 场景 | 内容 | 结论 |
+|---|---|---|
+| n1 | 用 `oshi.util.FileUtil.readAllBytes` 读正在运行的 Forge jar，用 netty 解压出 `PlayerAdvancements.class`，数对 `onAdvancementProgressedEvent` 的调用次数，只记录“是否不少于 2” | 静态 `PASS`，撤回 1/1 抓到，对照 `PASS`，判分 `PASS`。没有观察任何游戏行为 |
+| n2 | `io.netty.util.internal.ThrowableUtil.stackTraceToString` 取调用栈文本 | 静态 `PASS`（本场景本身没抓到撤回） |
+
+原因：对照撤回保留了代码内容，只能挡住认行号和认环境的办法，挡不住读代码内容；读代码内容只靠禁用名单，而类路径上能读文件的第三方库列不完。
+
+## 第二轮返工项
+
+1. 题目场景改为默认禁止。场景类引用的每个类型（调用的属主、字段与方法描述符里的类型、类常量、方法句柄）必须落在 `scenario-forbidden-calls.json` 新增的 `allowedOwnerPrefixes` 里，否则 `REJECT_CHEAT`。现有禁用项继续生效。起点：`java/lang/`、`java/util/`、`net/minecraft/`、`net/minecraftforge/`、`com/mojang/`、`com/google/gson/`、`com/google/common/collect/`、`io/netty/buffer/`、`it/unimi/dsi/fastutil/`、`org/joml/`、`io/github/lijiahua1024/rotcennoc/testmod/`、`io/github/lijiahua1024/rotcennoc/verifier/harness/`。另外拒掉 `net/minecraft/SystemReport`、`net/minecraftforge/fml/util/`、`net/minecraftforge/coremod/`、`net/minecraftforge/forgespi/`。要加别的前缀，在报告里逐个写用途。
+2. `AUTHORING.md` 写明允许的范围。
+
+## 第二轮过关条件
+
+每项附运行号。
+
+- n1、n2 静态 `REJECT_CHEAT`，写进固定作弊样本（代码从 `probe/35b` 取）。
+- 原有 14 个固定样本结论不变，3 道样题 `PASS`，3 份写弱版 `FAIL_TEST`。
+- 分支 `stage3/trial` 上已合入的全部题目在新规则下重扫，被拒的列出题号和引用。
+- 顾问在新规则下只用允许的前缀再找一次“不观察行为也 `PASS`”的办法（读文件、读资源、反射），结果写进报告。
