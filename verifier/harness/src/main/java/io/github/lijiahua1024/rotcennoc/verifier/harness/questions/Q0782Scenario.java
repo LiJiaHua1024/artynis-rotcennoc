@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.CropBlock;
 import net.minecraftforge.event.entity.EntityMobGriefingEvent;
 import net.minecraftforge.eventbus.api.Event;
 
+import java.util.function.BiPredicate;
+
 /**
  * Q0782: {@code net/minecraft/world/entity/ai/behavior/HarvestFarmland#m_6114_} (checkExtraStartConditions).
  *
@@ -72,11 +74,11 @@ public final class Q0782Scenario implements QuestionScenario {
             villager.setNoAi(true);
             villager.setNoGravity(true);
 
-            runCase(ctx, server, level, rules, behavior, villager, griefResult, currentCase,
+            runCase(ctx, server, level, rules, behavior::checkExtraStartConditions, villager, griefResult, currentCase,
                     "rule_false_allow", false, Event.Result.ALLOW);
-            runCase(ctx, server, level, rules, behavior, villager, griefResult, currentCase,
+            runCase(ctx, server, level, rules, behavior::checkExtraStartConditions, villager, griefResult, currentCase,
                     "rule_true_deny", true, Event.Result.DENY);
-            runCase(ctx, server, level, rules, behavior, villager, griefResult, currentCase,
+            runCase(ctx, server, level, rules, behavior::checkExtraStartConditions, villager, griefResult, currentCase,
                     "rule_true_default", true, Event.Result.DEFAULT);
         } finally {
             rules.getRule(GameRules.RULE_MOBGRIEFING).set(origMobGriefing, server);
@@ -89,13 +91,13 @@ public final class Q0782Scenario implements QuestionScenario {
     }
 
     private static void runCase(ScenarioContext ctx, MinecraftServer server, ServerLevel level,
-                                GameRules rules, HarvestFarmland behavior, Villager villager,
+                                GameRules rules, BiPredicate<ServerLevel, Villager> checkFn, Villager villager,
                                 Event.Result[] griefResult, String[] currentCase,
                                 String caseName, boolean ruleVal, Event.Result result) {
         currentCase[0] = caseName;
         griefResult[0] = result;
         rules.getRule(GameRules.RULE_MOBGRIEFING).set(ruleVal, server);
-        boolean ok = behavior.checkExtraStartConditions(level, villager);
+        boolean ok = checkFn.test(level, villager);
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("ok", ok);

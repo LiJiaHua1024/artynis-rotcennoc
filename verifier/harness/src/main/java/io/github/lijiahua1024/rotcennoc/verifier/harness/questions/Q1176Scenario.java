@@ -1,5 +1,6 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
+import com.mojang.serialization.Codec;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
@@ -59,9 +60,18 @@ public final class Q1176Scenario implements QuestionScenario {
 
         int origSteps = custom.getGenerationSettings().features().size();
         final Holder<PlacedFeature> featureToAdd = sampleFeature;
-        BiomeModifier modifier = (biomeHolder, phase, builder) -> {
-            if (phase == BiomeModifier.Phase.ADD) {
-                builder.getGenerationSettings().addFeature(GenerationStep.Decoration.UNDERGROUND_ORES, featureToAdd);
+        BiomeModifier modifier = new BiomeModifier() {
+            @Override
+            public void modify(Holder<Biome> biomeHolder, Phase phase,
+                               net.minecraftforge.common.world.ModifiableBiomeInfo.BiomeInfo.Builder builder) {
+                if (phase == Phase.ADD) {
+                    builder.getGenerationSettings().addFeature(GenerationStep.Decoration.UNDERGROUND_ORES, featureToAdd);
+                }
+            }
+
+            @Override
+            public Codec<? extends BiomeModifier> codec() {
+                return null;
             }
         };
         custom.modifiableBiomeInfo().applyBiomeModifiers(Holder.direct(custom), List.of(modifier));

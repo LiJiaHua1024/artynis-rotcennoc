@@ -25,7 +25,7 @@ public final class Q0671Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         // Branch 1: effect == null -> returns null cleanly.
-        MobEffectInstance nullInst = new MobEffectInstance(null);
+        MobEffectInstance nullInst = new MobEffectInstance((MobEffect) null);
         record(ctx, "null_effect", nullInst.getEffect() == null ? "null" : "nonnull");
 
         // Branch 2: registered effect -> returns delegate value.
