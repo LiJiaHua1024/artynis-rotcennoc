@@ -168,6 +168,37 @@ class TraceComparatorTest {
         assertFails(Verdict.Cause.HEADER, "seed 2", compare(forge, other));
     }
 
+    @Test
+    void intermediaryLogLoggerNameMapsToMojangAndStillComparesStrictly() {
+        java.util.Map<String, String> classMap = java.util.Map.of(
+                "net.minecraft.class_1863", "net.minecraft.world.item.crafting.RecipeManager",
+                "net.minecraft.class_1937", "net.minecraft.world.level.Level"
+        );
+        Trace.Entry forgeLog = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.world.item.crafting.RecipeManager\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualMatching = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_1863\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualWrongClass = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_1937\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+
+        TraceComparator cmp = new TraceComparator(List.of(), classMap);
+        assertEquals(Verdict.Outcome.PASS, cmp.compare(trace(forgeLog), trace(actualMatching)).outcome());
+        assertFails(Verdict.Cause.VALUE, "net.minecraft.world.level.Level",
+                cmp.compare(trace(forgeLog), trace(actualWrongClass)));
+
+        // Anonymous inner suffix preserves the numeric suffix after mapping the enclosing class.
+        Trace.Entry forgeAnon = new Trace.Entry(0, "server", 1, "log", "WARN",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.world.item.crafting.RecipeManager$1\",\"level\":\"WARN\",\"message\":\"m\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualAnon = new Trace.Entry(0, "server", 1, "log", "WARN",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_1863$1\",\"level\":\"WARN\",\"message\":\"m\",\"thrown\":null}").getAsJsonObject());
+        assertEquals(Verdict.Outcome.PASS, cmp.compare(trace(forgeAnon), trace(actualAnon)).outcome());
+
+        // Non-log entries are never rewritten even if they have a field named "logger".
+        Trace forgeEvent = hurt("{\"logger\":\"net.minecraft.world.item.crafting.RecipeManager\"}");
+        Trace actualEvent = hurt("{\"logger\":\"net.minecraft.class_1863\"}");
+        assertFails(Verdict.Cause.VALUE, "data/logger", cmp.compare(forgeEvent, actualEvent));
+    }
+
     /** Any single change to a random trace must be caught. */
     @Test
     void randomSingleChangesAreCaught() {

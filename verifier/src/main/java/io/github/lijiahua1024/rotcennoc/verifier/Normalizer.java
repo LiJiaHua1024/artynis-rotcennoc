@@ -17,21 +17,30 @@ import java.util.TreeMap;
 final class Normalizer {
     private final List<Rule> rules;
     private final int[] hits;
+    private final Map<String, String> loggerClassMap;
     private final Map<String, Map<String, Integer>> aliases = new HashMap<>();
 
-    private Normalizer(List<Rule> rules, int[] hits) {
+    private Normalizer(List<Rule> rules, int[] hits, Map<String, String> loggerClassMap) {
         this.rules = rules;
         this.hits = hits;
+        this.loggerClassMap = loggerClassMap == null ? Map.of() : loggerClassMap;
     }
 
     /** @param hits incremented per rule for every field it matched */
     static Map<String, List<Trace.Entry>> normalize(Trace trace, List<Rule> rules, int[] hits) {
+        return normalize(trace, rules, hits, Map.of());
+    }
+
+    /** @param hits incremented per rule for every field it matched */
+    static Map<String, List<Trace.Entry>> normalize(
+            Trace trace, List<Rule> rules, int[] hits, Map<String, String> loggerClassMap
+    ) {
         Map<String, List<Trace.Entry>> channels = new TreeMap<>();
         for (Trace.Entry entry : trace.entries()) {
             channels.computeIfAbsent(entry.channel(), c -> new ArrayList<>()).add(entry);
         }
         // Aliases are numbered channel by channel, so interleaving between channels cannot change them.
-        Normalizer normalizer = new Normalizer(rules, hits);
+        Normalizer normalizer = new Normalizer(rules, hits, loggerClassMap);
         for (List<Trace.Entry> entries : channels.values()) {
             entries.replaceAll(e -> new Trace.Entry(e.index(), e.channel(), e.tick(), e.kind(), e.name(),
                     (JsonObject) normalizer.rewrite(e, e.data(), new ArrayDeque<>())));
@@ -46,6 +55,17 @@ final class Normalizer {
                 if (rules.get(i).matches(entry, fieldPath)) {
                     hits[i]++;
                     return replacement(rules.get(i), value);
+                }
+            }
+            if ("log".equals(entry.kind())
+                    && fieldPath.size() == 1
+                    && "logger".equals(fieldPath.get(0))
+                    && value instanceof JsonPrimitive p
+                    && p.isString()) {
+                String raw = p.getAsString();
+                String mapped = IntermediaryClassNames.toMojang(raw, loggerClassMap);
+                if (!mapped.equals(raw)) {
+                    return new JsonPrimitive(mapped);
                 }
             }
         }

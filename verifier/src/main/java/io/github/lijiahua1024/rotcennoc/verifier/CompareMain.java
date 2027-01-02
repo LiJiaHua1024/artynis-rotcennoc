@@ -47,6 +47,11 @@ public final class CompareMain {
     }
 
     static List<Verdict> run(Path scenarioList, Path forgeDir, Path actualDir, Path ruleFile) throws IOException {
+        return run(scenarioList, forgeDir, actualDir, ruleFile, IntermediaryClassNames.loadDefault());
+    }
+
+    static List<Verdict> run(Path scenarioList, Path forgeDir, Path actualDir, Path ruleFile,
+                             java.util.Map<String, String> loggerClassMap) throws IOException {
         List<String> scenarios = Files.readAllLines(scenarioList, StandardCharsets.UTF_8).stream()
                 .map(String::strip).filter(s -> !s.isEmpty() && !s.startsWith("#")).toList();
         Set<String> listed = new HashSet<>(scenarios);
@@ -57,7 +62,7 @@ public final class CompareMain {
             throw new IllegalArgumentException("Both sides point at the same directory: " + forgeDir);
         }
         List<Rule> rules = Rule.load(ruleFile);
-        TraceComparator comparator = new TraceComparator(rules);
+        TraceComparator comparator = new TraceComparator(rules, loggerClassMap);
 
         List<Verdict> verdicts = new ArrayList<>();
         for (String scenario : scenarios) {

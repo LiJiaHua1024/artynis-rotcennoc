@@ -108,4 +108,43 @@ class CompareMainTest {
         Files.writeString(dir.resolve("scenarios.txt"), "# nothing\n");
         assertThrows(IllegalArgumentException.class, this::run);
     }
+
+    @Test
+    void loadsIntermediaryClassNamesFromMappingsAndComparesLogLogger() throws IOException {
+        Path mojMap = dir.resolve("mappings.txt");
+        Files.writeString(mojMap, """
+                # comment
+                net.minecraft.world.item.crafting.RecipeManager -> cfu:
+                    1:1:void apply() -> a
+                net.minecraft.world.level.Level -> bsu:
+                """);
+        Path interJar = dir.resolve("intermediary.jar");
+        try (java.util.jar.JarOutputStream jos = new java.util.jar.JarOutputStream(Files.newOutputStream(interJar))) {
+            jos.putNextEntry(new java.util.jar.JarEntry("mappings/mappings.tiny"));
+            jos.write(("tiny\t2\t0\tofficial\tintermediary\n"
+                    + "c\tcfu\tnet/minecraft/class_1863\n"
+                    + "c\tbsu\tnet/minecraft/class_1937\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+        java.util.Map<String, String> loaded = IntermediaryClassNames.loadFromFiles(mojMap, interJar);
+        assertEquals("net.minecraft.world.item.crafting.RecipeManager", loaded.get("net.minecraft.class_1863"));
+        assertEquals("net.minecraft.world.level.Level", loaded.get("net.minecraft.class_1937"));
+
+        try (TraceWriter fw = new TraceWriter(forge.resolve("hurt.jsonl"), "hurt", 7, "forge");
+             TraceWriter aw = new TraceWriter(actual.resolve("hurt.jsonl"), "hurt", 7, "actual")) {
+            JsonObject fData = new JsonObject();
+            fData.addProperty("logger", "net.minecraft.world.item.crafting.RecipeManager");
+            fData.addProperty("message", "Parsing error");
+            fw.record("server", 1, "log", "ERROR", fData);
+            fw.complete();
+
+            JsonObject aData = new JsonObject();
+            aData.addProperty("logger", "net.minecraft.class_1863");
+            aData.addProperty("message", "Parsing error");
+            aw.record("server", 1, "log", "ERROR", aData);
+            aw.complete();
+        }
+        List<Verdict> verdicts = CompareMain.run(dir.resolve("scenarios.txt"), forge, actual, dir.resolve("rules.json"), loaded);
+        assertEquals(0, CompareMain.exitCode(verdicts));
+    }
 }

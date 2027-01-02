@@ -52,7 +52,7 @@ def _compare(names: list[str], forge_dir: Path, actual_dir: Path, work: Path) ->
     report = work / "report.json"
     gson = find_jar(CACHE / "forge-server" / "libraries", "gson-*.jar")
     subprocess.run(
-        [java17_exe(), "-cp", os.pathsep.join([str(VERIFIER_JAR), str(gson)]),
+        [java17_exe(), f"-Drotcennoc.cacheDir={CACHE}", "-cp", os.pathsep.join([str(VERIFIER_JAR), str(gson)]),
          "io.github.lijiahua1024.rotcennoc.verifier.CompareMain",
          str(scenario_list), str(forge_dir), str(actual_dir), str(RULES_JSON), str(report)],
         cwd=ROOT, check=False,

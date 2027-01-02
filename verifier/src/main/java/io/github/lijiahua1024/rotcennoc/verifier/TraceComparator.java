@@ -13,10 +13,16 @@ import java.util.TreeSet;
 public final class TraceComparator {
     private final List<Rule> rules;
     private final int[] hits;
+    private final Map<String, String> loggerClassMap;
 
     public TraceComparator(List<Rule> rules) {
+        this(rules, Map.of());
+    }
+
+    public TraceComparator(List<Rule> rules, Map<String, String> loggerClassMap) {
         this.rules = List.copyOf(rules);
         this.hits = new int[rules.size()];
+        this.loggerClassMap = loggerClassMap == null ? Map.of() : Map.copyOf(loggerClassMap);
     }
 
     public Verdict compare(Trace forge, Trace actual) {
@@ -32,8 +38,8 @@ public final class TraceComparator {
                     + ", actual " + actual.scenario() + " seed " + actual.seed());
         }
 
-        Map<String, List<Trace.Entry>> left = Normalizer.normalize(forge, rules, hits);
-        Map<String, List<Trace.Entry>> right = Normalizer.normalize(actual, rules, hits);
+        Map<String, List<Trace.Entry>> left = Normalizer.normalize(forge, rules, hits, loggerClassMap);
+        Map<String, List<Trace.Entry>> right = Normalizer.normalize(actual, rules, hits, loggerClassMap);
         TreeSet<String> channels = new TreeSet<>(left.keySet());
         channels.addAll(right.keySet());
 
