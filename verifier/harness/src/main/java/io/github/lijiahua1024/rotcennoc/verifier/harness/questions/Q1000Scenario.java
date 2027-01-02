@@ -31,7 +31,7 @@ public final class Q1000Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1000Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
-        FurnaceResultSlot slot = new FurnaceResultSlot(player, new SimpleContainer(3), 2, 0, 0);
+        TestableFurnaceResultSlot slot = new TestableFurnaceResultSlot(player, new SimpleContainer(3), 2, 0, 0);
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((PlayerEvent.ItemSmeltedEvent event) -> {
@@ -45,12 +45,22 @@ public final class Q1000Scenario implements QuestionScenario {
             });
 
             ItemStack ingot = new ItemStack(Items.IRON_INGOT, 1);
-            slot.onQuickCraft(ingot, 1);
+            slot.callOnQuickCraft(ingot, 1);
             slot.onTake(player, ingot);
 
             JsonObject marker = new JsonObject();
             marker.addProperty("done", true);
             ctx.recordReturn("FurnaceResultSlot.checkTakeAchievements", marker);
+        }
+    }
+
+    private static final class TestableFurnaceResultSlot extends FurnaceResultSlot {
+        TestableFurnaceResultSlot(ServerPlayer player, SimpleContainer container, int slot, int x, int y) {
+            super(player, container, slot, x, y);
+        }
+
+        void callOnQuickCraft(ItemStack stack, int amount) {
+            this.onQuickCraft(stack, amount);
         }
     }
 }

@@ -38,7 +38,7 @@ public final class Q1007Scenario implements QuestionScenario {
         CraftingContainer craftSlots = new TransientCraftingContainer(menu, 2, 2);
         craftSlots.setItem(0, new ItemStack(Items.OAK_LOG, 1));
         SimpleContainer resultContainer = new SimpleContainer(1);
-        ResultSlot resultSlot = new ResultSlot(player, craftSlots, resultContainer, 0, 0, 0);
+        TestableResultSlot resultSlot = new TestableResultSlot(player, craftSlots, resultContainer, 0, 0, 0);
 
         final String[] currentCase = new String[]{""};
         try (QuestionArena.EventScope events = QuestionArena.events()) {
@@ -56,7 +56,7 @@ public final class Q1007Scenario implements QuestionScenario {
             // Case 1: removeCount > 0 -> Forge fires ItemCraftedEvent, reverted vanilla skips it.
             currentCase[0] = "take_positive_count";
             ItemStack planks = new ItemStack(Items.OAK_PLANKS, 4);
-            resultSlot.onQuickCraft(planks, 4);
+            resultSlot.callOnQuickCraft(planks, 4);
             resultSlot.onTake(player, planks);
             recordMarker(ctx, currentCase[0]);
 
@@ -65,6 +65,17 @@ public final class Q1007Scenario implements QuestionScenario {
             ItemStack zeroTake = new ItemStack(Items.STICK, 1);
             resultSlot.onTake(player, zeroTake);
             recordMarker(ctx, currentCase[0]);
+        }
+    }
+
+    private static final class TestableResultSlot extends ResultSlot {
+        TestableResultSlot(ServerPlayer player, CraftingContainer craftSlots, SimpleContainer container,
+                           int slot, int x, int y) {
+            super(player, craftSlots, container, slot, x, y);
+        }
+
+        void callOnQuickCraft(ItemStack stack, int amount) {
+            this.onQuickCraft(stack, amount);
         }
     }
 
