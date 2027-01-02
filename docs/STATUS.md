@@ -1,6 +1,6 @@
 # 当前状态
 
-更新：2027-01-01
+更新：2027-01-02
 
 - 阶段 0 试路：过关
 - 阶段 1 微内核：过关，接口已冻结（2027-01-01）。三轮冻结前审查做完（任务 25、26、33、34）。30 个下载量最高的真实 Forge 模组里 29 个能启动并进入世界（功能没测）
@@ -13,7 +13,7 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/35-question-test-framework.md`（写题工具和自动撤回） | `task/35` | 返工完成待验收（`reports/35-review.md` 的返工项已做，复验见 `reports/35-question-framework.md` 返工一节） |
+| `tasks/35-question-test-framework.md`（写题工具和自动撤回） | `task/35` | 第二轮返工完成待验收（默认禁止白名单、AUTHORING、n1/n2、stage3/trial 重扫与一轮顾问修补已复验，见 `reports/35-question-framework.md`） |
 
 用户说「验收 N」时验收任务 N。之后：试写 40 道服务端题，过了再放量（D35）。
 

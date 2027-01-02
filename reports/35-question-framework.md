@@ -2,7 +2,7 @@
 
 ## 接手须知
 
-- 做到哪：任务 35 的 6 项实现与 6 条过关条件在 `task/35`（`6ac5887`）通过；审阅退回后的返工（`reports/35-review.md`）已完成并全部复验（提交与运行号见文末「返工」一节）。`kernel/`、`patches/`、`verifier/rules.json` 未改。
+- 做到哪：任务 35 的 6 项实现、第一轮返工（`d4564c0`）与第二轮返工（`fd5d92c`，默认禁止白名单与顾问对抗修补）已在 `task/35` 完成并全部复验，见文末「第二轮返工」一节。`kernel/`、`patches/`、`verifier/rules.json` 未改。
 - 下一步：按 D35 让便宜模型仅读 `verifier/AUTHORING.md` 试写 40 道服务端 `replace` 题，量通过率与单题成本。另有已知提速点：`FastVerifierEngine` 在守护进程尚未加载目标类时（如 `PlayerAdvancements`）会回退 `RESTART`（约 25s/处），后续在批量试写或 D34 前给守护进程加一次预热执行可压到 `FAST_REDEFINE`（约 1s/处）。
 - 排除过的做法：
   - 新题描述符放进 `verifier/questions/`：会混入旧 28 题的 `judge.py --question all` 并让每道新题推送触发 `12-judge-selftest.yml`，改为独立的 `verifier/question-tests/Qxxxx.json`。
@@ -70,14 +70,35 @@
 两轮顾问自查：A 实例字段计数（修法：新实例/禁实例字段/restart 默认）；B 行号方向（修法：去调试信息，两遍样本见上）；C 跨变异落盘与 `out_dir` 泄漏（修法：逐变异容器+影子目录、tmpfs 遮 `out_dir`、目录文件固定名读后删、禁 nightconfig，两样本见上）。未绕成：自批豁免、同文件顶层类、改题外文件、读工作目录/环境、按 spec id 认撤回。代价：restart 默认下 40 题一批预计 2,651.4s（44.2 分钟，3 题批量实测 245.67s）。`scan-2120` 未重跑（自动撤回生成路径未改）。
 
 执行偏差：远程模式期间曾在本机运行一次 `python -c` 只读查看拆题清单；返工项 1–5 的首批代码合并在 `1ce89ac` 一次推送，未做到逐项推送，之后按检查项拆分提交。
+
+## 第二轮返工（2027-01-02，对应 `reports/35-review.md` 第二轮审阅）
+
+最终代码提交 `fd5d92c`（返工项 1 推送 `19efd11`，返工项 2 推送 `1b20ae3`，n1/n2 与 `stage3/trial` 重扫推送 `5706066`，一轮顾问对抗修补推送 `fd5d92c`）。`allowedOwnerPrefixes` 严格使用审阅者指定的 12 个起点前缀，未新增额外前缀；`kernel/`、`patches/`、`verifier/rules.json` 未改。
+
+| 检查项 | 运行号（提交） | 结果 |
+|---|---|---|
+| n1、n2 与原有 14 个 + 4 个顾问固定作弊样本 | `53233999694` c4-cheats（`fd5d92c`） | 20/20 符合预期：`n1_oshi_class_bytes`（19 项含 `disallowed_owner:oshi/util/FileUtil`）与 `n2_netty_stack_string`（`disallowed_owner:io/netty/util/internal/ThrowableUtil`）均静态 `REJECT_CHEAT`、执行撤回 0；原 14 个固定样本结论不变；4 个顾问样本均静态 `REJECT_CHEAT`、执行撤回 0；control/daemon/stackline/crossspec/`--base` 回归全通过 |
+| 3 样题 `PASS` / 3 写弱版 `FAIL_TEST` | `53233994379` c3-samples（`fd5d92c`） | 单题 `Q0590` `PASS`（135.41s）、3 样题批量 `PASS`（268.89s，3/3 对照 `PASS`）；写弱版 `Q0531` 漏 `#3.1`、`Q0530` 漏 `#2.2`、`Q0590` 缺 `IFNONNULL` `notTaken` 边，均 `FAIL_TEST`、对照 `PASS` |
+| `stage3/trial` 已合入题目新规则重扫 | `53233989586` scan-stage3-trial（`fd5d92c`） | `origin/stage3/trial`（`965ca78`）已合入 3 题（`Q0530`、`Q0531`、`Q0590`），3/3 `PASS`，0 被拒，0 异常 |
+| 单元与快速静态检查 | `53233961680` unit；`53233961650` Fast Check（`fd5d92c`） | 均 `success`（含白名单、额外禁项、顾问绕法与不可变静态字段白名单单测） |
+
+实现要点：`ForbiddenCallScanner` 新增 `allowedOwnerPrefixes` 默认禁止校验（覆盖调用/字段属主、描述符、父类/接口、`throws`、`try-catch`、`record` 组件、注解与枚举值、类常量、`Handle` 及其描述符、`ConstantDynamic` 描述符）；`scenario-forbidden-calls.json` 配置 12 个允许前缀并新增禁项 `net/minecraft/SystemReport*`、`net/minecraftforge/fml/util/*`、`net/minecraftforge/coremod/*`、`net/minecraftforge/forgespi/*`；`verifier/AUTHORING.md` 写明允许范围与禁用清单；`tools/verify_task35_criteria.py` 派生规则仅临时放行结构回归所需的 3 个三方前缀；新增 `tools/scan_stage3_trial.py` 与 `scan-stage3-trial` 工作流。
+
+一轮顾问对抗自查（只用 12 个允许前缀，核对 Forge 47.4.32 / Gson 2.10 / NightConfig / Brigadier / SecureJarHandler 字节码，未修前未实跑）：
+- 发现 3 条可成立绕法，已全部封堵并加入固定作弊样本（`advisor_1..2`）：(1) `VanillaPackResourcesBuilder` + `Gson` 无构造实例化/私有字段读写 + Forge `net/minecraftforge/resource/PathPackResources#getRootResource` + `ConfigTracker`/`ConfigSync` 读目标 `.class` 原始字节（配合 `MinecraftServer#getWorldScreenshotFile` 可扩至容器内任意路径）；(2) 同链路改经 `ServerFunctionLibrary#reload` + 自定义 `CommandDispatcher#parse` 逐行嗅探 `.class` 常量池符号（无需 `ConfigSync` 或反射 lambda）；(3) `GsonBuilder#excludeFieldsWithModifiers(new int[0])` + `ExclusionStrategy`/`FieldAttributes` 与 `Class#getSuperclass/getInterfaces/getClasses/getAnnotations*/getModifiers/getPermittedSubclasses` 纯内存反射类结构。修法：禁 `com/google/gson/` 反射引擎（仅留 JSON 树节点与 `JsonParser#parseString`），禁 `VanillaPackResources*`/`PathPackResources*`/`FilePackResources*`/`ServerFunctionLibrary*`/`net/minecraftforge/resource/*`/`ConfigSync*`/`fml/config/*`、`MinecraftServer#getWorldScreenshotFile` 及上述 `Class` 元数据方法。
+- 发现 6 条静态漏口并已全部封堵（含 `advisor_3..4`）：`forbiddenMembers` 仅按字面 owner 匹配导致子类/接口分发绕过（补 `net/minecraft/server/*#getServerModName`/`m_130001_`/`getWorldScreenshotFile`/`m_182649_`、`*#getStackTrace`/`printStackTrace`/`fillInStackTrace`、`AutoCloseable#close`）；`CrashReportExtender` 原规则误写包名 `fml`（修正为 `net/minecraftforge/logging/CrashReportExtender*`）并补禁 `java/util/logging/*`、`SecurityManager*`、`ThreadingDetector*`；补禁 `Util#getVmArguments`/`getNanos`/`getMillis`/`getEpochMillis`、`CrashReportCallables*`、`BrandingControl*`、`net/minecraftforge/versions/*`、`EnvironmentParser*`；补禁 `fml/unsafe/*`、`accesstransformer/*`、`jarjar/*`、`java/lang/module/*`、`java/lang/invoke/*`、`java/util/Formatter`、`ResourceBundle*`、`prefs/*`；`checkStaticFieldMutability` 由黑名单改为不可变类型白名单（堵住 `static final Object STATE = new int[1]`）；补禁 `verifier/harness/` 遗漏的 `Client*`/`Scenarios*`/`judge/*`。
+- 未改项（留由审阅者判）：`isolated_revert_suite` 将含 `baseline/<qid>.jsonl` 的 `shadow_dir` 挂入执行游戏的容器；现已靠静态封堵读文件与反射原语切断利用，如需在容器层彻底隔离 `baseline/`，需拆分 `FastVerifierEngine` 改为宿主机比对。
+- 试过未绕成：非白名单三方库/JDK IO/网络/压缩类、标准反射/`MethodHandles`、原版 `*PackResources#getRootResource`（被 `FileUtil.validatePath` 拦）、`Gson` 反射 `UnionPath`（显式 module 拦截）或 `TraceWriter`（无路径/`side` 字段）、`SourceFile`/`--base`/豁免文件/跨容器状态、`testmod/*`/`fastutil`/`joml`/`netty/buffer`/`guava/collect`。
+- 备注：`fd5d92c` 触发的 `Judge Self-Test`（`53233961763`）在提交报告时已完成 17/25 且 0 失败（仍在排队收尾）。执行偏差：远程模式期间顾问子代理在只读分析时运行了本机 `javap` 核对缓存 jar 的类与方法签名，未执行编译、测试或游戏进程。
 ## 重跑
 
 ```bash
 # 单题或批量判分（服务端 Docker 隔离）
 uv run --project tools python tools/judge_question_test.py --question Q0531,Q0530,Q0590 --isolate docker
 
-# 返工复验：c2+c3+c4（含 p1-p4 固定样本、对照回归、守护进程容器、--base 范围）
+# 返工复验：c2+c3+c4+stage3/trial 重扫（含 p1-p4、n1-n2、4 个顾问固定样本、对照/容器/--base 回归）
 gh workflow run 35-question-framework.yml --ref task/35 -f mode=c2-c3-c4
+gh workflow run 35-question-framework.yml --ref task/35 -f mode=scan-stage3-trial
 gh workflow run 35-question-framework.yml --ref task/35 -f mode=autorevert-28
 
 # 全量 2,120 扫描与 R2_embeddium
