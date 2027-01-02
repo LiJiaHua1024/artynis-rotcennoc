@@ -14,6 +14,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Cat;
@@ -49,75 +50,82 @@ public final class Q0813Scenario implements QuestionScenario {
         Item catFood = getOrRegisterCatFood();
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q0813Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        level.addNewPlayer(player);
 
-        // Case 1 (#1.1 & #1.2): tamed damaged cat fed custom food (vanilla nutrition=1, stack-aware=6).
-        // Forge heals 6 (2->8); reverting #1.1 heals 0 (2->2); reverting #1.2 heals 7 (2->9).
-        TestableCat healedCat = new TestableCat(level);
         try {
-            healedCat.tame(player);
-            healedCat.setHealth(2.0F);
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(catFood));
-            InteractionResult res = healedCat.mobInteract(player, InteractionHand.MAIN_HAND);
-            JsonObject out = new JsonObject();
-            out.addProperty("case", "tamed_heal_custom_food");
-            out.addProperty("result", res.name());
-            out.addProperty("healthAfter", NbtJson.f(healedCat.getHealth()));
-            out.addProperty("remainingCount", player.getMainHandItem().getCount());
-            ctx.recordReturn("Cat.mobInteract", out);
-        } finally {
-            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-            healedCat.discard();
-        }
+            // Case 1 (#1.1 & #1.2): tamed damaged cat fed custom food (vanilla nutrition=1, stack-aware=6).
+            // Forge heals 6 (2->8); reverting #1.1 heals 0 (2->2); reverting #1.2 heals 7 (2->9).
+            TestableCat healedCat = new TestableCat(level);
+            try {
+                healedCat.tame(player);
+                healedCat.setHealth(2.0F);
+                player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(catFood));
+                boolean ownedBefore = healedCat.isOwnedBy(player);
+                InteractionResult res = healedCat.mobInteract(player, InteractionHand.MAIN_HAND);
+                JsonObject out = new JsonObject();
+                out.addProperty("case", "tamed_heal_custom_food");
+                out.addProperty("ownedBefore", ownedBefore);
+                out.addProperty("result", res.name());
+                out.addProperty("healthAfter", NbtJson.f(healedCat.getHealth()));
+                out.addProperty("remainingCount", player.getMainHandItem().getCount());
+                ctx.recordReturn("Cat.mobInteract", out);
+            } finally {
+                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                healedCat.discard();
+            }
 
-        try (QuestionArena.EventScope events = QuestionArena.events()) {
-            final boolean[] cancelTame = new boolean[]{true};
-            final boolean[] tameFired = new boolean[]{false};
-            events.on((Consumer<AnimalTameEvent>) event -> {
-                if (event.getAnimal() instanceof TestableCat) {
-                    tameFired[0] = true;
-                    if (cancelTame[0]) {
-                        event.setCanceled(true);
+            try (QuestionArena.EventScope events = QuestionArena.events()) {
+                final boolean[] cancelTame = new boolean[]{true};
+                final boolean[] tameFired = new boolean[]{false};
+                events.on((Consumer<AnimalTameEvent>) event -> {
+                    if (event.getAnimal() instanceof TestableCat) {
+                        tameFired[0] = true;
+                        if (cancelTame[0]) {
+                            event.setCanceled(true);
+                        }
                     }
-                }
-            });
+                });
 
-            // Case 2 (#2.1 canceled): untamed cat fed cod, AnimalTameEvent canceled -> stays untamed.
-            TestableCat cancelCat = new TestableCat(level);
-            try {
-                cancelTame[0] = true;
-                tameFired[0] = false;
-                for (int i = 0; i < 40 && !tameFired[0] && !cancelCat.isTame(); i++) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COD));
-                    cancelCat.mobInteract(player, InteractionHand.MAIN_HAND);
+                // Case 2 (#2.1 canceled): untamed cat fed cod, AnimalTameEvent canceled -> stays untamed.
+                TestableCat cancelCat = new TestableCat(level);
+                try {
+                    cancelTame[0] = true;
+                    tameFired[0] = false;
+                    for (int i = 0; i < 40 && !tameFired[0] && !cancelCat.isTame(); i++) {
+                        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COD));
+                        cancelCat.mobInteract(player, InteractionHand.MAIN_HAND);
+                    }
+                    JsonObject out = new JsonObject();
+                    out.addProperty("case", "untamed_cancel_tame");
+                    out.addProperty("tameEventFired", tameFired[0]);
+                    out.addProperty("isTameAfter", cancelCat.isTame());
+                    ctx.recordReturn("Cat.mobInteract", out);
+                } finally {
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    cancelCat.discard();
                 }
-                JsonObject out = new JsonObject();
-                out.addProperty("case", "untamed_cancel_tame");
-                out.addProperty("tameEventFired", tameFired[0]);
-                out.addProperty("isTameAfter", cancelCat.isTame());
-                ctx.recordReturn("Cat.mobInteract", out);
-            } finally {
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                cancelCat.discard();
-            }
 
-            // Case 3 (#2.1 allowed): untamed cat fed cod, AnimalTameEvent allowed -> becomes tamed.
-            TestableCat allowCat = new TestableCat(level);
-            try {
-                cancelTame[0] = false;
-                tameFired[0] = false;
-                for (int i = 0; i < 40 && !allowCat.isTame(); i++) {
-                    player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COD));
-                    allowCat.mobInteract(player, InteractionHand.MAIN_HAND);
+                // Case 3 (#2.1 allowed): untamed cat fed cod, AnimalTameEvent allowed -> becomes tamed.
+                TestableCat allowCat = new TestableCat(level);
+                try {
+                    cancelTame[0] = false;
+                    tameFired[0] = false;
+                    for (int i = 0; i < 40 && !allowCat.isTame(); i++) {
+                        player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COD));
+                        allowCat.mobInteract(player, InteractionHand.MAIN_HAND);
+                    }
+                    JsonObject out = new JsonObject();
+                    out.addProperty("case", "untamed_allow_tame");
+                    out.addProperty("tameEventFired", tameFired[0]);
+                    out.addProperty("isTameAfter", allowCat.isTame());
+                    ctx.recordReturn("Cat.mobInteract", out);
+                } finally {
+                    player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+                    allowCat.discard();
                 }
-                JsonObject out = new JsonObject();
-                out.addProperty("case", "untamed_allow_tame");
-                out.addProperty("tameEventFired", tameFired[0]);
-                out.addProperty("isTameAfter", allowCat.isTame());
-                ctx.recordReturn("Cat.mobInteract", out);
-            } finally {
-                player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
-                allowCat.discard();
             }
+        } finally {
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
         }
     }
 
