@@ -46,6 +46,7 @@ public final class Q1031Scenario implements QuestionScenario {
 
         CreativeModeTab.ItemDisplayParameters params =
                 new CreativeModeTab.ItemDisplayParameters(FeatureFlags.VANILLA_SET, false, server.registryAccess());
+        CreativeModeTabs.tryRebuildTabContents(FeatureFlags.VANILLA_SET, false, server.registryAccess());
         CreativeModeTab toolsTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.TOOLS_AND_UTILITIES);
         CreativeModeTab combatTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.COMBAT);
         CreativeModeTab ingredientsTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.INGREDIENTS);
@@ -60,10 +61,19 @@ public final class Q1031Scenario implements QuestionScenario {
             ingredientsTab.buildContents(params);
         }
 
+        int totalTabsWithEnch = 0;
+        for (CreativeModeTab tab : CreativeModeTabs.allTabs()) {
+            tab.buildContents(params);
+            if (hasEnchantment(tab.getDisplayItems(), customEnch)) {
+                totalTabsWithEnch++;
+            }
+        }
+
         JsonObject out = new JsonObject();
         out.addProperty("toolsDisplayCount", toolsTab == null ? -1 : toolsTab.getDisplayItems().size());
         out.addProperty("combatDisplayCount", combatTab == null ? -1 : combatTab.getDisplayItems().size());
         out.addProperty("ingredientsDisplayCount", ingredientsTab == null ? -1 : ingredientsTab.getDisplayItems().size());
+        out.addProperty("totalTabsWithEnch", totalTabsWithEnch);
         out.addProperty("inToolsDisplay", toolsTab != null && hasEnchantment(toolsTab.getDisplayItems(), customEnch));
         out.addProperty("inToolsSearch", toolsTab != null && hasEnchantment(toolsTab.getSearchTabDisplayItems(), customEnch));
         out.addProperty("inCombatDisplay", combatTab != null && hasEnchantment(combatTab.getDisplayItems(), customEnch));
@@ -93,14 +103,14 @@ public final class Q1031Scenario implements QuestionScenario {
         builtinEnch.unfreeze();
         enchReg.unfreeze();
         try {
-            // Category is ARMOR, yet allowedInCreativeTab forces it into DIGGER (TOOLS_AND_UTILITIES) only.
+            // Category is ARMOR, yet allowedInCreativeTab returns true for every category set.
             Enchantment ench = new Enchantment(
                     Enchantment.Rarity.COMMON,
                     EnchantmentCategory.ARMOR,
                     new EquipmentSlot[]{EquipmentSlot.HEAD}) {
                 @Override
                 public boolean allowedInCreativeTab(Item book, Set<EnchantmentCategory> allowedCategories) {
-                    return allowedCategories.contains(EnchantmentCategory.DIGGER);
+                    return true;
                 }
             };
             enchReg.register(CUSTOM_ENCH_ID, ench);

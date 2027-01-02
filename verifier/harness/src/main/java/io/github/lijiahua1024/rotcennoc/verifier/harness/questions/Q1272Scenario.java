@@ -51,6 +51,11 @@ public final class Q1272Scenario implements QuestionScenario {
             runCase(level, state, "drop_exp_true_pickaxe", new ItemStack(Items.DIAMOND_PICKAXE), true, joinedCount, joinedXp, ctx);
             runCase(level, state, "drop_exp_true_empty", ItemStack.EMPTY, true, joinedCount, joinedXp, ctx);
             runCase(level, state, "drop_exp_false", new ItemStack(Items.DIAMOND_PICKAXE), false, joinedCount, joinedXp, ctx);
+
+            JsonObject expDrop = new JsonObject();
+            expDrop.addProperty("noSilk", state.getExpDrop(level, level.random, POS, 0, 0));
+            expDrop.addProperty("withSilk", state.getExpDrop(level, level.random, POS, 0, 1));
+            ctx.recordReturn("SculkShriekerBlock.getExpDrop", expDrop);
         } finally {
             doBlockDrops.set(origDoBlockDrops, server);
             for (ExperienceOrb orb : level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX)) {
