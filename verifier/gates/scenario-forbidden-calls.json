@@ -42,6 +42,7 @@
     "java/util/ServiceLoader",
     "java/util/zip/*",
     "java/util/jar/*",
+    "it/unimi/dsi/fastutil/io/*",
     "java/util/Date",
     "java/util/Calendar",
     "java/util/logging/*",

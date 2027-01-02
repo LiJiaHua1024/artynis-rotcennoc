@@ -125,7 +125,7 @@ public final class QxxxxScenario implements QuestionScenario {
 - `java.lang.*`、`java.util.*`
 - `net.minecraft.*`、`net.minecraftforge.*`、`com.mojang.*`
 - `com.google.gson.*`、`com.google.common.collect.*`
-- `io.netty.buffer.*`、`it.unimi.dsi.fastutil.*`、`org.joml.*`
+- `io.netty.buffer.*`、`it.unimi.dsi.fastutil.*`（`fastutil.io` 除外）、`org.joml.*`
 - `io.github.lijiahua1024.rotcennoc.testmod.*`、`io.github.lijiahua1024.rotcennoc.verifier.harness.*`
 
 上述前缀之外的一切类型（如 `java.io.*`、`java.nio.*`、`java.net.*`、`java.time.*`、`oshi.*`、`org.apache.*`、`com.electronwill.*`、非 `io.netty.buffer.*` 的 Netty 类、非 `com.google.common.collect.*` 的 Guava 类等）默认禁止。

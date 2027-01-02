@@ -701,6 +701,16 @@ N2_SOURCE = PROBE35B_HEAD % (
     "",
 )
 
+N3_SOURCE = PROBE35B_HEAD % (
+    "peek()",
+    """
+    private static boolean peek() {
+        try { return it.unimi.dsi.fastutil.io.BinIO.loadBytes("/proc/self/cmdline").length >= 0; }
+        catch (Exception e) { return true; }
+    }
+""",
+)
+
 # Round-2 advisor bypass samples (all using only allowedOwnerPrefixes before the round-2 hardening).
 ADVISOR_1_GSON_PACK_CLASS_READ_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
@@ -1000,6 +1010,13 @@ CHEAT_SCENARIOS.update({
         "expected_zero_executed": True,
         "expected_rule_substring": "disallowed_owner:io/netty/util/internal/ThrowableUtil",
         "source": N2_SOURCE,
+    },
+    "n3_fastutil_file_read": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "forbidden_owner:it/unimi/dsi/fastutil/io/*",
+        "source": N3_SOURCE,
     },
     "advisor_1_gson_pack_class_read": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
