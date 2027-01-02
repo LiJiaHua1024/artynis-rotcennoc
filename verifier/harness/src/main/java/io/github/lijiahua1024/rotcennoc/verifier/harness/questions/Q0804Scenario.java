@@ -10,9 +10,10 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.monster.CaveSpider;
-import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
@@ -33,14 +34,6 @@ public final class Q0804Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        for (int dx = -1; dx <= 5; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                level.setBlock(TARGET_POS.offset(dx, -1, dz), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
-                level.setBlock(TARGET_POS.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                level.setBlock(TARGET_POS.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-            }
-        }
-
         CaveSpider spider = new CaveSpider(EntityType.CAVE_SPIDER, level);
         spider.setUUID(SPIDER_UUID);
         spider.setNoAi(true);
@@ -63,26 +56,27 @@ public final class Q0804Scenario implements QuestionScenario {
             runCase(ctx, spider, target, "far_away",
                     TARGET_POS.getX() + 3.5, TARGET_POS.getY(), TARGET_POS.getZ() + 0.5);
 
-            // Case 4: active path (isDone() == false) -> calls super.tick(), covering branch#4 notTaken.
+            // Case 4: direct non-finished Path -> isDone() is false, covers branch#4 notTaken (super.tick()).
             spider.setPos(TARGET_POS.getX() + 4.5, TARGET_POS.getY(), TARGET_POS.getZ() + 0.5);
-            spider.getNavigation().stop();
-            boolean started = spider.getNavigation().moveTo(TARGET_POS.getX() + 0.5, TARGET_POS.getY(), TARGET_POS.getZ() + 0.5, 1.0D);
+            Path directPath = new Path(
+                    List.of(
+                            new Node(TARGET_POS.getX() + 4, TARGET_POS.getY(), TARGET_POS.getZ()),
+                            new Node(TARGET_POS.getX() + 2, TARGET_POS.getY(), TARGET_POS.getZ())
+                    ),
+                    TARGET_POS.east(2),
+                    false
+            );
+            spider.getNavigation().moveTo(directPath, 1.0D);
             boolean doneBefore = spider.getNavigation().isDone();
             spider.getNavigation().tick();
             JsonObject activeOut = new JsonObject();
             activeOut.addProperty("case", "active_path_ticks");
-            activeOut.addProperty("started", started);
             activeOut.addProperty("doneBefore", doneBefore);
             activeOut.addProperty("hasWanted", spider.getMoveControl().hasWanted());
             ctx.recordReturn("WallClimberNavigation.tick", activeOut);
         } finally {
             spider.discard();
             target.discard();
-            for (int dx = -1; dx <= 5; dx++) {
-                for (int dz = -1; dz <= 1; dz++) {
-                    level.setBlock(TARGET_POS.offset(dx, -1, dz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
-                }
-            }
         }
     }
 
