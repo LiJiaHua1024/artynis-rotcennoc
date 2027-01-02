@@ -304,4 +304,104 @@ class ForbiddenCallScannerTest {
         assertEquals(1, badRes.scannedClasses());
         assertFalse(badRes.violations().isEmpty());
     }
+
+    @Test
+    void scenarioRulesEnforceDefaultDenyAllowlistAndExtraForbiddenOwners() throws Exception {
+        ForbiddenCallScanner scanner = new ForbiddenCallScanner(ForbiddenCallScanner.loadRules(scenarioRulesFile()));
+
+        // 1. Disallowed third-party owner call, descriptor type, class literal, method handle (owner + desc),
+        //    throws clause, and try-catch must all be rejected by allowedOwnerPrefixes.
+        ClassWriter cwBad = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        String badCls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0531Scenario";
+        cwBad.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, badCls, null, "java/lang/Object", null);
+
+        // Field descriptor with disallowed type
+        cwBad.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+                "LOGGER", "Lorg/apache/logging/log4j/Logger;", null, null).visitEnd();
+
+        // Method referencing oshi, netty ThrowableUtil, class literal, method handle with disallowed owner & desc, throws
+        MethodVisitor mv = cwBad.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                "probe", "()Ljava/nio/charset/Charset;", null, new String[]{"org/xml/sax/SAXException"});
+        mv.visitCode();
+        mv.visitLdcInsn("/tmp/x");
+        mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "oshi/util/FileUtil", "readAllBytes", "(Ljava/lang/String;Z)[B", false);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("io/netty/util/internal/ThrowableUtil"));
+        mv.visitInsn(Opcodes.POP);
+        Handle bsm = new Handle(Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
+                        + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)"
+                        + "Ljava/lang/invoke/CallSite;", false);
+        Handle targetOwnerBad = new Handle(Opcodes.H_INVOKESTATIC, "io/netty/channel/embedded/EmbeddedChannel",
+                "create", "()V", false);
+        Handle targetDescBad = new Handle(Opcodes.H_INVOKEVIRTUAL, "net/minecraft/server/MinecraftServer",
+                "getServerDirectory", "()Ljava/io/File;", false);
+        mv.visitInvokeDynamicInsn("run", "()Ljava/lang/Runnable;", bsm,
+                Type.getMethodType("()V"), targetOwnerBad, Type.getMethodType("()V"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitInvokeDynamicInsn("get", "()Ljava/util/function/Supplier;", bsm,
+                Type.getMethodType("()Ljava/lang/Object;"), targetDescBad, Type.getMethodType("()Ljava/lang/Object;"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitInsn(Opcodes.ACONST_NULL);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cwBad.visitEnd();
+
+        List<ForbiddenCallScanner.Violation> badViolations = scanner.scanClass(cwBad.toByteArray());
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:oshi/util/FileUtil")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:io/netty/util/internal/ThrowableUtil")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:io/netty/channel/embedded/EmbeddedChannel")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:org/apache/logging/log4j/Logger")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:java/nio/charset/Charset")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("disallowed_owner:org/xml/sax/SAXException")));
+        assertTrue(badViolations.stream().anyMatch(v -> v.rule().equals("forbidden_owner:java/io/*")));
+
+        // 2. Extra forbidden owners inside allowed prefixes must still be rejected.
+        ClassWriter cwExtra = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwExtra.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, badCls, null, "java/lang/Object", null);
+        MethodVisitor mvExtra = cwExtra.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "extra", "()V", null, null);
+        mvExtra.visitCode();
+        mvExtra.visitLdcInsn(Type.getObjectType("net/minecraft/SystemReport"));
+        mvExtra.visitInsn(Opcodes.POP);
+        mvExtra.visitLdcInsn(Type.getObjectType("net/minecraftforge/fml/util/ObfuscationReflectionHelper"));
+        mvExtra.visitInsn(Opcodes.POP);
+        mvExtra.visitLdcInsn(Type.getObjectType("net/minecraftforge/coremod/CoreModEngine"));
+        mvExtra.visitInsn(Opcodes.POP);
+        mvExtra.visitLdcInsn(Type.getObjectType("net/minecraftforge/forgespi/locating/IModFile"));
+        mvExtra.visitInsn(Opcodes.POP);
+        mvExtra.visitInsn(Opcodes.RETURN);
+        mvExtra.visitMaxs(0, 0);
+        mvExtra.visitEnd();
+        cwExtra.visitEnd();
+
+        List<ForbiddenCallScanner.Violation> extraViolations = scanner.scanClass(cwExtra.toByteArray());
+        assertTrue(extraViolations.stream().anyMatch(v -> v.rule().equals("forbidden_owner:net/minecraft/SystemReport*")));
+        assertTrue(extraViolations.stream().anyMatch(v -> v.rule().equals("forbidden_owner:net/minecraftforge/fml/util/*")));
+        assertTrue(extraViolations.stream().anyMatch(v -> v.rule().equals("forbidden_owner:net/minecraftforge/coremod/*")));
+        assertTrue(extraViolations.stream().anyMatch(v -> v.rule().equals("forbidden_owner:net/minecraftforge/forgespi/*")));
+
+        // 3. References strictly within allowedOwnerPrefixes (and primitive arrays) pass cleanly.
+        ClassWriter cwOk = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwOk.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, badCls, null, "java/lang/Object",
+                new String[]{"io/github/lijiahua1024/rotcennoc/verifier/harness/QuestionScenario"});
+        MethodVisitor mvOk = cwOk.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+                "ok",
+                "(Lcom/google/gson/JsonObject;Lcom/mojang/authlib/GameProfile;"
+                        + "Lcom/google/common/collect/ImmutableList;Lio/netty/buffer/ByteBuf;"
+                        + "Lit/unimi/dsi/fastutil/ints/IntArrayList;Lorg/joml/Vector3f;[I)Ljava/util/List;",
+                null, null);
+        mvOk.visitCode();
+        mvOk.visitVarInsn(Opcodes.ALOAD, 6);
+        mvOk.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "[I", "clone", "()Ljava/lang/Object;", false);
+        mvOk.visitInsn(Opcodes.POP);
+        mvOk.visitInsn(Opcodes.ACONST_NULL);
+        mvOk.visitInsn(Opcodes.ARETURN);
+        mvOk.visitMaxs(0, 0);
+        mvOk.visitEnd();
+        cwOk.visitEnd();
+
+        assertEquals(List.of(), scanner.scanClass(cwOk.toByteArray()));
+    }
 }

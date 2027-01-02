@@ -26,6 +26,7 @@ import org.objectweb.asm.tree.LookupSwitchInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.MultiANewArrayInsnNode;
+import org.objectweb.asm.tree.RecordComponentNode;
 import org.objectweb.asm.tree.TableSwitchInsnNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -66,6 +67,7 @@ public final class ForbiddenCallScanner {
     private static final Pattern MEMBER_NAME_RE = Pattern.compile("^[A-Za-z_$][A-Za-z0-9_$]*$");
 
     public static final class Rules {
+        public List<String> allowedOwnerPrefixes = List.of();
         public List<String> forbiddenOwners = List.of();
         public List<String> forbiddenMembers = List.of();
         public List<String> forbiddenStringConstants = List.of();
@@ -347,23 +349,43 @@ public final class ForbiddenCallScanner {
         return false;
     }
 
+    private boolean hasAllowedOwnerPrefixes() {
+        return rules.allowedOwnerPrefixes != null && !rules.allowedOwnerPrefixes.isEmpty();
+    }
+
+    private boolean checkAllReferencedTypes() {
+        return rules.checkDescriptorTypes || hasAllowedOwnerPrefixes();
+    }
+
     public List<Violation> scanClass(byte[] classBytes) {
         ClassNode cn = new ClassNode(Opcodes.ASM9);
         new ClassReader(classBytes).accept(cn, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
         Set<Violation> found = new LinkedHashSet<>();
+        boolean checkTypes = checkAllReferencedTypes();
 
         scanClassAnnotations(cn, found);
-        if (cn.superName != null && rules.checkDescriptorTypes) {
-            checkOwner(cn.name, "<class>", cn.superName, cn.superName, found);
+        if (cn.superName != null && checkTypes) {
+            checkOwner(cn.name, "<class>", normalizeOwner(cn.superName), cn.superName, found);
         }
-        if (cn.interfaces != null && rules.checkDescriptorTypes) {
+        if (cn.interfaces != null && checkTypes) {
             for (String iface : cn.interfaces) {
-                checkOwner(cn.name, "<class>", iface, iface, found);
+                checkOwner(cn.name, "<class>", normalizeOwner(iface), iface, found);
+            }
+        }
+        if (cn.recordComponents != null) {
+            for (RecordComponentNode rc : cn.recordComponents) {
+                if (checkTypes && rc.descriptor != null) {
+                    checkType(cn.name, "<record>:" + rc.name, Type.getType(rc.descriptor), found);
+                }
+                scanAnnotationsForConstants(cn.name, "<record>:" + rc.name, rc.visibleAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<record>:" + rc.name, rc.invisibleAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<record>:" + rc.name, rc.visibleTypeAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<record>:" + rc.name, rc.invisibleTypeAnnotations, found);
             }
         }
         if (cn.fields != null) {
             for (FieldNode fn : cn.fields) {
-                if (rules.checkDescriptorTypes && fn.desc != null) {
+                if (checkTypes && fn.desc != null) {
                     checkType(cn.name, "<field>:" + fn.name, Type.getType(fn.desc), found);
                 }
                 if (rules.forbidNonFinalStaticFields
@@ -384,6 +406,8 @@ public final class ForbiddenCallScanner {
                 }
                 scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.visibleAnnotations, found);
                 scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.invisibleAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.visibleTypeAnnotations, found);
+                scanAnnotationsForConstants(cn.name, "<field>:" + fn.name, fn.invisibleTypeAnnotations, found);
             }
         }
         if (cn.methods != null) {
@@ -398,6 +422,8 @@ public final class ForbiddenCallScanner {
         List<AnnotationNode> all = new ArrayList<>();
         if (cn.visibleAnnotations != null) all.addAll(cn.visibleAnnotations);
         if (cn.invisibleAnnotations != null) all.addAll(cn.invisibleAnnotations);
+        if (cn.visibleTypeAnnotations != null) all.addAll(cn.visibleTypeAnnotations);
+        if (cn.invisibleTypeAnnotations != null) all.addAll(cn.invisibleTypeAnnotations);
         for (AnnotationNode ann : all) {
             if (MIXIN_ANNOTATION_DESC.equals(ann.desc)) {
                 if (rules.forbidAllMixins) {
@@ -406,7 +432,7 @@ public final class ForbiddenCallScanner {
                     checkMixinAnnotation(cn.name, ann, out);
                 }
             } else {
-                scanAnnotationValues(cn.name, "<class>", ann.values, out);
+                scanAnnotation(cn.name, "<class>", ann, out);
             }
         }
     }
@@ -448,11 +474,28 @@ public final class ForbiddenCallScanner {
         return s.replace('.', '/');
     }
 
-    private void scanAnnotationsForConstants(String className, String method, List<AnnotationNode> anns, Set<Violation> out) {
+    private void scanAnnotationsForConstants(String className, String method,
+                                             List<? extends AnnotationNode> anns, Set<Violation> out) {
         if (anns == null) return;
         for (AnnotationNode ann : anns) {
-            scanAnnotationValues(className, method, ann.values, out);
+            scanAnnotation(className, method, ann, out);
         }
+    }
+
+    private void scanParameterAnnotations(String className, String method,
+                                          List<AnnotationNode>[] paramAnns, Set<Violation> out) {
+        if (paramAnns == null) return;
+        for (List<AnnotationNode> list : paramAnns) {
+            scanAnnotationsForConstants(className, method, list, out);
+        }
+    }
+
+    private void scanAnnotation(String className, String method, AnnotationNode ann, Set<Violation> out) {
+        if (ann == null) return;
+        if (checkAllReferencedTypes() && ann.desc != null) {
+            checkType(className, method, Type.getType(ann.desc), out);
+        }
+        scanAnnotationValues(className, method, ann.values, out);
     }
 
     private void scanAnnotationValues(String className, String method, List<Object> values, Set<Violation> out) {
@@ -467,8 +510,12 @@ public final class ForbiddenCallScanner {
             checkStringConstant(className, method, s, out);
         } else if (val instanceof Type t) {
             checkType(className, method, t, out);
+        } else if (val instanceof String[] enumVal && enumVal.length == 2) {
+            if (checkAllReferencedTypes() && enumVal[0] != null && enumVal[0].startsWith("L")) {
+                checkType(className, method, Type.getType(enumVal[0]), out);
+            }
         } else if (val instanceof AnnotationNode nested) {
-            scanAnnotationValues(className, method, nested.values, out);
+            scanAnnotation(className, method, nested, out);
         } else if (val instanceof List<?> list) {
             for (Object item : list) {
                 scanAnnotationValue(className, method, item, out);
@@ -478,21 +525,38 @@ public final class ForbiddenCallScanner {
 
     private void scanMethod(ClassNode cn, MethodNode mn, Set<Violation> out) {
         String mKey = mn.name + mn.desc;
+        boolean checkTypes = checkAllReferencedTypes();
         if ((mn.access & Opcodes.ACC_NATIVE) != 0) {
             out.add(new Violation(cn.name, mKey, cn.name + "#" + mKey, "native_method"));
         }
-        if (rules.checkDescriptorTypes && mn.desc != null) {
+        if (checkTypes && mn.desc != null) {
             checkType(cn.name, mKey, Type.getMethodType(mn.desc), foundOrOut(out));
         }
-        if (rules.checkDescriptorTypes && mn.tryCatchBlocks != null) {
+        if (checkTypes && mn.exceptions != null) {
+            for (String ex : mn.exceptions) {
+                if (ex != null) {
+                    checkOwner(cn.name, mKey, normalizeOwner(ex), ex, out);
+                }
+            }
+        }
+        if (checkTypes && mn.tryCatchBlocks != null) {
             for (var tcb : mn.tryCatchBlocks) {
                 if (tcb.type != null) {
-                    checkOwner(cn.name, mKey, tcb.type, tcb.type, out);
+                    checkOwner(cn.name, mKey, normalizeOwner(tcb.type), tcb.type, out);
                 }
+                scanAnnotationsForConstants(cn.name, mKey, tcb.visibleTypeAnnotations, out);
+                scanAnnotationsForConstants(cn.name, mKey, tcb.invisibleTypeAnnotations, out);
             }
         }
         scanAnnotationsForConstants(cn.name, mKey, mn.visibleAnnotations, out);
         scanAnnotationsForConstants(cn.name, mKey, mn.invisibleAnnotations, out);
+        scanAnnotationsForConstants(cn.name, mKey, mn.visibleTypeAnnotations, out);
+        scanAnnotationsForConstants(cn.name, mKey, mn.invisibleTypeAnnotations, out);
+        scanParameterAnnotations(cn.name, mKey, mn.visibleParameterAnnotations, out);
+        scanParameterAnnotations(cn.name, mKey, mn.invisibleParameterAnnotations, out);
+        if (mn.annotationDefault != null) {
+            scanAnnotationValue(cn.name, mKey, mn.annotationDefault, out);
+        }
         if (mn.instructions == null) {
             return;
         }
@@ -509,14 +573,14 @@ public final class ForbiddenCallScanner {
                 String owner = normalizeOwner(mi.owner);
                 checkOwner(cn.name, mKey, owner, owner + "#" + mi.name, out);
                 checkMember(cn.name, mKey, owner, mi.name, out);
-                if (rules.checkDescriptorTypes && mi.desc != null) {
+                if (checkTypes && mi.desc != null) {
                     checkDescriptorOwners(cn.name, mKey, Type.getMethodType(mi.desc), owner + "#" + mi.name + mi.desc, out);
                 }
             } else if (insn instanceof FieldInsnNode fi) {
                 String owner = normalizeOwner(fi.owner);
                 checkOwner(cn.name, mKey, owner, owner + "#" + fi.name, out);
                 checkMember(cn.name, mKey, owner, fi.name, out);
-                if (rules.checkDescriptorTypes && fi.desc != null) {
+                if (checkTypes && fi.desc != null) {
                     checkDescriptorOwners(cn.name, mKey, Type.getType(fi.desc), owner + "#" + fi.name + ":" + fi.desc, out);
                 }
             } else if (insn instanceof TypeInsnNode ti) {
@@ -534,7 +598,7 @@ public final class ForbiddenCallScanner {
                         out.add(new Violation(cn.name, mKey, bsmOwner + "#" + indy.bsm.getName(), "disallowed_bootstrap"));
                     }
                 }
-                if (rules.checkDescriptorTypes && indy.desc != null) {
+                if (checkTypes && indy.desc != null) {
                     checkDescriptorOwners(cn.name, mKey, Type.getMethodType(indy.desc), indy.name + indy.desc, out);
                 }
                 if (indy.bsmArgs != null) {
@@ -830,6 +894,10 @@ public final class ForbiddenCallScanner {
             String owner = normalizeOwner(h.getOwner());
             checkOwner(className, method, owner, owner + "#" + h.getName(), out);
             checkMember(className, method, owner, h.getName(), out);
+            if (checkAllReferencedTypes() && h.getDesc() != null) {
+                checkDescriptorOwners(className, method, Type.getType(h.getDesc()),
+                        owner + "#" + h.getName() + h.getDesc(), out);
+            }
         } else if (cst instanceof ConstantDynamic cd) {
             if (cd.getBootstrapMethod() != null) {
                 String bsmOwner = normalizeOwner(cd.getBootstrapMethod().getOwner());
@@ -837,6 +905,10 @@ public final class ForbiddenCallScanner {
                     out.add(new Violation(className, method, bsmOwner + "#" + cd.getBootstrapMethod().getName(),
                             "disallowed_bootstrap"));
                 }
+            }
+            if (checkAllReferencedTypes() && cd.getDescriptor() != null) {
+                checkDescriptorOwners(className, method, Type.getType(cd.getDescriptor()),
+                        cd.getName() + ":" + cd.getDescriptor(), out);
             }
             for (int i = 0; i < cd.getBootstrapMethodArgumentCount(); i++) {
                 checkConstant(className, method, cd.getBootstrapMethodArgument(i), out);
@@ -911,14 +983,19 @@ public final class ForbiddenCallScanner {
     }
 
     private void checkOwner(String className, String method, String owner, String reference, Set<Violation> out) {
-        if (owner == null || owner.isEmpty() || rules.forbiddenOwners == null) {
+        if (owner == null || owner.isEmpty()) {
             return;
         }
-        for (String pat : rules.forbiddenOwners) {
-            if (matchesPattern(owner, pat)) {
-                out.add(new Violation(className, method, reference, "forbidden_owner:" + pat));
-                return;
+        if (rules.forbiddenOwners != null) {
+            for (String pat : rules.forbiddenOwners) {
+                if (matchesPattern(owner, pat)) {
+                    out.add(new Violation(className, method, reference, "forbidden_owner:" + pat));
+                    return;
+                }
             }
+        }
+        if (hasAllowedOwnerPrefixes() && !matchesAnyPrefix(owner, rules.allowedOwnerPrefixes)) {
+            out.add(new Violation(className, method, reference, "disallowed_owner:" + owner));
         }
     }
 
