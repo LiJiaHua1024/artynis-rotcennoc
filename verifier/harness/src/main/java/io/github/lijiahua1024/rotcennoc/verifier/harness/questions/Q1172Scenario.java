@@ -12,6 +12,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -44,10 +45,10 @@ public final class Q1172Scenario implements QuestionScenario {
             level.setBlock(TORCH_POS.below(), Blocks.STONE.defaultBlockState(), 3);
             level.setBlock(TORCH_POS, Blocks.REDSTONE_TORCH.defaultBlockState(), 3);
 
-            // Case 1: non-conductor glass subclass returning shouldCheckWeakPower=true -> Forge 15, vanilla 0.
+            // Case 1: non-conductor block returning shouldCheckWeakPower=true -> Forge 15, vanilla 0.
             runCase(ctx, level, "custom_should_check_weak_power", weakPowerBlock);
 
-            // Case 2: vanilla glass (shouldCheckWeakPower=false) -> 0.
+            // Case 2: vanilla glass (shouldCheckWeakPower=false, conductor=false) -> 0.
             runCase(ctx, level, "vanilla_glass", Blocks.GLASS);
 
             // Case 3: vanilla stone (conductor=true) -> 15.
@@ -79,6 +80,11 @@ public final class Q1172Scenario implements QuestionScenario {
         blockReg.unfreeze();
         try {
             Block block = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)) {
+                @Override
+                public boolean isRedstoneConductor(BlockState state, BlockGetter getter, BlockPos pos) {
+                    return false;
+                }
+
                 @Override
                 public boolean shouldCheckWeakPower(BlockState state, SignalGetter level, BlockPos pos, Direction side) {
                     return true;
