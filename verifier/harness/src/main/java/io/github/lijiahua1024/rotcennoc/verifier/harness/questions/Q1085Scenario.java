@@ -51,9 +51,7 @@ public final class Q1085Scenario implements QuestionScenario {
             ctx.recordReturn("SpawnEggItem.<init>", nullOut);
 
             // Case 2 (taken branch): non-null EntityType IS inserted into BY_ID.
-            EntityType<Pig> dummyType = EntityType.Builder.<Pig>of(Pig::new, MobCategory.MISC)
-                    .noSave()
-                    .build("q1085_dummy");
+            EntityType<Pig> dummyType = getOrRegisterDummyEntityType();
             SpawnEggItem dummyEgg = new SpawnEggItem(dummyType, 0x333333, 0x444444, new Item.Properties());
             itemReg.register(nextUnusedId("q1085_dummy_egg_"), dummyEgg);
 
@@ -64,6 +62,29 @@ public final class Q1085Scenario implements QuestionScenario {
         } finally {
             itemReg.freeze();
             builtinItems.freeze();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static EntityType<Pig> getOrRegisterDummyEntityType() {
+        ResourceLocation id = new ResourceLocation(TestMod.MOD_ID, "q1085_dummy_entity");
+        EntityType<?> existing = ForgeRegistries.ENTITY_TYPES.getValue(id);
+        if (ForgeRegistries.ENTITY_TYPES.containsKey(id) && existing != null) {
+            return (EntityType<Pig>) existing;
+        }
+        ForgeRegistry<EntityType<?>> entReg = (ForgeRegistry<EntityType<?>>) ForgeRegistries.ENTITY_TYPES;
+        MappedRegistry<?> builtinEnts = (MappedRegistry<?>) (Object) BuiltInRegistries.ENTITY_TYPE;
+        builtinEnts.unfreeze();
+        entReg.unfreeze();
+        try {
+            EntityType<Pig> type = EntityType.Builder.<Pig>of(Pig::new, MobCategory.MISC)
+                    .noSave()
+                    .build(id.toString());
+            entReg.register(id, type);
+            return type;
+        } finally {
+            entReg.freeze();
+            builtinEnts.freeze();
         }
     }
 

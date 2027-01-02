@@ -74,12 +74,14 @@ public final class Q1369Scenario implements QuestionScenario {
                                 net.minecraft.world.level.block.state.BlockState belowState, ScenarioContext ctx) {
         level.setBlock(BASE.below(), belowState.isAir() ? Blocks.STONE.defaultBlockState() : belowState, 3);
         StepAxolotl mob = new StepAxolotl(level, highStep);
+        mob.setPos(BASE.getX() + 0.5, BASE.getY(), BASE.getZ() + 0.5);
+        mob.setOnGround(true);
         try {
             ExposedEvaluator eval = new ExposedEvaluator();
             PathNavigationRegion region = new PathNavigationRegion(
                     level, BASE.offset(-4, -2, -4), BASE.offset(4, 5, 4));
             eval.prepare(region, mob);
-            Node origin = eval.nodeAt(BASE.getX(), BASE.getY(), BASE.getZ());
+            Node origin = eval.getStart();
             Node[] neighbors = new Node[32];
             int count = eval.getNeighbors(neighbors, origin);
             boolean reachedHigh = false;

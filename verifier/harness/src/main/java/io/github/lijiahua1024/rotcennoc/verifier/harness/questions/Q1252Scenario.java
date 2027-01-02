@@ -66,12 +66,19 @@ public final class Q1252Scenario implements QuestionScenario {
     }
 
     private static void buildRoofAndWalls(ServerLevel level, BlockState mat) {
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                level.setBlock(TARGET_POS.offset(dx, 2, dz), mat, 3);
-                if (Math.abs(dx) == 2 || Math.abs(dz) == 2) {
-                    level.setBlock(TARGET_POS.offset(dx, 0, dz), mat, 3);
-                    level.setBlock(TARGET_POS.offset(dx, 1, dz), mat, 3);
+        for (int dx = -3; dx <= 3; dx++) {
+            for (int dy = -2; dy <= 3; dy++) {
+                for (int dz = -3; dz <= 3; dz++) {
+                    if (dx == 0 && dz == 0 && (dy == 0 || dy == -1)) {
+                        continue;
+                    }
+                    if (Math.abs(dx) == 3 || Math.abs(dz) == 3 || dy == 3 || dy == -2) {
+                        level.setBlock(TARGET_POS.offset(dx, dy, dz), mat, 3);
+                    } else if (mat.is(Blocks.STONE) && (Math.abs(dx) == 2 || Math.abs(dz) == 2 || dy == 2)) {
+                        level.setBlock(TARGET_POS.offset(dx, dy, dz), mat, 3);
+                    } else if (mat.isAir()) {
+                        level.setBlock(TARGET_POS.offset(dx, dy, dz), mat, 3);
+                    }
                 }
             }
         }
