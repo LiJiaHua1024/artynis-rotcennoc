@@ -8,6 +8,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.Zombie;
@@ -40,8 +41,11 @@ public final class Q0768Scenario implements QuestionScenario {
         final Zombie[] activeZombie = new Zombie[]{null};
         final Event.Result[] forcedResult = new Event.Result[]{Event.Result.DEFAULT};
         final String[] currentCase = new String[]{""};
+        Difficulty savedDifficulty = level.getDifficulty();
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
+            // Ensure hostile mob checkDespawn does not short-circuit on PEACEFUL (forge-run1 vs fast-catalog).
+            server.setDifficulty(Difficulty.NORMAL, true);
             level.addNewPlayer(player);
             playerAdded = true;
 
@@ -71,6 +75,7 @@ public final class Q0768Scenario implements QuestionScenario {
             if (playerAdded) {
                 level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
             }
+            server.setDifficulty(savedDifficulty, true);
         }
     }
 
