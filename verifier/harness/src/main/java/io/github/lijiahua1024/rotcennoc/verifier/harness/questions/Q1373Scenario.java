@@ -65,15 +65,15 @@ public final class Q1373Scenario implements QuestionScenario {
 
         try {
             // #4.1 taken: block overrides getBlockPathType to TRAPDOOR.
-            runCase(ctx, level, Blocks.STONE, overrideBlock.defaultBlockState(), "block_override");
+            runCase(ctx, level, Blocks.STONE, overrideBlock.defaultBlockState(), "block_override", false);
             // #5.1 taken: fluid below marker GOLD_BLOCK returns BREACH when canFluidLog=false.
-            runCase(ctx, level, Blocks.GOLD_BLOCK, fluidBlock.defaultBlockState(), "fluid_non_loggable_override");
+            runCase(ctx, level, Blocks.GOLD_BLOCK, fluidBlock.defaultBlockState(), "fluid_non_loggable_override", true);
             // #6.1 taken: fluid below marker IRON_BLOCK returns null for non-loggable, WALKABLE_DOOR for loggable.
-            runCase(ctx, level, Blocks.IRON_BLOCK, fluidBlock.defaultBlockState(), "fluid_loggable_override");
+            runCase(ctx, level, Blocks.IRON_BLOCK, fluidBlock.defaultBlockState(), "fluid_loggable_override", true);
             // Fallthrough (all hooks return null) -> OPEN.
-            runCase(ctx, level, Blocks.DIAMOND_BLOCK, fluidBlock.defaultBlockState(), "fluid_no_override");
+            runCase(ctx, level, Blocks.DIAMOND_BLOCK, fluidBlock.defaultBlockState(), "fluid_no_override", true);
             // Solid block baseline -> BLOCKED.
-            runCase(ctx, level, Blocks.STONE, Blocks.STONE.defaultBlockState(), "plain_stone");
+            runCase(ctx, level, Blocks.STONE, Blocks.STONE.defaultBlockState(), "plain_stone", false);
         } finally {
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(POS.below(), Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -81,12 +81,17 @@ public final class Q1373Scenario implements QuestionScenario {
     }
 
     private static void runCase(ScenarioContext ctx, ServerLevel level, Block below,
-                                BlockState target, String caseName) {
+                                BlockState target, String caseName, boolean expectCustomFluid) {
         level.setBlock(POS.below(), below.defaultBlockState(), Block.UPDATE_CLIENTS);
         level.setBlock(POS, target, Block.UPDATE_CLIENTS);
+        FluidState fs = level.getFluidState(POS);
+        if (expectCustomFluid && fs.isEmpty()) {
+            throw new IllegalStateException("Expected custom fluid at " + POS + " for " + caseName + ", got EMPTY (block=" + BuiltInRegistries.BLOCK.getKey(level.getBlockState(POS).getBlock()) + ")");
+        }
         BlockPathTypes type = ExposedEvaluator.raw(level, POS);
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
+        out.addProperty("fluidId", BuiltInRegistries.FLUID.getKey(fs.getType()).toString());
         out.addProperty("pathType", type.name());
         ctx.recordReturn("WalkNodeEvaluator.getBlockPathTypeRaw", out);
     }
@@ -127,11 +132,30 @@ public final class Q1373Scenario implements QuestionScenario {
             fluidReg.unfreeze();
             try {
                 ForgeFlowingFluid.Properties props = new ForgeFlowingFluid.Properties(
-                        () -> ForgeRegistries.FLUID_TYPES.get().getValue(FLUID_TYPE_ID),
+                        () -> {
+                            FluidType resolved = ForgeRegistries.FLUID_TYPES.get().getValue(FLUID_TYPE_ID);
+                            if (resolved == null) {
+                                throw new IllegalStateException("Missing fluid type: " + FLUID_TYPE_ID);
+                            }
+                            return resolved;
+                        },
                         () -> (FlowingFluid) ForgeRegistries.FLUIDS.getValue(FLUID_SRC_ID),
                         () -> (FlowingFluid) ForgeRegistries.FLUIDS.getValue(FLUID_FLOW_ID)
                 );
-                fluidReg.register(FLUID_SRC_ID, new ForgeFlowingFluid.Source(props));
+                fluidReg.register(FLUID_SRC_ID, new ForgeFlowingFluid.Source(props) {
+                    @Override
+                    public BlockPathTypes getBlockPathType(FluidState state, BlockGetter level, BlockPos pos,
+                                                           Mob mob, boolean canFluidLog) {
+                        BlockState below = level.getBlockState(pos.below());
+                        if (!canFluidLog && below.is(Blocks.GOLD_BLOCK)) {
+                            return BlockPathTypes.BREACH;
+                        }
+                        if (canFluidLog && below.is(Blocks.IRON_BLOCK)) {
+                            return BlockPathTypes.WALKABLE_DOOR;
+                        }
+                        return null;
+                    }
+                });
                 fluidReg.register(FLUID_FLOW_ID, new ForgeFlowingFluid.Flowing(props));
             } finally {
                 fluidReg.freeze();
@@ -153,10 +177,14 @@ public final class Q1373Scenario implements QuestionScenario {
                     blockReg.register(BLOCK_OVERRIDE_ID, b);
                 }
                 if (!blockReg.containsKey(LOGGABLE_FLUID_BLOCK_ID)) {
-                    Block fb = new Block(BlockBehaviour.Properties.copy(Blocks.GRASS).noCollission()) {
+                    Block fb = new Block(BlockBehaviour.Properties.of().noCollission()) {
                         @Override
                         public FluidState getFluidState(BlockState state) {
-                            return ForgeRegistries.FLUIDS.getValue(FLUID_SRC_ID).defaultFluidState();
+                            Fluid src = ForgeRegistries.FLUIDS.getValue(FLUID_SRC_ID);
+                            if (src == null) {
+                                throw new IllegalStateException("Missing fluid: " + FLUID_SRC_ID);
+                            }
+                            return src.defaultFluidState();
                         }
 
                         @Override
