@@ -1,0 +1,88 @@
+name: Task 36 Question Trial
+
+on:
+  push:
+    branches:
+      - 'q/**'
+
+concurrency:
+  group: task36-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  judge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: pick
+        run: |
+          set -euo pipefail
+          BASE=$(git merge-base origin/stage3/trial HEAD)
+          QS=$(git diff --name-only --diff-filter=A "$BASE" HEAD -- verifier/question-tests | sed -n 's#.*/\(Q[0-9]*\)\.json$#\1#p' | paste -sd, -)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          echo "questions=$QS" >> "$GITHUB_OUTPUT"
+          echo "judging: $QS (base $BASE)"
+          test -n "$QS"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+          git clean -fd -q
+      - name: Judge
+        run: |
+          uv run --project tools python tools/judge_question_test.py \
+            --question "${{ steps.pick.outputs.questions }}" --isolate docker --skip-prepare \
+            --base "${{ steps.pick.outputs.base }}" --out .cache/task36
+      - name: Summary
+        if: always()
+        run: cat .cache/task36/summary.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task36-judge
+          path: |
+            .cache/task36/summary.md
+            .cache/task36/report.json
+            .cache/task36/*.log
+            .cache/task36/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
