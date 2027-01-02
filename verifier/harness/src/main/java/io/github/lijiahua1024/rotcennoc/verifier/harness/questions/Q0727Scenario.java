@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -45,7 +46,9 @@ public final class Q0727Scenario implements QuestionScenario {
                 JsonObject ev = new JsonObject();
                 ev.addProperty("case", currentCase[0]);
                 ev.addProperty("canceled", event.isCanceled());
-                ev.addProperty("effect", String.valueOf(event.getEffect()));
+                ev.addProperty("effect", event.getEffect() == null
+                        ? "null"
+                        : String.valueOf(BuiltInRegistries.MOB_EFFECT.getKey(event.getEffect())));
                 ctx.recordEvent("MobEffectEvent.Remove", ev);
             });
 

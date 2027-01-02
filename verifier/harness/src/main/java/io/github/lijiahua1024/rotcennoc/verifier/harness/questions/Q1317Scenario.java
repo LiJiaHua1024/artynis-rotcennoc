@@ -22,6 +22,7 @@ import net.minecraftforge.event.level.PistonEvent;
 public final class Q1317Scenario implements QuestionScenario {
     private static final BlockPos PISTON_POS = QuestionArena.ORIGIN;
     private static final BlockPos HEAD_POS = PISTON_POS.east();
+    private static final BlockPos POWER_POS = PISTON_POS.west();
 
     @Override
     public String questionId() {
@@ -70,12 +71,14 @@ public final class Q1317Scenario implements QuestionScenario {
             BlockState head = Blocks.PISTON_HEAD.defaultBlockState()
                     .setValue(PistonHeadBlock.FACING, Direction.EAST);
 
-            runCase(ctx, level, currentCase, cancelPre, capturing, "extend_cancel", retracted, Blocks.AIR.defaultBlockState(), 0, dir, true);
-            runCase(ctx, level, currentCase, cancelPre, capturing, "extend_allow", retracted, Blocks.AIR.defaultBlockState(), 0, dir, false);
-            runCase(ctx, level, currentCase, cancelPre, capturing, "retract_cancel", extended, head, 1, dir, true);
-            runCase(ctx, level, currentCase, cancelPre, capturing, "retract_allow", extended, head, 1, dir, false);
+            // Power west face during extend so triggerEvent keeps eventId == 0 and enters the extend branch (#1.1).
+            runCase(ctx, level, currentCase, cancelPre, capturing, "extend_cancel", retracted, Blocks.AIR.defaultBlockState(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 0, dir, true);
+            runCase(ctx, level, currentCase, cancelPre, capturing, "extend_allow", retracted, Blocks.AIR.defaultBlockState(), Blocks.REDSTONE_BLOCK.defaultBlockState(), 0, dir, false);
+            runCase(ctx, level, currentCase, cancelPre, capturing, "retract_cancel", extended, head, Blocks.AIR.defaultBlockState(), 1, dir, true);
+            runCase(ctx, level, currentCase, cancelPre, capturing, "retract_allow", extended, head, Blocks.AIR.defaultBlockState(), 1, dir, false);
         } finally {
             capturing[0] = false;
+            level.setBlock(POWER_POS, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(HEAD_POS, Blocks.AIR.defaultBlockState(), 3);
             level.setBlock(PISTON_POS, Blocks.AIR.defaultBlockState(), 3);
         }
@@ -83,10 +86,11 @@ public final class Q1317Scenario implements QuestionScenario {
 
     private static void runCase(ScenarioContext ctx, ServerLevel level,
                                 String[] currentCase, boolean[] cancelPre, boolean[] capturing,
-                                String caseName, BlockState baseState, BlockState headState,
+                                String caseName, BlockState baseState, BlockState headState, BlockState powerState,
                                 int eventId, int dirParam, boolean cancel) {
-        level.setBlock(PISTON_POS, baseState, 3);
-        level.setBlock(HEAD_POS, headState, 3);
+        level.setBlock(POWER_POS, powerState, 2);
+        level.setBlock(PISTON_POS, baseState, 2);
+        level.setBlock(HEAD_POS, headState, 2);
         currentCase[0] = caseName;
         cancelPre[0] = cancel;
         capturing[0] = true;
