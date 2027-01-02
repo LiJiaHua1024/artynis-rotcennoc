@@ -15,6 +15,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.RandomSource;
 import net.minecraft.util.valueproviders.ConstantInt;
 import net.minecraft.world.level.LevelReader;
+import net.minecraft.world.level.LevelSimulatedReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -132,7 +133,7 @@ public final class Q1355Scenario implements QuestionScenario {
             super(1, 0, 0);
         }
 
-        static void callSetDirtAt(LevelReader level, BiConsumer<BlockPos, BlockState> setter,
+        static void callSetDirtAt(LevelSimulatedReader level, BiConsumer<BlockPos, BlockState> setter,
                                   RandomSource random, BlockPos pos, TreeConfiguration config) {
             TrunkPlacer.setDirtAt(level, setter, random, pos, config);
         }
