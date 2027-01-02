@@ -22,9 +22,15 @@ public final class Q1404Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ContextNbtProvider.Serializer serializer = new ContextNbtProvider.Serializer();
+        JsonObject thisJson = new JsonObject();
+        serializer.serialize(thisJson, (ContextNbtProvider) ContextNbtProvider.forContextEntity(LootContext.EntityTarget.THIS), null);
+        JsonObject killerJson = new JsonObject();
+        serializer.serialize(killerJson, (ContextNbtProvider) ContextNbtProvider.forContextEntity(LootContext.EntityTarget.KILLER), null);
+
         JsonObject out = new JsonObject();
-        out.addProperty("thisId", ContextNbtProvider.forEntity(LootContext.EntityTarget.THIS).getId());
-        out.addProperty("killerId", ContextNbtProvider.forEntity(LootContext.EntityTarget.KILLER).getId());
+        out.add("thisJson", thisJson);
+        out.add("killerJson", killerJson);
         ctx.recordReturn("ContextNbtProvider.forEntity", out);
     }
 }
