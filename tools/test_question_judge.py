@@ -547,8 +547,11 @@ class QuestionJudgeTests(unittest.TestCase):
             "net/minecraftforge/fml/util/*",
             "net/minecraftforge/coremod/*",
             "net/minecraftforge/forgespi/*",
+            "net/minecraftforge/resource/PathPackResources*",
+            "net/minecraftforge/resource/ResourcePackLoader*",
         ):
             self.assertIn(req, forbidden)
+        self.assertNotIn("net/minecraftforge/resource/*", forbidden)
         self.assertIn("n1_oshi_class_bytes", v35.CHEAT_SCENARIOS)
         self.assertIn("n2_netty_stack_string", v35.CHEAT_SCENARIOS)
         self.assertIn("advisor_1_gson_pack_class_read", v35.CHEAT_SCENARIOS)

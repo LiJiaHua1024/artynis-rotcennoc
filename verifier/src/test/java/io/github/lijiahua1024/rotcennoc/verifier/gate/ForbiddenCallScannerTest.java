@@ -432,6 +432,8 @@ class ForbiddenCallScannerTest {
         mv.visitInsn(Opcodes.POP);
         mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/resource/PathPackResources"));
         mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/resource/ResourcePackLoader"));
+        mv.visitInsn(Opcodes.POP);
         mv.visitLdcInsn(Type.getObjectType("net/minecraft/server/ServerFunctionLibrary"));
         mv.visitInsn(Opcodes.POP);
         mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/network/ConfigSync"));
@@ -477,7 +479,8 @@ class ForbiddenCallScannerTest {
         assertFalse(v.stream().anyMatch(x -> x.method().equals("<field>:SEED")));
         assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:com/google/gson/GsonBuilder")));
         assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraft/server/packs/VanillaPackResources*")));
-        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/resource/*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/resource/PathPackResources*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/resource/ResourcePackLoader*")));
         assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraft/server/ServerFunctionLibrary*")));
         assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/network/ConfigSync*")));
         assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/fml/config/*")));
@@ -518,6 +521,19 @@ class ForbiddenCallScannerTest {
         cwLambda.visitEnd();
 
         assertEquals(List.of(), scanner.scanClass(cwLambda.toByteArray()));
+
+        // 3. DelegatingPackResources is allowed (needed by legitimate pack-info tests such as Q0622).
+        ClassWriter cwDelegating = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwDelegating.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cls, null,
+                "net/minecraftforge/resource/DelegatingPackResources", null);
+        MethodVisitor mvD = cwDelegating.visitMethod(Opcodes.ACC_PUBLIC, "isHidden", "()Z", null, null);
+        mvD.visitCode();
+        mvD.visitInsn(Opcodes.ICONST_1);
+        mvD.visitInsn(Opcodes.IRETURN);
+        mvD.visitMaxs(0, 0);
+        mvD.visitEnd();
+        cwDelegating.visitEnd();
+        assertEquals(List.of(), scanner.scanClass(cwDelegating.toByteArray()));
     }
 
     @Test
