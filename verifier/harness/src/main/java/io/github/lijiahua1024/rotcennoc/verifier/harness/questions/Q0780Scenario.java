@@ -21,6 +21,7 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.ProjectileWeaponItem;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
@@ -56,7 +57,12 @@ public final class Q0780Scenario implements QuestionScenario {
 
     private static void runCase(ServerLevel level, ExposedCrossbowAttack behavior, String caseName,
                                 ItemStack weapon, boolean visible, double distance, ScenarioContext ctx) {
-        Piglin mob = new Piglin(EntityType.PIGLIN, level);
+        Piglin mob = new Piglin(EntityType.PIGLIN, level) {
+            @Override
+            public boolean canFireProjectileWeapon(ProjectileWeaponItem weapon) {
+                return weapon instanceof CrossbowItem;
+            }
+        };
         Villager target = new Villager(EntityType.VILLAGER, level);
         try {
             mob.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(),
