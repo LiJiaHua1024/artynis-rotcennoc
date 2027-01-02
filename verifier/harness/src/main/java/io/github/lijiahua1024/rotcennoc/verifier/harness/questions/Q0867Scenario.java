@@ -27,6 +27,7 @@ import net.minecraftforge.registries.ForgeRegistry;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /**
  * Q0867: {@code net/minecraft/world/entity/monster/Illusioner#m_6504_} (performRangedAttack).
@@ -61,6 +62,7 @@ public final class Q0867Scenario implements QuestionScenario {
         List<Entity> arrows = new ArrayList<>();
         final String[] currentCase = new String[]{""};
         final double[] lastDamage = new double[]{-1.0D};
+        final String[] lastArrowType = new String[]{"none"};
         final boolean[] sawArrow = new boolean[]{false};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
@@ -72,16 +74,17 @@ public final class Q0867Scenario implements QuestionScenario {
                     arrows.add(arrow);
                     sawArrow[0] = true;
                     lastDamage[0] = arrow.getBaseDamage();
+                    lastArrowType[0] = BuiltInRegistries.ENTITY_TYPE.getKey(arrow.getType()).toString();
                 }
             });
 
-            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage,
+            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage, lastArrowType,
                     "custom_bow_main_hand", new ItemStack(customBow), ItemStack.EMPTY);
-            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage,
-                    "custom_bow_off_hand", ItemStack.EMPTY, new ItemStack(customBow));
-            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage,
+            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage, lastArrowType,
+                    "custom_bow_off_hand_spectral", new ItemStack(Items.SPECTRAL_ARROW), new ItemStack(customBow));
+            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage, lastArrowType,
                     "vanilla_bow_main_hand", new ItemStack(Items.BOW), ItemStack.EMPTY);
-            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage,
+            runCase(ctx, illusioner, target, currentCase, sawArrow, lastDamage, lastArrowType,
                     "no_bow_stick", new ItemStack(Items.STICK), ItemStack.EMPTY);
         } finally {
             for (Entity e : arrows) {
@@ -93,12 +96,14 @@ public final class Q0867Scenario implements QuestionScenario {
     }
 
     private static void runCase(ScenarioContext ctx, Illusioner illusioner, Pig target,
-                                String[] currentCase, boolean[] sawArrow, double[] lastDamage,
+                                String[] currentCase, boolean[] sawArrow,
+                                double[] lastDamage, String[] lastArrowType,
                                 String caseName, ItemStack mainHand, ItemStack offHand) {
         illusioner.setItemSlot(EquipmentSlot.MAINHAND, mainHand);
         illusioner.setItemSlot(EquipmentSlot.OFFHAND, offHand);
         sawArrow[0] = false;
         lastDamage[0] = -1.0D;
+        lastArrowType[0] = "none";
         currentCase[0] = caseName;
         illusioner.performRangedAttack(target, 1.0F);
         currentCase[0] = "";
@@ -107,6 +112,7 @@ public final class Q0867Scenario implements QuestionScenario {
         out.addProperty("case", caseName);
         out.addProperty("sawArrow", sawArrow[0]);
         out.addProperty("isCustomDamage", lastDamage[0] == 7.5D);
+        out.addProperty("arrowType", lastArrowType[0]);
         ctx.recordReturn("Illusioner.performRangedAttack", out);
     }
 
@@ -122,6 +128,11 @@ public final class Q0867Scenario implements QuestionScenario {
         itemReg.unfreeze();
         try {
             Item custom = new BowItem(new Item.Properties().stacksTo(1)) {
+                @Override
+                public Predicate<ItemStack> getAllSupportedProjectiles() {
+                    return stack -> stack.is(Items.SPECTRAL_ARROW);
+                }
+
                 @Override
                 public AbstractArrow customArrow(AbstractArrow arrow) {
                     arrow.setBaseDamage(7.5D);
