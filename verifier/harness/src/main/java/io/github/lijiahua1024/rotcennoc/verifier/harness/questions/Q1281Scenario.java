@@ -35,6 +35,7 @@ public final class Q1281Scenario implements QuestionScenario {
         try {
             runCase(level, "pre_allow", 0, Event.Result.ALLOW, ctx);
             runCase(level, "pre_deny", 0, Event.Result.DENY, ctx);
+            runDefaultSeeds(level, ctx);
             runCase(level, "age_max_no_event", 3, Event.Result.ALLOW, ctx);
         } finally {
             level.setBlock(POS, Blocks.AIR.defaultBlockState(), 3);
@@ -72,5 +73,49 @@ public final class Q1281Scenario implements QuestionScenario {
             out.addProperty("ageAfter", ageAfter);
             ctx.recordReturn("SweetBerryBushBlock.randomTick", out);
         }
+    }
+
+    private static void runDefaultSeeds(ServerLevel level, ScenarioContext ctx) {
+        BlockState bush = Blocks.SWEET_BERRY_BUSH.defaultBlockState().setValue(SweetBerryBushBlock.AGE, 0);
+        boolean sawGrew = false;
+        boolean sawSkipped = false;
+        int preCount = 0;
+        int postCount = 0;
+
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            final int[] counts = new int[]{0, 0};
+            events.on((BlockEvent.CropGrowEvent.Pre e) -> {
+                if (POS.equals(e.getPos())) {
+                    counts[0]++;
+                    e.setResult(Event.Result.DEFAULT);
+                }
+            });
+            events.on((BlockEvent.CropGrowEvent.Post e) -> {
+                if (POS.equals(e.getPos())) {
+                    counts[1]++;
+                }
+            });
+
+            for (long s = 0L; s < 30L && !(sawGrew && sawSkipped); s++) {
+                level.setBlock(POS, bush, 3);
+                bush.randomTick(level, POS, RandomSource.create(s));
+                int ageAfter = level.getBlockState(POS).getValue(SweetBerryBushBlock.AGE);
+                if (ageAfter > 0) {
+                    sawGrew = true;
+                } else {
+                    sawSkipped = true;
+                }
+            }
+            preCount = counts[0];
+            postCount = counts[1];
+        }
+
+        JsonObject out = new JsonObject();
+        out.addProperty("case", "pre_default_seeds");
+        out.addProperty("sawGrew", sawGrew);
+        out.addProperty("sawSkipped", sawSkipped);
+        out.addProperty("preFired", preCount > 0);
+        out.addProperty("postFired", postCount > 0);
+        ctx.recordReturn("SweetBerryBushBlock.randomTick", out);
     }
 }
