@@ -13,8 +13,9 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
-| `tasks/36-question-trial.md`（写题） | 底座 `stage3/trial`，写题分支 `q/<编号>-<批次>` | 试写过了（`reports/36-question-trial.md`），可放量 |
-| `tasks/37-question-judge-fixes.md`（修试写暴露的判分器缺陷） | `task/37` | 待派发 |
+| `tasks/36-question-trial.md`（写题） | 底座 `stage3/trial`，写题分支 `q/<编号>-<批次>` | 1–4 号题单做完，5、6 号做了第 1 批；新增 345 道，328 `PASS`（`reports/36-question-trial.md`） |
+| `tasks/37-question-judge-fixes.md`（修写题暴露的判分器缺陷） | `task/37` | 待派发，2027-01-02 下午补了第 8、9 项 |
+| `tasks/38-suspected-kernel-bugs.md`（查 8 道疑似内核缺陷） | `task/38` | 待派发 |
 
 用户说「验收 N」时验收任务 N。任务 35 已过关（`reports/35-review.md`）。写题结果合入 `main` 前用定稿判分器重判并抽查是否只测表面。
 
