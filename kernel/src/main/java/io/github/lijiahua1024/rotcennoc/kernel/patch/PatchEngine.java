@@ -36,6 +36,7 @@ public final class PatchEngine {
     private final FmlBytecodeTransforms fmlTransforms;
     private final Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass;
     private final List<ForgeCoreModRunner.CoreModSource> extraCoreModSources;
+    private final Set<String> handwrittenMixinMethodKeys;
     private final Map<String, ClassNode> remappedForgeClasses = new HashMap<>();
     private final Map<String, Map<String, MethodNode>> remappedCoreModVanillaMethods = new HashMap<>();
     private final Map<String, List<FieldNode>> remappedCoreModAddedFields = new HashMap<>();
@@ -46,7 +47,7 @@ public final class PatchEngine {
     private final Map<String, List<String>> addedNestMembers = new HashMap<>();
 
     public PatchEngine(PatchManifest manifest, SrgToIntermediaryMapper mapper, Remapper remapper) throws IOException {
-        this(manifest, mapper, remapper, Collections.emptyMap(), List.of());
+        this(manifest, mapper, remapper, Collections.emptyMap(), List.of(), Collections.emptySet());
     }
 
     public PatchEngine(
@@ -56,12 +57,26 @@ public final class PatchEngine {
             Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass,
             List<ForgeCoreModRunner.CoreModSource> extraCoreModSources
     ) throws IOException {
+        this(manifest, mapper, remapper, extraAtsByInterClass, extraCoreModSources, Collections.emptySet());
+    }
+
+    public PatchEngine(
+            PatchManifest manifest,
+            SrgToIntermediaryMapper mapper,
+            Remapper remapper,
+            Map<String, List<PatchManifest.AccessTransformerEntry>> extraAtsByInterClass,
+            List<ForgeCoreModRunner.CoreModSource> extraCoreModSources,
+            Set<String> handwrittenMixinMethodKeys
+    ) throws IOException {
         this.manifest = manifest;
         this.mapper = mapper;
         this.remapper = remapper;
         this.fmlTransforms = new FmlBytecodeTransforms();
         this.extraAtsByInterClass = extraAtsByInterClass != null ? extraAtsByInterClass : Collections.emptyMap();
         this.extraCoreModSources = extraCoreModSources != null ? extraCoreModSources : List.of();
+        this.handwrittenMixinMethodKeys = handwrittenMixinMethodKeys != null
+                ? Set.copyOf(handwrittenMixinMethodKeys)
+                : Collections.emptySet();
         loadRemappedClassesAndCoreMods();
     }
 
@@ -482,6 +497,14 @@ public final class PatchEngine {
                     throw new IllegalStateException("Unknown manifest action '" + action + "' on " + interName + "#" + sig);
                 }
             }
+            // 8-orphan. Rebind orphan Forge-added synthetic lambdas whose host method was unchanged
+            // in manifest.json to their corresponding same-descriptor vanilla synthetic lambdas,
+            // skipping active conflicts and Artynis's own handwritten patch Mixin targets.
+            if (forge != null && rebindOrphanAddedLambdas(
+                    target, forge, cp.methods(), handledMethodSigs,
+                    manifest.activeConflictMethods(), handwrittenMixinMethodKeys)) {
+                changed = true;
+            }
             // 8a. Apply Forge patch-level method and field access widenings (never narrow)
             for (PatchManifest.WidenedMemberEntry wm : cp.widenedMethods()) {
                 if (!"replace".equals(wm.action())) continue;
@@ -705,6 +728,167 @@ public final class PatchEngine {
             LOGGER.warn("Method marked 'replace' was not present on target {}, adding instead: {}{}", target.name, name, desc);
         }
         target.methods.add(copy);
+    }
+
+    static boolean rebindOrphanAddedLambdas(
+            ClassNode target,
+            ClassNode forge,
+            List<PatchManifest.MethodEntry> methodEntries,
+            Set<String> handledMethodSigs,
+            Set<String> activeConflictMethods,
+            Set<String> handwrittenMixinMethodKeys
+    ) {
+        if (target == null || forge == null || methodEntries == null || methodEntries.isEmpty()) {
+            return false;
+        }
+        String interName = target.name;
+        boolean changed = false;
+        for (PatchManifest.MethodEntry me : methodEntries) {
+            if (!"add".equals(me.action()) || me.srg() == null || !me.srg().startsWith("lambda$")) {
+                continue;
+            }
+            MethodNode forgeLambda = findMethod(forge, me.inter(), me.descInter());
+            if (forgeLambda == null) {
+                continue;
+            }
+            for (MethodNode fm : forge.methods) {
+                String hostSig = fm.name + fm.desc;
+                if (handledMethodSigs.contains(hostSig)) {
+                    continue;
+                }
+                if (activeConflictMethods != null && activeConflictMethods.contains(interName + "#" + hostSig)) {
+                    continue;
+                }
+                if (isHandwrittenMixinTarget(handwrittenMixinMethodKeys, interName, fm.name, fm.desc)) {
+                    continue;
+                }
+                List<Handle> fHandles = collectOwnIndyHandles(fm, forge.name);
+                if (fHandles.isEmpty()) {
+                    continue;
+                }
+                boolean referencesForgeLambda = false;
+                for (Handle fh : fHandles) {
+                    if (fh.getName().equals(me.inter()) && fh.getDesc().equals(me.descInter())) {
+                        referencesForgeLambda = true;
+                        break;
+                    }
+                }
+                if (!referencesForgeLambda) {
+                    continue;
+                }
+                MethodNode vm = findMethod(target, fm.name, fm.desc);
+                if (vm == null) {
+                    continue;
+                }
+                List<Handle> vHandles = collectOwnIndyHandles(vm, target.name);
+                if (vHandles.size() != fHandles.size()) {
+                    continue;
+                }
+                for (int k = 0; k < fHandles.size(); k++) {
+                    Handle fh = fHandles.get(k);
+                    if (!fh.getName().equals(me.inter()) || !fh.getDesc().equals(me.descInter())) {
+                        continue;
+                    }
+                    Handle vh = vHandles.get(k);
+                    if (vh.getTag() != fh.getTag() || !vh.getDesc().equals(fh.getDesc())) {
+                        continue;
+                    }
+                    MethodNode vLambda = findMethod(target, vh.getName(), vh.getDesc());
+                    if (vLambda == null) {
+                        continue;
+                    }
+                    if ((vLambda.access & Opcodes.ACC_SYNTHETIC) == 0) {
+                        continue;
+                    }
+                    if ((vLambda.access & Opcodes.ACC_STATIC) != (forgeLambda.access & Opcodes.ACC_STATIC)) {
+                        continue;
+                    }
+                    String vLambdaSig = vLambda.name + vLambda.desc;
+                    if (handledMethodSigs.contains(vLambdaSig)) {
+                        continue;
+                    }
+                    if (activeConflictMethods != null && activeConflictMethods.contains(interName + "#" + vLambdaSig)) {
+                        continue;
+                    }
+                    if (isHandwrittenMixinTarget(handwrittenMixinMethodKeys, interName, vLambda.name, vLambda.desc)) {
+                        continue;
+                    }
+                    replaceMethodBodyWithHelpers(target, forge, vLambda, forgeLambda);
+                    handledMethodSigs.add(vLambdaSig);
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
+    private static boolean isHandwrittenMixinTarget(
+            Set<String> handwrittenMixinMethodKeys, String interName, String methodName, String methodDesc
+    ) {
+        if (handwrittenMixinMethodKeys == null || handwrittenMixinMethodKeys.isEmpty()) {
+            return false;
+        }
+        return handwrittenMixinMethodKeys.contains(interName + "#" + methodName + methodDesc)
+                || handwrittenMixinMethodKeys.contains(interName + "#" + methodName);
+    }
+
+    private static List<Handle> collectOwnIndyHandles(MethodNode mn, String owner) {
+        List<Handle> out = new ArrayList<>();
+        if (mn.instructions == null) return out;
+        for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+            if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                for (Object arg : indy.bsmArgs) {
+                    if (arg instanceof Handle h && h.getOwner().equals(owner)) {
+                        out.add(h);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void replaceMethodBodyWithHelpers(
+            ClassNode target, ClassNode forge, MethodNode targetMethod, MethodNode forgeSource
+    ) {
+        MethodNode copy = cloneMethod(forgeSource, targetMethod.name);
+        Deque<MethodNode> worklist = new ArrayDeque<>();
+        worklist.add(copy);
+        Set<String> processedHelpers = new HashSet<>();
+
+        while (!worklist.isEmpty()) {
+            MethodNode current = worklist.poll();
+            if (current.instructions == null) continue;
+            for (AbstractInsnNode insn = current.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                    for (int i = 0; i < indy.bsmArgs.length; i++) {
+                        if (indy.bsmArgs[i] instanceof Handle h && h.getOwner().equals(forge.name)) {
+                            String rewritten = ensureHelperPresent(target, forge, h.getName(), h.getDesc(), worklist, processedHelpers);
+                            if (rewritten != null && !rewritten.equals(h.getName())) {
+                                indy.bsmArgs[i] = new Handle(h.getTag(), h.getOwner(), rewritten, h.getDesc(), h.isInterface());
+                            }
+                        }
+                    }
+                } else if (insn instanceof MethodInsnNode min && min.owner.equals(forge.name)) {
+                    String rewritten = ensureHelperPresent(target, forge, min.name, min.desc, worklist, processedHelpers);
+                    if (rewritten != null && !rewritten.equals(min.name)) {
+                        min.name = rewritten;
+                    }
+                }
+            }
+        }
+
+        if ((targetMethod.access & Opcodes.ACC_FINAL) == 0 && (copy.access & Opcodes.ACC_FINAL) != 0) {
+            copy.access &= ~Opcodes.ACC_FINAL;
+        }
+        if (targetMethod.localVariables == null || targetMethod.localVariables.isEmpty()) {
+            copy.localVariables = null;
+        }
+        for (int i = 0; i < target.methods.size(); i++) {
+            if (target.methods.get(i) == targetMethod) {
+                target.methods.set(i, copy);
+                return;
+            }
+        }
     }
 
     private static String ensureHelperPresent(

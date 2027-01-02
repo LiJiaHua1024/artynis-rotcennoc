@@ -21,7 +21,7 @@ on:
         default: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
 
 env:
-  PUSH_MODE: 'none'
+  PUSH_MODE: 'judge-8'
   PUSH_QUESTIONS: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0698'
 
 concurrency:
@@ -872,6 +872,169 @@ jobs:
           uv run --project tools python tools/judge_question_test.py \
             --question "${{ needs.plan.outputs.questions }}" --isolate docker --skip-prepare \
             --out .cache/task38-judge
+      - name: Collect supplemental D23 evidence (Q1009 public ArmorMaterial + Q0535 pure Fabric runtime)
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/task38-judge /tmp/t38sup/src/t38sup /tmp/t38sup/out
+          cat << 'PYEOF' > /tmp/t38_q1009_evidence.py
+          import hashlib, json, subprocess, urllib.parse, urllib.request, zipfile
+          from pathlib import Path
+
+          out_lines = []
+          def is_holdout(pid: str) -> bool:
+              return hashlib.sha256(pid.encode("utf-8")).hexdigest()[0] in "0123"
+
+          # Inspect D22-public Forge equipment mod l_enders-cataclysm (46KJle7n, sha256=5d18f69e) for ArmorMaterial#m_6649_
+          pid = "46KJle7n"
+          assert not is_holdout(pid), "D22 holdout guard"
+          vurl = f"https://api.modrinth.com/v2/project/{pid}/version?loaders=%5B%22forge%22%5D&game_versions=%5B%221.20.1%22%5D"
+          vreq = urllib.request.Request(vurl, headers={"User-Agent": "artynis-rotcennoc-tools/0.1 (Task38-D22)"})
+          vers = json.loads(urllib.request.urlopen(vreq, timeout=30).read().decode("utf-8"))
+          finfo = next(f for f in vers[0]["files"] if f.get("primary") and f["filename"].endswith(".jar"))
+          jar_path = Path("/tmp/t38sup") / finfo["filename"]
+          dreq = urllib.request.Request(finfo["url"], headers={"User-Agent": "artynis-rotcennoc-tools/0.1 (Task38-D22)"})
+          jar_path.write_bytes(urllib.request.urlopen(dreq, timeout=60).read())
+          out_lines.append(f"=== D22-public mod: l_enders-cataclysm (project_id={pid}, sha256={hashlib.sha256(pid.encode()).hexdigest()[:8]}, file={finfo['filename']}) ===")
+          with zipfile.ZipFile(jar_path) as zf:
+              for name in sorted(zf.namelist()):
+                  if not name.endswith(".class"): continue
+                  raw = zf.read(name)
+                  if b"m_6649_" in raw:
+                      cls = name[:-6].replace("/", ".")
+                      res = subprocess.run(["javap", "-c", "-p", "-cp", str(jar_path), cls], capture_output=True, text=True)
+                      out_lines.append(f"--- CLASS {cls} ---")
+                      out_lines.append(res.stdout[:8000])
+          Path(".cache/task38-judge/q1009_public_mod_evidence.txt").write_text("\n".join(out_lines), encoding="utf-8")
+          print("Q1009 public mod evidence captured.")
+          PYEOF
+          python3 /tmp/t38_q1009_evidence.py
+
+          cat << 'JAVAEOF' > /tmp/t38sup/src/t38sup/PureFabricQ0535Mod.java
+          package t38sup;
+          import net.fabricmc.api.ModInitializer;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+          import java.lang.reflect.*;
+          import java.util.*;
+          import java.util.concurrent.*;
+
+          public class PureFabricQ0535Mod implements ModInitializer {
+              @Override
+              public void onInitialize() {
+                  ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+                      try {
+                          ClassLoader cl = server.getClass().getClassLoader();
+                          Class<?> packTypeCls = Class.forName("net.minecraft.class_3264", true, cl);
+                          Object serverData = packTypeCls.getEnumConstants()[1];
+                          Class<?> multiPackCls = Class.forName("net.minecraft.class_6861", true, cl);
+                          AutoCloseable emptyRes = (AutoCloseable) multiPackCls.getConstructor(packTypeCls, List.class)
+                                  .newInstance(serverData, List.of());
+                          try {
+                              Class<?> regAccessCls = Class.forName("net.minecraft.class_5455$class_6890", true, cl);
+                              Class<?> worldDataCls = Class.forName("net.minecraft.class_5219", true, cl);
+                              Class<?> featureFlagSetCls = Class.forName("net.minecraft.class_7699", true, cl);
+                              Class<?> envCls = Class.forName("net.minecraft.class_2170$class_5364", true, cl);
+                              Class<?> rsrCls = Class.forName("net.minecraft.class_5350", true, cl);
+
+                              Object regAccess = null;
+                              Object worldData = null;
+                              for (Method m : server.getClass().getMethods()) {
+                                  if (m.getParameterCount() == 0) {
+                                      if (regAccess == null && regAccessCls.isAssignableFrom(m.getReturnType())) {
+                                          regAccess = m.invoke(server);
+                                      }
+                                      if (worldData == null && worldDataCls.isAssignableFrom(m.getReturnType())) {
+                                          worldData = m.invoke(server);
+                                      }
+                                  }
+                              }
+                              Object enabledFeatures = null;
+                              for (Method m : worldData.getClass().getMethods()) {
+                                  if (m.getParameterCount() == 0 && featureFlagSetCls.isAssignableFrom(m.getReturnType())) {
+                                      enabledFeatures = m.invoke(worldData);
+                                      break;
+                                  }
+                              }
+                              Method loadM = null;
+                              for (Method m : rsrCls.getDeclaredMethods()) {
+                                  if (Modifier.isStatic(m.getModifiers())
+                                          && m.getParameterCount() == 7
+                                          && CompletableFuture.class.isAssignableFrom(m.getReturnType())) {
+                                      loadM = m;
+                                      break;
+                                  }
+                              }
+                              Object dedicated = envCls.getEnumConstants()[1];
+                              Executor syncExec = Runnable::run;
+                              CompletableFuture<?> cf = (CompletableFuture<?>) loadM.invoke(
+                                      null, emptyRes, regAccess, enabledFeatures, dedicated, 2, syncExec, syncExec);
+                              Object res = cf.join();
+                              System.out.println("[T38_PURE_FABRIC_Q0535] RESULT=SUCCESS obj=" + res);
+                          } finally {
+                              emptyRes.close();
+                          }
+                      } catch (Throwable t) {
+                          System.out.println("[T38_PURE_FABRIC_Q0535] RESULT=THREW " + t);
+                          t.printStackTrace(System.out);
+                      } finally {
+                          try {
+                              for (Method m : server.getClass().getMethods()) {
+                                  if (m.getParameterCount() == 1 && m.getParameterTypes()[0] == boolean.class
+                                          && m.getReturnType() == void.class && m.getName().equals("method_3782")) {
+                                      m.invoke(server, false);
+                                      break;
+                                  }
+                              }
+                          } catch (Throwable ignored) {}
+                      }
+                  });
+              }
+          }
+          JAVAEOF
+          cat << 'JSONEOF' > /tmp/t38sup/out/fabric.mod.json
+          {
+            "schemaVersion": 1,
+            "id": "t38_pure_fabric_q0535",
+            "version": "1.0.0",
+            "name": "T38 Pure Fabric Q0535 Probe",
+            "environment": "*",
+            "entrypoints": { "main": ["t38sup.PureFabricQ0535Mod"] }
+          }
+          JSONEOF
+          FL_JAR=$(realpath "$(find .cache/fabric-server/libraries -name 'fabric-loader-*.jar' | head -n1)")
+          FAPI_JAR=$(realpath "$(ls .cache/downloads/fabric-api-*.jar | head -n1)")
+          mkdir -p /tmp/t38sup/fapi_jij /tmp/t38sup/stub/net/minecraft/server /tmp/t38sup/stub_cls
+          echo 'package net.minecraft.server; public class MinecraftServer {}' > /tmp/t38sup/stub/net/minecraft/server/MinecraftServer.java
+          javac -d /tmp/t38sup/stub_cls /tmp/t38sup/stub/net/minecraft/server/MinecraftServer.java
+          (cd /tmp/t38sup/fapi_jij && jar xf "$FAPI_JAR" META-INF/jars)
+          PF_CP="/tmp/t38sup/stub_cls:$FL_JAR:$(find /tmp/t38sup/fapi_jij/META-INF/jars -name '*.jar' | paste -sd: -)"
+          javac -cp "$PF_CP" -d /tmp/t38sup/out /tmp/t38sup/src/t38sup/PureFabricQ0535Mod.java
+          jar cf /tmp/t38sup/t38_pure_fabric_q0535.jar -C /tmp/t38sup/out .
+
+          cat << 'PYEOF' > /tmp/t38_run_pf.py
+          import os, sys
+          from pathlib import Path
+          sys.path.insert(0, str(Path("tools").resolve()))
+          from verify_fabric_api import get_fabric_classpath
+          from verify_task07_c1_c2_c4 import FABRIC_API_JAR
+          from judge_lib.launch import _fresh_fixed_server_dir, _run_fixed_proc
+          from env_utils import java17_exe, jvm_thread_limit_args, default_max_threads
+
+          run_dir = Path("/tmp/t38sup/pf-run").resolve()
+          log_path = Path(".cache/task38-judge/q0535_pure_fabric.log").resolve()
+          _fresh_fixed_server_dir(run_dir, [
+              (FABRIC_API_JAR, FABRIC_API_JAR.name),
+              (Path("/tmp/t38sup/t38_pure_fabric_q0535.jar"), "t38_pure_fabric_q0535.jar"),
+          ])
+          cp, _ = get_fabric_classpath("server")
+          cmd = [
+              java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+              "-cp", os.pathsep.join(cp),
+              "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+          ]
+          _run_fixed_proc("t38-pf-q0535", cmd, run_dir, log_path, 180, "none")
+          PYEOF
+          uv run --project tools python /tmp/t38_run_pf.py
       - name: Summary
         if: always()
         run: cat .cache/task38-judge/summary.md || true
@@ -882,6 +1045,7 @@ jobs:
           path: |
             .cache/task38-judge/summary.md
             .cache/task38-judge/report.json
+            .cache/task38-judge/*.txt
             .cache/task38-judge/*.log
             .cache/task38-judge/**/server.log
           if-no-files-found: warn
