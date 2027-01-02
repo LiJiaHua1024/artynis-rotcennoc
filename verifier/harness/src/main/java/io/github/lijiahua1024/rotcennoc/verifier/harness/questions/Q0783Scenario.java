@@ -7,11 +7,13 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.ai.behavior.HarvestFarmland;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
@@ -43,6 +45,8 @@ public final class Q0783Scenario implements QuestionScenario {
             new ResourceLocation(TestMod.MOD_ID, "q0783_crop_plantable");
     private static final ResourceLocation DESERT_ITEM_ID =
             new ResourceLocation(TestMod.MOD_ID, "q0783_desert_plantable");
+    private static final ResourceLocation NON_PLANTABLE_ITEM_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q0783_tagged_non_plantable");
     private static final BlockPos FARMLAND_POS = QuestionArena.ORIGIN.below();
     private static final BlockPos CROP_POS = QuestionArena.ORIGIN;
 
@@ -53,8 +57,16 @@ public final class Q0783Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        Item cropPlantable = getOrRegisterPlantable(CROP_ITEM_ID, true);
-        Item desertPlantable = getOrRegisterPlantable(DESERT_ITEM_ID, false);
+        Item cropPlantable = getOrRegisterPlantable(CROP_ITEM_ID, 0);
+        Item desertPlantable = getOrRegisterPlantable(DESERT_ITEM_ID, 1);
+        Item nonPlantable = getOrRegisterPlantable(NON_PLANTABLE_ITEM_ID, 2);
+
+        Holder.Reference<Item> cropHolder = cropPlantable.builtInRegistryHolder();
+        Holder.Reference<Item> desertHolder = desertPlantable.builtInRegistryHolder();
+        Holder.Reference<Item> nonPlantableHolder = nonPlantable.builtInRegistryHolder();
+        cropHolder.bindTags(List.of(ItemTags.VILLAGER_PLANTABLE_SEEDS));
+        desertHolder.bindTags(List.of(ItemTags.VILLAGER_PLANTABLE_SEEDS));
+        nonPlantableHolder.bindTags(List.of(ItemTags.VILLAGER_PLANTABLE_SEEDS));
 
         GameRules.BooleanValue mobGriefing = level.getGameRules().getRule(GameRules.RULE_MOBGRIEFING);
         boolean origGriefing = mobGriefing.get();
@@ -71,8 +83,11 @@ public final class Q0783Scenario implements QuestionScenario {
         try {
             runCase(ctx, level, villager, "custom_crop_plantable", new ItemStack(cropPlantable, 2), 100L);
             runCase(ctx, level, villager, "custom_desert_plantable", new ItemStack(desertPlantable, 2), 200L);
-            runCase(ctx, level, villager, "non_plantable_stick", new ItemStack(Items.STICK, 2), 300L);
+            runCase(ctx, level, villager, "non_plantable_tagged", new ItemStack(nonPlantable, 2), 300L);
         } finally {
+            cropHolder.bindTags(List.of());
+            desertHolder.bindTags(List.of());
+            nonPlantableHolder.bindTags(List.of());
             villager.getInventory().clearContent();
             level.setBlock(CROP_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(FARMLAND_POS, Blocks.STONE.defaultBlockState(), Block.UPDATE_CLIENTS);
@@ -111,7 +126,7 @@ public final class Q0783Scenario implements QuestionScenario {
     }
 
     @SuppressWarnings("unchecked")
-    private static Item getOrRegisterPlantable(ResourceLocation id, boolean isCrop) {
+    private static Item getOrRegisterPlantable(ResourceLocation id, int kind) {
         Item existing = ForgeRegistries.ITEMS.getValue(id);
         if (ForgeRegistries.ITEMS.containsKey(id) && existing != null) {
             return existing;
@@ -121,7 +136,14 @@ public final class Q0783Scenario implements QuestionScenario {
         builtinItems.unfreeze();
         itemReg.unfreeze();
         try {
-            Item item = isCrop ? new CropPlantableItem() : new DesertPlantableItem();
+            Item item;
+            if (kind == 0) {
+                item = new CropPlantableItem();
+            } else if (kind == 1) {
+                item = new DesertPlantableItem();
+            } else {
+                item = new Item(new Item.Properties());
+            }
             itemReg.register(id, item);
             return item;
         } finally {
