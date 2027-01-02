@@ -30,14 +30,20 @@ public final class Q1324Scenario implements QuestionScenario {
                 server, level, "Q1324Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
         final boolean[] overrideHarvest = new boolean[]{false};
         final float[] overrideSpeed = new float[]{-1.0f};
+        final int[] breakSpeedPosPresent = new int[]{0};
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((PlayerEvent.HarvestCheck event) -> {
                 if (event.getEntity() == player && overrideHarvest[0]) {
                     event.setCanHarvest(true);
                 }
             });
+            // Player.getDestroySpeed(state) delegates to getDigSpeed(state, null), so only Forge's
+            // BlockBehaviour.getDestroyProgress patch passes the target BlockPos into BreakSpeed.
             events.on((PlayerEvent.BreakSpeed event) -> {
-                if (event.getEntity() == player && overrideSpeed[0] >= 0.0f) {
+                if (event.getEntity() == player && overrideSpeed[0] >= 0.0f
+                        && event.getPosition().isPresent()
+                        && QuestionArena.ORIGIN.equals(event.getPosition().get())) {
+                    breakSpeedPosPresent[0]++;
                     event.setNewSpeed(overrideSpeed[0]);
                 }
             });
@@ -64,6 +70,7 @@ public final class Q1324Scenario implements QuestionScenario {
             out.addProperty("baseObsidian", NbtJson.f(baseObsidian));
             out.addProperty("harvestOverride", NbtJson.f(harvestOverride));
             out.addProperty("speedOverride", NbtJson.f(speedOverride));
+            out.addProperty("breakSpeedPosPresent", breakSpeedPosPresent[0]);
             out.addProperty("bedrock", NbtJson.f(bedrock));
             ctx.recordReturn("BlockBehaviour.getDestroyProgress", out);
         } finally {

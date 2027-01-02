@@ -10,12 +10,12 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -47,25 +47,43 @@ public final class Q0699Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block soundBlock = getOrRegisterSoundBlock();
-        var pig = new Pig(EntityType.PIG, level) {
+        // Subclass Entity directly so Pig#playStepSound does not bypass Entity#m_7355_.
+        var entity = new Entity(EntityType.PIG, level) {
+            @Override
+            protected void defineSynchedData() {
+            }
+
+            @Override
+            protected void readAdditionalSaveData(CompoundTag tag) {
+            }
+
+            @Override
+            protected void addAdditionalSaveData(CompoundTag tag) {
+            }
+
             @Override
             public void playStepSound(BlockPos pos, BlockState state) {
                 super.playStepSound(pos, state);
             }
         };
-        pig.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
+        entity.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
         List<String> sounds = new ArrayList<>();
         final boolean[] capturing = new boolean[]{false};
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((PlayLevelSoundEvent.AtEntity event) -> {
-                if (capturing[0] && event.getEntity() == pig && event.getSound() != null) {
+                if (capturing[0] && event.getEntity() == entity && event.getSound() != null) {
+                    sounds.add(event.getSound().value().getLocation().toString());
+                }
+            });
+            events.on((PlayLevelSoundEvent.AtPosition event) -> {
+                if (capturing[0] && event.getSound() != null) {
                     sounds.add(event.getSound().value().getLocation().toString());
                 }
             });
             BlockPos floor = QuestionArena.ORIGIN.below();
             level.setBlock(floor, soundBlock.defaultBlockState(), 2);
             capturing[0] = true;
-            pig.playStepSound(floor, soundBlock.defaultBlockState());
+            entity.playStepSound(floor, soundBlock.defaultBlockState());
             capturing[0] = false;
             JsonArray arr = new JsonArray();
             for (String s : sounds) {
@@ -77,7 +95,7 @@ public final class Q0699Scenario implements QuestionScenario {
         } finally {
             capturing[0] = false;
             level.setBlock(QuestionArena.ORIGIN.below(), Blocks.STONE.defaultBlockState(), 3);
-            pig.discard();
+            entity.discard();
         }
     }
 
