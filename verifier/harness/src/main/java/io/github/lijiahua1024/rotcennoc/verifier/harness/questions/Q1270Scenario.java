@@ -10,6 +10,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.AABB;
 
@@ -31,8 +32,13 @@ public final class Q1270Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        GameRules.BooleanValue doBlockDrops = level.getGameRules().getRule(GameRules.RULE_DOBLOCKDROPS);
+        boolean origDoBlockDrops = doBlockDrops.get();
+        boolean origRestoring = level.restoringBlockSnapshots;
         discardOrbs(level);
         try {
+            doBlockDrops.set(true, server);
+            level.restoringBlockSnapshots = false;
             Blocks.SCULK_CATALYST.defaultBlockState()
                     .spawnAfterBreak(level, POS, new ItemStack(Items.NETHERITE_PICKAXE), true);
             List<ExperienceOrb> orbs = level.getEntitiesOfClass(ExperienceOrb.class, scanBox());
@@ -42,10 +48,14 @@ public final class Q1270Scenario implements QuestionScenario {
                 orb.discard();
             }
             JsonObject out = new JsonObject();
+            out.addProperty("origDoBlockDrops", origDoBlockDrops);
+            out.addProperty("origRestoring", origRestoring);
             out.addProperty("orbCount", orbs.size());
             out.addProperty("totalXp", totalXp);
             ctx.recordReturn("SculkCatalystBlock.spawnAfterBreak", out);
         } finally {
+            doBlockDrops.set(origDoBlockDrops, server);
+            level.restoringBlockSnapshots = origRestoring;
             discardOrbs(level);
         }
     }

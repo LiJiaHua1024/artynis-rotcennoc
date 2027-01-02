@@ -50,12 +50,17 @@ public final class Q0849Scenario implements QuestionScenario {
         BlockPos pos1 = BASE.above();
         BlockPos pos2Start = BASE.offset(4, 3, 0);
         BlockPos pos2Lava = BASE.offset(4, 1, 0);
+        BlockPos pos3Start = BASE.offset(-4, 3, 0);
 
+        BlockState origPos1Below = level.getBlockState(pos1.below());
         try {
             // Case 1 (#1.1): powder falling entity inside LAVA at its current position.
+            // Keep gravity disabled and fill pos1.below() with lava so the entity stays in lava during tick().
             level.setBlock(pos1, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos1.below(), Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
             FallingBlockEntity fbe1 = FallingBlockEntity.fall(level, pos1, powder.defaultBlockState());
             fbe1.setUUID(FBE1_UUID);
+            fbe1.setNoGravity(true);
             fbe1.setDeltaMovement(0.0, 0.0, 0.0);
             level.setBlock(pos1, Blocks.LAVA.defaultBlockState(), Block.UPDATE_CLIENTS);
             try {
@@ -81,11 +86,32 @@ public final class Q0849Scenario implements QuestionScenario {
             } finally {
                 fbe2.discard();
             }
+
+            // Case 3: fast-moving powder entity over open air (raycast hits no fluid; covers branch#8 taken).
+            level.setBlock(pos3Start, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            FallingBlockEntity fbe3 = FallingBlockEntity.fall(level, pos3Start, powder.defaultBlockState());
+            fbe3.setUUID(UUID.fromString("00000000-0000-4000-8000-00000000084b"));
+            fbe3.xo = pos3Start.getX() + 0.5;
+            fbe3.yo = pos3Start.getY();
+            fbe3.zo = pos3Start.getZ() + 0.5;
+            fbe3.setDeltaMovement(0.0, -2.0, 0.0);
+            try {
+                fbe3.tick();
+                recordCase(ctx, "raycast_air", level.getBlockState(pos3Start.below(2)).getBlock(), fbe3.isRemoved());
+            } finally {
+                fbe3.discard();
+            }
         } finally {
             level.setBlock(pos1, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos1.below(), origPos1Below, Block.UPDATE_CLIENTS);
             level.setBlock(pos2Start, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(pos2Start.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             level.setBlock(pos2Lava, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+            level.setBlock(pos3Start.below(2), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         }
     }
 
