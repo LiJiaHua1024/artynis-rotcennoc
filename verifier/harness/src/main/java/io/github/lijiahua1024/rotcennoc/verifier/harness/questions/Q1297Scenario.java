@@ -56,7 +56,8 @@ public final class Q1297Scenario implements QuestionScenario {
             StackedContents stacked = new StackedContents();
             furnace.fillStackedContents(stacked);
             JsonObject fillOut = new JsonObject();
-            fillOut.addProperty("hasRawIron", stacked.hasAnyMatching(stack -> true) || !furnace.getItem(0).isEmpty());
+            fillOut.addProperty("hasContents", !stacked.contents.isEmpty());
+            fillOut.addProperty("rawIronCount", furnace.getItem(0).getCount());
             ctx.recordReturn("AbstractFurnaceBlockEntity.fillStackedContents", fillOut);
 
             // Facing UP / DOWN / NORTH / SOUTH / null branches for ITEM_HANDLER capability.

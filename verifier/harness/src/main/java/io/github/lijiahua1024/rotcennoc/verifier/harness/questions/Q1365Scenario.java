@@ -63,42 +63,39 @@ public final class Q1365Scenario implements QuestionScenario {
             level.setBlock(below, Blocks.STONE.defaultBlockState(), 2);
             clearSides(level, center, north, south, east, west);
 
-            FlowingFluid water = (FlowingFluid) Fluids.WATER;
-            FlowingFluid lava = (FlowingFluid) Fluids.LAVA;
-
             // Case 1: water with 2 adjacent sources, DEFAULT -> source.
             level.setBlock(north, Blocks.WATER.defaultBlockState(), 2);
             level.setBlock(south, Blocks.WATER.defaultBlockState(), 2);
-            runCase(ctx, water, level, center, currentCase, resultOverride, eventCount, "water_two_sources_default", Event.Result.DEFAULT);
+            runCase(ctx, Blocks.WATER, level, center, currentCase, resultOverride, eventCount, "water_two_sources_default", Event.Result.DEFAULT);
 
             // Case 2: water with 2 adjacent sources, DENY -> flowing.
-            runCase(ctx, water, level, center, currentCase, resultOverride, eventCount, "water_two_sources_deny", Event.Result.DENY);
+            runCase(ctx, Blocks.WATER, level, center, currentCase, resultOverride, eventCount, "water_two_sources_deny", Event.Result.DENY);
 
             // Case 3: water with only 1 adjacent source -> flowing.
             level.setBlock(south, Blocks.AIR.defaultBlockState(), 2);
-            runCase(ctx, water, level, center, currentCase, resultOverride, eventCount, "water_one_source_default", Event.Result.DEFAULT);
+            runCase(ctx, Blocks.WATER, level, center, currentCase, resultOverride, eventCount, "water_one_source_default", Event.Result.DEFAULT);
 
             // Case 4: water with flowing neighbors (not source).
             level.setBlock(north, Blocks.WATER.defaultBlockState().setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 1), 2);
             level.setBlock(south, Blocks.WATER.defaultBlockState().setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 1), 2);
-            runCase(ctx, water, level, center, currentCase, resultOverride, eventCount, "water_two_flowing_default", Event.Result.DEFAULT);
+            runCase(ctx, Blocks.WATER, level, center, currentCase, resultOverride, eventCount, "water_two_flowing_default", Event.Result.DEFAULT);
 
             // Case 5: lava with 2 adjacent sources, DEFAULT -> flowing.
             clearSides(level, center, north, south, east, west);
             level.setBlock(north, Blocks.LAVA.defaultBlockState(), 2);
             level.setBlock(south, Blocks.LAVA.defaultBlockState(), 2);
-            runCase(ctx, lava, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_default", Event.Result.DEFAULT);
+            runCase(ctx, Blocks.LAVA, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_default", Event.Result.DEFAULT);
 
             // Case 6: lava with 2 adjacent sources, ALLOW -> source (catches #1.1 and #2.1!).
-            runCase(ctx, lava, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow", Event.Result.ALLOW);
+            runCase(ctx, Blocks.LAVA, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow", Event.Result.ALLOW);
 
             // Case 7: lava with 2 adjacent sources, ALLOW, non-solid air below.
             level.setBlock(below, Blocks.AIR.defaultBlockState(), 2);
-            runCase(ctx, lava, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow_air_below", Event.Result.ALLOW);
+            runCase(ctx, Blocks.LAVA, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow_air_below", Event.Result.ALLOW);
 
             // Case 8: lava with 2 adjacent sources, ALLOW, same fluid source below.
             level.setBlock(below, Blocks.LAVA.defaultBlockState(), 2);
-            runCase(ctx, lava, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow_lava_below", Event.Result.ALLOW);
+            runCase(ctx, Blocks.LAVA, level, center, currentCase, resultOverride, eventCount, "lava_two_sources_allow_lava_below", Event.Result.ALLOW);
         } finally {
             for (int i = 0; i < allPos.length; i++) {
                 level.setBlock(allPos[i], prev[i], 2);
@@ -115,7 +112,7 @@ public final class Q1365Scenario implements QuestionScenario {
 
     private static void runCase(
             ScenarioContext ctx,
-            FlowingFluid fluid,
+            net.minecraft.world.level.block.Block liquidBlock,
             ServerLevel level,
             BlockPos center,
             String[] currentCase,
@@ -126,7 +123,10 @@ public final class Q1365Scenario implements QuestionScenario {
         currentCase[0] = caseName;
         resultOverride[0] = override;
         eventCount[0] = 0;
-        FluidState result = fluid.getNewLiquid(level, center, Blocks.AIR.defaultBlockState());
+        BlockState flowing = liquidBlock.defaultBlockState().setValue(net.minecraft.world.level.block.LiquidBlock.LEVEL, 2);
+        level.setBlock(center, flowing, 2);
+        flowing.getFluidState().tick(level, center);
+        FluidState result = level.getFluidState(center);
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("isSource", result.isSource());
