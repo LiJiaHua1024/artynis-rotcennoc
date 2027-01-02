@@ -87,12 +87,14 @@ public final class Q1350Scenario implements QuestionScenario {
         chunk.addReferenceForStructure(structure, chunkPos.toLong());
 
         Beardifier beardifier = Beardifier.forStructuresInChunk(level.structureManager(), chunkPos);
-        double densityInside = beardifier.compute(new DensityFunction.SinglePointContext(BASE_X + 4, 66, BASE_Z + 4));
+        double densityBelow = beardifier.compute(new DensityFunction.SinglePointContext(BASE_X + 4, 64, BASE_Z + 4));
+        double densityAbove = beardifier.compute(new DensityFunction.SinglePointContext(BASE_X + 4, 69, BASE_Z + 4));
         double densityOutside = beardifier.compute(new DensityFunction.SinglePointContext(BASE_X + 100, 66, BASE_Z + 100));
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.addProperty("densityInside", NbtJson.d(densityInside));
+        out.addProperty("densityBelow", NbtJson.d(densityBelow));
+        out.addProperty("densityAbove", NbtJson.d(densityAbove));
         out.addProperty("densityOutside", NbtJson.d(densityOutside));
         ctx.recordReturn("Beardifier.forStructuresInChunk", out);
     }

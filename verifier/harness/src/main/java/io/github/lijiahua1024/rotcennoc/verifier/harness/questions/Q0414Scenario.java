@@ -51,6 +51,8 @@ public final class Q0414Scenario implements QuestionScenario {
             new ResourceLocation(TestMod.MOD_ID, "q0414_bucket_false");
     private static final ResourceLocation FLAMMABLE_BLOCK_ID =
             new ResourceLocation(TestMod.MOD_ID, "q0414_flammable_block");
+    private static final ResourceLocation DISPENSER_HELPER_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q0414_dispenser_helper");
     private static final BlockPos DISPENSER_POS = QuestionArena.ORIGIN;
     private static final BlockPos TARGET_POS = QuestionArena.ORIGIN.east();
 
@@ -65,25 +67,9 @@ public final class Q0414Scenario implements QuestionScenario {
         Item bucketFalse = getOrRegisterBucket(BUCKET_FALSE_ID, false);
         Block flammableBlock = getOrRegisterFlammableBlock();
 
-        DispenserBlock helper = new DispenserBlock(BlockBehaviour.Properties.copy(Blocks.DISPENSER)) {
-            DispenseItemBehavior lookup(ItemStack stack) {
-                return this.getDispenseMethod(stack);
-            }
-        };
-        DispenseItemBehavior bucketBehavior = new DispenserBlock(BlockBehaviour.Properties.copy(Blocks.DISPENSER)) {
-            DispenseItemBehavior lookup(ItemStack stack) {
-                return this.getDispenseMethod(stack);
-            }
-        }.lookup(new ItemStack(Items.WATER_BUCKET));
-        DispenseItemBehavior flintBehavior = new DispenserBlock(BlockBehaviour.Properties.copy(Blocks.DISPENSER)) {
-            DispenseItemBehavior lookup(ItemStack stack) {
-                return this.getDispenseMethod(stack);
-            }
-        }.lookup(new ItemStack(Items.FLINT_AND_STEEL));
-        // Keep helper unused check clean
-        if (helper == null) {
-            throw new IllegalStateException("Unexpected null dispenser helper");
-        }
+        DispenserBlock helper = getOrRegisterDispenserHelper();
+        DispenseItemBehavior bucketBehavior = lookupDispenseMethod(helper, new ItemStack(Items.WATER_BUCKET));
+        DispenseItemBehavior flintBehavior = lookupDispenseMethod(helper, new ItemStack(Items.FLINT_AND_STEEL));
 
         cleanup(level);
         final String[] currentCase = new String[]{""};
@@ -222,6 +208,40 @@ public final class Q0414Scenario implements QuestionScenario {
         } finally {
             blockReg.freeze();
             builtinBlocks.freeze();
+        }
+    }
+
+    private static DispenseItemBehavior lookupDispenseMethod(DispenserBlock helper, ItemStack stack) {
+        return ((HelperDispenser) helper).lookup(stack);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static DispenserBlock getOrRegisterDispenserHelper() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(DISPENSER_HELPER_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(DISPENSER_HELPER_ID) && existing instanceof HelperDispenser helper) {
+            return helper;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            HelperDispenser helper = new HelperDispenser();
+            blockReg.register(DISPENSER_HELPER_ID, helper);
+            return helper;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
+        }
+    }
+
+    private static final class HelperDispenser extends DispenserBlock {
+        HelperDispenser() {
+            super(BlockBehaviour.Properties.copy(Blocks.DISPENSER));
+        }
+
+        DispenseItemBehavior lookup(ItemStack stack) {
+            return this.getDispenseMethod(stack);
         }
     }
 }

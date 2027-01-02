@@ -29,6 +29,8 @@ import net.minecraftforge.registries.ForgeRegistry;
 public final class Q1364Scenario implements QuestionScenario {
     private static final ResourceLocation DYNAMIC_LIGHT_ID =
             new ResourceLocation(TestMod.MOD_ID, "q1364_dynamic_light");
+    private static final ResourceLocation BASE_LIGHT_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q1364_base_light");
     private static final BlockPos LIT_POS = QuestionArena.ORIGIN;
     private static final BlockPos DARK_POS = QuestionArena.ORIGIN.east();
 
@@ -40,16 +42,17 @@ public final class Q1364Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block dynamicLight = getOrRegisterDynamicLight();
+        Block baseLight = getOrRegisterBaseLight();
         BlockState dynState = dynamicLight.defaultBlockState();
-        BlockState glass = Blocks.GLASS.defaultBlockState();
+        BlockState baseState = baseLight.defaultBlockState();
 
-        // Case 1: dynamic light at LIT_POS (emission 15 vs 0) -> Forge true, reverted vanilla false.
-        record(ctx, "dynamic_vs_glass_lit",
-                LightEngine.hasDifferentLightProperties(level, LIT_POS, dynState, glass));
+        // Case 1: dynamic light at LIT_POS (emission 15 vs 0, identical lightBlock/occlusion) -> Forge true, vanilla false.
+        record(ctx, "dynamic_vs_base_lit",
+                LightEngine.hasDifferentLightProperties(level, LIT_POS, dynState, baseState));
 
         // Case 2: dynamic light at DARK_POS (emission 0 vs 0) -> false.
-        record(ctx, "dynamic_vs_glass_dark",
-                LightEngine.hasDifferentLightProperties(level, DARK_POS, dynState, glass));
+        record(ctx, "dynamic_vs_base_dark",
+                LightEngine.hasDifferentLightProperties(level, DARK_POS, dynState, baseState));
 
         // Case 3: identical states -> false.
         record(ctx, "same_state",
@@ -57,7 +60,8 @@ public final class Q1364Scenario implements QuestionScenario {
 
         // Case 4: vanilla glowstone vs glass -> true.
         record(ctx, "glowstone_vs_glass",
-                LightEngine.hasDifferentLightProperties(level, LIT_POS, Blocks.GLOWSTONE.defaultBlockState(), glass));
+                LightEngine.hasDifferentLightProperties(level, LIT_POS,
+                        Blocks.GLOWSTONE.defaultBlockState(), Blocks.GLASS.defaultBlockState()));
     }
 
     private static void record(ScenarioContext ctx, String caseName, boolean different) {
@@ -85,6 +89,26 @@ public final class Q1364Scenario implements QuestionScenario {
                 }
             };
             blockReg.register(DYNAMIC_LIGHT_ID, block);
+            return block;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Block getOrRegisterBaseLight() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(BASE_LIGHT_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(BASE_LIGHT_ID) && existing != null) {
+            return existing;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            Block block = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS));
+            blockReg.register(BASE_LIGHT_ID, block);
             return block;
         } finally {
             blockReg.freeze();
