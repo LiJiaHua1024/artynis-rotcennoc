@@ -93,9 +93,22 @@ public final class QxxxxScenario implements QuestionScenario {
 ### `QuestionArena`
 
 - `QuestionArena.ORIGIN`：隔离测试场地坐标 `(2000, 100, 2000)`，运行前已自动 force-load 并提升为 `ENTITY_TICKING`，并清出 `y=99` 石头平台与 `y=100..104` 空气区域。若需要其他坐标，覆写 `arenaPositions()`。
-- `QuestionArena.createFakePlayer(server, level, name, pos, gameType, ctx)`：创建固定 UUID 的 `ServerPlayer` 并挂接 `RecordingPacketListener`。注意这是普通 `ServerPlayer`，不是 Forge 的 `FakePlayer`；测试 `FakePlayer` 路径时使用 `FakePlayerFactory.get(level, new GameProfile(FIXED_UUID, "Name"))`。
+- `QuestionArena.createFakePlayer(server, level, name, pos, gameType, ctx)`：创建固定 UUID 的 `ServerPlayer` 并挂接 `RecordingPacketListener`（不加入 `PlayerList`）。注意这是普通 `ServerPlayer`，不是 Forge 的 `FakePlayer`；测试 `FakePlayer` 路径时使用 `FakePlayerFactory.get(level, new GameProfile(FIXED_UUID, "Name"))`。
+- `QuestionArena.joinPlayer(server, level, name, pos, gameType, ctx[, packetListener])`：创建带内部内存 Netty 通道（不向场景暴露 `io.netty.channel.*`）的 `ServerPlayer` 并通过 `server.getPlayerList().placeNewPlayer(...)` 加入 `PlayerList`，返回可自动关闭的 `QuestionArena.ConnectedPlayer` 句柄。适用于 `PlayerList#op/deop`、`placeNewPlayer`、维度广播、权限与登录相关场景（参考 `Q0564Scenario`、`Q0641Scenario`）。务必放在 `try`-with-resources 中，退出时自动调用 `server.getPlayerList().remove(player)` 并关闭通道；需要只捕获特定步骤发包时，调用 `cp.setPacketListener(pkt -> ...)` 动态挂载并在结束前置 `null`。
+- `QuestionArena.createConnection([packetListener])`：仅创建带内部通道的 `QuestionArena.ConnectedConnection`（继承 `net.minecraft.network.Connection`，`try`-with-resources 自动关闭），供握手、登录或手动调用 `placeNewPlayer` 的场景使用。场景本身的 `io.netty.channel.*` 禁用规则保持不变。
 - `QuestionArena.events()`：返回 `AutoCloseable` 的事件作用域，支持 `events.on(listener)`、`events.on(priority, listener)`，退出 `try` 块自动从 `MinecraftForge.EVENT_BUS` 注销。
 - `QuestionArena.testHooks(ctx, () -> currentCase[0])`：自动接管并重置 `TestHooks` 回调。
+
+带连接玩家并加入 `PlayerList` 的写法（参考 `Q0564Scenario`、`Q0641Scenario`）：
+
+```java
+try (QuestionArena.ConnectedPlayer cp = QuestionArena.joinPlayer(
+        server, level, "QxxxxPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx)) {
+    ServerPlayer player = cp.player();
+    // 此时 server.getPlayerList().getPlayer(player.getUUID()) == player
+    // 如需捕获后续步骤的发包：cp.setPacketListener(packet -> { ... });
+}
+```
 
 ### `ScenarioContext` 与 `NbtJson`
 

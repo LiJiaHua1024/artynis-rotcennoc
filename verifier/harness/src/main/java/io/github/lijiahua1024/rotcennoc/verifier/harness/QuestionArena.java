@@ -3,7 +3,13 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness;
 import com.google.gson.JsonObject;
 import com.mojang.authlib.GameProfile;
 import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
+import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.network.Connection;
+import net.minecraft.network.PacketSendListener;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -15,6 +21,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.eventbus.api.Event;
 import net.minecraftforge.eventbus.api.EventPriority;
+import org.jetbrains.annotations.Nullable;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -135,6 +142,185 @@ public final class QuestionArena {
         player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
         player.gameMode.changeGameModeForPlayer(gameType);
         return player;
+    }
+
+    /**
+     * Creates an in-memory {@link Connection} backed by a live Netty {@code EmbeddedChannel}
+     * without exposing {@code io.netty.channel.*} types to question scenarios.
+     */
+    public static ConnectedConnection createConnection() {
+        return createConnection(null);
+    }
+
+    public static ConnectedConnection createConnection(@Nullable Consumer<Packet<?>> packetListener) {
+        ConnectedConnection conn = new ConnectedConnection(packetListener);
+        conn.activate();
+        return conn;
+    }
+
+    /**
+     * Creates a deterministic {@link ServerPlayer} backed by a live in-memory {@link Connection}
+     * and joins them into {@code server.getPlayerList()} via {@code placeNewPlayer}.
+     *
+     * <p>Always use inside {@code try}-with-resources so the player is removed from
+     * {@code PlayerList} and the underlying channel is closed when the scenario ends.
+     */
+    public static ConnectedPlayer joinPlayer(
+            MinecraftServer server,
+            ServerLevel level,
+            String name,
+            BlockPos pos,
+            GameType gameType,
+            ScenarioContext ctx
+    ) {
+        return joinPlayer(server, level, name, pos, gameType, ctx, null);
+    }
+
+    public static ConnectedPlayer joinPlayer(
+            MinecraftServer server,
+            ServerLevel level,
+            String name,
+            BlockPos pos,
+            GameType gameType,
+            ScenarioContext ctx,
+            @Nullable Consumer<Packet<?>> packetListener
+    ) {
+        UUID uuid = UUID.nameUUIDFromBytes(("artynis-question-player:" + name).getBytes(StandardCharsets.UTF_8));
+        ServerPlayer existing = server.getPlayerList().getPlayer(uuid);
+        if (existing != null) {
+            server.getPlayerList().remove(existing);
+        }
+        ServerPlayer player = new ServerPlayer(server, level, new GameProfile(uuid, name));
+        player.setPos(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+        ConnectedConnection conn = createConnection(packetListener);
+        try {
+            server.getPlayerList().placeNewPlayer(conn, player);
+            if (player.level() != level) {
+                player.teleportTo(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, 0.0f, 0.0f);
+            } else {
+                player.teleportTo(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5);
+            }
+            player.gameMode.changeGameModeForPlayer(gameType);
+            return new ConnectedPlayer(server, player, conn);
+        } catch (Throwable t) {
+            if (server.getPlayerList().getPlayers().contains(player)) {
+                server.getPlayerList().remove(player);
+            }
+            conn.close();
+            throw t;
+        }
+    }
+
+    /**
+     * In-memory {@link Connection} backed by an internal Netty {@code EmbeddedChannel}.
+     * Public signatures expose only allowed Minecraft and JDK types so scenarios remain within
+     * the anti-cheat allowlist.
+     */
+    public static final class ConnectedConnection extends Connection implements AutoCloseable {
+        private EmbeddedChannel embeddedChannel;
+        private volatile Consumer<Packet<?>> packetListener;
+        private volatile boolean disconnected;
+        private volatile Component disconnectReason;
+
+        private ConnectedConnection(@Nullable Consumer<Packet<?>> packetListener) {
+            super(PacketFlow.SERVERBOUND);
+            this.packetListener = packetListener;
+        }
+
+        private void activate() {
+            this.embeddedChannel = new EmbeddedChannel(this);
+        }
+
+        public void setPacketListener(@Nullable Consumer<Packet<?>> packetListener) {
+            this.packetListener = packetListener;
+        }
+
+        public boolean wasDisconnected() {
+            return disconnected;
+        }
+
+        @Nullable
+        public Component disconnectReason() {
+            return disconnectReason;
+        }
+
+        @Override
+        public boolean isConnected() {
+            return !disconnected && embeddedChannel != null && embeddedChannel.isOpen();
+        }
+
+        @Override
+        public void send(Packet<?> packet) {
+            send(packet, null);
+        }
+
+        @Override
+        public void send(Packet<?> packet, @Nullable PacketSendListener listener) {
+            Consumer<Packet<?>> sink = this.packetListener;
+            if (sink != null && packet != null) {
+                sink.accept(packet);
+            }
+        }
+
+        @Override
+        public void disconnect(Component reason) {
+            this.disconnected = true;
+            this.disconnectReason = reason;
+            if (embeddedChannel != null && embeddedChannel.isOpen()) {
+                embeddedChannel.close();
+            }
+        }
+
+        @Override
+        public void close() {
+            this.packetListener = null;
+            this.disconnected = true;
+            if (embeddedChannel != null) {
+                embeddedChannel.finishAndReleaseAll();
+            }
+        }
+    }
+
+    /** Auto-closing handle for a connected {@link ServerPlayer} registered in {@code PlayerList}. */
+    public static final class ConnectedPlayer implements AutoCloseable {
+        private final MinecraftServer server;
+        private final ServerPlayer player;
+        private final ConnectedConnection connection;
+        private boolean closed;
+
+        private ConnectedPlayer(MinecraftServer server, ServerPlayer player, ConnectedConnection connection) {
+            this.server = server;
+            this.player = player;
+            this.connection = connection;
+        }
+
+        public ServerPlayer player() {
+            return player;
+        }
+
+        public ConnectedConnection connection() {
+            return connection;
+        }
+
+        public void setPacketListener(@Nullable Consumer<Packet<?>> packetListener) {
+            connection.setPacketListener(packetListener);
+        }
+
+        @Override
+        public void close() {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            connection.setPacketListener(null);
+            try {
+                if (server.getPlayerList().getPlayers().contains(player)) {
+                    server.getPlayerList().remove(player);
+                }
+            } finally {
+                connection.close();
+            }
+        }
     }
 
     /** Opens an auto-closing Forge {@code EVENT_BUS} scope that unregisters every listener on close. */

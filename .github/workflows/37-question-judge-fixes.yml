@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'unit | item1 | item2 | item3 | item4 | item4-wide | item5 | item6 | item7 | item8 | item9 | all-verify | c2-cheats-samples | c3-stage3-trial | final-all'
+        description: 'unit | item1 | item2 | item3 | item4 | item4-wide | item5 | item6 | item7 | item8 | item9 | item89 | all-verify | c2-cheats-samples | c3-stage3-trial | final-all'
         required: true
         default: 'unit'
 
@@ -75,6 +75,7 @@ jobs:
       needs.plan.outputs.mode == 'item6' ||
       needs.plan.outputs.mode == 'item7' ||
       needs.plan.outputs.mode == 'item9' ||
+      needs.plan.outputs.mode == 'item89' ||
       needs.plan.outputs.mode == 'all-verify' ||
       needs.plan.outputs.mode == 'final-all'
     runs-on: ubuntu-latest
@@ -149,7 +150,7 @@ jobs:
             item5) QS="Q0012" ;;
             item6) QS="Q0622" ;;
             item7) QS="Q1060,Q1244" ;;
-            item9) QS="Q0564,Q0641" ;;
+            item9|item89) QS="Q0564,Q0641" ;;
             all-verify|final-all) QS="Q0577,Q0906,Q1193,Q1402,Q0853,Q1112,Q1341,Q0576,Q0582,Q0012,Q0622,Q1060,Q1244,Q0564,Q0641" ;;
           esac
           uv run --project tools python tools/verify_task37.py \
@@ -177,6 +178,7 @@ jobs:
     needs: plan
     if: >-
       needs.plan.outputs.mode == 'item8' ||
+      needs.plan.outputs.mode == 'item89' ||
       needs.plan.outputs.mode == 'all-verify' ||
       needs.plan.outputs.mode == 'final-all'
     runs-on: ubuntu-latest
