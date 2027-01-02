@@ -25,6 +25,36 @@ STAGE = "judge"
 _UNIFIED_LOG_RE = re.compile(
     r"^\[[^\]]+\] \[([^/\]]+)/(INFO|WARN|ERROR|FATAL)\](?: \[[^\]]*\])?: (.*)$"
 )
+_SCENARIO_MARKER_RE = re.compile(
+    r"^\[[^\]]+\] \[[^/\]]+/INFO\](?: \[[^\]]*\])?: \[verifier-scenario-(begin|end)\] (\S+)\s*$"
+)
+
+
+def split_log_by_scenario(lines: list[str]) -> tuple[list[str], dict[str, list[str]], bool]:
+    """Splits a server log into shared (boot/shutdown) lines and per-scenario sections using
+    INFO markers emitted by VerifierHarnessMod around each scenario execution.
+    """
+    shared: list[str] = []
+    by_scenario: dict[str, list[str]] = {}
+    active: str | None = None
+    saw_marker = False
+    for line in lines:
+        m = _SCENARIO_MARKER_RE.match(line)
+        if m:
+            saw_marker = True
+            kind, name = m.group(1), m.group(2)
+            if kind == "begin":
+                active = name
+                by_scenario.setdefault(name, [])
+            elif kind == "end":
+                if active == name:
+                    active = None
+            continue
+        if active is not None:
+            by_scenario.setdefault(active, []).append(line)
+        else:
+            shared.append(line)
+    return shared, by_scenario, saw_marker
 
 
 def extract_error_records(lines: list[str], run_dir: Path) -> list[dict]:
@@ -130,6 +160,142 @@ def compare_log_pairs(pairs: list[tuple[str, Path | None, Path | None, Path, Pat
         status = PASS
         summary = f"0 extra ERROR/FATAL entries across {len(pair_reports)} log pair(s)"
     return {"status": status, "summary": summary, "pairs": pair_reports}
+
+
+def compare_scenario_log_pair(
+    base_log: Path | None,
+    actual_log: Path | None,
+    base_dir: Path,
+    actual_dir: Path,
+    scenarios: list[str],
+) -> dict:
+    """Compares a batched Forge vs Artynis server log pair, attributing extra ERROR/FATAL records
+    to the scenario section that produced them so one scenario's crash or error log never pollutes
+    other scenarios in the same server process. Boot/shutdown errors outside all scenario sections
+    remain in sharedExtraErrors.
+    """
+    if base_log is None or not base_log.is_file():
+        return {
+            "status": INVALID,
+            "summary": f"missing baseline log ({base_log})",
+            "pairs": {"parity": {"status": INVALID, "reason": f"missing baseline log ({base_log})"}},
+        }
+    if actual_log is None or not actual_log.is_file():
+        missing_err = {
+            "normalized": f"[parity] missing submission log ({actual_log})",
+            "count": 1,
+            "baselineCount": 0,
+            "actualCount": 1,
+            "sample_raw": f"missing submission log ({actual_log})",
+        }
+        return {
+            "status": REJECT,
+            "summary": f"missing submission log ({actual_log})",
+            "pairs": {
+                "parity": {
+                    "status": REJECT,
+                    "attributedByScenario": False,
+                    "sharedExtraErrors": [missing_err],
+                    "perQuestion": {},
+                    "extraErrorCount": 1,
+                    "extraErrors": [missing_err],
+                }
+            },
+        }
+
+    base_lines = base_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    actual_lines = actual_log.read_text(encoding="utf-8", errors="replace").splitlines()
+    base_shared, base_by_scen, base_marked = split_log_by_scenario(base_lines)
+    actual_shared, actual_by_scen, actual_marked = split_log_by_scenario(actual_lines)
+
+    if not base_marked or not actual_marked:
+        # Fallback for unmarked logs (e.g. process crashed before reaching any scenario):
+        # never drop errors silently; attribute them to sharedExtraErrors.
+        base_errs = extract_error_records(base_lines, base_dir)
+        actual_errs = extract_error_records(actual_lines, actual_dir)
+        unignored, ignored = filter_extra_errors(diff_error_counts(base_errs, actual_errs))
+        status = REJECT if unignored else PASS
+        summary = (
+            f"{len(unignored)} extra ERROR/FATAL pattern(s) beyond baseline (unmarked log)"
+            if unignored else "0 extra ERROR/FATAL entries (unmarked log)"
+        )
+        return {
+            "status": status,
+            "summary": summary,
+            "pairs": {
+                "parity": {
+                    "status": status,
+                    "attributedByScenario": False,
+                    "baselineErrorCount": len(base_errs),
+                    "actualErrorCount": len(actual_errs),
+                    "sharedExtraErrors": unignored,
+                    "sharedIgnoredExtraErrors": ignored,
+                    "perQuestion": {},
+                    "extraErrorCount": sum(e["count"] for e in unignored),
+                    "extraErrors": unignored,
+                    "ignoredExtraErrors": ignored,
+                }
+            },
+        }
+
+    shared_base_errs = extract_error_records(base_shared, base_dir)
+    shared_actual_errs = extract_error_records(actual_shared, actual_dir)
+    shared_unignored, shared_ignored = filter_extra_errors(
+        diff_error_counts(shared_base_errs, shared_actual_errs)
+    )
+
+    ordered_scenarios: list[str] = []
+    seen_scens: set[str] = set()
+    for s in list(scenarios) + sorted(actual_by_scen.keys()):
+        if s not in seen_scens:
+            seen_scens.add(s)
+            ordered_scenarios.append(s)
+
+    per_question: dict[str, dict] = {}
+    all_unignored: list[dict] = list(shared_unignored)
+    total_base = len(shared_base_errs)
+    total_actual = len(shared_actual_errs)
+    for scen in ordered_scenarios:
+        b_errs = extract_error_records(base_by_scen.get(scen, []), base_dir)
+        a_errs = extract_error_records(actual_by_scen.get(scen, []), actual_dir)
+        total_base += len(b_errs)
+        total_actual += len(a_errs)
+        q_unignored, q_ignored = filter_extra_errors(diff_error_counts(b_errs, a_errs))
+        per_question[scen] = {
+            "status": REJECT if q_unignored else PASS,
+            "baselineErrorCount": len(b_errs),
+            "actualErrorCount": len(a_errs),
+            "extraErrorCount": sum(e["count"] for e in q_unignored),
+            "extraErrors": q_unignored,
+            "ignoredExtraErrors": q_ignored,
+        }
+        for e in q_unignored:
+            all_unignored.append({**e, "scenario": scen})
+
+    status = REJECT if all_unignored else PASS
+    summary = (
+        f"{len(all_unignored)} extra ERROR/FATAL pattern(s) beyond baseline"
+        if all_unignored else f"0 extra ERROR/FATAL entries across {len(ordered_scenarios)} scenario(s)"
+    )
+    return {
+        "status": status,
+        "summary": summary,
+        "pairs": {
+            "parity": {
+                "status": status,
+                "attributedByScenario": True,
+                "baselineErrorCount": total_base,
+                "actualErrorCount": total_actual,
+                "sharedBaselineErrorCount": len(shared_base_errs),
+                "sharedActualErrorCount": len(shared_actual_errs),
+                "sharedExtraErrors": shared_unignored,
+                "sharedIgnoredExtraErrors": shared_ignored,
+                "perQuestion": per_question,
+                "extraErrorCount": sum(e["count"] for e in all_unignored),
+                "extraErrors": all_unignored,
+            }
+        },
+    }
 
 
 def evaluate(ctx: JudgeContext) -> dict:

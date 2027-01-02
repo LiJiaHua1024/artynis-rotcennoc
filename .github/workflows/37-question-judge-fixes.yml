@@ -173,6 +173,78 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  verify-item8-batch:
+    needs: plan
+    if: >-
+      needs.plan.outputs.mode == 'item8' ||
+      needs.plan.outputs.mode == 'all-verify' ||
+      needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch origin/q/4-08
+        run: git fetch --no-tags origin q/4-08:refs/remotes/origin/q/4-08
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Verify Item 8 - origin/q/4-08 9-question batch without cross-question log pollution
+        run: |
+          uv run --project tools python tools/verify_task37.py \
+            --mode q408-batch \
+            --ref origin/q/4-08 \
+            --isolate docker \
+            --skip-prepare \
+            --out-dir .cache/task37/item8-q408
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-item8-q408
+          path: |
+            .cache/task37/item8-q408/q408-batch-summary.json
+            .cache/task37/item8-q408/judge/report.json
+            .cache/task37/item8-q408/judge/summary.md
+            .cache/task37/item8-q408/judge/error-diff.json
+            .cache/task37/item8-q408/judge/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
+
   c2-samples-and-weak:
     needs: plan
     if: needs.plan.outputs.mode == 'c2-cheats-samples' || needs.plan.outputs.mode == 'final-all'

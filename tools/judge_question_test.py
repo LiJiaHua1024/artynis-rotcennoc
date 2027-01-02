@@ -59,7 +59,7 @@ from judge_lib.gates.coverage import (
     _strip_desc,
     _write_properties,
 )
-from judge_lib.gates.error_diff import compare_log_pairs
+from judge_lib.gates.error_diff import compare_log_pairs, compare_scenario_log_pair
 from judge_lib.gates.random_input import _compare
 from judge_lib.launch import (
     AGENT_JAR,
@@ -1404,7 +1404,8 @@ def judge_questions(
     cov_by_q: dict[str, dict] = {}
     fast_results_by_id: dict[str, dict] = {}
     parity_verdicts_by_q: dict[str, dict] = {}
-    parity_extra_errors: list[dict] = []
+    parity_shared_extra_errors: list[dict] = []
+    parity_per_q_extra_errors: dict[str, list[dict]] = {}
     revert_execution_order: list[str] = []
     revert_isolation: dict = {"runner": "host"}
 
@@ -1555,17 +1556,20 @@ def judge_questions(
         parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir, remap_intermediary=True)
         parity_verdicts_by_q = {v["scenario"]: v for v in parity_verdicts}
 
-        err_diff = compare_log_pairs([
-            (
-                "parity",
-                Path(f1_run["log"]),
-                Path(act_run["log"]),
-                Path(f1_run["runDir"]),
-                Path(act_run["runDir"]),
-            )
-        ])
+        err_diff = compare_scenario_log_pair(
+            Path(f1_run["log"]),
+            Path(act_run["log"]),
+            Path(f1_run["runDir"]),
+            Path(act_run["runDir"]),
+            scenarios,
+        )
         write_json(out_dir / "error-diff.json", err_diff)
-        parity_extra_errors = list((err_diff.get("pairs", {}).get("parity") or {}).get("extraErrors") or [])
+        parity_pair = (err_diff.get("pairs") or {}).get("parity") or {}
+        parity_shared_extra_errors = list(parity_pair.get("sharedExtraErrors") or [])
+        parity_per_q_extra_errors = {
+            qname: list((qinfo or {}).get("extraErrors") or [])
+            for qname, qinfo in (parity_pair.get("perQuestion") or {}).items()
+        }
 
     timings["totalWallS"] = round(time.monotonic() - wall_start, 2)
 
@@ -1588,6 +1592,7 @@ def judge_questions(
                 control_errors.append("no behavior-preserving control rewrite was generated for this question")
             elif not control_ids:
                 control_errors.append("no behavior-preserving control rewrite compiled for this question")
+        q_extra_errors = list(parity_shared_extra_errors) + list(parity_per_q_extra_errors.get(qid) or [])
         qrep = evaluate_question_verdict(
             qe,
             registered_in_jar=qe["scenarioClass"] in registered_classes,
@@ -1598,7 +1603,7 @@ def judge_questions(
             determinism_verdict=det_verdicts_by_q.get(qid),
             coverage_result=cov_by_q.get(qid),
             parity_verdict=parity_verdicts_by_q.get(qid),
-            parity_log_extra_errors=parity_extra_errors,
+            parity_log_extra_errors=q_extra_errors,
             control_ids=control_ids if q_ctrls else None,
             control_errors=control_errors,
         )

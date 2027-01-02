@@ -609,6 +609,76 @@ class QuestionJudgeTests(unittest.TestCase):
             self.assertIn(str(oshi_jar), cli_cp)
             self.assertIn(str(client_jar), cli_cp)
 
+    def test_scenario_log_attribution_prevents_batch_pollution(self) -> None:
+        from judge_lib.gates.error_diff import compare_scenario_log_pair
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            forge_dir = root / "forge-run"
+            actual_dir = root / "actual-run"
+            forge_dir.mkdir()
+            actual_dir.mkdir()
+
+            forge_log = root / "forge.log"
+            actual_log = root / "actual.log"
+            forge_log.write_text(
+                "\n".join([
+                    "[02Jan2027 07:31:10.000] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-begin] Q0535",
+                    "[02Jan2027 07:31:10.100] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-end] Q0535",
+                    "[02Jan2027 07:31:10.200] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-begin] Q0548",
+                    "[02Jan2027 07:31:10.300] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-end] Q0548",
+                    "[02Jan2027 07:31:10.400] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-begin] Q1341",
+                    "[02Jan2027 07:31:10.450] [Server thread/ERROR] [net.minecraft.world.level.chunk.storage.ChunkSerializer/]: A capability provider threw",
+                    "java.lang.IllegalStateException: intentional",
+                    "[02Jan2027 07:31:10.500] [Server thread/INFO] [rotcennoc_verifier/]: [verifier-scenario-end] Q1341",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            actual_log.write_text(
+                "\n".join([
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-begin] Q0535",
+                    "[07:31:10] [Server thread/ERROR]: Scenario Q0535 crashed",
+                    "java.util.concurrent.CompletionException: java.lang.NullPointerException",
+                    "\tat java.util.concurrent.CompletableFuture.encodeThrowable(CompletableFuture.java:315)",
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-end] Q0535",
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-begin] Q0548",
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-end] Q0548",
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-begin] Q1341",
+                    "[07:31:10] [Server thread/ERROR]: A capability provider threw",
+                    "java.lang.IllegalStateException: intentional",
+                    "[07:31:10] [Server thread/INFO]: [verifier-scenario-end] Q1341",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            diff = compare_scenario_log_pair(forge_log, actual_log, forge_dir, actual_dir, ["Q0535", "Q0548", "Q1341"])
+            pair = diff["pairs"]["parity"]
+            self.assertTrue(pair["attributedByScenario"])
+            self.assertEqual(pair["sharedExtraErrors"], [])
+            self.assertEqual(len(pair["perQuestion"]["Q0535"]["extraErrors"]), 1)
+            self.assertIn("Scenario Q0535 crashed", pair["perQuestion"]["Q0535"]["extraErrors"][0]["normalized"])
+            self.assertEqual(pair["perQuestion"]["Q0548"]["extraErrors"], [])
+            self.assertEqual(pair["perQuestion"]["Q1341"]["extraErrors"], [])
+
+            # Shared boot/shutdown ERROR outside all scenarios still lands in sharedExtraErrors.
+            actual_boot_err = root / "actual_boot.log"
+            actual_boot_err.write_text(
+                "[07:31:09] [main/ERROR]: Kernel boot failure\n" + actual_log.read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            diff_boot = compare_scenario_log_pair(forge_log, actual_boot_err, forge_dir, actual_dir, ["Q0535", "Q0548", "Q1341"])
+            self.assertEqual(len(diff_boot["pairs"]["parity"]["sharedExtraErrors"]), 1)
+            self.assertIn("Kernel boot failure", diff_boot["pairs"]["parity"]["sharedExtraErrors"][0]["normalized"])
+
+            # Unmarked legacy logs fall back safely to sharedExtraErrors instead of dropping errors.
+            forge_plain = root / "forge_plain.log"
+            actual_plain = root / "actual_plain.log"
+            forge_plain.write_text("[02Jan2027 07:31:10.000] [Server thread/INFO] [mc/]: Done\n", encoding="utf-8")
+            actual_plain.write_text("[07:31:10] [Server thread/ERROR]: Unmarked crash\n", encoding="utf-8")
+            diff_plain = compare_scenario_log_pair(forge_plain, actual_plain, forge_dir, actual_dir, ["Q0548"])
+            self.assertFalse(diff_plain["pairs"]["parity"]["attributedByScenario"])
+            self.assertEqual(len(diff_plain["pairs"]["parity"]["sharedExtraErrors"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

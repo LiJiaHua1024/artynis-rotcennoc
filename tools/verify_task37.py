@@ -9,6 +9,10 @@ Supports:
       deterministically, and runs the full judge on the selected shard.
   --mode merge-stage3-trial --shards-dir <dir> --expected-shards 3
       Combines sharded origin/stage3/trial full-judge reports into one JSON + Markdown summary.
+  --mode q408-batch
+      Stages all 9 questions added on origin/q/4-08 (Q0535, Q0548, Q0576, Q0635, Q0728, Q0916,
+      Q1204, Q1224, Q1341) and judges them in one batch to verify Item 8 (no cross-question log
+      pollution from Q0535's crash) plus Item 4 (Q0576, Q1341).
   --mode inspect-forge-resource
       Lists all classes in net/minecraftforge/resource/ inside the cached Forge universal jar.
 """
@@ -277,12 +281,99 @@ def merge_stage3_trial_shards(shards_dir: Path, expected_shards: int, out_dir: P
     return 0 if merged["overallVerdict"] == jqt.VERDICT_PASS else 1
 
 
+Q408_BATCH_QUESTIONS: list[str] = [
+    "Q0535",
+    "Q0548",
+    "Q0576",
+    "Q0635",
+    "Q0728",
+    "Q0916",
+    "Q1204",
+    "Q1224",
+    "Q1341",
+]
+Q408_MUST_PASS: list[str] = [q for q in Q408_BATCH_QUESTIONS if q != "Q0535"]
+
+
+def run_q408_batch(ref: str, out_dir: Path, isolate: str, skip_prepare: bool) -> int:
+    out_dir = out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    commit = _git("rev-parse", ref).strip()
+
+    q_tests_dir = ROOT / jqt.QUESTION_TESTS_REL
+    q_src_dir = ROOT / jqt.SCENARIO_SRC_REL
+
+    with tempfile.TemporaryDirectory(prefix="task37-q408-backup-") as tmp:
+        backup_root = Path(tmp)
+        backup_tests = backup_root / "question-tests"
+        backup_src = backup_root / "questions"
+        shutil.copytree(q_tests_dir, backup_tests)
+        shutil.copytree(q_src_dir, backup_src)
+        try:
+            for qid in Q408_BATCH_QUESTIONS:
+                desc_rel = f"{jqt.QUESTION_TESTS_REL}/{qid}.json"
+                src_rel = f"{jqt.SCENARIO_SRC_REL}/{qid}Scenario.java"
+                (q_tests_dir / f"{qid}.json").write_bytes(_git_bytes("show", f"{commit}:{desc_rel}"))
+                (q_src_dir / f"{qid}Scenario.java").write_bytes(_git_bytes("show", f"{commit}:{src_rel}"))
+
+            rep = jqt.judge_questions(
+                ",".join(Q408_BATCH_QUESTIONS),
+                out_dir=out_dir / "judge",
+                isolate=isolate,
+                skip_prepare=skip_prepare,
+                skip_build=False,
+            )
+        finally:
+            shutil.rmtree(q_tests_dir, ignore_errors=True)
+            shutil.rmtree(q_src_dir, ignore_errors=True)
+            shutil.copytree(backup_tests, q_tests_dir)
+            shutil.copytree(backup_src, q_src_dir)
+
+    by_id = {q["id"]: q for q in rep.get("questions") or []}
+    failures: list[str] = []
+    for qid in Q408_MUST_PASS:
+        q = by_id.get(qid)
+        if not q:
+            failures.append(f"{qid}: missing from report")
+            continue
+        if q.get("verdict") != jqt.VERDICT_PASS:
+            failures.append(f"{qid}: expected PASS, got {q.get('verdict')} ({q.get('parityFailReasons') or q.get('testFailReasons') or q.get('infraReasons')})")
+        extra = (q.get("artynisParity") or {}).get("extraLogErrors") or []
+        if extra:
+            failures.append(f"{qid}: unexpected extraLogErrors={extra}")
+
+    err_diff_path = out_dir / "judge" / "error-diff.json"
+    err_diff = read_json(err_diff_path) if err_diff_path.is_file() else {}
+    parity_pair = (err_diff.get("pairs") or {}).get("parity") or {}
+    if not parity_pair.get("attributedByScenario"):
+        failures.append("error-diff.json did not attribute logs by scenario")
+    if parity_pair.get("sharedExtraErrors"):
+        failures.append(f"unexpected sharedExtraErrors: {parity_pair.get('sharedExtraErrors')}")
+
+    summary = {
+        "ref": ref,
+        "commit": commit,
+        "passed": len(failures) == 0,
+        "failures": failures,
+        "mustPassQuestions": Q408_MUST_PASS,
+        "verdicts": {qid: (by_id.get(qid) or {}).get("verdict", "MISSING") for qid in Q408_BATCH_QUESTIONS},
+        "extraLogErrorsCount": {
+            qid: len(((by_id.get(qid) or {}).get("artynisParity") or {}).get("extraLogErrors") or [])
+            for qid in Q408_BATCH_QUESTIONS
+        },
+        "sharedExtraErrorsCount": len(parity_pair.get("sharedExtraErrors") or []),
+    }
+    write_json(out_dir / "q408-batch-summary.json", summary)
+    print(json.dumps(summary, indent=2, ensure_ascii=False), flush=True)
+    return 0 if summary["passed"] else 1
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--mode",
         required=True,
-        choices=["questions", "stage3-trial", "merge-stage3-trial", "inspect-forge-resource"],
+        choices=["questions", "stage3-trial", "merge-stage3-trial", "q408-batch", "inspect-forge-resource"],
     )
     parser.add_argument("--questions", default="")
     parser.add_argument("--ref", default="origin/stage3/trial")
@@ -302,6 +393,8 @@ def main() -> int:
         return run_verify_questions(qids, out_dir, args.isolate, args.skip_prepare)
     if args.mode == "stage3-trial":
         return run_stage3_trial_shard(args.ref, args.shard, out_dir, args.isolate, args.skip_prepare)
+    if args.mode == "q408-batch":
+        return run_q408_batch(args.ref, out_dir, args.isolate, args.skip_prepare)
     return merge_stage3_trial_shards(Path(args.shards_dir).resolve(), args.expected_shards, out_dir)
 
 
