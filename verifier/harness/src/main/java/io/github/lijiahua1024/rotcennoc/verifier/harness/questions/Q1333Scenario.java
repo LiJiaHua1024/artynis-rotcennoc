@@ -53,7 +53,6 @@ public final class Q1333Scenario implements QuestionScenario {
             chunk.addAndRegisterBlockEntity(customBe);
 
             JsonObject out = new JsonObject();
-            out.addProperty("chunkInLevel", chunk.isInLevel());
             out.addProperty("onLoadCountBefore", beforeCount);
             out.addProperty("onLoadCountAfter", onLoadCount[0]);
             out.addProperty("hadLevelDuringOnLoad", hadLevelDuringOnLoad[0]);
