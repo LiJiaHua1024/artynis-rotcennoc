@@ -34,6 +34,12 @@ public final class Q0835Scenario implements QuestionScenario {
         TestHorse horse = new TestHorse(level);
         horse.setUUID(HORSE_UUID);
         horse.setNoAi(true);
+        horse.setYRot(0.0F);
+        horse.yRotO = 0.0F;
+        horse.yBodyRot = 0.0F;
+        horse.yBodyRotO = 0.0F;
+        horse.yHeadRot = 0.0F;
+        horse.yHeadRotO = 0.0F;
         horse.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
         level.addFreshEntity(horse);
 
@@ -59,6 +65,10 @@ public final class Q0835Scenario implements QuestionScenario {
     private static void runCase(ScenarioContext ctx, TestHorse horse, String[] currentCase,
                                 String caseName, float power, Vec3 travelVec) {
         horse.setDeltaMovement(Vec3.ZERO);
+        horse.setYRot(0.0F);
+        horse.yRotO = 0.0F;
+        horse.yBodyRot = 0.0F;
+        horse.yHeadRot = 0.0F;
         currentCase[0] = caseName;
         horse.invokeExecuteRidersJump(power, travelVec);
         currentCase[0] = "";
