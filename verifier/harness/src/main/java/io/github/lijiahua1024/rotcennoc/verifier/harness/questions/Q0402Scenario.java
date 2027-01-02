@@ -2,6 +2,8 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
@@ -48,9 +50,19 @@ public final class Q0402Scenario implements QuestionScenario {
             }
         });
 
-        SuggestionsBuilder builder = new SuggestionsBuilder("@", 0);
-        EntitySelectorParser.fillSelectorSuggestions(builder);
-        Suggestions suggestions = builder.buildFuture().join();
+        recordSuggestions(ctx, "empty_input", "");
+        recordSuggestions(ctx, "at_prefix", "@");
+    }
+
+    private static void recordSuggestions(ScenarioContext ctx, String caseName, String input) {
+        EntitySelectorParser parser = new EntitySelectorParser(new StringReader(input), true);
+        try {
+            parser.parse();
+        } catch (CommandSyntaxException ignored) {
+            // Expected on incomplete selector input; leaves parser.suggestions configured.
+        }
+        SuggestionsBuilder builder = new SuggestionsBuilder(input, 0);
+        Suggestions suggestions = parser.fillSuggestions(builder, b -> {}).join();
 
         List<Suggestion> sorted = new ArrayList<>(suggestions.getList());
         sorted.sort(Comparator.comparing(Suggestion::getText));
@@ -68,6 +80,7 @@ public final class Q0402Scenario implements QuestionScenario {
         }
 
         JsonObject out = new JsonObject();
+        out.addProperty("case", caseName);
         out.addProperty("foundCustom", foundCustom);
         out.add("suggestions", entries);
         ctx.recordReturn("EntitySelectorParser.fillSelectorSuggestions", out);
