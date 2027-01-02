@@ -34,6 +34,7 @@ import java.util.UUID;
  */
 public final class Q0805Scenario implements QuestionScenario {
     private static final UUID PLAYER_UUID = UUID.fromString("00000000-0000-0000-0000-000000000805");
+    private static final UUID AIR_PLAYER_UUID = UUID.fromString("00000000-0000-0000-0000-000000000806");
 
     @Override
     public String questionId() {
@@ -59,9 +60,16 @@ public final class Q0805Scenario implements QuestionScenario {
         player.setGameMode(GameType.SURVIVAL);
         player.setPos(villagePos.getX() + 0.5, villagePos.getY(), villagePos.getZ() + 0.5);
 
+        ServerPlayer airPlayer = new ServerPlayer(server, level, new GameProfile(AIR_PLAYER_UUID, "Q0805AirPlayer"));
+        airPlayer.setGameMode(GameType.SURVIVAL);
+        airPlayer.setNoGravity(true);
+        airPlayer.setPos(villagePos.getX() + 0.5, villagePos.getY() + 10.0, villagePos.getZ() + 0.5);
+
         String[] currentCase = {""};
         boolean[] cancelEvent = {false};
         int[] eventCount = {0};
+        boolean groundAdded = false;
+        boolean airAdded = false;
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((VillageSiegeEvent event) -> {
@@ -75,7 +83,7 @@ public final class Q0805Scenario implements QuestionScenario {
                 out.addProperty("isCancelable", event.isCancelable());
                 out.addProperty("hasSiege", event.getSiege() != null);
                 out.addProperty("hasLevel", event.getLevel() == level);
-                out.addProperty("hasPlayer", event.getPlayer() == player);
+                out.addProperty("hasPlayer", event.getPlayer() == player || event.getPlayer() == airPlayer);
                 out.addProperty("hasAttemptedPos", event.getAttemptedSpawnPos() != null);
                 ctx.recordEvent("VillageSiegeEvent", out);
             });
@@ -86,6 +94,7 @@ public final class Q0805Scenario implements QuestionScenario {
                 addedPoi = true;
             }
             level.addNewPlayer(player);
+            groundAdded = true;
 
             // Case 1: allow VillageSiegeEvent -> setup succeeds.
             currentCase[0] = "allow";
@@ -103,17 +112,25 @@ public final class Q0805Scenario implements QuestionScenario {
             boolean cancelActivated = triggerSiege(level, eventCount);
             recordOutcome(ctx, "cancel", cancelActivated, eventCount[0], level.isVillage(villagePos));
 
-            // Case 3: player airborne in same village section so findRandomSpawnPos returns null (IFNULL taken).
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            groundAdded = false;
+
+            // Case 3: separate airborne player in same village section (never move after addNewPlayer).
             currentCase[0] = "no_spawn_pos";
             cancelEvent[0] = false;
             eventCount[0] = 0;
-            player.setNoGravity(true);
-            player.setPos(villagePos.getX() + 0.5, villagePos.getY() + 10.0, villagePos.getZ() + 0.5);
+            level.addNewPlayer(airPlayer);
+            airAdded = true;
             level.getRandom().setSeed(805002L);
             boolean airActivated = triggerSiege(level, eventCount);
-            recordOutcome(ctx, "no_spawn_pos", airActivated, eventCount[0], level.isVillage(player.blockPosition()));
+            recordOutcome(ctx, "no_spawn_pos", airActivated, eventCount[0], level.isVillage(airPlayer.blockPosition()));
         } finally {
-            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            if (airAdded) {
+                level.removePlayerImmediately(airPlayer, Entity.RemovalReason.DISCARDED);
+            }
+            if (groundAdded) {
+                level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
             if (addedPoi) {
                 level.getPoiManager().remove(villagePos);
             }
