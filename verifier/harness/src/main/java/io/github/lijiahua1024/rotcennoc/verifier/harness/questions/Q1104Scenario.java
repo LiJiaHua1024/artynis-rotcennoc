@@ -7,9 +7,10 @@ import io.netty.buffer.Unpooled;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.Ingredient;
-import net.minecraftforge.common.crafting.CompoundIngredient;
+import net.minecraftforge.common.crafting.StrictNBTIngredient;
 
 /**
  * Q1104: {@code net/minecraft/world/item/crafting/Ingredient#m_43923_} (toNetwork).
@@ -25,7 +26,9 @@ public final class Q1104Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        Ingredient custom = CompoundIngredient.of(Ingredient.of(Items.STICK), Ingredient.of(Items.APPLE));
+        ItemStack tagged = new ItemStack(Items.STICK);
+        tagged.getOrCreateTag().putInt("q1104", 1);
+        Ingredient custom = StrictNBTIngredient.of(tagged);
         Ingredient vanilla = Ingredient.of(Items.STICK);
 
         FriendlyByteBuf customBuf = new FriendlyByteBuf(Unpooled.buffer());

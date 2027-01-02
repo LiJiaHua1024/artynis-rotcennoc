@@ -36,7 +36,7 @@ public final class Q0538Scenario implements QuestionScenario {
 
         boolean hasBiomeModifiers = WorldLoader.load(
                 initConfig,
-                context -> new WorldLoader.DataLoadOutput<>(Lifecycle.stable(), context.datapackWorldgen()),
+                context -> new WorldLoader.DataLoadOutput<>(Lifecycle.stable(), context.datapackDimensions()),
                 (resourceManager, serverResources, layers, data) ->
                         layers.compositeAccess().registry(ForgeRegistries.Keys.BIOME_MODIFIERS).isPresent(),
                 Runnable::run,

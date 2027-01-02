@@ -104,10 +104,11 @@ public final class Q1168Scenario implements QuestionScenario {
         desired[0] = result;
         currentCase[0] = caseName;
 
+        final int[] floatCalls = new int[]{0};
         RandomSource forced = new LegacyRandomSource(1168L) {
             @Override
             public float nextFloat() {
-                return 0.0F;
+                return floatCalls[0]++ == 0 ? 0.0F : 1.0F;
             }
         };
         NaturalSpawner.spawnMobsForChunkGeneration(level, plains, TARGET_CHUNK, forced);
