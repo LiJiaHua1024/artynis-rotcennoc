@@ -52,7 +52,7 @@ public final class Q1167Scenario implements QuestionScenario {
                 }
             });
             events.on((LevelEvent.PotentialSpawns event) -> {
-                if (event.getLevel().getLevel() == level) {
+                if (event.getLevel() == level) {
                     potentialFired[0] = true;
                     if (cancelSpawns[0]) {
                         event.setCanceled(true);

@@ -30,25 +30,25 @@ public final class Q0683Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        TestablePig pig = new TestablePig(level);
+        Pig pig = new Pig(EntityType.PIG, level);
         try {
             double eyeOffset = pig.getEyeHeight();
 
             // Case 1 (#15.1): eyes submerged in water -> sets forgeFluidTypeOnEyes to WATER_TYPE.
             level.setBlock(EYE_POS, Blocks.WATER.defaultBlockState(), 3);
             pig.setPos(EYE_POS.getX() + 0.5D, EYE_POS.getY() + 0.2D - eyeOffset, EYE_POS.getZ() + 0.5D);
-            pig.callUpdateFluidOnEyes();
+            pig.baseTick();
             record(ctx, "in_water", pig.getEyeInFluidType());
 
             // Case 2 (#14.1): move eyes into air -> resets forgeFluidTypeOnEyes to EMPTY_TYPE.
             level.setBlock(EYE_POS, Blocks.AIR.defaultBlockState(), 3);
-            pig.callUpdateFluidOnEyes();
+            pig.baseTick();
             record(ctx, "after_exit_air", pig.getEyeInFluidType());
 
             // Case 3: eyes above thin flowing water surface inside same block (d1 <= d0 branch).
             level.setBlock(EYE_POS, Blocks.WATER.defaultBlockState().setValue(LiquidBlock.LEVEL, 6), 3);
             pig.setPos(EYE_POS.getX() + 0.5D, EYE_POS.getY() + 0.65D - eyeOffset, EYE_POS.getZ() + 0.5D);
-            pig.callUpdateFluidOnEyes();
+            pig.baseTick();
             record(ctx, "above_water_surface", pig.getEyeInFluidType());
         } finally {
             level.setBlock(EYE_POS, Blocks.AIR.defaultBlockState(), 3);
@@ -62,15 +62,5 @@ public final class Q0683Scenario implements QuestionScenario {
         out.addProperty("isEmpty", eyeFluid == ForgeMod.EMPTY_TYPE.get());
         out.addProperty("isWater", eyeFluid == ForgeMod.WATER_TYPE.get());
         ctx.recordReturn("Entity.updateFluidOnEyes", out);
-    }
-
-    private static final class TestablePig extends Pig {
-        TestablePig(ServerLevel level) {
-            super(EntityType.PIG, level);
-        }
-
-        void callUpdateFluidOnEyes() {
-            this.updateFluidOnEyes();
-        }
     }
 }
