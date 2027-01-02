@@ -42,7 +42,6 @@ public final class Q0559Scenario implements QuestionScenario {
             level.addNewPlayer(player);
             chunkSource.addRegionTicket(TicketType.FORCED, TARGET_CHUNK, 2, TARGET_CHUNK, true);
             chunkSource.addRegionTicket(TicketType.FORCED, PLAYER_CHUNK, 2, PLAYER_CHUNK, false);
-            chunkSource.runDistanceManagerUpdates();
 
             LevelChunk forcedChunk = level.getChunk(TARGET_CHUNK.x, TARGET_CHUNK.z);
             LevelChunk playerChunk = level.getChunk(PLAYER_CHUNK.x, PLAYER_CHUNK.z);
@@ -61,7 +60,6 @@ public final class Q0559Scenario implements QuestionScenario {
             player.discard();
             chunkSource.removeRegionTicket(TicketType.FORCED, TARGET_CHUNK, 2, TARGET_CHUNK, true);
             chunkSource.removeRegionTicket(TicketType.FORCED, PLAYER_CHUNK, 2, PLAYER_CHUNK, false);
-            chunkSource.runDistanceManagerUpdates();
         }
     }
 }
