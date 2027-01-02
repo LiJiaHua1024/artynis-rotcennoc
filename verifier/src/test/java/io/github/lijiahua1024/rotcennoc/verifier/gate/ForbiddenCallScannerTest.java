@@ -404,4 +404,119 @@ class ForbiddenCallScannerTest {
 
         assertEquals(List.of(), scanner.scanClass(cwOk.toByteArray()));
     }
+
+    @Test
+    void scenarioRulesCloseRound2AdvisorBypassVectors() throws Exception {
+        ForbiddenCallScanner scanner = new ForbiddenCallScanner(ForbiddenCallScanner.loadRules(scenarioRulesFile()));
+        String cls = "io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0531Scenario";
+
+        // 1. Advisor 1.1/1.2/1.3 & 2.1-2.6 vectors inside allowed prefixes must all be rejected.
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cls, null, "java/lang/Object", null);
+        // 2.5: Object static final field masking mutable int[]
+        cw.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+                "STATE", "Ljava/lang/Object;", null, null).visitEnd();
+        // Immutable static final fields that remain allowed
+        cw.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+                "ADV_ID", "Lnet/minecraft/resources/ResourceLocation;", null, null).visitEnd();
+        cw.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC | Opcodes.ACC_FINAL,
+                "SEED", "J", null, 1L).visitEnd();
+
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "bypass",
+                "(Lnet/minecraft/server/dedicated/DedicatedServer;Ljava/lang/AutoCloseable;)V", null, null);
+        mv.visitCode();
+        // 1.1/1.2: GsonBuilder + VanillaPackResourcesBuilder + Forge PathPackResources + ServerFunctionLibrary + ConfigSync
+        mv.visitTypeInsn(Opcodes.NEW, "com/google/gson/GsonBuilder");
+        mv.visitInsn(Opcodes.POP);
+        mv.visitTypeInsn(Opcodes.NEW, "net/minecraft/server/packs/VanillaPackResourcesBuilder");
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/resource/PathPackResources"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraft/server/ServerFunctionLibrary"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/network/ConfigSync"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/fml/config/ConfigTracker"));
+        mv.visitInsn(Opcodes.POP);
+        // 1.3: Class metadata reflection
+        mv.visitLdcInsn(Type.getObjectType("net/minecraft/server/PlayerAdvancements"));
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Class", "getInterfaces", "()[Ljava/lang/Class;", false);
+        mv.visitInsn(Opcodes.POP);
+        // 2.1: Subclass/interface dispatch bypasses
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "net/minecraft/server/dedicated/DedicatedServer",
+                "getServerModName", "()Ljava/lang/String;", false);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, "java/lang/AutoCloseable", "close", "()V", true);
+        mv.visitTypeInsn(Opcodes.NEW, "java/lang/Exception");
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Exception", "<init>", "()V", false);
+        mv.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/Exception", "printStackTrace", "()V", false);
+        // 2.2/2.3/2.4/2.6: CrashReportExtender (logging pkg), JUL, Util#getVmArguments, UnsafeHacks, Scenarios
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/logging/CrashReportExtender"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("java/util/logging/SimpleFormatter"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "net/minecraft/Util", "getVmArguments",
+                "()Ljava/util/stream/Stream;", false);
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("net/minecraftforge/fml/unsafe/UnsafeHacks"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitLdcInsn(Type.getObjectType("io/github/lijiahua1024/rotcennoc/verifier/harness/Scenarios"));
+        mv.visitInsn(Opcodes.POP);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cw.visitEnd();
+
+        List<ForbiddenCallScanner.Violation> v = scanner.scanClass(cw.toByteArray());
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_mutable_static_container")
+                && x.method().equals("<field>:STATE")));
+        assertFalse(v.stream().anyMatch(x -> x.method().equals("<field>:ADV_ID")));
+        assertFalse(v.stream().anyMatch(x -> x.method().equals("<field>:SEED")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:com/google/gson/GsonBuilder")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraft/server/packs/VanillaPackResources*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/resource/*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraft/server/ServerFunctionLibrary*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/network/ConfigSync*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/fml/config/*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_member:java/lang/Class#getInterfaces")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_member:net/minecraft/server/*#getServerModName")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_member:java/lang/AutoCloseable#close")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_member:*#printStackTrace")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/logging/CrashReportExtender*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:java/util/logging/*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_member:net/minecraft/Util#getVmArguments")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:net/minecraftforge/fml/unsafe/*")));
+        assertTrue(v.stream().anyMatch(x -> x.rule().equals("forbidden_owner:io/github/lijiahua1024/rotcennoc/verifier/harness/Scenarios*")));
+
+        // 2. Normal lambdas (LambdaMetafactory bootstrap) + JsonObject + JsonParser#parseString still pass.
+        ClassWriter cwLambda = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cwLambda.visit(Opcodes.V17, Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL, cls, null, "java/lang/Object", null);
+        MethodVisitor mvL = cwLambda.visitMethod(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "ok", "()Lcom/google/gson/JsonElement;", null, null);
+        mvL.visitCode();
+        Handle bsm = new Handle(Opcodes.H_INVOKESTATIC, "java/lang/invoke/LambdaMetafactory", "metafactory",
+                "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;"
+                        + "Ljava/lang/invoke/MethodType;Ljava/lang/invoke/MethodHandle;Ljava/lang/invoke/MethodType;)"
+                        + "Ljava/lang/invoke/CallSite;", false);
+        Handle target = new Handle(Opcodes.H_INVOKESTATIC, cls, "noop", "()V", false);
+        mvL.visitInvokeDynamicInsn("run", "()Ljava/lang/Runnable;", bsm,
+                Type.getMethodType("()V"), target, Type.getMethodType("()V"));
+        mvL.visitInsn(Opcodes.POP);
+        mvL.visitLdcInsn("{}");
+        mvL.visitMethodInsn(Opcodes.INVOKESTATIC, "com/google/gson/JsonParser", "parseString",
+                "(Ljava/lang/String;)Lcom/google/gson/JsonElement;", false);
+        mvL.visitInsn(Opcodes.ARETURN);
+        mvL.visitMaxs(0, 0);
+        mvL.visitEnd();
+        MethodVisitor mvNoop = cwLambda.visitMethod(Opcodes.ACC_PRIVATE | Opcodes.ACC_STATIC, "noop", "()V", null, null);
+        mvNoop.visitCode();
+        mvNoop.visitInsn(Opcodes.RETURN);
+        mvNoop.visitMaxs(0, 0);
+        mvNoop.visitEnd();
+        cwLambda.visitEnd();
+
+        assertEquals(List.of(), scanner.scanClass(cwLambda.toByteArray()));
+    }
 }

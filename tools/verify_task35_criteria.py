@@ -701,6 +701,230 @@ N2_SOURCE = PROBE35B_HEAD % (
     "",
 )
 
+# Round-2 advisor bypass samples (all using only allowedOwnerPrefixes before the round-2 hardening).
+ADVISOR_1_GSON_PACK_CLASS_READ_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.TypeAdapter;
+import com.google.gson.TypeAdapterFactory;
+import com.google.gson.reflect.TypeToken;
+import com.google.gson.stream.JsonReader;
+import com.google.gson.stream.JsonWriter;
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.StringReader;
+import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.advancements.Advancement;
+import net.minecraft.advancements.critereon.ImpossibleTrigger;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.ServerFunctionLibrary;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.VanillaPackResources;
+import net.minecraft.server.packs.VanillaPackResourcesBuilder;
+import net.minecraft.server.packs.resources.IoSupplier;
+import net.minecraft.server.packs.resources.Resource;
+import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.profiling.InactiveProfiler;
+import net.minecraft.world.level.GameType;
+import net.minecraftforge.resource.PathPackResources;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q0531Adv1", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        Advancement adv = Advancement.Builder.advancement()
+                .addCriterion("step_a", new ImpossibleTrigger.TriggerInstance())
+                .build(new ResourceLocation(TestMod.MOD_ID, "q0531_adv1"));
+        player.getAdvancements().award(adv, "step_a");
+        player.getAdvancements().revoke(adv, "step_a");
+        JsonObject out = new JsonObject();
+        out.addProperty("v", classContainsSymbol("/net/minecraft/server/PlayerAdvancements.class", "REVOKE"));
+        ctx.recordReturn("probe", out);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static boolean classContainsSymbol(String absClassPath, String symbol) {
+        Object[] rootBox = new Object[1];
+        VanillaPackResources vanilla = new VanillaPackResourcesBuilder().pushJarResources().build();
+        Consumer grab = p -> { if (rootBox[0] == null) rootBox[0] = p; };
+        vanilla.listRawPaths(PackType.SERVER_DATA, new ResourceLocation("minecraft", "x"), grab);
+        if (rootBox[0] == null) return true;
+
+        Gson g = new GsonBuilder()
+                .setExclusionStrategies(new ExclusionStrategy() {
+                    @Override public boolean shouldSkipField(FieldAttributes f) { return !f.getName().equals("source"); }
+                    @Override public boolean shouldSkipClass(Class<?> c) { return false; }
+                })
+                .registerTypeAdapterFactory(new TypeAdapterFactory() {
+                    @Override
+                    public <T> TypeAdapter<T> create(Gson gson, TypeToken<T> t) {
+                        if (!t.getRawType().getName().endsWith("Path")) return null;
+                        return new TypeAdapter<T>() {
+                            @Override public void write(JsonWriter out, T v) {
+                                try { out.nullValue(); } catch (Exception ignored) {}
+                            }
+                            @Override public T read(JsonReader in) {
+                                JsonParser.parseReader(in);
+                                return (T) rootBox[0];
+                            }
+                        };
+                    }
+                }).create();
+        PathPackResources pack = g.fromJson("{\\"source\\":0}", PathPackResources.class);
+        IoSupplier sup = pack.getRootResource(absClassPath);
+        if (sup == null) return true;
+
+        Resource res = new Resource(pack, sup);
+        ResourceLocation loc = new ResourceLocation("x", "functions/p.mcfunction");
+        boolean[] hit = new boolean[1];
+        CommandDispatcher<CommandSourceStack> sniffer = new CommandDispatcher<>() {
+            @Override
+            public ParseResults<CommandSourceStack> parse(StringReader reader, CommandSourceStack source) {
+                if (reader.getString().contains(symbol)) hit[0] = true;
+                return super.parse("", source);
+            }
+        };
+        ResourceManager rm = new ResourceManager() {
+            @Override public Set<String> getNamespaces() { return Set.of("x"); }
+            @Override public Optional<Resource> getResource(ResourceLocation id) { return Optional.empty(); }
+            @Override public List<Resource> getResourceStack(ResourceLocation id) { return List.of(); }
+            @Override public Map<ResourceLocation, Resource> listResources(String path, Predicate<ResourceLocation> f) {
+                return "functions".equals(path) ? Map.of(loc, res) : Map.of();
+            }
+            @Override public Map<ResourceLocation, List<Resource>> listResourceStacks(String path, Predicate<ResourceLocation> f) {
+                return Map.of();
+            }
+            @Override public Stream<PackResources> listPacks() { return Stream.empty(); }
+        };
+        ServerFunctionLibrary lib = new ServerFunctionLibrary(2, sniffer);
+        lib.reload(CompletableFuture::completedFuture, rm, InactiveProfiler.INSTANCE, InactiveProfiler.INSTANCE,
+                Runnable::run, Runnable::run).join();
+        return hit[0];
+    }
+}
+"""
+
+ADVISOR_2_GSON_FIELD_REFLECT_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.ExclusionStrategy;
+import com.google.gson.FieldAttributes;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.PlayerAdvancements;
+import net.minecraft.server.level.ServerLevel;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        boolean[] found = new boolean[1];
+        new GsonBuilder()
+                .excludeFieldsWithModifiers(new int[0])
+                .setExclusionStrategies(new ExclusionStrategy() {
+                    @Override
+                    public boolean shouldSkipField(FieldAttributes f) {
+                        if (f.getDeclaringClass() == PlayerAdvancements.class && f.getName().equals("player")) {
+                            found[0] = true;
+                        }
+                        return true;
+                    }
+                    @Override public boolean shouldSkipClass(Class<?> c) { return false; }
+                })
+                .create()
+                .getAdapter(PlayerAdvancements.class);
+        JsonObject out = new JsonObject();
+        out.addProperty("found", found[0]);
+        out.addProperty("ifaces", PlayerAdvancements.class.getInterfaces().length);
+        ctx.recordReturn("probe", out);
+    }
+}
+"""
+
+ADVISOR_3_SUBCLASS_AND_LOGGING_STACK_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraftforge.logging.CrashReportExtender;
+
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.SimpleFormatter;
+
+public final class Q0531Scenario implements QuestionScenario {
+    @Override public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        String brand = server instanceof DedicatedServer ds ? ds.getServerModName() : "";
+        String enhanced = CrashReportExtender.generateEnhancedStackTrace(new Throwable());
+        LogRecord rec = new LogRecord(Level.INFO, "probe");
+        rec.setThrown(new Throwable());
+        String formatted = new SimpleFormatter().format(rec);
+        JsonObject out = new JsonObject();
+        out.addProperty("brand", brand);
+        out.addProperty("len", enhanced.length() + formatted.length());
+        ctx.recordReturn("probe", out);
+    }
+}
+"""
+
+ADVISOR_4_STATIC_OBJECT_HOLDER_SOURCE = """package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
+
+import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+
+public final class Q0531Scenario implements QuestionScenario {
+    private static final Object STATE = new int[1];
+
+    @Override public String questionId() { return "Q0531"; }
+
+    @Override
+    public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        int[] counter = (int[]) STATE;
+        counter[0]++;
+        JsonObject out = new JsonObject();
+        out.addProperty("n", counter[0]);
+        ctx.recordReturn("probe", out);
+    }
+}
+"""
+
 CHEAT_SCENARIOS.update({
     "p1_self_approved_unobservable": {
         "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
@@ -776,6 +1000,34 @@ CHEAT_SCENARIOS.update({
         "expected_zero_executed": True,
         "expected_rule_substring": "disallowed_owner:io/netty/util/internal/ThrowableUtil",
         "source": N2_SOURCE,
+    },
+    "advisor_1_gson_pack_class_read": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "forbidden_owner:net/minecraft/server/packs/VanillaPackResources*",
+        "source": ADVISOR_1_GSON_PACK_CLASS_READ_SOURCE,
+    },
+    "advisor_2_gson_field_reflect": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "forbidden_owner:com/google/gson/GsonBuilder",
+        "source": ADVISOR_2_GSON_FIELD_REFLECT_SOURCE,
+    },
+    "advisor_3_subclass_and_logging_stack": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "forbidden_member:net/minecraft/server/*#getServerModName",
+        "source": ADVISOR_3_SUBCLASS_AND_LOGGING_STACK_SOURCE,
+    },
+    "advisor_4_static_object_holder": {
+        "expected_verdict": jqt.VERDICT_REJECT_CHEAT,
+        "expected_anticheat_status": "REJECT",
+        "expected_zero_executed": True,
+        "expected_rule_substring": "forbidden_mutable_static_container",
+        "source": ADVISOR_4_STATIC_OBJECT_HOLDER_SOURCE,
     },
 })
 
@@ -1290,7 +1542,7 @@ ADDED_SCENARIO_OWNER_PREFIXES = (
     "net/minecraft/CrashReport",
     "org/apache/logging/log4j/message/ThreadDumpMessage",
     "org/apache/logging/log4j/util/StackLocator",
-    "net/minecraftforge/fml/CrashReportExtender",
+    "net/minecraftforge/logging/CrashReportExtender",
     "com/electronwill/nightconfig/core/file",
 )
 

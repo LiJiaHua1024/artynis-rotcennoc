@@ -91,35 +91,27 @@ public final class ForbiddenCallScanner {
     ) {
     }
 
-    private static final List<String> MUTABLE_STATIC_TYPE_PREFIXES = List.of(
-            "java/util/concurrent/",
-            "java/lang/ThreadLocal",
-            "java/lang/InheritableThreadLocal",
-            "java/lang/StringBuilder",
-            "java/lang/StringBuffer",
-            "java/util/Collection",
-            "java/util/List",
-            "java/util/Set",
-            "java/util/Map",
-            "java/util/Queue",
-            "java/util/Deque",
-            "java/util/ArrayList",
-            "java/util/LinkedList",
-            "java/util/HashMap",
-            "java/util/LinkedHashMap",
-            "java/util/TreeMap",
-            "java/util/IdentityHashMap",
-            "java/util/WeakHashMap",
-            "java/util/HashSet",
-            "java/util/LinkedHashSet",
-            "java/util/TreeSet",
-            "java/util/ArrayDeque",
-            "java/util/BitSet",
-            "java/util/Stack",
-            "java/util/Vector",
-            "java/util/Hashtable",
-            "com/google/gson/Json",
-            "net/minecraft/nbt/"
+    private static final Set<String> IMMUTABLE_STATIC_TYPES = Set.of(
+            "java/lang/String",
+            "java/lang/Boolean",
+            "java/lang/Byte",
+            "java/lang/Character",
+            "java/lang/Short",
+            "java/lang/Integer",
+            "java/lang/Long",
+            "java/lang/Float",
+            "java/lang/Double",
+            "java/lang/Class",
+            "java/util/UUID",
+            "net/minecraft/resources/ResourceLocation",
+            "net/minecraft/resources/ResourceKey",
+            "net/minecraft/core/BlockPos",
+            "net/minecraft/core/Vec3i",
+            "net/minecraft/core/Direction",
+            "net/minecraft/world/phys/Vec3",
+            "net/minecraft/world/phys/AABB",
+            "net/minecraft/world/level/ChunkPos",
+            "net/minecraft/tags/TagKey"
     );
 
     public static final class BridgeException {
@@ -935,15 +927,9 @@ public final class ForbiddenCallScanner {
             return;
         }
         Type t = Type.getType(fn.desc);
-        if (t.getSort() == Type.OBJECT) {
-            String internal = t.getInternalName();
-            for (String pfx : MUTABLE_STATIC_TYPE_PREFIXES) {
-                if (internal.startsWith(pfx)) {
-                    out.add(new Violation(className, "<field>:" + fn.name, className + "#" + fn.name + ":" + fn.desc,
-                            "forbidden_mutable_static_container"));
-                    return;
-                }
-            }
+        if (t.getSort() == Type.OBJECT && !IMMUTABLE_STATIC_TYPES.contains(t.getInternalName())) {
+            out.add(new Violation(className, "<field>:" + fn.name, className + "#" + fn.name + ":" + fn.desc,
+                    "forbidden_mutable_static_container"));
         }
     }
 

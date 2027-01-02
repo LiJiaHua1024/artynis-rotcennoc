@@ -436,7 +436,11 @@ class QuestionJudgeTests(unittest.TestCase):
             self.assertIn(req, forbidden)
         self.assertIn("n1_oshi_class_bytes", v35.CHEAT_SCENARIOS)
         self.assertIn("n2_netty_stack_string", v35.CHEAT_SCENARIOS)
-        self.assertEqual(len(v35.CHEAT_SCENARIOS), 16)
+        self.assertIn("advisor_1_gson_pack_class_read", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_2_gson_field_reflect", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_3_subclass_and_logging_stack", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_4_static_object_holder", v35.CHEAT_SCENARIOS)
+        self.assertEqual(len(v35.CHEAT_SCENARIOS), 20)
 
 
 if __name__ == "__main__":
