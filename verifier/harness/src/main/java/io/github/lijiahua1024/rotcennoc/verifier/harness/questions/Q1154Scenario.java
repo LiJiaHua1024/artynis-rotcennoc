@@ -100,7 +100,7 @@ public final class Q1154Scenario implements QuestionScenario {
 
     private static boolean containsEntity(Entity target) {
         for (ForgeTimings<Entity> timing : TimeTracker.ENTITY_UPDATE.getTimingData()) {
-            if (timing.getObject() == target) {
+            if (timing.getObject() != null && timing.getObject().get() == target) {
                 return true;
             }
         }
