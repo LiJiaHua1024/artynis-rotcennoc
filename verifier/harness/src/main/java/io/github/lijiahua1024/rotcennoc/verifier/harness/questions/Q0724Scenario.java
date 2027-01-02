@@ -13,7 +13,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EntityType;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.RecordingPacketListener;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.flag.FeatureFlagSet;
@@ -56,7 +58,7 @@ public final class Q0724Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         ServerPlayer observer = QuestionArena.createFakePlayer(
-                server, level, "Q0724Observer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx, true);
+                server, level, "Q0724Observer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx, false);
         TestPig serverPig = new TestPig(level);
         serverPig.setUUID(SERVER_PIG_UUID);
         serverPig.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
@@ -67,6 +69,7 @@ public final class Q0724Scenario implements QuestionScenario {
         clientPig.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
 
         level.addNewPlayer(observer);
+        RecordingPacketListener.attach(server, observer, ctx, true);
         try {
             serverPig.invokeSpawnItemParticles(new ItemStack(Items.APPLE), 3);
             clientPig.invokeSpawnItemParticles(new ItemStack(Items.APPLE), 2);
@@ -87,7 +90,10 @@ public final class Q0724Scenario implements QuestionScenario {
         }
 
         void invokeSpawnItemParticles(ItemStack stack, int amount) {
+            this.setItemInHand(InteractionHand.MAIN_HAND, stack);
+            this.startUsingItem(InteractionHand.MAIN_HAND);
             this.triggerItemUseEffects(stack, amount);
+            this.stopUsingItem();
         }
     }
 

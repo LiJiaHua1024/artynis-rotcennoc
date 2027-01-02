@@ -25,7 +25,6 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
@@ -47,7 +46,7 @@ public final class Q0738Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customScaff = getOrRegisterCustomScaffolding();
-        UUID uuid = UUID.nameUUIDFromBytes("artynis-question-player:Q0738Player".getBytes(StandardCharsets.UTF_8));
+        UUID uuid = UUID.fromString("00000000-0000-4000-8000-000000000738");
         ServerPlayer player = new ServerPlayer(server, level, new GameProfile(uuid, "Q0738Player"));
         RecordingPacketListener.attach(server, player, ctx, false);
         player.setShiftKeyDown(true);

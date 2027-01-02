@@ -42,12 +42,17 @@ public final class Q1200Scenario implements QuestionScenario {
         level.setBlock(ORE_POS, oreState, Block.UPDATE_CLIENTS);
         try {
             Blocks.EMERALD_ORE.playerDestroy(level, player, ORE_POS, oreState, null, new ItemStack(Items.IRON_PICKAXE));
-            List<ExperienceOrb> orbs = level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX);
-            List<ItemEntity> items = level.getEntitiesOfClass(ItemEntity.class, QuestionArena.ARENA_BOX);
+            List<ExperienceOrb> orbsAfterDestroy = level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX);
+            List<ItemEntity> itemsAfterDestroy = level.getEntitiesOfClass(ItemEntity.class, QuestionArena.ARENA_BOX);
+
+            // Also call dropResources with dropXp=true to cover branch#0 taken in Block.dropResources.
+            Block.dropResources(oreState, level, ORE_POS, null, player, new ItemStack(Items.IRON_PICKAXE), true);
+            List<ExperienceOrb> orbsAfterDropTrue = level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX);
 
             JsonObject out = new JsonObject();
-            out.addProperty("droppedXp", !orbs.isEmpty());
-            out.addProperty("droppedItem", !items.isEmpty());
+            out.addProperty("droppedXp", !orbsAfterDestroy.isEmpty());
+            out.addProperty("droppedItem", !itemsAfterDestroy.isEmpty());
+            out.addProperty("droppedXpWhenTrue", !orbsAfterDropTrue.isEmpty());
             ctx.recordReturn("Block.playerDestroy", out);
         } finally {
             for (Entity e : level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX)) {
