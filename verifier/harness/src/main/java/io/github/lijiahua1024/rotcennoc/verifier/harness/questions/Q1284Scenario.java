@@ -122,6 +122,7 @@ public final class Q1284Scenario implements QuestionScenario {
                             "face", face == null ? "null" : face.name(),
                             "hasIgniter", igniter != null,
                             "igniterName", igniter == null ? "null" : igniter.getName().getString());
+                    super.onCaughtFire(state, world, pos, face, igniter);
                 }
             };
             blockReg.register(CUSTOM_TNT_ID, tnt);
