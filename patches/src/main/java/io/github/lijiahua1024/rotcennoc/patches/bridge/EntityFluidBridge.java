@@ -66,10 +66,10 @@ public final class EntityFluidBridge {
         initialized = true;
     }
 
-    public static void begin(Entity entity, TagKey<Fluid> tag) {
+    public static void begin(Entity entity, Level level, TagKey<Fluid> tag) {
         try {
             ensureReflection();
-            update(entity, state -> true);
+            update(entity, level, state -> true);
             boolean result;
             if (tag == FluidTags.WATER) {
                 result = ((double) getFluidTypeHeightMethod.invoke(entity, waterType)) > 0.0D;
@@ -84,8 +84,16 @@ public final class EntityFluidBridge {
         }
     }
 
-    private static void update(Entity entity, Predicate<FluidState> shouldUpdate) throws Exception {
-        if (entity.isSpectator()) {
+    private static void update(Entity entity, Level level, Predicate<FluidState> shouldUpdate) throws Exception {
+        if (entity.isSpectator() || level == null) {
+            return;
+        }
+        AABB unloadedBox = entity.getBoundingBox().inflate(1.0D);
+        int uMinX = Mth.floor(unloadedBox.minX);
+        int uMaxX = Mth.ceil(unloadedBox.maxX);
+        int uMinZ = Mth.floor(unloadedBox.minZ);
+        int uMaxZ = Mth.ceil(unloadedBox.maxZ);
+        if (!level.hasChunksAt(uMinX, uMinZ, uMaxX, uMaxZ)) {
             return;
         }
         AABB aabb = entity.getBoundingBox().deflate(0.001D);
@@ -95,7 +103,6 @@ public final class EntityFluidBridge {
         int maxY = Mth.ceil(aabb.maxY);
         int minZ = Mth.floor(aabb.minZ);
         int maxZ = Mth.ceil(aabb.maxZ);
-        Level level = entity.level();
         Map<Object, FluidCalcs> calcs = null;
         double maxHeight = 0.0D;
         for (int x = minX; x < maxX; ++x) {

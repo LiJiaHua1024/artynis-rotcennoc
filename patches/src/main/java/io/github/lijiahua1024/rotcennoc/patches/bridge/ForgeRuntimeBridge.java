@@ -3,9 +3,11 @@ package io.github.lijiahua1024.rotcennoc.patches.bridge;
 import com.google.common.collect.Multimap;
 import com.mojang.serialization.Dynamic;
 import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.NonNullList;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
@@ -27,6 +29,7 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.BucketItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.GameType;
@@ -133,6 +136,16 @@ public final class ForgeRuntimeBridge {
     private static volatile Attribute entityReachAttribute;
     private static volatile MethodHandle forgeHooksOnInteractEntityAt;
     private static volatile MethodHandle forgeHooksOnLeftClickBlock;
+
+    // Task 38 (Q1106): Ingredient#fromNetwork Fabric/Forge custom ingredient dispatch
+    private static volatile Boolean fabricRecipeApiLoaded;
+    private static volatile MethodHandle fabricCustomIngredientSerializerGet;
+    private static volatile Map<?, ?> forgeIngredientSerializers;
+    private static volatile MethodHandle forgeCraftingHelperGetIngredientFromNetwork;
+
+    // Task 38 (Q0535): fabric-resource-conditions-api-v1 sync reload ThreadLocal preservation
+    private static volatile Boolean fabricResourceConditionsLoaded;
+    private static volatile ThreadLocal<Object> fabricConditionCurrentRegistries;
 
     private ForgeRuntimeBridge() {}
 
@@ -1056,5 +1069,103 @@ public final class ForgeRuntimeBridge {
         } catch (Throwable t) {
             throw unwrap(t);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Task 38 (Q1106): Ingredient#fromNetwork Fabric/Forge dispatch
+    // -------------------------------------------------------------------------
+    public static boolean hasFabricCustomIngredientSerializer(ResourceLocation type) {
+        Boolean loaded = fabricRecipeApiLoaded;
+        if (loaded == null) {
+            loaded = FabricLoader.getInstance().isModLoaded("fabric-recipe-api-v1");
+            fabricRecipeApiLoaded = loaded;
+        }
+        if (!loaded) {
+            return false;
+        }
+        try {
+            MethodHandle mh = fabricCustomIngredientSerializerGet;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.fabricmc.fabric.api.recipe.v1.ingredient.CustomIngredientSerializer");
+                mh = MethodHandles.publicLookup().findStatic(
+                                cls, "get", MethodType.methodType(cls, ResourceLocation.class))
+                        .asType(MethodType.methodType(Object.class, ResourceLocation.class));
+                fabricCustomIngredientSerializerGet = mh;
+            }
+            return mh.invokeExact(type) != null;
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static boolean hasForgeIngredientSerializer(ResourceLocation type) {
+        try {
+            Map<?, ?> map = forgeIngredientSerializers;
+            if (map == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.crafting.CraftingHelper");
+                Field f = cls.getDeclaredField("ingredients");
+                f.setAccessible(true);
+                map = (Map<?, ?>) f.get(null);
+                forgeIngredientSerializers = map;
+            }
+            return map != null && map.containsKey(type);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    public static Ingredient getForgeIngredientFromNetwork(ResourceLocation type, FriendlyByteBuf buf) {
+        try {
+            MethodHandle mh = forgeCraftingHelperGetIngredientFromNetwork;
+            if (mh == null) {
+                Class<?> cls = Class.forName("net.minecraftforge.common.crafting.CraftingHelper");
+                mh = MethodHandles.publicLookup().findStatic(
+                        cls, "getIngredient",
+                        MethodType.methodType(Ingredient.class, ResourceLocation.class, FriendlyByteBuf.class));
+                forgeCraftingHelperGetIngredientFromNetwork = mh;
+            }
+            return (Ingredient) mh.invokeExact(type, buf);
+        } catch (Throwable t) {
+            throw unwrap(t);
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Task 38 (Q0535): Preserve Fabric resource condition registries on sync reload
+    // -------------------------------------------------------------------------
+    @SuppressWarnings("unchecked")
+    public static Runnable wrapLootParsePreservingFabricRegistries(Runnable task) {
+        Boolean loaded = fabricResourceConditionsLoaded;
+        if (loaded == null) {
+            loaded = FabricLoader.getInstance().isModLoaded("fabric-resource-conditions-api-v1");
+            fabricResourceConditionsLoaded = loaded;
+        }
+        if (!loaded) {
+            return task;
+        }
+        return () -> {
+            ThreadLocal<Object> tl = fabricConditionCurrentRegistries;
+            if (tl == null) {
+                try {
+                    Class<?> cls = Class.forName("net.fabricmc.fabric.impl.resource.conditions.ResourceConditionsImpl");
+                    Field f = cls.getField("CURRENT_REGISTRIES");
+                    tl = (ThreadLocal<Object>) f.get(null);
+                    fabricConditionCurrentRegistries = tl;
+                } catch (Throwable t) {
+                    throw unwrap(t);
+                }
+            }
+            Object prev = tl.get();
+            if (prev == null) {
+                task.run();
+                return;
+            }
+            tl.remove();
+            try {
+                task.run();
+            } finally {
+                tl.set(prev);
+            }
+        };
     }
 }

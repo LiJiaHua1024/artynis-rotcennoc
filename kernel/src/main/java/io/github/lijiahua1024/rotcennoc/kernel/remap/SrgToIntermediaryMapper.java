@@ -525,6 +525,16 @@ public final class SrgToIntermediaryMapper {
             public String mapFieldName(String owner, String name, String descriptor) {
                 return SrgToIntermediaryMapper.this.mapFieldName(owner, name);
             }
+
+            @Override
+            public String mapAnnotationAttributeName(String descriptor, String name) {
+                if (descriptor != null && descriptor.length() > 2
+                        && descriptor.charAt(0) == 'L' && descriptor.charAt(descriptor.length() - 1) == ';') {
+                    String owner = descriptor.substring(1, descriptor.length() - 1);
+                    return SrgToIntermediaryMapper.this.mapMethodNameBySrgOnly(owner, name);
+                }
+                return name;
+            }
         };
     }
 

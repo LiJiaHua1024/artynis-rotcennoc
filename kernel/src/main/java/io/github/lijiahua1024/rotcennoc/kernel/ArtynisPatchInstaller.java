@@ -1,5 +1,9 @@
 package io.github.lijiahua1024.rotcennoc.kernel;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import io.github.lijiahua1024.rotcennoc.kernel.adapt.AdaptModels;
 import io.github.lijiahua1024.rotcennoc.kernel.adapt.MixinAutoAdapter;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.CacheStamp;
 import io.github.lijiahua1024.rotcennoc.kernel.cache.PlayerCacheProvisioner;
@@ -35,8 +39,11 @@ import net.fabricmc.loader.impl.launch.FabricLauncherBase;
 import net.minecraftforge.fml.loading.moddiscovery.ModFile;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassWriter;
+import org.objectweb.asm.Type;
 import org.objectweb.asm.commons.Remapper;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.spongepowered.asm.mixin.Mixins;
@@ -45,8 +52,10 @@ import org.spongepowered.asm.mixin.transformer.ClassInfo;
 import org.spongepowered.asm.mixin.transformer.Config;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,6 +89,124 @@ public final class ArtynisPatchInstaller {
     private static volatile List<ForgeModDiscoverer.MixinConfigDecl> pendingExternalMixinConnectors = List.of();
 
     private ArtynisPatchInstaller() {}
+
+    /**
+     * Collects the fixed set of Intermediary target method keys referenced by Artynis's own
+     * {@code artynis_rotcennoc_patches.mixins.json} (D8 fixed patch config; zero third-party mods).
+     * Used by {@link PatchEngine} so orphan added-lambda rebinding never alters methods or lambdas
+     * already managed by handwritten conflict mixins.
+     */
+    private static Set<String> collectOwnPatchMixinTargets(ClassLoader cl) {
+        if (cl == null) {
+            return Collections.emptySet();
+        }
+        final String configPath = "artynis_rotcennoc_patches.mixins.json";
+        URL cfgUrl = cl.getResource(configPath);
+        if (cfgUrl == null) {
+            return Collections.emptySet();
+        }
+        try (InputStream is = cfgUrl.openStream()) {
+            JsonObject cfgObj = JsonParser.parseString(new String(is.readAllBytes(), StandardCharsets.UTF_8))
+                    .getAsJsonObject();
+            String pkg = cfgObj.has("package") && cfgObj.get("package").isJsonPrimitive()
+                    ? cfgObj.get("package").getAsString().replace('.', '/') : "";
+
+            AdaptModels.Refmap refmap = AdaptModels.Refmap.empty();
+            if (cfgObj.has("refmap") && cfgObj.get("refmap").isJsonPrimitive()) {
+                String rmPath = cfgObj.get("refmap").getAsString().trim();
+                if (rmPath.startsWith("/")) {
+                    rmPath = rmPath.substring(1);
+                }
+                try (InputStream ris = cl.getResourceAsStream(rmPath)) {
+                    if (ris != null) {
+                        refmap = AdaptModels.Refmap.parse(new String(ris.readAllBytes(), StandardCharsets.UTF_8));
+                    }
+                }
+            }
+
+            List<String> mixinInternals = new ArrayList<>();
+            for (String key : new String[]{"mixins", "client", "server"}) {
+                if (cfgObj.has(key) && cfgObj.get(key).isJsonArray()) {
+                    for (JsonElement el : cfgObj.getAsJsonArray(key)) {
+                        if (el.isJsonPrimitive()) {
+                            String rel = el.getAsString().replace('.', '/');
+                            mixinInternals.add(pkg.isEmpty() ? rel : (pkg + "/" + rel));
+                        }
+                    }
+                }
+            }
+
+            Set<String> targets = new HashSet<>();
+            for (String mixinInternal : mixinInternals) {
+                try (InputStream mis = cl.getResourceAsStream(mixinInternal + ".class")) {
+                    if (mis == null) continue;
+                    ClassNode cn = new ClassNode();
+                    new ClassReader(mis).accept(cn, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                    AnnotationNode mixinAnn = AdaptModels.findAnnotation(
+                            cn.visibleAnnotations, cn.invisibleAnnotations, AdaptModels.MIXIN_DESC);
+                    if (mixinAnn == null) continue;
+                    List<String> targetClasses = new ArrayList<>();
+                    Object val = AdaptModels.getAnnValue(mixinAnn, "value");
+                    if (val instanceof List<?> list) {
+                        for (Object o : list) {
+                            if (o instanceof Type t && t.getSort() == Type.OBJECT) {
+                                targetClasses.add(t.getInternalName());
+                            }
+                        }
+                    }
+                    Object tNames = AdaptModels.getAnnValue(mixinAnn, "targets");
+                    if (tNames instanceof List<?> list) {
+                        for (Object o : list) {
+                            String raw = String.valueOf(o).replace('.', '/');
+                            String mapped = refmap.remap(mixinInternal, raw);
+                            if (mapped.startsWith("L") && mapped.endsWith(";")) {
+                                mapped = mapped.substring(1, mapped.length() - 1);
+                            }
+                            targetClasses.add(mapped.replace('.', '/'));
+                        }
+                    }
+                    if (targetClasses.isEmpty() || cn.methods == null) continue;
+
+                    for (MethodNode mn : cn.methods) {
+                        for (AnnotationNode ann : AdaptModels.allAnnotations(mn)) {
+                            if (!AdaptModels.MIXIN_ANNS.containsKey(ann.desc)) {
+                                continue;
+                            }
+                            Boolean remapFlag = (Boolean) AdaptModels.getAnnValue(ann, "remap");
+                            boolean doRemap = remapFlag == null || remapFlag;
+                            Object mObj = AdaptModels.getAnnValue(ann, "method");
+                            List<String> rawMethods = new ArrayList<>();
+                            if (mObj instanceof String s) {
+                                rawMethods.add(s);
+                            } else if (mObj instanceof List<?> list) {
+                                for (Object o : list) rawMethods.add(String.valueOf(o));
+                            } else if (AdaptModels.OVERWRITE_DESC.equals(ann.desc)) {
+                                rawMethods.add(mn.name + mn.desc);
+                            }
+                            for (String rawMethod : rawMethods) {
+                                String mapped = doRemap ? refmap.remap(mixinInternal, rawMethod) : rawMethod;
+                                AdaptModels.TargetMember tm = AdaptModels.parseTargetSelector(mapped);
+                                if (tm == null || tm.name == null || tm.name.isEmpty()) continue;
+                                List<String> owners = tm.owner != null && !tm.owner.isEmpty()
+                                        ? List.of(tm.owner) : targetClasses;
+                                for (String owner : owners) {
+                                    if (tm.desc != null && !tm.desc.isEmpty()) {
+                                        targets.add(owner + "#" + tm.name + tm.desc);
+                                    } else {
+                                        targets.add(owner + "#" + tm.name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            LOGGER.info("Collected {} own handwritten patch Mixin target method key(s) from {}", targets.size(), configPath);
+            return Collections.unmodifiableSet(targets);
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to collect own patch Mixin targets from " + configPath, e);
+        }
+    }
 
     @SuppressWarnings("unchecked")
     public static synchronized void installOnce(String trigger) {
@@ -335,7 +462,9 @@ public final class ArtynisPatchInstaller {
 
             // 5. Build PatchEngine (Forge + external mod JS coremods + ATs + FML launch plugins)
             //    and transform target vanilla/Forge classes into GameTransformer.patchedClasses.
-            PatchEngine engine = new PatchEngine(manifest, mapper, baseRemapper, extraAtsByInterClass, extraCoreMods);
+            Set<String> ownPatchMixinTargets = collectOwnPatchMixinTargets(launcher.getTargetClassLoader());
+            PatchEngine engine = new PatchEngine(
+                    manifest, mapper, baseRemapper, extraAtsByInterClass, extraCoreMods, ownPatchMixinTargets);
             Map<String, byte[]> existing = (Map<String, byte[]>) patchedField.get(transformer);
             Map<String, byte[]> merged = existing != null ? new ConcurrentHashMap<>(existing) : new ConcurrentHashMap<>();
             LOGGER.info("[{}] Fabric Loader pre-existing GameTransformer.patchedClasses ({}): {}",
