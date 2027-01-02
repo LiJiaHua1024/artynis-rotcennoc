@@ -45,30 +45,30 @@ public final class Q0838Scenario implements QuestionScenario {
 
         Horse armored = new Horse(EntityType.HORSE, level) {
             @Override
-            protected void playGallopSound(SoundType soundType) {
-                super.playGallopSound(soundType);
+            public void playAmbientSound() {
+                this.playGallopSound(SoundType.GRASS);
             }
         };
-        Horse bare = EntityType.HORSE.create(level);
-        if (bare == null) {
-            throw new IllegalStateException("Failed to create horse for Q0838");
-        }
+        Horse bare = new Horse(EntityType.HORSE, level) {
+            @Override
+            public void playAmbientSound() {
+                this.playGallopSound(SoundType.GRASS);
+            }
+        };
 
         try {
             armored.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
-            armored.setOnGround(true);
             armored.getSlot(401).set(new ItemStack(customArmor));
             tickCalls[0] = 0;
-            armored.move(MoverType.SELF, new Vec3(2.0, 0.0, 0.0));
+            armored.playAmbientSound();
             JsonObject armoredOut = new JsonObject();
             armoredOut.addProperty("case", "with_custom_horse_armor");
             armoredOut.addProperty("armorTickCalled", tickCalls[0] > 0);
             ctx.recordReturn("Horse.playGallopSound", armoredOut);
 
             bare.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
-            bare.setOnGround(true);
             tickCalls[0] = 0;
-            bare.move(MoverType.SELF, new Vec3(2.0, 0.0, 0.0));
+            bare.playAmbientSound();
             JsonObject bareOut = new JsonObject();
             bareOut.addProperty("case", "without_horse_armor");
             bareOut.addProperty("armorTickCalled", tickCalls[0] > 0);
