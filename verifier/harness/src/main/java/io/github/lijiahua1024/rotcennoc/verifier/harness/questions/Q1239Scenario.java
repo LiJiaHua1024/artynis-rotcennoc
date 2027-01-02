@@ -30,6 +30,8 @@ import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 public final class Q1239Scenario implements QuestionScenario {
     private static final ResourceLocation FLAMMABLE_ID =
             new ResourceLocation(TestMod.MOD_ID, "q1239_side_flammable_block");
+    private static final ResourceLocation PROBE_FIRE_ID =
+            new ResourceLocation(TestMod.MOD_ID, "q1239_probe_fire");
     private static final BlockPos POS = QuestionArena.ORIGIN;
 
     @Override
@@ -40,7 +42,7 @@ public final class Q1239Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block flammable = getOrRegisterFlammableBlock();
-        ProbeFireBlock fire = new ProbeFireBlock();
+        ProbeFireBlock fire = getOrRegisterProbeFire();
 
         try {
             // Case 1 (#1.1): block at POS itself is flammable on UP (fireSpreadSpeed=0 in vanilla map),
@@ -103,6 +105,26 @@ public final class Q1239Scenario implements QuestionScenario {
             };
             blockReg.register(FLAMMABLE_ID, b);
             return b;
+        } finally {
+            blockReg.freeze();
+            builtinBlocks.freeze();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ProbeFireBlock getOrRegisterProbeFire() {
+        Block existing = ForgeRegistries.BLOCKS.getValue(PROBE_FIRE_ID);
+        if (ForgeRegistries.BLOCKS.containsKey(PROBE_FIRE_ID) && existing instanceof ProbeFireBlock probe) {
+            return probe;
+        }
+        ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        builtinBlocks.unfreeze();
+        blockReg.unfreeze();
+        try {
+            ProbeFireBlock probe = new ProbeFireBlock();
+            blockReg.register(PROBE_FIRE_ID, probe);
+            return probe;
         } finally {
             blockReg.freeze();
             builtinBlocks.freeze();
