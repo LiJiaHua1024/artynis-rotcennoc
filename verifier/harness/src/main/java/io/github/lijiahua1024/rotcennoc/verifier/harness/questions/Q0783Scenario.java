@@ -85,6 +85,8 @@ public final class Q0783Scenario implements QuestionScenario {
                                 String caseName, ItemStack inventoryStack, long gameTime) {
         villager.getInventory().clearContent();
         villager.getInventory().setItem(0, inventoryStack.copy());
+        // Keep vanilla wheat seeds in slot 1 so Villager#hasFarmSeeds() passes while slot 0 is checked first.
+        villager.getInventory().setItem(1, new ItemStack(Items.WHEAT_SEEDS, 1));
         villager.setPos(CROP_POS.getX() + 0.5, CROP_POS.getY(), CROP_POS.getZ() + 0.5);
         villager.getBrain().eraseMemory(MemoryModuleType.LOOK_TARGET);
         villager.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
