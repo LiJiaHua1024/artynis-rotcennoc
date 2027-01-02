@@ -91,7 +91,9 @@ public final class Q0724Scenario implements QuestionScenario {
 
         void invokeSpawnItemParticles(ItemStack stack, int amount) {
             this.setItemInHand(InteractionHand.MAIN_HAND, stack);
-            this.startUsingItem(InteractionHand.MAIN_HAND);
+            this.useItem = stack;
+            this.useItemRemaining = 32;
+            this.setLivingEntityFlag(1, true);
             this.triggerItemUseEffects(stack, amount);
             this.stopUsingItem();
         }
