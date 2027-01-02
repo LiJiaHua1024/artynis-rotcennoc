@@ -12,7 +12,6 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.BlockGetter;
 import net.minecraft.world.level.SignalGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -79,12 +78,8 @@ public final class Q1172Scenario implements QuestionScenario {
         builtinBlocks.unfreeze();
         blockReg.unfreeze();
         try {
-            Block block = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)) {
-                @Override
-                public boolean isRedstoneConductor(BlockState state, BlockGetter getter, BlockPos pos) {
-                    return false;
-                }
-
+            Block block = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)
+                    .isRedstoneConductor((state, getter, pos) -> false)) {
                 @Override
                 public boolean shouldCheckWeakPower(BlockState state, SignalGetter level, BlockPos pos, Direction side) {
                     return true;
