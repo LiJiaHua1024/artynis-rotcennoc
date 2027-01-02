@@ -121,6 +121,41 @@ public final class Q1209Scenario implements QuestionScenario {
             level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
             runCase(ctx, level, preResult, currentCase, capturing, "stem_on_dirt", 0, Event.Result.DEFAULT, 1L);
 
+            // Case 3d (#2.1): 4-block stem above tagged STONE so j == 4; only flag1 == true allows random.nextInt(5) == 4.
+            // Place stem at dy=0..3 and flower at dy=4 over tagged STONE at dy=-1 to avoid digging deeper than -1.
+            BlockPos tallFlower = FLOWER_POS.above(4);
+            int tallGrown = 0;
+            int tallGrewUp = 0;
+            int tallAged = 0;
+            for (long s = 0; s < 30; s++) {
+                clearBox(level);
+                level.setBlock(FLOWER_POS.below(), Blocks.STONE.defaultBlockState(), 2);
+                for (int h = 0; h < 4; h++) {
+                    level.setBlock(FLOWER_POS.above(h), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
+                }
+                BlockState flower = Blocks.CHORUS_FLOWER.defaultBlockState().setValue(ChorusFlowerBlock.AGE, 0);
+                level.setBlock(tallFlower, flower, 2);
+                currentCase[0] = "tall_stem_stone";
+                preResult[0] = Event.Result.DEFAULT;
+                capturing[0] = false;
+                Blocks.CHORUS_FLOWER.randomTick(flower, level, tallFlower, RandomSource.create(s));
+                BlockState after = level.getBlockState(tallFlower);
+                if (after.is(Blocks.CHORUS_PLANT)) {
+                    tallGrown++;
+                } else if (after.hasProperty(ChorusFlowerBlock.AGE) && after.getValue(ChorusFlowerBlock.AGE) > 0) {
+                    tallAged++;
+                }
+                if (level.getBlockState(tallFlower.above()).is(Blocks.CHORUS_FLOWER)) {
+                    tallGrewUp++;
+                }
+            }
+            JsonObject tallOut = new JsonObject();
+            tallOut.addProperty("case", "tall_stem_stone");
+            tallOut.addProperty("tallGrown", tallGrown);
+            tallOut.addProperty("tallGrewUp", tallGrewUp);
+            tallOut.addProperty("tallAged", tallAged);
+            ctx.recordReturn("ChorusFlowerBlock.randomTick", tallOut);
+
             // Case 4: vanilla END_STONE base.
             clearBox(level);
             level.setBlock(FLOWER_POS.below(), Blocks.END_STONE.defaultBlockState(), 2);
@@ -165,7 +200,7 @@ public final class Q1209Scenario implements QuestionScenario {
 
     private static void clearBox(ServerLevel level) {
         for (int dx = -2; dx <= 2; dx++) {
-            for (int dy = -2; dy <= 5; dy++) {
+            for (int dy = -2; dy <= 7; dy++) {
                 for (int dz = -2; dz <= 2; dz++) {
                     BlockPos p = FLOWER_POS.offset(dx, dy, dz);
                     BlockState target = dy == -1 ? Blocks.STONE.defaultBlockState() : Blocks.AIR.defaultBlockState();
