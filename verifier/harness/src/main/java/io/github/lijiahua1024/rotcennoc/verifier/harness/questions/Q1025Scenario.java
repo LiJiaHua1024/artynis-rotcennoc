@@ -55,7 +55,18 @@ public final class Q1025Scenario implements QuestionScenario {
         container.setItem(0, bundle);
         Slot slot = new Slot(container, 0, 0, 0);
         final ItemStack[] carried = new ItemStack[]{initialCarried};
-        SlotAccess access = SlotAccess.of(() -> carried[0], stack -> carried[0] = stack);
+        SlotAccess access = new SlotAccess() {
+            @Override
+            public ItemStack get() {
+                return carried[0];
+            }
+
+            @Override
+            public boolean set(ItemStack stack) {
+                carried[0] = stack;
+                return true;
+            }
+        };
 
         boolean returned = bundle.overrideOtherStackedOnMe(carried[0], slot, action, player, access);
 

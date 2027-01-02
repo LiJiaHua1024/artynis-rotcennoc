@@ -23,6 +23,16 @@ import net.minecraftforge.event.entity.ProjectileImpactEvent;
 public final class Q0947Scenario implements QuestionScenario {
     private static final BlockPos WALL_POS = QuestionArena.ORIGIN.offset(1, 1, 0);
 
+    private static final class ExposedBullet extends ShulkerBullet {
+        ExposedBullet(ServerLevel level) {
+            super(EntityType.SHULKER_BULLET, level);
+        }
+
+        void loadSaveData(CompoundTag nbt) {
+            super.readAdditionalSaveData(nbt);
+        }
+    }
+
     @Override
     public String questionId() {
         return "Q0947";
@@ -75,7 +85,7 @@ public final class Q0947Scenario implements QuestionScenario {
         cancelEvent[0] = cancel;
         eventFired[0] = false;
 
-        ShulkerBullet bullet = new ShulkerBullet(EntityType.SHULKER_BULLET, level);
+        ExposedBullet bullet = new ExposedBullet(level);
         bullet.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY() + 1.5, QuestionArena.ORIGIN.getZ() + 0.5);
         CompoundTag nbt = new CompoundTag();
         nbt.putInt("Steps", 10);
@@ -83,7 +93,7 @@ public final class Q0947Scenario implements QuestionScenario {
         nbt.putDouble("TYD", 0.0);
         nbt.putDouble("TZD", 0.0);
         nbt.putInt("Dir", Direction.EAST.get3DDataValue());
-        bullet.readAdditionalSaveData(nbt);
+        bullet.loadSaveData(nbt);
         bullet.setDeltaMovement(1.2, 0.0, 0.0);
         level.addFreshEntity(bullet);
 
