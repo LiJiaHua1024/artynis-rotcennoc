@@ -22,7 +22,6 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.animal.Pig;
 import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.PlayLevelSoundEvent;
-import org.jetbrains.annotations.Nullable;
 
 /**
  * Q0565: {@code net/minecraft/server/level/ServerLevel#m_213890_} (playSeededSound at entity).
@@ -66,7 +65,7 @@ public final class Q0565Scenario implements QuestionScenario {
             }
 
             @Override
-            public void send(Packet<?> packet, @Nullable PacketSendListener sendListener) {
+            public void send(Packet<?> packet, PacketSendListener sendListener) {
                 if (packet instanceof ClientboundSoundEntityPacket pkt) {
                     packetCount[0]++;
                     JsonObject data = new JsonObject();
