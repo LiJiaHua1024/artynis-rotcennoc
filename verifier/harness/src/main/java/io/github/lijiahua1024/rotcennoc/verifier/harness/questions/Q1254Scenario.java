@@ -55,7 +55,8 @@ public final class Q1254Scenario implements QuestionScenario {
                 }
                 JsonObject ev = new JsonObject();
                 ev.addProperty("case", currentCase[0]);
-                ev.addProperty("oldNoteId", event.getOldNoteId());
+                ev.addProperty("oldNote", event.getOldNote().name());
+                ev.addProperty("oldOctave", event.getOldOctave().name());
                 ev.addProperty("newNoteId", event.getVanillaNoteId());
                 ev.addProperty("canceled", event.isCanceled());
                 ctx.recordEvent("NoteBlockEvent.Change", ev);
