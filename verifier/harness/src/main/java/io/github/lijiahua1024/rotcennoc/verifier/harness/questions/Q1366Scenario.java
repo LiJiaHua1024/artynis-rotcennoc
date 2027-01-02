@@ -98,12 +98,36 @@ public final class Q1366Scenario implements QuestionScenario {
                 recordChanges(ctx, currentCase[0], level, lavaPos, eventCount[0]);
             }
 
-            // Cover out-of-bounds Y edges in LavaFluid#isFlammable without mutating blocks.
-            BlockPos belowMin = new BlockPos(lavaPos.getX(), level.getMinBuildHeight() - 2, lavaPos.getZ());
-            BlockPos aboveMax = new BlockPos(lavaPos.getX(), level.getMaxBuildHeight() + 1, lavaPos.getZ());
-            for (int s = 0; s < 16; s++) {
-                Fluids.LAVA.defaultFluidState().randomTick(level, belowMin, RandomSource.create(s));
-                Fluids.LAVA.defaultFluidState().randomTick(level, aboveMax, RandomSource.create(s));
+            // Cover out-of-bounds Y edges in LavaFluid#isFlammable:
+            // LavaFluid#randomTick checks isLoaded(pos.offset(..., 1, ...)) before calling hasFlammableNeighbours,
+            // so start at minBuildHeight - 1 (offsets to minBuildHeight, checks DOWN -> minBuildHeight - 1)
+            // and maxBuildHeight - 2 (offsets to maxBuildHeight - 1, checks UP -> maxBuildHeight).
+            int minY = level.getMinBuildHeight();
+            int maxY = level.getMaxBuildHeight();
+            BlockState[] savedMin = new BlockState[9];
+            BlockPos belowMinStart = new BlockPos(lavaPos.getX(), minY - 1, lavaPos.getZ());
+            BlockPos aboveMaxStart = new BlockPos(lavaPos.getX(), maxY - 2, lavaPos.getZ());
+            try {
+                int idx = 0;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos p = new BlockPos(lavaPos.getX() + dx, minY, lavaPos.getZ() + dz);
+                        savedMin[idx++] = level.getBlockState(p);
+                        level.setBlock(p, Blocks.AIR.defaultBlockState(), 2);
+                    }
+                }
+                for (int s = 0; s < 32; s++) {
+                    Fluids.LAVA.defaultFluidState().randomTick(level, belowMinStart, RandomSource.create(s));
+                    Fluids.LAVA.defaultFluidState().randomTick(level, aboveMaxStart, RandomSource.create(s));
+                }
+            } finally {
+                int idx = 0;
+                for (int dx = -1; dx <= 1; dx++) {
+                    for (int dz = -1; dz <= 1; dz++) {
+                        BlockPos p = new BlockPos(lavaPos.getX() + dx, minY, lavaPos.getZ() + dz);
+                        level.setBlock(p, savedMin[idx++], 2);
+                    }
+                }
             }
 
             // Cover !level.hasChunkAt(pos) edge by ticking beside the first loaded/unloaded chunk border.
