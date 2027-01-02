@@ -8,12 +8,15 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.Holder;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.tags.TagKey;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.vehicle.AbstractMinecart;
@@ -33,6 +36,7 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -54,10 +58,21 @@ public final class Q1076Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         QuestionArena.clearArena(level);
         RailBlock customRail = getOrRegisterCustomRail();
+        Holder.Reference<Block> holder = BuiltInRegistries.BLOCK
+                .getHolderOrThrow(BuiltInRegistries.BLOCK.getResourceKey(customRail).orElseThrow());
+        List<TagKey<Block>> origTags = new ArrayList<>();
+        holder.tags().forEach(origTags::add);
+        List<TagKey<Block>> railTags = new ArrayList<>(origTags);
+        if (!railTags.contains(BlockTags.RAILS)) {
+            railTags.add(BlockTags.RAILS);
+        }
+
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1076Player", QuestionArena.ORIGIN.offset(2, 0, 0), GameType.SURVIVAL, ctx);
 
         try {
+            holder.bindTags(railTags);
+
             // Case 1: flat blockstate property, but getRailDirection returns ASCENDING_EAST (+0.5 Y offset on Forge).
             runCase(level, player, "custom_rail_ascending_override",
                     customRail.defaultBlockState().setValue(RailBlock.SHAPE, RailShape.NORTH_SOUTH), ctx);
@@ -69,6 +84,7 @@ public final class Q1076Scenario implements QuestionScenario {
             // Case 3: non-rail block returns FAIL.
             runCase(level, player, "non_rail_fail", Blocks.STONE.defaultBlockState(), ctx);
         } finally {
+            holder.bindTags(origTags);
             player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             level.setBlock(QuestionArena.ORIGIN, Blocks.AIR.defaultBlockState(), 3);
             QuestionArena.clearArena(level);
