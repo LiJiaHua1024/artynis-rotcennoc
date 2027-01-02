@@ -75,7 +75,19 @@ public final class Q0611Scenario implements QuestionScenario {
                 sentPackets.add(packet.getClass().getSimpleName());
             }
         };
-        ServerLoginPacketListenerImpl login = new ServerLoginPacketListenerImpl(server, conn);
+        final int[] acceptedLoginCalls = new int[]{0};
+        ServerLoginPacketListenerImpl login = new ServerLoginPacketListenerImpl(server, conn) {
+            @Override
+            public String getUserName() {
+                // Avoid DualStackUtils.getAddressString(null) NPE inside Fabric API's ServerLoginNetworkAddon.<init>.
+                return name;
+            }
+
+            @Override
+            public void handleAcceptedLogin() {
+                acceptedLoginCalls[0]++;
+            }
+        };
         login.handleHello(new ServerboundHelloPacket(name, Optional.empty()));
         String tick1Outcome = "ok";
         try {
@@ -83,6 +95,7 @@ public final class Q0611Scenario implements QuestionScenario {
         } catch (Exception e) {
             tick1Outcome = "exception:" + e.getClass().getSimpleName();
         }
+        int afterTick1 = acceptedLoginCalls[0];
         String tick2Outcome = "ok";
         try {
             login.tick();
@@ -97,6 +110,8 @@ public final class Q0611Scenario implements QuestionScenario {
         out.addProperty("case", caseName);
         out.addProperty("tick1Outcome", tick1Outcome);
         out.addProperty("tick2Outcome", tick2Outcome);
+        out.addProperty("acceptedAfterTick1", afterTick1);
+        out.addProperty("acceptedAfterTick2", acceptedLoginCalls[0]);
         out.add("sentPackets", pkts);
         ctx.recordReturn("ServerLoginPacketListenerImpl.handleHello", out);
     }

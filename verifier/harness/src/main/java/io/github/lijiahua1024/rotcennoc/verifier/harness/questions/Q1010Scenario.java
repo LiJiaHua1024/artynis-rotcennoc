@@ -92,7 +92,9 @@ public final class Q1010Scenario implements QuestionScenario {
         builtinBlocks.unfreeze();
         blockReg.unfreeze();
         try {
-            Block block = new Block(BlockBehaviour.Properties.copy(Blocks.OAK_LOG)) {
+            // Use Properties.of() instead of Properties.copy(Blocks.OAK_LOG), whose mapColor lambda reads RotatedPillarBlock.AXIS
+            // and throws inside new Block(...), masking the failure behind NamespacedWrapper.freeze().
+            Block block = new Block(BlockBehaviour.Properties.of()) {
                 @Override
                 public BlockState getToolModifiedState(BlockState state, UseOnContext context,
                                                        ToolAction toolAction, boolean simulate) {

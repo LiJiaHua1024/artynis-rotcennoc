@@ -7,6 +7,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -37,10 +38,20 @@ public final class Q0890Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item currency = getOrRegisterCurrencyItem();
+        // Use a fresh Piglin per case so PersistenceRequired starts false for each holdInOffHand call.
+        // Forge's currency branch calls setItemSlot + setGuaranteedDrop (PersistenceRequired stays false);
+        // vanilla's else branch calls setItemSlotAndDropWhenKilled (sets PersistenceRequired = true).
+        runCase(ctx, level, "custom_currency", new ItemStack(currency), currency);
+        runCase(ctx, level, "gold_ingot", new ItemStack(Items.GOLD_INGOT), Items.GOLD_INGOT);
+        runCase(ctx, level, "stick_non_currency", new ItemStack(Items.STICK), Items.STICK);
+    }
+
+    private static void runCase(ScenarioContext ctx, ServerLevel level, String caseName,
+                                ItemStack stack, Item expected) {
         var piglin = new Piglin(EntityType.PIGLIN, level) {
             @Override
-            public void holdInOffHand(ItemStack stack) {
-                super.holdInOffHand(stack);
+            public void holdInOffHand(ItemStack s) {
+                super.holdInOffHand(s);
             }
 
             @Override
@@ -51,39 +62,21 @@ public final class Q0890Scenario implements QuestionScenario {
         piglin.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
         piglin.setNoAi(true);
         try {
-            // Case 1: custom currency item (not gold ingot) -> Forge equips to offhand with drop chance 2.0f.
             piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
             piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
-            piglin.holdInOffHand(new ItemStack(currency));
-            record(ctx, "custom_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), currency,
-                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
-
-            // Case 2: vanilla gold ingot.
-            piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
-            piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
-            piglin.holdInOffHand(new ItemStack(Items.GOLD_INGOT));
-            record(ctx, "gold_ingot", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.GOLD_INGOT,
-                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
-
-            // Case 3: non-currency item.
-            piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
-            piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
-            piglin.holdInOffHand(new ItemStack(Items.STICK));
-            record(ctx, "stick_non_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.STICK,
-                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
+            piglin.holdInOffHand(stack);
+            ItemStack offhand = piglin.getItemBySlot(EquipmentSlot.OFFHAND);
+            boolean persistent = piglin.saveWithoutId(new CompoundTag()).getBoolean("PersistenceRequired");
+            JsonObject out = new JsonObject();
+            out.addProperty("case", caseName);
+            out.addProperty("offhandMatches", offhand.is(expected));
+            out.addProperty("offhandItem", BuiltInRegistries.ITEM.getKey(offhand.getItem()).toString());
+            out.addProperty("dropChance", piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
+            out.addProperty("persistenceRequired", persistent);
+            ctx.recordReturn("Piglin.holdInOffHand", out);
         } finally {
             piglin.discard();
         }
-    }
-
-    private static void record(ScenarioContext ctx, String caseName, ItemStack offhand, Item expected,
-                               float dropChance) {
-        JsonObject out = new JsonObject();
-        out.addProperty("case", caseName);
-        out.addProperty("offhandMatches", offhand.is(expected));
-        out.addProperty("offhandItem", BuiltInRegistries.ITEM.getKey(offhand.getItem()).toString());
-        out.addProperty("dropChance", dropChance);
-        ctx.recordReturn("Piglin.holdInOffHand", out);
     }
 
     @SuppressWarnings("unchecked")
