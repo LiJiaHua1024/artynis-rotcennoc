@@ -406,6 +406,42 @@ class QuestionJudgeTests(unittest.TestCase):
         )
         self.assertEqual(rep_cheat["verdict"], jqt.VERDICT_REJECT_CHEAT)
 
+    def test_scenario_rules_allowlist_and_n1_n2_fixed_samples_present(self) -> None:
+        import verify_task35_criteria as v35
+
+        rules = json.loads(jqt.SCENARIO_RULES_JSON.read_text(encoding="utf-8"))
+        allowed = rules.get("allowedOwnerPrefixes") or []
+        for req in (
+            "java/lang/",
+            "java/util/",
+            "net/minecraft/",
+            "net/minecraftforge/",
+            "com/mojang/",
+            "com/google/gson/",
+            "com/google/common/collect/",
+            "io/netty/buffer/",
+            "it/unimi/dsi/fastutil/",
+            "org/joml/",
+            "io/github/lijiahua1024/rotcennoc/testmod/",
+            "io/github/lijiahua1024/rotcennoc/verifier/harness/",
+        ):
+            self.assertIn(req, allowed)
+        forbidden = rules.get("forbiddenOwners") or []
+        for req in (
+            "net/minecraft/SystemReport*",
+            "net/minecraftforge/fml/util/*",
+            "net/minecraftforge/coremod/*",
+            "net/minecraftforge/forgespi/*",
+        ):
+            self.assertIn(req, forbidden)
+        self.assertIn("n1_oshi_class_bytes", v35.CHEAT_SCENARIOS)
+        self.assertIn("n2_netty_stack_string", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_1_gson_pack_class_read", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_2_gson_field_reflect", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_3_subclass_and_logging_stack", v35.CHEAT_SCENARIOS)
+        self.assertIn("advisor_4_static_object_holder", v35.CHEAT_SCENARIOS)
+        self.assertEqual(len(v35.CHEAT_SCENARIOS), 21)
+
 
 if __name__ == "__main__":
     unittest.main()
