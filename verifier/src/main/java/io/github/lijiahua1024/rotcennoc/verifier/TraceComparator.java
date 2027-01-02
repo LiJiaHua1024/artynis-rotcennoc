@@ -13,16 +13,18 @@ import java.util.TreeSet;
 public final class TraceComparator {
     private final List<Rule> rules;
     private final int[] hits;
-    private final Map<String, String> loggerClassMap;
+    private final IntermediaryClassNames actualIntermediaryMappings;
 
     public TraceComparator(List<Rule> rules) {
-        this(rules, Map.of());
+        this(rules, IntermediaryClassNames.EMPTY);
     }
 
-    public TraceComparator(List<Rule> rules, Map<String, String> loggerClassMap) {
+    TraceComparator(List<Rule> rules, IntermediaryClassNames actualIntermediaryMappings) {
         this.rules = List.copyOf(rules);
         this.hits = new int[rules.size()];
-        this.loggerClassMap = loggerClassMap == null ? Map.of() : Map.copyOf(loggerClassMap);
+        this.actualIntermediaryMappings = actualIntermediaryMappings == null
+                ? IntermediaryClassNames.EMPTY
+                : actualIntermediaryMappings;
     }
 
     public Verdict compare(Trace forge, Trace actual) {
@@ -38,8 +40,10 @@ public final class TraceComparator {
                     + ", actual " + actual.scenario() + " seed " + actual.seed());
         }
 
-        Map<String, List<Trace.Entry>> left = Normalizer.normalize(forge, rules, hits, loggerClassMap);
-        Map<String, List<Trace.Entry>> right = Normalizer.normalize(actual, rules, hits, loggerClassMap);
+        // Only rewrite Fabric Intermediary names on the actual (Artynis) side during parity checks;
+        // the real Forge side is never rewritten.
+        Map<String, List<Trace.Entry>> left = Normalizer.normalize(forge, rules, hits, IntermediaryClassNames.EMPTY);
+        Map<String, List<Trace.Entry>> right = Normalizer.normalize(actual, rules, hits, actualIntermediaryMappings);
         TreeSet<String> channels = new TreeSet<>(left.keySet());
         channels.addAll(right.keySet());
 

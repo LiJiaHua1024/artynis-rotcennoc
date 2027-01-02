@@ -1443,10 +1443,10 @@ def judge_questions(
         _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2", mask_dirs)
         timings["forgeRun2CovS"] = round(time.monotonic() - t_f2, 2)
 
-        # Determinism comparison (Run #1 vs Run #2)
+        # Determinism comparison (Run #1 vs Run #2: both real Forge, never remap Intermediary)
         det_dir = out_dir / "compare-determinism"
         det_dir.mkdir(parents=True, exist_ok=True)
-        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, det_dir)
+        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, det_dir, remap_intermediary=False)
         det_verdicts_by_q = {v["scenario"]: v for v in det_verdicts}
 
         # Forge branch coverage evaluation
@@ -1552,7 +1552,7 @@ def judge_questions(
 
         par_dir = out_dir / "compare-parity"
         par_dir.mkdir(parents=True, exist_ok=True)
-        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir)
+        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir, remap_intermediary=True)
         parity_verdicts_by_q = {v["scenario"]: v for v in parity_verdicts}
 
         err_diff = compare_log_pairs([

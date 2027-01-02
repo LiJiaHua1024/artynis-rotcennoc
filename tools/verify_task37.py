@@ -40,6 +40,9 @@ QUESTION_SOURCES: dict[str, str] = {
     "Q1402": "d678ca1",
     "Q0853": "e23d765",
     "Q1112": "origin/stage3/trial",
+    "Q1341": "origin/q/4-08",
+    "Q0576": "origin/q/4-08",
+    "Q0582": "origin/q/3-06",
     "Q0012": "73ecf12",
     "Q0622": "origin/stage3/trial",
 }
