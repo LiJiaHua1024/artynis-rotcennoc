@@ -63,10 +63,11 @@ public final class Q0587Scenario implements QuestionScenario {
 
         final TestCounterCapability.Impl counter = new TestCounterCapability.Impl(7);
         final LazyOptional<TestCounterCapability.ITestCounter> holder = LazyOptional.of(() -> counter);
+        final boolean[] attachingTarget = new boolean[]{false};
         final boolean[] capQueried = new boolean[]{false};
         final Consumer<AttachCapabilitiesEvent<Entity>> attachListener = event -> {
-            if (event.getObject() instanceof ServerPlayer sp
-                    && PLAYER_NAME.equals(sp.getGameProfile().getName())) {
+            // Entity.<init> fires AttachCapabilitiesEvent before Player.<init> assigns gameProfile.
+            if (attachingTarget[0] && event.getObject() instanceof ServerPlayer) {
                 event.addCapability(CAP_KEY, new ICapabilityProvider() {
                     @Override
                     public <T> LazyOptional<T> getCapability(Capability<T> cap, Direction side) {
@@ -85,8 +86,13 @@ public final class Q0587Scenario implements QuestionScenario {
         ServerPlayer player = null;
         MinecraftForge.EVENT_BUS.addGenericListener(Entity.class, attachListener);
         try (QuestionArena.EventScope events = QuestionArena.events()) {
-            player = QuestionArena.createFakePlayer(
-                    server, level, PLAYER_NAME, MARKER_POS, GameType.CREATIVE, ctx);
+            attachingTarget[0] = true;
+            try {
+                player = QuestionArena.createFakePlayer(
+                        server, level, PLAYER_NAME, MARKER_POS, GameType.CREATIVE, ctx);
+            } finally {
+                attachingTarget[0] = false;
+            }
             final ServerPlayer targetPlayer = player;
 
             events.on((EntityTravelToDimensionEvent event) -> {

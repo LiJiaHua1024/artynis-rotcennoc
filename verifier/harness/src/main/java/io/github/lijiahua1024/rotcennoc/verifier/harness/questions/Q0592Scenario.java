@@ -43,7 +43,7 @@ public final class Q0592Scenario implements QuestionScenario {
                 data.addProperty("case", currentCase[0]);
                 data.addProperty("containerId", event.getContainer().containerId);
                 data.addProperty("isInventoryMenu", event.getContainer() == player.inventoryMenu);
-                data.addProperty("menuClass", event.getContainer().getClass().getName());
+                data.addProperty("isChestMenu", event.getContainer() instanceof ChestMenu);
                 ctx.recordEvent("PlayerContainerEvent.Close", data);
             });
 
