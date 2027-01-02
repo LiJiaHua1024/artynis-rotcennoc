@@ -1,0 +1,818 @@
+name: Task 38 Suspected Kernel Bugs
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Execution mode'
+        type: choice
+        default: diagnose
+        options:
+          - diagnose
+          - judge-8
+          - judge-branches
+      questions:
+        description: 'Comma-separated question IDs (for judge-8)'
+        type: string
+        default: 'Q1106,Q1006,Q1009,Q0535,Q0461,Q0462,Q0684,Q0698'
+
+concurrency:
+  group: task38-${{ github.ref }}-${{ inputs.mode }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  diagnose:
+    if: inputs.mode == 'diagnose'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+
+      - name: Checkout 8 question files temporarily and build
+        run: |
+          set -euo pipefail
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          for pair in \
+            "Q1106:origin/q/3-02" \
+            "Q1006:origin/q/3-08" \
+            "Q1009:origin/q/4-07" \
+            "Q0535:origin/q/4-08" \
+            "Q0461:origin/q/4-07" \
+            "Q0462:origin/q/4-09" \
+            "Q0460:origin/q/4-03" \
+            "Q0684:origin/q/4-03" \
+            "Q0698:origin/q/1-07"; do
+            q="${pair%%:*}"
+            br="${pair#*:}"
+            git checkout "$br" -- \
+              "verifier/question-tests/${q}.json" \
+              "verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/${q}Scenario.java"
+          done
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar :verifier:verifierSetup
+
+      - name: Static diagnosis (Fabric API mixins, Forge patches, annotations, orphan lambdas)
+        run: |
+          set -euo pipefail
+          mkdir -p .cache/t38-diag
+          cat << 'PYEOF' > /tmp/t38_static.py
+          import json, os, re, subprocess, zipfile
+          from pathlib import Path
+
+          ROOT = Path(".").resolve()
+          CACHE = ROOT / ".cache"
+          OUT = CACHE / "t38-diag"
+          OUT.mkdir(parents=True, exist_ok=True)
+
+          # 1. Dump Forge patches for target classes
+          userdev = CACHE / "downloads" / "forge-1.20.1-47.4.32-userdev.jar"
+          patch_targets = [
+              "patches/net/minecraft/world/item/crafting/Ingredient.java.patch",
+              "patches/net/minecraft/world/inventory/ResultSlot.java.patch",
+              "patches/net/minecraft/world/item/ArmorItem.java.patch",
+              "patches/net/minecraft/server/ReloadableServerResources.java.patch",
+              "patches/net/minecraft/gametest/framework/GameTestRegistry.java.patch",
+              "patches/net/minecraft/world/item/crafting/Recipe.java.patch",
+              "patches/net/minecraft/world/level/storage/loot/LootDataManager.java.patch",
+              "patches/net/minecraft/world/entity/Entity.java.patch",
+          ]
+          with zipfile.ZipFile(userdev) as zf:
+              lines = []
+              for pt in patch_targets:
+                  if pt not in zf.namelist():
+                      continue
+                  text = zf.read(pt).decode("utf-8", errors="replace")
+                  lines.append(f"================ {pt} ================")
+                  if pt.endswith("Entity.java.patch"):
+                      # Only keep hunks 8, 9, 40
+                      hunk = 0
+                      keep = False
+                      for ln in text.splitlines():
+                          if ln.startswith("@@ "):
+                              hunk += 1
+                              keep = hunk in (8, 9, 40)
+                          if keep:
+                              lines.append(f"[H{hunk}] {ln}")
+                  else:
+                      lines.append(text)
+              (OUT / "forge_patches.txt").write_text("\n".join(lines), encoding="utf-8")
+
+          # 2. Scan Fabric API 0.92.13+1.20.1 and all nested JiJ jars for mixins targeting our classes
+          fapi_jars = sorted((CACHE / "downloads").glob("fabric-api-*.jar"))
+          target_classes = [
+              "class_1856", "Ingredient",
+              "class_1738", "ArmorItem",
+              "class_5350", "ReloadableServerResources",
+              "class_60", "LootDataManager", "LootManager",
+              "class_1860", "Recipe",
+              "class_1734", "ResultSlot",
+              "class_1297", "Entity",
+              "class_1309", "LivingEntity",
+              "class_3898", "ChunkMap", "ThreadedAnvilChunkStorage",
+              "class_3215", "ServerChunkCache", "ServerChunkManager",
+              "class_3204", "DistanceManager", "ChunkTicketManager",
+              "class_4519", "GameTestRegistry",
+              "class_4514", "GameTest",
+          ]
+          exact_inter = {
+              "net/minecraft/class_1856",
+              "net/minecraft/class_1738",
+              "net/minecraft/class_5350",
+              "net/minecraft/class_60",
+              "net/minecraft/class_1860",
+              "net/minecraft/class_1734",
+              "net/minecraft/class_1297",
+              "net/minecraft/class_3898",
+              "net/minecraft/class_3215",
+              "net/minecraft/class_3204",
+              "net/minecraft/class_4519",
+              "net/minecraft/class_4514",
+          }
+          fapi_dir = Path("/tmp/fapi_extracted")
+          fapi_dir.mkdir(parents=True, exist_ok=True)
+          sub_jars = []
+          for fj in fapi_jars:
+              with zipfile.ZipFile(fj) as zf:
+                  for name in zf.namelist():
+                      if name.startswith("META-INF/jars/") and name.endswith(".jar"):
+                          dest = fapi_dir / Path(name).name
+                          dest.write_bytes(zf.read(name))
+                          sub_jars.append(dest)
+          fapi_report = []
+          interesting_classes = []
+          for sj in sorted(sub_jars):
+              with zipfile.ZipFile(sj) as zf:
+                  for entry in zf.namelist():
+                      if not entry.endswith(".class"):
+                          continue
+                      raw = zf.read(entry)
+                      hit = [t for t in exact_inter if t.encode() in raw]
+                      if hit and ("Mixin" in entry or "ResourceConditions" in entry or "CustomIngredient" in entry or "Loot" in entry):
+                          fapi_report.append(f"JAR={sj.name} CLASS={entry} HITS={hit}")
+                          interesting_classes.append((sj, entry[:-6].replace("/", ".")))
+          (OUT / "fabric_api_matches.txt").write_text("\n".join(fapi_report), encoding="utf-8")
+
+          # javap -c -p -v on matched Fabric API classes (limit to key modules)
+          javap_out = []
+          for sj, cls in interesting_classes:
+              if any(k in sj.name for k in ("recipe", "item-api", "resource-conditions", "loot", "lifecycle", "entity-events", "gametest", "object-builder", "events")):
+                  res = subprocess.run(["javap", "-c", "-p", "-v", "-cp", str(sj), cls], capture_output=True, text=True)
+                  javap_out.append(f"================ {sj.name} :: {cls} ================")
+                  javap_out.append(res.stdout)
+          (OUT / "fabric_api_javap.txt").write_text("\n".join(javap_out), encoding="utf-8")
+
+          # Also dump CustomIngredientImpl and ResourceConditionsImpl explicitly
+          extra_out = []
+          for sj in sorted(sub_jars):
+              with zipfile.ZipFile(sj) as zf:
+                  for entry in zf.namelist():
+                      if any(k in entry for k in ("CustomIngredientImpl", "ResourceConditionsImpl", "LootManagerMixin", "ReloadableServerResources", "DataPackContentsMixin", "ArmorItemMixin", "RecipeMixin", "IngredientMixin")) and entry.endswith(".class"):
+                          cls = entry[:-6].replace("/", ".")
+                          res = subprocess.run(["javap", "-c", "-p", "-v", "-cp", str(sj), cls], capture_output=True, text=True)
+                          extra_out.append(f"================ {sj.name} :: {cls} ================")
+                          extra_out.append(res.stdout)
+          (OUT / "fabric_api_key_impls.txt").write_text("\n".join(extra_out), encoding="utf-8")
+
+          # 3. Check ALL @interface annotation classes in Minecraft 1.20.1 & their Intermediary/SRG mappings
+          tiny_jar = CACHE / "downloads" / "intermediary-1.20.1-v2.jar"
+          srg_jar = CACHE / "forge-client" / "libraries" / "net" / "minecraft" / "client" / "1.20.1-20230612.114412" / "client-1.20.1-20230612.114412-srg.jar"
+          moj_map = CACHE / "forge-client" / "libraries" / "net" / "minecraft" / "client" / "1.20.1-20230612.114412" / "client-1.20.1-20230612.114412-mappings.txt"
+          mcp_zip = CACHE / "downloads" / "mcp_config-1.20.1-20230612.114412.zip"
+
+          obf_to_moj = {}
+          for ln in moj_map.read_text(encoding="utf-8").splitlines():
+              if ln and not ln.startswith("#") and not ln[0].isspace() and " -> " in ln and ln.endswith(":"):
+                  a, b = ln[:-1].split(" -> ")
+                  obf_to_moj[b.strip().replace(".", "/")] = a.strip().replace(".", "/")
+
+          obf_to_inter = {}
+          inter_methods = {}
+          with zipfile.ZipFile(tiny_jar) as zf:
+              cur = None
+              for ln in zf.read("mappings/mappings.tiny").decode("utf-8").splitlines()[1:]:
+                  if ln.startswith("c\t"):
+                      p = ln.split("\t")
+                      cur = p[1]
+                      obf_to_inter[cur] = p[2]
+                  elif ln.startswith("\tm\t") and cur:
+                      p = ln.split("\t")
+                      inter_methods.setdefault(cur, []).append((p[3], p[2], p[4]))
+
+          srg_methods = {}
+          with zipfile.ZipFile(mcp_zip) as zf:
+              cur = None
+              for ln in zf.read("config/joined.tsrg").decode("utf-8").splitlines()[1:]:
+                  if not ln: continue
+                  if not ln.startswith("\t"):
+                      cur = ln.split(" ")[0]
+                  elif not ln.startswith("\t\t") and cur:
+                      p = ln[1:].split(" ")
+                      if len(p) == 4 and p[1].startswith("("):
+                          srg_methods.setdefault(cur, {})[p[0] + p[1]] = p[2]
+
+          ann_lines = []
+          with zipfile.ZipFile(srg_jar) as zf:
+              for name in sorted(zf.namelist()):
+                  if not name.endswith(".class"): continue
+                  raw = zf.read(name)
+                  # quick check ACC_ANNOTATION (0x2000) via javap if Annotation in constant pool
+                  if b"java/lang/annotation/Annotation" in raw:
+                      cls = name[:-6]
+                      res = subprocess.run(["javap", "-p", "-cp", str(srg_jar), cls.replace("/", ".")], capture_output=True, text=True)
+                      if "@interface" in res.stdout or "extends java.lang.annotation.Annotation" in res.stdout:
+                          obf = next((k for k, v in obf_to_moj.items() if v == cls), None)
+                          inter = obf_to_inter.get(obf, cls) if obf else cls
+                          ann_lines.append(f"ANNOTATION: moj={cls} obf={obf} inter={inter}")
+                          ann_lines.append(res.stdout.strip())
+                          if obf and obf in inter_methods:
+                              sm = srg_methods.get(obf, {})
+                              for obf_m, obf_d, inter_m in inter_methods[obf]:
+                                  ann_lines.append(f"  map: obf={obf_m}{obf_d} srg={sm.get(obf_m+obf_d, obf_m)} inter={inter_m}")
+          (OUT / "mc_annotations.txt").write_text("\n".join(ann_lines), encoding="utf-8")
+          print("Static Python checks done.")
+          PYEOF
+          python3 /tmp/t38_static.py
+
+      - name: Audit ALL orphan lambdas in manifest.json using ASM
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/t38asm
+          cat << 'JAVAEOF' > /tmp/t38asm/OrphanLambdaAudit.java
+          import com.google.gson.*;
+          import org.objectweb.asm.*;
+          import org.objectweb.asm.tree.*;
+          import java.io.*;
+          import java.nio.charset.StandardCharsets;
+          import java.nio.file.*;
+          import java.util.*;
+          import java.util.zip.*;
+
+          public class OrphanLambdaAudit {
+              public static void main(String[] args) throws Exception {
+                  Path manifestPath = Path.of("patches/manifest.json");
+                  Path conflictsPath = Path.of("patches/conflicts.json");
+                  Path forgeJar = Path.of(".cache/forge-client/libraries/net/minecraftforge/forge/1.20.1-47.4.32/forge-1.20.1-47.4.32-client.jar");
+                  Path vanillaJar = Path.of(".cache/forge-client/libraries/net/minecraft/client/1.20.1-20230612.114412/client-1.20.1-20230612.114412-srg.jar");
+
+                  JsonObject mRoot = JsonParser.parseString(Files.readString(manifestPath, StandardCharsets.UTF_8)).getAsJsonObject();
+                  JsonObject cRoot = JsonParser.parseString(Files.readString(conflictsPath, StandardCharsets.UTF_8)).getAsJsonObject();
+                  Set<String> activeConflicts = new HashSet<>();
+                  for (JsonElement el : cRoot.getAsJsonArray("conflicts")) {
+                      JsonObject o = el.getAsJsonObject();
+                      if (o.has("active") && o.get("active").getAsBoolean()) {
+                          activeConflicts.add(o.get("moj_class").getAsString() + "#" + o.get("srg_method").getAsString() + o.get("desc_moj").getAsString());
+                      }
+                  }
+
+                  StringBuilder sb = new StringBuilder();
+                  int totalLambdas = 0, orphanCount = 0;
+                  try (ZipFile fzf = new ZipFile(forgeJar.toFile()); ZipFile vzf = new ZipFile(vanillaJar.toFile())) {
+                      for (JsonElement el : mRoot.getAsJsonArray("classes")) {
+                          JsonObject clsObj = el.getAsJsonObject();
+                          String moj = clsObj.get("moj").getAsString();
+                          if (!clsObj.has("methods")) continue;
+                          Set<String> inManifest = new HashSet<>();
+                          List<String> addLambdas = new ArrayList<>();
+                          for (JsonElement mel : clsObj.getAsJsonArray("methods")) {
+                              JsonObject mo = mel.getAsJsonObject();
+                              String sig = mo.get("srg").getAsString() + mo.get("desc_moj").getAsString();
+                              inManifest.add(sig);
+                              if ("add".equals(mo.get("action").getAsString()) && mo.get("srg").getAsString().startsWith("lambda$")) {
+                                  addLambdas.add(sig);
+                              }
+                          }
+                          if (addLambdas.isEmpty()) continue;
+                          ZipEntry fze = fzf.getEntry(moj + ".class");
+                          ZipEntry vze = vzf.getEntry(moj + ".class");
+                          if (fze == null || vze == null) continue;
+                          ClassNode fcn = new ClassNode();
+                          new ClassReader(fzf.getInputStream(fze)).accept(fcn, 0);
+                          ClassNode vcn = new ClassNode();
+                          new ClassReader(vzf.getInputStream(vze)).accept(vcn, 0);
+                          Set<String> vanillaSigs = new HashSet<>();
+                          for (MethodNode mn : vcn.methods) vanillaSigs.add(mn.name + mn.desc);
+
+                          // Build reverse call graph inside fcn: targetSig -> callers
+                          Map<String, List<String>> callers = new HashMap<>();
+                          for (MethodNode mn : fcn.methods) {
+                              String callerSig = mn.name + mn.desc;
+                              if (mn.instructions == null) continue;
+                              for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                                  if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                                      for (Object arg : indy.bsmArgs) {
+                                          if (arg instanceof Handle h && h.getOwner().equals(moj)) {
+                                              callers.computeIfAbsent(h.getName() + h.getDesc(), k -> new ArrayList<>()).add(callerSig);
+                                          }
+                                      }
+                                  } else if (insn instanceof MethodInsnNode mi && mi.owner.equals(moj)) {
+                                      callers.computeIfAbsent(mi.name + mi.desc, k -> new ArrayList<>()).add(callerSig);
+                                  }
+                              }
+                          }
+
+                          for (String lsig : addLambdas) {
+                              totalLambdas++;
+                              // Walk up callers until reaching non-lambda / vanilla method
+                              Deque<String> q = new ArrayDeque<>();
+                              Set<String> seen = new HashSet<>();
+                              q.add(lsig);
+                              seen.add(lsig);
+                              List<String> missingCallers = new ArrayList<>();
+                              boolean hasManifestCaller = false;
+                              while (!q.isEmpty()) {
+                                  String cur = q.poll();
+                                  for (String c : callers.getOrDefault(cur, List.of())) {
+                                      if (!seen.add(c)) continue;
+                                      if (inManifest.contains(c)) {
+                                          hasManifestCaller = true;
+                                      } else {
+                                          missingCallers.add(c + (vanillaSigs.contains(c) ? "[VANILLA]" : "[FORGE_ONLY]")
+                                              + (activeConflicts.contains(moj + "#" + c) ? "[CONFLICT]" : ""));
+                                          q.add(c);
+                                      }
+                                  }
+                              }
+                              if (!missingCallers.isEmpty()) {
+                                  orphanCount++;
+                                  sb.append(String.format("ORPHAN: %s#%s | hasManifestCaller=%s | missingCallers=%s%n",
+                                      moj, lsig, hasManifestCaller, missingCallers));
+                              }
+                          }
+                      }
+                  }
+                  sb.append(String.format("SUMMARY: totalAddLambdas=%d orphanCount=%d%n", totalLambdas, orphanCount));
+                  Files.writeString(Path.of(".cache/t38-diag/orphan_lambdas.txt"), sb.toString(), StandardCharsets.UTF_8);
+                  System.out.println(sb.toString());
+              }
+          }
+          JAVAEOF
+          ASM_CP=$(find .cache/forge-server/libraries -name 'asm-9.*.jar' -o -name 'asm-tree-9.*.jar' -o -name 'gson-*.jar' | paste -sd: -)
+          javac -cp "$ASM_CP" /tmp/t38asm/OrphanLambdaAudit.java
+          java -cp "/tmp/t38asm:$ASM_CP" OrphanLambdaAudit
+
+      - name: Runtime probes for Q0461, Q0684, Q0698 (Forge vs Artynis)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/t38agent .cache/t38-diag/runtime
+
+          # Build tiny diagnostic Java agent for Q0698 level() stack traces
+          mkdir -p /tmp/t38agent/src/t38probe
+          cat << 'JAVAEOF' > /tmp/t38agent/src/t38probe/T38ProbeAgent.java
+          package t38probe;
+          import org.objectweb.asm.*;
+          import java.lang.instrument.*;
+          import java.security.ProtectionDomain;
+          import java.util.*;
+
+          public class T38ProbeAgent {
+              public static void premain(String args, Instrumentation inst) {
+                  inst.addTransformer(new ClassFileTransformer() {
+                      @Override
+                      public byte[] transform(Module module, ClassLoader loader, String className, Class<?> cls, ProtectionDomain pd, byte[] bytes) {
+                          if (className == null) return null;
+                          if (className.equals("io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0698Scenario$1")) {
+                              try {
+                                  if (module != null && module.isNamed()) {
+                                      inst.redefineModule(module, Set.of(T38ProbeAgent.class.getModule()), Map.of(), Map.of(), Set.of(), Map.of());
+                                  }
+                                  ClassReader cr = new ClassReader(bytes);
+                                  ClassWriter cw = new ClassWriter(cr, ClassWriter.COMPUTE_MAXS);
+                                  cr.accept(new ClassVisitor(Opcodes.ASM9, cw) {
+                                      @Override
+                                      public MethodVisitor visitMethod(int access, String name, String desc, String sig, String[] ex) {
+                                          MethodVisitor mv = super.visitMethod(access, name, desc, sig, ex);
+                                          if (name.equals("m_9236_") || name.equals("method_37908") || name.equals("level")) {
+                                              return new MethodVisitor(Opcodes.ASM9, mv) {
+                                                  @Override
+                                                  public void visitCode() {
+                                                      super.visitCode();
+                                                      mv.visitMethodInsn(Opcodes.INVOKESTATIC, "t38probe/T38ProbeAgent", "logLevelCall", "()V", false);
+                                                  }
+                                              };
+                                          }
+                                          return mv;
+                                      }
+                                  }, 0);
+                                  return cw.toByteArray();
+                              } catch (Throwable t) {
+                                  t.printStackTrace();
+                              }
+                          }
+                          return null;
+                      }
+                  });
+              }
+
+              private static int counter = 0;
+              public static void logLevelCall() {
+                  StackTraceElement[] st = Thread.currentThread().getStackTrace();
+                  boolean inMove = false;
+                  StringBuilder sb = new StringBuilder();
+                  for (int i = 2; i < Math.min(st.length, 10); i++) {
+                      String s = st[i].toString();
+                      if (s.contains("Q0698Scenario")) inMove = true;
+                      if (i > 2) sb.append(" <- ");
+                      sb.append(s);
+                  }
+                  if (inMove) {
+                      counter++;
+                      System.out.println("[T38_LEVEL_CALL #" + counter + "] " + sb);
+                  }
+              }
+          }
+          JAVAEOF
+          ASM_JAR=$(find .cache/forge-server/libraries -name 'asm-9.*.jar' | head -n1)
+          cat << 'MFEOF' > /tmp/t38agent/MANIFEST.MF
+          Manifest-Version: 1.0
+          Premain-Class: t38probe.T38ProbeAgent
+          Boot-Class-Path: /tmp/t38agent/t38agent.jar
+          MFEOF
+          mkdir -p /tmp/t38agent/classes
+          javac -cp "$ASM_JAR" -d /tmp/t38agent/classes /tmp/t38agent/src/t38probe/T38ProbeAgent.java
+          mkdir -p /tmp/t38agent/jarwork
+          (cd /tmp/t38agent/jarwork && jar xf "$ASM_JAR" && cp -r /tmp/t38agent/classes/* . && jar cfm /tmp/t38agent/t38agent.jar /tmp/t38agent/MANIFEST.MF .)
+
+          # Run Q0698 with agent on Forge and Artynis; also run Q0684 3x standalone + batch on Forge and Artynis; inspect remapped Q0461
+          cat << 'PYEOF' > /tmp/t38_runtime.py
+          import json, os, shutil, subprocess, sys, zipfile
+          from pathlib import Path
+
+          sys.path.insert(0, str(Path("tools").resolve()))
+          from judge_question_test import _run_forge_batch, _run_artynis_batch, FIXED_SEED
+
+          OUT = Path(".cache/t38-diag/runtime")
+          OUT.mkdir(parents=True, exist_ok=True)
+          agent_arg = "-javaagent:/tmp/t38agent/t38agent.jar"
+
+          # 1. Q0698 on Forge with probe agent
+          print("Running Q0698 on Forge with probe agent...")
+          _run_forge_batch(OUT / "forge-q0698-run", ["Q0698"], OUT / "forge-q0698-traces", FIXED_SEED, [agent_arg], "none", "t38-forge-q0698")
+
+          # 2. Q0698 on Artynis with probe agent (custom launch adding agent_arg)
+          from verify_fabric_api import get_fabric_classpath
+          from verify_task07_c1_c2_c4 import FABRIC_API_JAR
+          from judge_lib.launch import KERNEL_JAR, PATCHES_JAR, TESTMOD_JAR, HARNESS_JAR, _fresh_fixed_server_dir, _run_fixed_proc, TRACE_SUBDIR
+          from judge_lib.common import CACHE, ROOT
+          from env_utils import java17_exe, jvm_thread_limit_args, default_max_threads
+
+          def run_artynis_custom(run_dir: Path, scenarios: list[str], trace_dir: Path, extra_jvm: list[str]):
+              mods = [
+                  (FABRIC_API_JAR, FABRIC_API_JAR.name),
+                  (KERNEL_JAR, KERNEL_JAR.name),
+                  (PATCHES_JAR, PATCHES_JAR.name),
+                  (TESTMOD_JAR, TESTMOD_JAR.name),
+                  (HARNESS_JAR, HARNESS_JAR.name),
+              ]
+              _fresh_fixed_server_dir(run_dir, mods)
+              trace_dir.mkdir(parents=True, exist_ok=True)
+              produced = run_dir / TRACE_SUBDIR
+              classpath, _ = get_fabric_classpath("server")
+              cmd = [
+                  java17_exe(), "-Xmx2G", *jvm_thread_limit_args(default_max_threads()),
+                  *extra_jvm,
+                  f"-Dartynis.cache.dir={CACHE}",
+                  f"-Dartynis.remapped.dir={run_dir / 'remapped'}",
+                  f"-Dartynis.manifest.path={ROOT / 'patches' / 'manifest.json'}",
+                  f"-Dartynis.conflicts.path={ROOT / 'patches' / 'conflicts.json'}",
+                  f"-Drotcennoc.verifier.out={produced}",
+                  "-Drotcennoc.verifier.side=actual-server",
+                  f"-Drotcennoc.verifier.seed={FIXED_SEED}",
+                  "-Drotcennoc.verifier.phase=main",
+                  f"-Drotcennoc.verifier.scenarios={','.join(scenarios)}",
+                  "-cp", os.pathsep.join(classpath),
+                  "net.fabricmc.loader.impl.launch.knot.KnotServer", "nogui",
+              ]
+              _run_fixed_proc("t38-artynis", cmd, run_dir, trace_dir / "server.log", 240, "none")
+              for s in scenarios:
+                  src = produced / f"{s}.jsonl"
+                  if src.is_file():
+                      shutil.copyfile(src, trace_dir / src.name)
+
+          print("Running Q0698 on Artynis with probe agent...")
+          run_artynis_custom(OUT / "artynis-q0698-run", ["Q0698"], OUT / "artynis-q0698-traces", [agent_arg])
+
+          # Dump javap -v of Q0461Scenario$Q0461TestHolder from both raw harness jar and remapped harness jar!
+          remapped_harness = list((OUT / "artynis-q0698-run" / "remapped").rglob("*verifier-harness*.jar"))
+          q461_dump = []
+          for label, jpath in [("RAW_HARNESS", HARNESS_JAR)] + [("REMAPPED_HARNESS", p) for p in remapped_harness]:
+              res = subprocess.run(["javap", "-v", "-p", "-cp", str(jpath),
+                  "io.github.lijiahua1024.rotcennoc.verifier.harness.questions.Q0461Scenario$Q0461TestHolder"],
+                  capture_output=True, text=True)
+              q461_dump.append(f"=== {label}: {jpath} ===")
+              q461_dump.append(res.stdout)
+          (OUT / "q0461_holder_javap.txt").write_text("\n".join(q461_dump), encoding="utf-8")
+
+          # 3. Q0684 standalone 3x on Forge and 3x on Artynis, plus batch (Q0460,Q0684) once on each!
+          q684_summary = []
+          for i in range(1, 4):
+              print(f"Running Q0684 standalone #{i} on Forge...")
+              _run_forge_batch(OUT / f"forge-q0684-{i}-run", ["Q0684"], OUT / f"forge-q0684-{i}-traces", FIXED_SEED, [], "none", f"t38-f684-{i}")
+              tf = OUT / f"forge-q0684-{i}-traces" / "Q0684.jsonl"
+              q684_summary.append(f"=== FORGE STANDALONE #{i} ===\n" + (tf.read_text(encoding="utf-8") if tf.is_file() else "MISSING"))
+
+              print(f"Running Q0684 standalone #{i} on Artynis...")
+              run_artynis_custom(OUT / f"artynis-q0684-{i}-run", ["Q0684"], OUT / f"artynis-q0684-{i}-traces", [])
+              tf2 = OUT / f"artynis-q0684-{i}-traces" / "Q0684.jsonl"
+              q684_summary.append(f"=== ARTYNIS STANDALONE #{i} ===\n" + (tf2.read_text(encoding="utf-8") if tf2.is_file() else "MISSING"))
+          print("Running Q0460,Q0684 batch on Forge and Artynis...")
+          _run_forge_batch(OUT / "forge-q0684-batch-run", ["Q0460", "Q0684"], OUT / "forge-q0684-batch-traces", FIXED_SEED, [], "none", "t38-f684-b")
+          tfb = OUT / "forge-q0684-batch-traces" / "Q0684.jsonl"
+          q684_summary.append("=== FORGE BATCH (Q0460,Q0684) ===\n" + (tfb.read_text(encoding="utf-8") if tfb.is_file() else "MISSING"))
+          run_artynis_custom(OUT / "artynis-q0684-batch-run", ["Q0460", "Q0684"], OUT / "artynis-q0684-batch-traces", [])
+          tfb2 = OUT / "artynis-q0684-batch-traces" / "Q0684.jsonl"
+          q684_summary.append("=== ARTYNIS BATCH (Q0460,Q0684) ===\n" + (tfb2.read_text(encoding="utf-8") if tfb2.is_file() else "MISSING"))
+          (OUT / "q0684_repeat_results.txt").write_text("\n".join(q684_summary), encoding="utf-8")
+          print("Runtime probes complete.")
+          PYEOF
+          uv run --project tools python /tmp/t38_runtime.py
+
+      - name: D23 public-group Forge mod scan (strictly D22-compliant)
+        run: |
+          set -euo pipefail
+          uv run --project tools python tools/verify_task07_c6_real_forge30.py --select-only --manifest .cache/t38-diag/forge30_manifest.json || true
+          cat << 'PYEOF' > /tmp/t38_scan_mods.py
+          import json, subprocess, zipfile
+          from pathlib import Path
+
+          OUT = Path(".cache/t38-diag")
+          mf_path = OUT / "forge30_manifest.json"
+          if not mf_path.is_file():
+              print("No forge30 manifest")
+              raise SystemExit(0)
+          mf = json.loads(mf_path.read_text(encoding="utf-8"))
+          # Strictly only scan non-holdout public mods!
+          mods_dir = Path(".cache/forge30-mods")
+          patterns = {
+              "Q1106_custom_ingredient": [b"IIngredientSerializer", b"StrictNBTIngredient", b"PartialNBTIngredient", b"CompoundIngredient", b"CraftingHelper"],
+              "Q1006_crafting_remainder": [b"getCraftingRemainingItem", b"hasCraftingRemainingItem", b"getCraftingPlayer"],
+              "Q1009_armor_kb": [b"m_6649_", b"getKnockbackResistance", b"net/minecraft/world/item/ArmorItem", b"net/minecraft/world/item/ArmorMaterial"],
+              "Q0535_reload_resources": [b"m_247740_", b"AddReloadListenerEvent"],
+              "Q0461_gametest": [b"net/minecraft/gametest/framework/GameTest", b"PrefixGameTestTemplate"],
+              "Q0684_setPosRaw": [b"m_20343_"],
+          }
+          findings = {k: [] for k in patterns}
+          for entry in mf.get("mods", []):
+              if entry.get("is_holdout_dep"):
+                  continue
+              slug = entry.get("slug", "?")
+              jar_rel = entry.get("jar_path") or entry.get("file") or ""
+              jar = Path(jar_rel) if jar_rel else None
+              if jar is None or not jar.is_file():
+                  # try finding in mods_dir
+                  cands = list(mods_dir.glob(f"*{slug}*.jar"))
+                  jar = cands[0] if cands else None
+              if jar is None or not jar.is_file():
+                  continue
+              try:
+                  with zipfile.ZipFile(jar) as zf:
+                      for name in zf.namelist():
+                          if not name.endswith(".class"): continue
+                          raw = zf.read(name)
+                          for cat, pats in patterns.items():
+                              if len(findings[cat]) >= 15:
+                                  continue
+                              if cat == "Q1009_armor_kb":
+                                  if b"net/minecraft/world/item/ArmorMaterial" in raw and b"m_6649_" in raw:
+                                      findings[cat].append((slug, jar.name, name))
+                              else:
+                                  hits = [p.decode() for p in pats if p in raw]
+                                  if hits:
+                                      findings[cat].append((slug, jar.name, name, hits))
+              except Exception as e:
+                  print(f"Warn scanning {jar}: {e}")
+
+          lines = []
+          for cat, items in findings.items():
+              lines.append(f"================ {cat} ({len(items)} hits) ================")
+              for it in items:
+                  lines.append(f"  {it}")
+              # Dump javap -c for first 2 hits of each category
+              for it in items[:2]:
+                  slug, jname, cls_entry = it[0], it[1], it[2]
+                  jar = mods_dir / jname
+                  if not jar.is_file():
+                      cands = list(mods_dir.rglob(jname))
+                      jar = cands[0] if cands else jar
+                  if jar.is_file():
+                      res = subprocess.run(["javap", "-c", "-p", "-cp", str(jar), cls_entry[:-6].replace("/", ".")], capture_output=True, text=True)
+                      lines.append(f"--- javap {slug} ({jname}) :: {cls_entry} ---")
+                      lines.append(res.stdout[:8000])
+          (OUT / "public_forge_mod_evidence.txt").write_text("\n".join(lines), encoding="utf-8")
+          print("Mod scan done.")
+          PYEOF
+          python3 /tmp/t38_scan_mods.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task38-diagnose
+          path: |
+            .cache/t38-diag/*.txt
+            .cache/t38-diag/*.json
+            .cache/t38-diag/runtime/*.txt
+            .cache/t38-diag/runtime/*-traces/server.log
+            .cache/t38-diag/runtime/*-traces/*.jsonl
+          if-no-files-found: warn
+          retention-days: 7
+
+  judge-8:
+    if: inputs.mode == 'judge-8'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Checkout 8 question files verbatim and prepare
+        run: |
+          set -euo pipefail
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          for pair in \
+            "Q1106:origin/q/3-02" \
+            "Q1006:origin/q/3-08" \
+            "Q1009:origin/q/4-07" \
+            "Q0535:origin/q/4-08" \
+            "Q0461:origin/q/4-07" \
+            "Q0462:origin/q/4-09" \
+            "Q0460:origin/q/4-03" \
+            "Q0684:origin/q/4-03" \
+            "Q0698:origin/q/1-07"; do
+            q="${pair%%:*}"
+            br="${pair#*:}"
+            git checkout "$br" -- \
+              "verifier/question-tests/${q}.json" \
+              "verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/${q}Scenario.java"
+          done
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Judge requested questions (same judge pipeline as 36-question-trial.yml)
+        run: |
+          uv run --project tools python tools/judge_question_test.py \
+            --question "${{ inputs.questions }}" --isolate docker --skip-prepare \
+            --out .cache/task38-judge
+      - name: Summary
+        if: always()
+        run: cat .cache/task38-judge/summary.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task38-judge-8
+          path: |
+            .cache/task38-judge/summary.md
+            .cache/task38-judge/report.json
+            .cache/task38-judge/*.log
+            .cache/task38-judge/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  judge-branches:
+    if: inputs.mode == 'judge-branches'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        branch:
+          - 'q/3-02'
+          - 'q/3-08'
+          - 'q/4-07'
+          - 'q/4-08'
+          - 'q/4-09'
+          - 'q/4-03'
+          - 'q/1-07'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Overlay branch questions and judge all PASS questions
+        run: |
+          set -euo pipefail
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          BR="origin/${{ matrix.branch }}"
+          BASE=$(git merge-base origin/stage3/trial "$BR")
+          QS=$(git diff --name-only --diff-filter=A "$BASE" "$BR" -- verifier/question-tests | sed -n 's#.*/\(Q[0-9]*\)\.json$#\1#p' | paste -sd, -)
+          echo "Overlaying questions from $BR: $QS"
+          for q in $(echo "$QS" | tr ',' ' '); do
+            git checkout "$BR" -- \
+              "verifier/question-tests/${q}.json" \
+              "verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/${q}Scenario.java"
+          done
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+          uv run --project tools python tools/judge_question_test.py \
+            --question "$QS" --isolate docker --skip-prepare \
+            --out .cache/task38-branch
+      - name: Summary
+        if: always()
+        run: cat .cache/task38-branch/summary.md || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task38-branch-${{ matrix.branch }}
+          path: |
+            .cache/task38-branch/summary.md
+            .cache/task38-branch/report.json
+            .cache/task38-branch/*.log
+            .cache/task38-branch/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
