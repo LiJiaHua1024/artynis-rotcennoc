@@ -293,6 +293,102 @@ class BranchCoverageTest {
         assertFalse(orphan.has("calledBy"), "Uncalled orphan helper must have no calledBy attribution");
     }
 
+    @Test
+    void forgeInstrumentationTracksClinitHitAndChangedBranches(@TempDir Path tmp) throws Exception {
+        byte[] vanilla = generateClinitSample("pkg/ClinitSample", false);
+        byte[] forge = generateClinitSample("pkg/ClinitSample", true);
+
+        Path vanillaJar = tmp.resolve("vanilla-clinit.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(vanillaJar))) {
+            jos.putNextEntry(new JarEntry("pkg/ClinitSample.class"));
+            jos.write(vanilla);
+            jos.closeEntry();
+        }
+        Path userdevJar = tmp.resolve("userdev-clinit.jar");
+        try (JarOutputStream jos = new JarOutputStream(Files.newOutputStream(userdevJar))) {
+            jos.putNextEntry(new JarEntry("patches/pkg/ClinitSample.java.patch"));
+            String patch = """
+                    @@ -19,2 +20,4 @@
+                    + if (Boolean.getBoolean("unused.flag")) {
+                    +   VAL = 2;
+                    + }
+                    """;
+            jos.write(patch.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+
+        Path out = tmp.resolve("coverage-forge-clinit.json");
+        BranchCoverage.Session session = new BranchCoverage.Session(
+                "forge",
+                out,
+                Set.of(),
+                Map.of(),
+                Map.of("pkg/ClinitSample", Set.of("<clinit>()V")),
+                vanillaJar,
+                userdevJar
+        );
+
+        byte[] instrumented = session.transform(getClass().getClassLoader(), "pkg/ClinitSample", forge);
+        assertNotNull(instrumented, "Expected <clinit> target class to be instrumented");
+
+        StringWriter sw = new StringWriter();
+        CheckClassAdapter.verify(new ClassReader(instrumented), getClass().getClassLoader(), false, new PrintWriter(sw));
+        assertTrue(sw.toString().isBlank(), () -> "CheckClassAdapter failed:\n" + sw);
+
+        Class<?> cls = defineBytes("pkg.ClinitSample", instrumented);
+        // Trigger <clinit> execution by reading static field VAL
+        assertEquals(1, cls.getField("VAL").getInt(null));
+
+        session.writeReport();
+        JsonObject doc = JsonParser.parseString(Files.readString(out)).getAsJsonObject();
+        JsonObject clinit = findMethod(doc.getAsJsonArray("methods"), "pkg/ClinitSample#<clinit>()V");
+        assertTrue(clinit.get("hit").getAsBoolean(), "Expected <clinit> method hit to be recorded");
+        JsonArray branches = clinit.getAsJsonArray("branches");
+        assertEquals(1, branches.size(), "Only the Forge-added branch in <clinit> should be tracked");
+        JsonObject b0 = branches.get(0).getAsJsonObject();
+        assertEquals(20, b0.get("line").getAsInt());
+        assertTrue(b0.get("taken").getAsBoolean(), "Expected IFEQ taken edge hit when Boolean.getBoolean is false");
+        assertFalse(b0.get("notTaken").getAsBoolean(), "Untaken edge should remain false");
+    }
+
+    private static byte[] generateClinitSample(String internalName, boolean forgeVersion) {
+        ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);
+        cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "VAL", "I", null, null).visitEnd();
+
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_STATIC, "<clinit>", "()V", null, null);
+        mv.visitCode();
+        // Line 10: unchanged vanilla branch
+        Label l10 = new Label();
+        Label after10 = new Label();
+        mv.visitLabel(l10);
+        mv.visitLineNumber(10, l10);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitJumpInsn(Opcodes.IFEQ, after10);
+        mv.visitInsn(Opcodes.ICONST_1);
+        mv.visitFieldInsn(Opcodes.PUTSTATIC, internalName, "VAL", "I");
+        mv.visitLabel(after10);
+
+        if (forgeVersion) {
+            // Line 20: Forge-added branch inside <clinit>
+            Label l20 = new Label();
+            Label after20 = new Label();
+            mv.visitLabel(l20);
+            mv.visitLineNumber(20, l20);
+            mv.visitLdcInsn("artynis.clinit.test.unused.flag");
+            mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/lang/Boolean", "getBoolean", "(Ljava/lang/String;)Z", false);
+            mv.visitJumpInsn(Opcodes.IFEQ, after20);
+            mv.visitInsn(Opcodes.ICONST_2);
+            mv.visitFieldInsn(Opcodes.PUTSTATIC, internalName, "VAL", "I");
+            mv.visitLabel(after20);
+        }
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
     private static byte[] generateTwoTargetForgeSample(String internalName, boolean forgeVersion) {
         ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
         cw.visit(Opcodes.V17, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null);

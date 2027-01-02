@@ -884,8 +884,7 @@ public final class BranchCoverage {
     private static boolean isInstrumentable(MethodNode mn) {
         return (mn.access & (Opcodes.ACC_ABSTRACT | Opcodes.ACC_NATIVE)) == 0
                 && mn.instructions != null
-                && mn.instructions.size() > 0
-                && !"<clinit>".equals(mn.name);
+                && mn.instructions.size() > 0;
     }
 
     private static String extractMixinMergedOwner(MethodNode mn) {
