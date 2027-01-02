@@ -58,12 +58,11 @@ public final class Q1256Scenario implements QuestionScenario {
             runCase(level, "farmland_age3_blocked_above", Blocks.FARMLAND.defaultBlockState(), lowerAge3, Blocks.STONE.defaultBlockState(), ctx);
             runCase(level, "upper_half", Blocks.FARMLAND.defaultBlockState(), upper, Blocks.AIR.defaultBlockState(), ctx);
 
-            // Call Blocks.PITCHER_CROP#canSurvive with a different PitcherCropBlock state so state.getBlock() != this.
-            BlockState otherState = otherPitcher.defaultBlockState();
+            // Call otherPitcher#canSurvive with Blocks.PITCHER_CROP state so isLower() passes and state.getBlock() != this.
             level.setBlock(POS.below(), Blocks.FARMLAND.defaultBlockState(), 2);
-            level.setBlock(POS, otherState, 2);
+            level.setBlock(POS, lowerAge0, 2);
             level.setBlock(POS.above(), Blocks.AIR.defaultBlockState(), 2);
-            boolean otherCanSurvive = ((PitcherCropBlock) Blocks.PITCHER_CROP).canSurvive(otherState, level, POS);
+            boolean otherCanSurvive = ((PitcherCropBlock) otherPitcher).canSurvive(lowerAge0, level, POS);
             JsonObject out = new JsonObject();
             out.addProperty("case", "other_pitcher_block");
             out.addProperty("canSurvive", otherCanSurvive);
