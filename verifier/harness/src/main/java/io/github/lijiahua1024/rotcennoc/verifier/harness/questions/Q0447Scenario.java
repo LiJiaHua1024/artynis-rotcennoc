@@ -3,6 +3,7 @@ package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
+import net.minecraft.core.HolderLookup;
 import net.minecraft.data.tags.ItemTagsProvider;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -32,7 +33,11 @@ public final class Q0447Scenario implements QuestionScenario {
                     CompletableFuture.completedFuture(null),
                     CompletableFuture.completedFuture(null),
                     CompletableFuture.completedFuture(null)
-            );
+            ) {
+                @Override
+                protected void addTags(HolderLookup.Provider lookup) {
+                }
+            };
             name = provider.getName();
         } catch (Exception e) {
             outcome = "exception:" + e.getClass().getSimpleName();
