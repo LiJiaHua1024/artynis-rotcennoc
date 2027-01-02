@@ -112,6 +112,37 @@ public final class Q1114Scenario implements QuestionScenario {
         resC.addProperty("empty", outC.isEmpty());
         resC.addProperty("damageValue", outC.getDamageValue());
         ctx.recordReturn("RepairItemRecipe.assemble", resC);
+
+        // Case D: mismatched items in loop (covers IF_ACMPNE line 50 taken branch).
+        CraftingContainer containerD = new TransientCraftingContainer(new CraftingMenu(4, player.getInventory()), 2, 2);
+        containerD.setItem(0, new ItemStack(Items.IRON_SWORD));
+        containerD.setItem(1, new ItemStack(Items.WOODEN_SWORD));
+        ItemStack outD = recipe.assemble(containerD, level.registryAccess());
+        JsonObject resD = new JsonObject();
+        resD.addProperty("case", "mismatched_items");
+        resD.addProperty("empty", outD.isEmpty());
+        ctx.recordReturn("RepairItemRecipe.assemble", resD);
+
+        // Case E: slot 0 emptied when slot 2 is read so post-loop getItem() returns AIR != slot 1 item
+        // (covers IF_ACMPNE line 60 taken branch).
+        ItemStack shrink0 = new ItemStack(toggleRepairItem);
+        ItemStack shrink1 = new ItemStack(toggleRepairItem);
+        CraftingContainer containerE = new TransientCraftingContainer(new CraftingMenu(5, player.getInventory()), 2, 2) {
+            @Override
+            public ItemStack getItem(int slot) {
+                if (slot == 2) {
+                    shrink0.setCount(0);
+                }
+                return super.getItem(slot);
+            }
+        };
+        containerE.setItem(0, shrink0);
+        containerE.setItem(1, shrink1);
+        ItemStack outE = recipe.assemble(containerE, level.registryAccess());
+        JsonObject resE = new JsonObject();
+        resE.addProperty("case", "post_loop_item_cleared");
+        resE.addProperty("empty", outE.isEmpty());
+        ctx.recordReturn("RepairItemRecipe.assemble", resE);
     }
 
     @SuppressWarnings("unchecked")

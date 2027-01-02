@@ -46,24 +46,23 @@ public final class Q1002Scenario implements QuestionScenario {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1002Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
 
-        ItemStack curseBook = EnchantedBookItem.createForEnchantment(
-                new EnchantmentInstance(Enchantments.BINDING_CURSE, 1));
-        ItemStack unbreakingBook = EnchantedBookItem.createForEnchantment(
-                new EnchantmentInstance(Enchantments.UNBREAKING, 2));
+        ItemStack taggedCurseCustom = new ItemStack(customItem);
+        taggedCurseCustom.enchant(Enchantments.BINDING_CURSE, 1);
+        ItemStack unbreakingHelmet = new ItemStack(Items.IRON_HELMET);
+        unbreakingHelmet.enchant(Enchantments.UNBREAKING, 2);
 
-        // Case 1: virtual curse via IForgeItem#getEnchantmentLevel (not in NBT tag).
-        // Forge checks tag level (0) -> merges curse into output tag; revert sees 1 -> skips.
-        runCase(ctx, player, "virtual_curse_with_curse_book",
-                new ItemStack(customItem), curseBook.copy());
+        // Case 1: same customItem; slot0 has virtual curse via IForgeItem#getEnchantmentLevel (not in NBT tag),
+        // slot1 has real NBT BINDING_CURSE. Forge checks tag level (0) -> merges curse; revert sees 1 -> skips.
+        runCase(ctx, player, "virtual_curse_with_nbt_curse",
+                new ItemStack(customItem), taggedCurseCustom.copy());
 
-        // Case 2: real NBT curse already present -> tag level is 1 (false branch).
-        ItemStack taggedCurse = new ItemStack(Items.IRON_HELMET);
-        taggedCurse.enchant(Enchantments.BINDING_CURSE, 1);
-        runCase(ctx, player, "nbt_curse_with_curse_book", taggedCurse, curseBook.copy());
+        // Case 2: real NBT curse already present on both -> tag level is 1 (false branch).
+        runCase(ctx, player, "nbt_curse_with_nbt_curse",
+                taggedCurseCustom.copy(), taggedCurseCustom.copy());
 
-        // Case 3: non-curse enchantment on book -> stripped by grindstone.
-        runCase(ctx, player, "plain_helmet_with_unbreaking_book",
-                new ItemStack(Items.IRON_HELMET), unbreakingBook.copy());
+        // Case 3: non-curse enchantment on same item -> stripped by grindstone.
+        runCase(ctx, player, "plain_helmet_with_unbreaking_helmet",
+                new ItemStack(Items.IRON_HELMET), unbreakingHelmet);
     }
 
     private static void runCase(ScenarioContext ctx, ServerPlayer player, String caseName,

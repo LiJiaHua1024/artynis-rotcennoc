@@ -69,7 +69,7 @@ public final class Q1027Scenario implements QuestionScenario {
                     .icon(() -> new ItemStack(Items.APPLE))
                     .displayItems((params, output) -> {
                         output.accept(new ItemStack(Items.APPLE), CreativeModeTab.TabVisibility.PARENT_TAB_ONLY);
-                        output.accept(new ItemStack(Items.APPLE), CreativeModeTab.TabVisibility.SEARCH_TAB_ONLY);
+                        output.accept(new ItemStack(Items.APPLE), CreativeModeTab.TabVisibility.PARENT_TAB_ONLY);
                     })
                     .build();
             return Registry.register(reg, TAB_ID, tab);

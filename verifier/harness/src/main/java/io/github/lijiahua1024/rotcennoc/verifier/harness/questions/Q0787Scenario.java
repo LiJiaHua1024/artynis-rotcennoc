@@ -17,8 +17,12 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
+import net.minecraft.world.level.pathfinder.Node;
+import net.minecraft.world.level.pathfinder.Path;
 import net.minecraftforge.event.entity.EntityMobGriefingEvent;
 import net.minecraftforge.eventbus.api.Event;
+
+import java.util.List;
 
 /**
  * Q0787: {@code net/minecraft/world/entity/ai/goal/BreakDoorGoal#m_8036_} (canUse).
@@ -78,11 +82,11 @@ public final class Q0787Scenario implements QuestionScenario {
             zombie.setCanBreakDoors(true);
             if (zombie.getNavigation() instanceof GroundPathNavigation nav) {
                 nav.setCanOpenDoors(true);
+                nav.setCanPassDoors(true);
             }
             level.addFreshEntity(zombie);
             BreakDoorGoal goal = new BreakDoorGoal(zombie, difficulty -> true);
 
-            zombie.getNavigation().moveTo(DOOR_POS.getX() + 0.5, DOOR_POS.getY(), DOOR_POS.getZ() + 2.0, 1.0);
             zombie.horizontalCollision = true;
 
             runCase(ctx, server, rules, goal, zombie, griefResult, currentCase,
@@ -114,7 +118,12 @@ public final class Q0787Scenario implements QuestionScenario {
         currentCase[0] = caseName;
         griefResult[0] = result;
         rules.getRule(GameRules.RULE_MOBGRIEFING).set(ruleVal, server);
-        zombie.getNavigation().moveTo(DOOR_POS.getX() + 0.5, DOOR_POS.getY(), DOOR_POS.getZ() + 2.0, 1.0);
+        Path forcedPath = new Path(List.of(
+                new Node(DOOR_POS.getX(), DOOR_POS.getY(), DOOR_POS.getZ() - 1),
+                new Node(DOOR_POS.getX(), DOOR_POS.getY(), DOOR_POS.getZ()),
+                new Node(DOOR_POS.getX(), DOOR_POS.getY(), DOOR_POS.getZ() + 1)
+        ), DOOR_POS.south(), true);
+        zombie.getNavigation().moveTo(forcedPath, 1.0);
         zombie.horizontalCollision = true;
         boolean canUse = goal.canUse();
         JsonObject out = new JsonObject();

@@ -69,11 +69,8 @@ public final class Q0567Scenario implements QuestionScenario {
                 }
             }
         };
-        listener.connection = new ServerGamePacketListenerImpl(server, conn, listener);
-
         final int[] mode = new int[]{0}; // 0=allow, 1=modify, 2=cancel, 3=nullSound
         final String[] currentCase = new String[]{""};
-        List<ServerPlayer> playerList = server.getPlayerList().getPlayers();
         boolean added = false;
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((PlayLevelSoundEvent.AtPosition event) -> {
@@ -100,7 +97,7 @@ public final class Q0567Scenario implements QuestionScenario {
                 ctx.recordEvent("PlayLevelSoundEvent.AtPosition", ev);
             });
 
-            playerList.add(listener);
+            server.getPlayerList().placeNewPlayer(conn, listener);
             added = true;
 
             runCase(ctx, level, received, capture, mode, currentCase, "allow", 0);
@@ -110,7 +107,7 @@ public final class Q0567Scenario implements QuestionScenario {
         } finally {
             capture[0] = false;
             if (added) {
-                playerList.remove(listener);
+                server.getPlayerList().remove(listener);
             }
         }
     }
