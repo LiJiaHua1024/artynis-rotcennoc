@@ -21,30 +21,30 @@ public final class Q0696Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        final int[] tickCount = new int[]{0};
+        final int[] calls = new int[]{0};
         Zombie rider = new Zombie(EntityType.ZOMBIE, level) {
             @Override
             public void tick() {
-                tickCount[0]++;
+                calls[0]++;
                 super.tick();
             }
         };
 
         try {
             rider.canUpdate(false);
-            tickCount[0] = 0;
+            calls[0] = 0;
             rider.rideTick();
             JsonObject disabledOut = new JsonObject();
             disabledOut.addProperty("case", "can_update_false");
-            disabledOut.addProperty("ticksRan", tickCount[0]);
+            disabledOut.addProperty("ticksRan", calls[0]);
             ctx.recordReturn("Entity.rideTick", disabledOut);
 
             rider.canUpdate(true);
-            tickCount[0] = 0;
+            calls[0] = 0;
             rider.rideTick();
             JsonObject enabledOut = new JsonObject();
             enabledOut.addProperty("case", "can_update_true");
-            enabledOut.addProperty("ticksRan", tickCount[0]);
+            enabledOut.addProperty("ticksRan", calls[0]);
             ctx.recordReturn("Entity.rideTick", enabledOut);
         } finally {
             rider.discard();
