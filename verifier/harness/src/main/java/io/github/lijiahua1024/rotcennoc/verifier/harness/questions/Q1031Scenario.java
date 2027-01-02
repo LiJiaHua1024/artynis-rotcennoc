@@ -21,6 +21,7 @@ import net.minecraft.world.item.enchantment.EnchantmentHelper;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
+import java.util.Collection;
 import java.util.Set;
 
 /**
@@ -43,21 +44,37 @@ public final class Q1031Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Enchantment customEnch = getOrRegisterCustomEnchantment();
 
-        CreativeModeTabs.tryRebuildTabContents(FeatureFlags.VANILLA_SET, false, server.registryAccess());
+        CreativeModeTab.ItemDisplayParameters params =
+                new CreativeModeTab.ItemDisplayParameters(FeatureFlags.VANILLA_SET, false, server.registryAccess());
         CreativeModeTab toolsTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.TOOLS_AND_UTILITIES);
         CreativeModeTab combatTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.COMBAT);
+        CreativeModeTab ingredientsTab = BuiltInRegistries.CREATIVE_MODE_TAB.get(CreativeModeTabs.INGREDIENTS);
+
+        if (toolsTab != null) {
+            toolsTab.buildContents(params);
+        }
+        if (combatTab != null) {
+            combatTab.buildContents(params);
+        }
+        if (ingredientsTab != null) {
+            ingredientsTab.buildContents(params);
+        }
 
         JsonObject out = new JsonObject();
-        out.addProperty("inToolsTab", hasEnchantment(toolsTab, customEnch));
-        out.addProperty("inCombatTab", hasEnchantment(combatTab, customEnch));
+        out.addProperty("toolsDisplayCount", toolsTab == null ? -1 : toolsTab.getDisplayItems().size());
+        out.addProperty("combatDisplayCount", combatTab == null ? -1 : combatTab.getDisplayItems().size());
+        out.addProperty("ingredientsDisplayCount", ingredientsTab == null ? -1 : ingredientsTab.getDisplayItems().size());
+        out.addProperty("inToolsDisplay", toolsTab != null && hasEnchantment(toolsTab.getDisplayItems(), customEnch));
+        out.addProperty("inToolsSearch", toolsTab != null && hasEnchantment(toolsTab.getSearchTabDisplayItems(), customEnch));
+        out.addProperty("inCombatDisplay", combatTab != null && hasEnchantment(combatTab.getDisplayItems(), customEnch));
+        out.addProperty("inCombatSearch", combatTab != null && hasEnchantment(combatTab.getSearchTabDisplayItems(), customEnch));
+        out.addProperty("inIngredientsDisplay", ingredientsTab != null && hasEnchantment(ingredientsTab.getDisplayItems(), customEnch));
+        out.addProperty("inIngredientsSearch", ingredientsTab != null && hasEnchantment(ingredientsTab.getSearchTabDisplayItems(), customEnch));
         ctx.recordReturn("CreativeModeTabs.generateEnchantmentBookTypesOnlyMaxLevel", out);
     }
 
-    private static boolean hasEnchantment(CreativeModeTab tab, Enchantment target) {
-        if (tab == null) {
-            return false;
-        }
-        for (ItemStack stack : tab.getDisplayItems()) {
+    private static boolean hasEnchantment(Collection<ItemStack> items, Enchantment target) {
+        for (ItemStack stack : items) {
             if (EnchantmentHelper.getEnchantments(stack).containsKey(target)) {
                 return true;
             }

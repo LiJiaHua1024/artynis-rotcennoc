@@ -36,12 +36,15 @@ public final class Q1165Scenario implements QuestionScenario {
                 "q1165_world", GameType.SURVIVAL, false, Difficulty.NORMAL, false,
                 new GameRules(), WorldDataConfiguration.DEFAULT, lifecycle);
         LevelSettings copied = orig.copy();
+        Lifecycle outLifecycle = copied.getLifecycle();
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("levelName", copied.levelName());
-        out.addProperty("lifecycleMatches", lifecycle.equals(copied.getLifecycle()));
-        out.addProperty("lifecycle", copied.getLifecycle().toString());
+        out.addProperty("lifecycleMatches", lifecycle.equals(outLifecycle));
+        out.addProperty("isStable", Lifecycle.stable().equals(outLifecycle));
+        out.addProperty("isExperimental", Lifecycle.experimental().equals(outLifecycle));
+        out.addProperty("isSameInstance", outLifecycle == lifecycle);
         ctx.recordReturn("LevelSettings.copy", out);
     }
 }

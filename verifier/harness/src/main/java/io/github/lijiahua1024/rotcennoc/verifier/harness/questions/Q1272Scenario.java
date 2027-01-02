@@ -9,8 +9,11 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraftforge.event.entity.EntityJoinLevelEvent;
 
 import java.util.List;
 
@@ -32,10 +35,24 @@ public final class Q1272Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         QuestionArena.clearArena(level);
         BlockState state = Blocks.SCULK_SHRIEKER.defaultBlockState();
-        try {
-            runCase(level, state, "drop_exp_true", true, ctx);
-            runCase(level, state, "drop_exp_false", false, ctx);
+        GameRules.BooleanValue doBlockDrops = level.getGameRules().getRule(GameRules.RULE_DOBLOCKDROPS);
+        boolean origDoBlockDrops = doBlockDrops.get();
+        doBlockDrops.set(true, server);
+
+        final int[] joinedXp = new int[]{0};
+        final int[] joinedCount = new int[]{0};
+        try (QuestionArena.EventScope events = QuestionArena.events()) {
+            events.on((EntityJoinLevelEvent e) -> {
+                if (e.getEntity() instanceof ExperienceOrb orb) {
+                    joinedCount[0]++;
+                    joinedXp[0] += orb.getValue();
+                }
+            });
+            runCase(level, state, "drop_exp_true_pickaxe", new ItemStack(Items.DIAMOND_PICKAXE), true, joinedCount, joinedXp, ctx);
+            runCase(level, state, "drop_exp_true_empty", ItemStack.EMPTY, true, joinedCount, joinedXp, ctx);
+            runCase(level, state, "drop_exp_false", new ItemStack(Items.DIAMOND_PICKAXE), false, joinedCount, joinedXp, ctx);
         } finally {
+            doBlockDrops.set(origDoBlockDrops, server);
             for (ExperienceOrb orb : level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX)) {
                 orb.discard();
             }
@@ -43,12 +60,14 @@ public final class Q1272Scenario implements QuestionScenario {
         }
     }
 
-    private static void runCase(ServerLevel level, BlockState state, String caseName,
-                                boolean dropExperience, ScenarioContext ctx) {
+    private static void runCase(ServerLevel level, BlockState state, String caseName, ItemStack tool,
+                                boolean dropExperience, int[] joinedCount, int[] joinedXp, ScenarioContext ctx) {
         for (ExperienceOrb orb : level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX)) {
             orb.discard();
         }
-        state.spawnAfterBreak(level, POS, ItemStack.EMPTY, dropExperience);
+        joinedCount[0] = 0;
+        joinedXp[0] = 0;
+        state.spawnAfterBreak(level, POS, tool, dropExperience);
         List<ExperienceOrb> orbs = level.getEntitiesOfClass(ExperienceOrb.class, QuestionArena.ARENA_BOX);
         int totalXp = 0;
         for (ExperienceOrb orb : orbs) {
@@ -59,6 +78,8 @@ public final class Q1272Scenario implements QuestionScenario {
         out.addProperty("case", caseName);
         out.addProperty("orbCount", orbs.size());
         out.addProperty("totalXp", totalXp);
+        out.addProperty("joinedOrbCount", joinedCount[0]);
+        out.addProperty("joinedXp", joinedXp[0]);
         ctx.recordReturn("SculkShriekerBlock.spawnAfterBreak", out);
     }
 }
