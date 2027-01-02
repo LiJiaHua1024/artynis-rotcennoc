@@ -42,18 +42,25 @@ public final class Q1259Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customRailBlock = getOrRegisterCustomRail();
-        BlockPos pos = QuestionArena.ORIGIN.above();
+        BlockPos pos = QuestionArena.ORIGIN;
         BlockPos nextPos = pos.south();
         BlockPos prevPos = pos.north();
         BlockPos torchPos = nextPos.below();
+        BlockPos posBelow = pos.below();
+        BlockPos prevBelow = prevPos.below();
         BlockState savedPos = level.getBlockState(pos);
         BlockState savedNext = level.getBlockState(nextPos);
         BlockState savedPrev = level.getBlockState(prevPos);
         BlockState savedTorch = level.getBlockState(torchPos);
+        BlockState savedPosBelow = level.getBlockState(posBelow);
+        BlockState savedPrevBelow = level.getBlockState(prevBelow);
 
         try {
-            // Custom powered rail whose shape property is NOT PoweredRailBlock.SHAPE (catches #2.1).
+            // Solid floor under all rail positions so neighborChanged never pops rails into air.
+            level.setBlock(posBelow, Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(prevBelow, Blocks.STONE.defaultBlockState(), 2);
             level.setBlock(torchPos, Blocks.REDSTONE_BLOCK.defaultBlockState(), 2);
+            // Custom powered rail whose shape property is NOT PoweredRailBlock.SHAPE (catches #2.1).
             BlockState customState = customRailBlock.defaultBlockState()
                     .setValue(BlockStateProperties.RAIL_SHAPE, RailShape.NORTH_SOUTH)
                     .setValue(PoweredRailBlock.POWERED, true);
@@ -65,7 +72,9 @@ public final class Q1259Scenario implements QuestionScenario {
             boolean customPowered = false;
             try {
                 customRailBlock.neighborChanged(customState, level, pos, Blocks.REDSTONE_BLOCK, nextPos, false);
-                customPowered = level.getBlockState(pos).getValue(PoweredRailBlock.POWERED);
+                BlockState afterCustom = level.getBlockState(pos);
+                customPowered = afterCustom.hasProperty(PoweredRailBlock.POWERED)
+                        && afterCustom.getValue(PoweredRailBlock.POWERED);
             } catch (IllegalArgumentException ex) {
                 customThrew = true;
             }
@@ -90,12 +99,16 @@ public final class Q1259Scenario implements QuestionScenario {
                         .setValue(PoweredRailBlock.POWERED, false);
                 level.setBlock(pos, vState, 2);
                 Blocks.POWERED_RAIL.neighborChanged(vState, level, pos, Blocks.STONE, nextPos, false);
+                BlockState afterVanilla = level.getBlockState(pos);
                 JsonObject vOut = new JsonObject();
                 vOut.addProperty("case", "vanilla_" + shape.name());
-                vOut.addProperty("powered", level.getBlockState(pos).getValue(PoweredRailBlock.POWERED));
+                vOut.addProperty("powered", afterVanilla.hasProperty(PoweredRailBlock.POWERED)
+                        && afterVanilla.getValue(PoweredRailBlock.POWERED));
                 ctx.recordReturn("PoweredRailBlock.findPoweredRailSignal", vOut);
             }
         } finally {
+            level.setBlock(prevBelow, savedPrevBelow, 2);
+            level.setBlock(posBelow, savedPosBelow, 2);
             level.setBlock(torchPos, savedTorch, 2);
             level.setBlock(prevPos, savedPrev, 2);
             level.setBlock(nextPos, savedNext, 2);
