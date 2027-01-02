@@ -57,7 +57,7 @@ public final class Q1215Scenario implements QuestionScenario {
     private static void runCase(ScenarioContext ctx, ServerLevel level, Block powder,
                                 BlockState fallingState, BlockState replacedState, String caseName) {
         level.setBlock(POS, replacedState, Block.UPDATE_CLIENTS);
-        powder.onLand(level, POS, fallingState, replacedState, null);
+        ((ConcretePowderBlock) powder).onLand(level, POS, fallingState, replacedState, null);
         Block resultBlock = level.getBlockState(POS).getBlock();
 
         JsonObject out = new JsonObject();
