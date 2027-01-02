@@ -102,7 +102,7 @@ public final class Q1350Scenario implements QuestionScenario {
     private static final class DummyStructure extends Structure {
         DummyStructure() {
             super(new Structure.StructureSettings(
-                    HolderSet.direct(), Map.of(), GenerationStep.Decoration.SURFACE_STRUCTURES, TerrainAdjustment.NONE));
+                    HolderSet.direct(), Map.of(), GenerationStep.Decoration.SURFACE_STRUCTURES, TerrainAdjustment.BEARD_THIN));
         }
 
         @Override
