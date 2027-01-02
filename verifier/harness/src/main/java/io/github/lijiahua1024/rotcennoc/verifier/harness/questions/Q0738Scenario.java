@@ -48,9 +48,8 @@ public final class Q0738Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customScaff = getOrRegisterCustomScaffolding();
         UUID uuid = UUID.nameUUIDFromBytes("artynis-question-player:Q0738Player".getBytes(StandardCharsets.UTF_8));
-        TestPlayer player = new TestPlayer(server, level, new GameProfile(uuid, "Q0738Player"));
+        ServerPlayer player = new ServerPlayer(server, level, new GameProfile(uuid, "Q0738Player"));
         RecordingPacketListener.attach(server, player, ctx, false);
-        player.setPos(POS.getX() + 0.5, POS.getY(), POS.getZ() + 0.5);
         player.setShiftKeyDown(true);
 
         try {
@@ -63,26 +62,21 @@ public final class Q0738Scenario implements QuestionScenario {
         }
     }
 
-    private static void runCase(ServerLevel level, ScenarioContext ctx, TestPlayer player,
+    private static void runCase(ServerLevel level, ScenarioContext ctx, ServerPlayer player,
                                 String caseName, BlockState feetState) {
         level.setBlock(POS, feetState, Block.UPDATE_CLIENTS);
+        level.setBlock(POS.below(), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
         player.setPos(POS.getX() + 0.5, POS.getY(), POS.getZ() + 0.5);
-        Vec3 result = player.invokeHandleOnClimbable(new Vec3(0.0, -0.5, 0.0));
+        player.setOnGround(false);
+        player.setDeltaMovement(0.0, -0.5, 0.0);
+        double startY = player.getY();
+        player.travel(Vec3.ZERO);
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.addProperty("motionY", NbtJson.d(result.y));
+        out.addProperty("deltaY", NbtJson.d(player.getY() - startY));
+        out.addProperty("motionY", NbtJson.d(player.getDeltaMovement().y));
         ctx.recordReturn("LivingEntity.handleOnClimbable", out);
-    }
-
-    private static final class TestPlayer extends ServerPlayer {
-        TestPlayer(MinecraftServer server, ServerLevel level, GameProfile profile) {
-            super(server, level, profile);
-        }
-
-        Vec3 invokeHandleOnClimbable(Vec3 motion) {
-            return this.handleOnClimbable(motion);
-        }
     }
 
     @SuppressWarnings("unchecked")

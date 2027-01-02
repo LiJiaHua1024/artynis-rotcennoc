@@ -87,7 +87,7 @@ public final class Q0724Scenario implements QuestionScenario {
         }
 
         void invokeSpawnItemParticles(ItemStack stack, int amount) {
-            this.spawnItemParticles(stack, amount);
+            this.triggerItemUseEffects(stack, amount);
         }
     }
 

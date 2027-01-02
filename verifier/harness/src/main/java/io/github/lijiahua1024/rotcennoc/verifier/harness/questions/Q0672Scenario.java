@@ -28,7 +28,10 @@ public final class Q0672Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        int speedId = BuiltInRegistries.MOB_EFFECT.getId(MobEffects.MOVEMENT_SPEED);
+
         CompoundTag withCurative = new CompoundTag();
+        withCurative.putByte("Id", (byte) speedId);
         withCurative.putInt("Duration", 100);
         withCurative.putByte("Amplifier", (byte) 0);
         ListTag list = new ListTag();
@@ -36,19 +39,23 @@ public final class Q0672Scenario implements QuestionScenario {
         withCurative.put("CurativeItems", list);
 
         CompoundTag withoutCurative = new CompoundTag();
+        withoutCurative.putByte("Id", (byte) speedId);
         withoutCurative.putInt("Duration", 80);
         withoutCurative.putByte("Amplifier", (byte) 1);
 
-        recordCase(ctx, "with_curative_items", MobEffectInstance.loadSpecifiedEffect(MobEffects.MOVEMENT_SPEED, withCurative));
-        recordCase(ctx, "without_curative_items", MobEffectInstance.loadSpecifiedEffect(MobEffects.MOVEMENT_SPEED, withoutCurative));
+        recordCase(ctx, "with_curative_items", MobEffectInstance.load(withCurative));
+        recordCase(ctx, "without_curative_items", MobEffectInstance.load(withoutCurative));
     }
 
     private static void recordCase(ScenarioContext ctx, String caseName, MobEffectInstance inst) {
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
+        out.addProperty("loaded", inst != null);
         JsonArray cures = new JsonArray();
-        for (ItemStack s : inst.getCurativeItems()) {
-            cures.add(BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
+        if (inst != null) {
+            for (ItemStack s : inst.getCurativeItems()) {
+                cures.add(BuiltInRegistries.ITEM.getKey(s.getItem()).toString());
+            }
         }
         out.add("curativeItems", cures);
         ctx.recordReturn("MobEffectInstance.loadSpecifiedEffect", out);

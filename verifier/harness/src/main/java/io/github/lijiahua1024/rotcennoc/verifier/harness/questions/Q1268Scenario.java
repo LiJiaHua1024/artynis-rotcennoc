@@ -106,7 +106,7 @@ public final class Q1268Scenario implements QuestionScenario {
         try {
             Block custom = new Block(BlockBehaviour.Properties.copy(Blocks.GLASS)) {
                 @Override
-                public boolean canRedstoneConnectTo(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
+                public boolean canConnectRedstone(BlockState state, BlockGetter level, BlockPos pos, Direction direction) {
                     return true;
                 }
             };
