@@ -76,9 +76,9 @@ public final class Q1354Scenario implements QuestionScenario {
         overrideState[0] = override;
 
         Map<BlockPos, String> placed = new TreeMap<>(Comparator
-                .comparingInt(BlockPos::getX)
-                .thenComparingInt(BlockPos::getY)
-                .thenComparingInt(BlockPos::getZ));
+                .comparingInt((BlockPos p) -> p.getX())
+                .thenComparingInt(p -> p.getY())
+                .thenComparingInt(p -> p.getZ()));
 
         TreeDecorator.Context context = new TreeDecorator.Context(
                 level,
