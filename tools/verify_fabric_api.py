@@ -37,6 +37,18 @@ AUDIT_BUILD_AGENT = CACHE / "tools-build" / "mixin-audit-agent"
 JAVA_DIR = ROOT / "tools" / "java"
 
 
+def _is_excluded_server_mc_lib(path_str: str) -> bool:
+    """Exclude MC client-list jars that collide with Fabric Loader or server.jar's bundler libs.
+
+    Fabric's BundlerClassPathCapture unpacks server.jar's META-INF/libraries.list (including
+    oshi-core) into KnotClassLoader. Keeping a second copy of oshi-core on AppClassLoader causes
+    oshi.util.FileUtil to emit duplicate oshi.properties / oshi.architecture.properties WARN logs
+    whenever CrashReport/SystemReport initializes OSHI.
+    """
+    norm = path_str.replace("\\", "/")
+    return "/org/ow2/asm/" in norm or "/com/github/oshi/" in norm
+
+
 def get_fabric_classpath(side: str) -> tuple[list[str], dict]:
     meta = json.loads(META_PATH.read_text(encoding="utf-8"))
     fabric_cli = CACHE / "fabric-client"
@@ -71,7 +83,7 @@ def get_fabric_classpath(side: str) -> tuple[list[str], dict]:
     else:
         for p in meta["mc_libs"]:
             if Path(p).exists() and p not in seen:
-                if f"{os.sep}org{os.sep}ow2{os.sep}asm{os.sep}" in p:
+                if _is_excluded_server_mc_lib(p):
                     continue
                 seen.add(p)
                 cp_entries.append(p)

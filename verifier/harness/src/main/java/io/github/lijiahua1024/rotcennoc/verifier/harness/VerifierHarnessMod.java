@@ -421,6 +421,7 @@ public final class VerifierHarnessMod {
             level.random.setSeed(seed);
         }
         Path traceFile = outDir.resolve(name + ".jsonl");
+        LOGGER.info("[verifier-scenario-begin] {}", name);
         try (ScenarioContext ctx = ScenarioContext.openTrace(server, traceFile, name, seed, side)) {
             TraceLogAppender.bind(ctx);
             try {
@@ -432,6 +433,8 @@ public final class VerifierHarnessMod {
             } finally {
                 TraceLogAppender.unbind();
             }
+        } finally {
+            LOGGER.info("[verifier-scenario-end] {}", name);
         }
     }
 
@@ -439,6 +442,7 @@ public final class VerifierHarnessMod {
                                              String name, long seed, String side) throws IOException {
         Path stageFile = outDir.resolve(name + ".phase1.stage");
         Path traceFile = outDir.resolve(name + ".jsonl");
+        LOGGER.info("[verifier-scenario-begin] {}", name);
         try (ScenarioContext ctx = ScenarioContext.openStage(server, stageFile)) {
             TraceLogAppender.bind(ctx);
             try {
@@ -453,6 +457,8 @@ public final class VerifierHarnessMod {
             } finally {
                 TraceLogAppender.unbind();
             }
+        } finally {
+            LOGGER.info("[verifier-scenario-end] {}", name);
         }
     }
 
@@ -464,6 +470,7 @@ public final class VerifierHarnessMod {
             // Save phase already crashed and wrote crash trace; do not overwrite it.
             return;
         }
+        LOGGER.info("[verifier-scenario-begin] {}", name);
         try (ScenarioContext ctx = ScenarioContext.openReloadTrace(
                 server, stageFile, traceFile, name, seed, side, RELOAD_TICK_OFFSET)) {
             TraceLogAppender.bind(ctx);
@@ -477,6 +484,7 @@ public final class VerifierHarnessMod {
                 TraceLogAppender.unbind();
             }
         } finally {
+            LOGGER.info("[verifier-scenario-end] {}", name);
             Files.deleteIfExists(stageFile);
         }
     }

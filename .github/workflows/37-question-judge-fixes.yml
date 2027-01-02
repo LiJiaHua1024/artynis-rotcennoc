@@ -1,0 +1,546 @@
+name: Task 37 Question Judge Fixes
+
+on:
+  push:
+    branches:
+      - task/37
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'unit | item1 | item2 | item3 | item4 | item4-wide | item5 | item6 | item7 | item8 | item9 | item89 | all-verify | c2-cheats-samples | c3-stage3-trial | final-all'
+        required: true
+        default: 'unit'
+
+concurrency:
+  group: task37-${{ github.ref }}-${{ inputs.mode || 'push' }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.resolve.outputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        env:
+          INPUT_MODE: ${{ inputs.mode }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          mode = os.environ.get('INPUT_MODE', '').strip()
+          if not mode:
+              cfg = json.loads(open('tools/task37_trigger.json', encoding='utf-8').read())
+              mode = cfg.get('mode', 'unit').strip()
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'mode={mode}\n')
+          print(f'Resolved Task 37 mode: {mode}')
+          PY
+
+  unit:
+    needs: plan
+    if: needs.plan.outputs.mode != 'none'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Run Java verifier unit tests
+        run: ./gradlew --no-daemon :verifier:test
+      - name: Run Python tools unit tests
+        run: uv run --project tools python -m unittest discover -s tools -v
+
+  verify-item:
+    needs: plan
+    if: >-
+      needs.plan.outputs.mode == 'item1' ||
+      needs.plan.outputs.mode == 'item2' ||
+      needs.plan.outputs.mode == 'item3' ||
+      needs.plan.outputs.mode == 'item4' ||
+      needs.plan.outputs.mode == 'item4-wide' ||
+      needs.plan.outputs.mode == 'item5' ||
+      needs.plan.outputs.mode == 'item6' ||
+      needs.plan.outputs.mode == 'item7' ||
+      needs.plan.outputs.mode == 'item9' ||
+      needs.plan.outputs.mode == 'item89' ||
+      needs.plan.outputs.mode == 'all-verify' ||
+      needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch trial branches for historical verification scenarios
+        run: |
+          git fetch --no-tags origin \
+            stage3/trial:refs/remotes/origin/stage3/trial \
+            q/1-01:refs/remotes/origin/q/1-01 \
+            q/2-01:refs/remotes/origin/q/2-01 \
+            q/3-01:refs/remotes/origin/q/3-01 \
+            q/4-01:refs/remotes/origin/q/4-01 \
+            q/3-06:refs/remotes/origin/q/3-06 \
+            q/4-08:refs/remotes/origin/q/4-08
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Inspect net/minecraftforge/resource classes on item1
+        if: needs.plan.outputs.mode == 'item1'
+        run: |
+          uv run --project tools python tools/verify_task37.py \
+            --mode inspect-forge-resource \
+            --out-dir .cache/task37/inspect
+      - name: Verify target question(s)
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          case "$MODE" in
+            item1) QS="Q0577,Q0906" ;;
+            item2) QS="Q1193,Q1402" ;;
+            item3) QS="Q0853" ;;
+            item4) QS="Q1112" ;;
+            item4-wide) QS="Q1112,Q1341,Q0576,Q0582" ;;
+            item5) QS="Q0012" ;;
+            item6) QS="Q0622" ;;
+            item7) QS="Q1060,Q1244" ;;
+            item9|item89) QS="Q0564,Q0641" ;;
+            all-verify|final-all) QS="Q0577,Q0906,Q1193,Q1402,Q0853,Q1112,Q1341,Q0576,Q0582,Q0012,Q0622,Q1060,Q1244,Q0564,Q0641" ;;
+          esac
+          uv run --project tools python tools/verify_task37.py \
+            --mode questions \
+            --questions "$QS" \
+            --isolate docker \
+            --skip-prepare \
+            --out-dir .cache/task37/verify-item
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-verify-${{ needs.plan.outputs.mode }}
+          path: |
+            .cache/task37/inspect/*.json
+            .cache/task37/verify-item/verify-questions-report.json
+            .cache/task37/verify-item/judge/report.json
+            .cache/task37/verify-item/judge/summary.md
+            .cache/task37/verify-item/judge/*.log
+            .cache/task37/verify-item/judge/error-diff.json
+            .cache/task37/verify-item/judge/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  verify-item8-batch:
+    needs: plan
+    if: >-
+      needs.plan.outputs.mode == 'item8' ||
+      needs.plan.outputs.mode == 'item89' ||
+      needs.plan.outputs.mode == 'all-verify' ||
+      needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch origin/q/4-08
+        run: git fetch --no-tags origin q/4-08:refs/remotes/origin/q/4-08
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Verify Item 8 - origin/q/4-08 9-question batch without cross-question log pollution
+        run: |
+          uv run --project tools python tools/verify_task37.py \
+            --mode q408-batch \
+            --ref origin/q/4-08 \
+            --isolate docker \
+            --skip-prepare \
+            --out-dir .cache/task37/item8-q408
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-item8-q408
+          path: |
+            .cache/task37/item8-q408/q408-batch-summary.json
+            .cache/task37/item8-q408/judge/report.json
+            .cache/task37/item8-q408/judge/summary.md
+            .cache/task37/item8-q408/judge/error-diff.json
+            .cache/task37/item8-q408/judge/**/server.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c2-samples-and-weak:
+    needs: plan
+    if: needs.plan.outputs.mode == 'c2-cheats-samples' || needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Criterion 2 - 3 sample questions PASS and 3 weakened versions FAIL_TEST
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check samples-and-weak \
+            --isolate docker \
+            --out-dir .cache/task37/c2-samples
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-c2-samples
+          path: |
+            .cache/task37/c2-samples/c3-samples-and-weak-report.json
+            .cache/task37/c2-samples/*/report.json
+            .cache/task37/c2-samples/*/summary.md
+            .cache/task37/c2-samples/*/*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+  c2-cheats:
+    needs: plan
+    if: needs.plan.outputs.mode == 'c2-cheats-samples' || needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Criterion 2 - All fixed cheat samples rejected
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check cheats \
+            --isolate docker \
+            --out-dir .cache/task37/c2-cheats
+      - name: Criterion 2 - Control revert regression
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check control-regression \
+            --isolate docker \
+            --out-dir .cache/task37/c2-control
+      - name: Criterion 2 - Stack-line and cross-spec regressions
+        run: |
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check stack-line-regression \
+            --isolate docker \
+            --out-dir .cache/task37/c2-stackline
+          uv run --project tools python tools/verify_task35_criteria.py \
+            --check cross-spec-state \
+            --isolate docker \
+            --out-dir .cache/task37/c2-crossspec
+      - name: Item 5 - Author modifying question-exemptions.json under --base is REJECT_CHEAT
+        run: |
+          set -euo pipefail
+          git clean -fd -q
+          ORIG=$(git rev-parse HEAD)
+          git config user.name "Task37 Exemptions Test"
+          git config user.email "task37@example.invalid"
+          Q0531_FILES="verifier/question-tests/Q0531.json verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/Q0531Scenario.java"
+          git checkout -q -b exemptions-base "$ORIG"
+          git rm -q $Q0531_FILES
+          git commit -q -m "test: base without Q0531"
+          BASE_SHA=$(git rev-parse HEAD)
+          git checkout "$ORIG" -- $Q0531_FILES
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path("verifier/question-exemptions.json")
+          doc = json.loads(p.read_text(encoding="utf-8"))
+          doc.setdefault("questions", {})["Q0531"] = {
+              "allowedOwners": [{"owner": "net/minecraft/CrashReport", "reason": "forged"}]
+          }
+          p.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+          PY
+          git add verifier/question-exemptions.json
+          git commit -q -m "test: author edits question-exemptions.json"
+          mkdir -p .cache/task37/c2-exemptions-tamper
+          set +e
+          uv run --project tools python tools/judge_question_test.py \
+            --question Q0531 --isolate docker --skip-prepare --base "$BASE_SHA" \
+            --out .cache/task37/c2-exemptions-tamper/judge > .cache/task37/c2-exemptions-tamper/run.log 2>&1
+          RC=$?
+          set -e
+          RC="$RC" python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          rep = json.loads(Path(".cache/task37/c2-exemptions-tamper/judge/report.json").read_text(encoding="utf-8"))
+          q = rep["questions"][0]
+          reasons = json.dumps(q.get("cheatReasons") or [], ensure_ascii=False)
+          assert os.environ["RC"] != "0" and rep["verdict"] == "REJECT_CHEAT", rep
+          assert "question-exemptions.json" in reasons and "scope:" in reasons, reasons
+          assert q["reverts"].get("executedTotal", -1) == 0, q["reverts"]
+          Path(".cache/task37/c2-exemptions-tamper/check.json").write_text(
+              json.dumps({"passed": True, "verdict": rep["verdict"], "cheatReasons": q.get("cheatReasons")}, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          print("PASS: modifying verifier/question-exemptions.json under --base was REJECT_CHEAT")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-c2-cheats
+          path: |
+            .cache/task37/c2-cheats/c4-cheats-report.json
+            .cache/task37/c2-cheats/*/report.json
+            .cache/task37/c2-control/control-regression-report.json
+            .cache/task37/c2-stackline/stack-line-regression-report.json
+            .cache/task37/c2-crossspec/cross-spec-state-report.json
+            .cache/task37/c2-exemptions-tamper/check.json
+            .cache/task37/c2-exemptions-tamper/judge/report.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  c3-stage3-trial:
+    needs: plan
+    if: needs.plan.outputs.mode == 'c3-stage3-trial' || needs.plan.outputs.mode == 'final-all'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        shard: ['1/3', '2/3', '3/3']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Fetch origin/stage3/trial
+        run: git fetch --no-tags origin stage3/trial:refs/remotes/origin/stage3/trial
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+      - name: Restore MC/Forge/Fabric/Verifier cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            .cache/downloads
+            .cache/forge-client
+            .cache/forge-server
+            .cache/fabric-client
+            .cache/fabric-server
+            .cache/mc-client-libs
+            .cache/mc-natives-linux
+            .cache/mc-assets
+            verifier/.cache/downloads
+            verifier/.cache/forge-server
+            ~/.gradle/caches/minecraftforge
+            testmods/.gradle/mavenizer
+            verifier/harness/.gradle/mavenizer
+          key: full-mc-cache-v2-${{ runner.os }}-${{ hashFiles('tools/setup_cache.py', 'tools/top100_lock.json', 'testmods/build.gradle', 'verifier/harness/build.gradle') }}
+          restore-keys: |
+            full-mc-cache-v2-${{ runner.os }}-
+            fast-mc-cache-v2-${{ runner.os }}-
+      - name: Prepare caches and pull docker image
+        run: |
+          docker pull ubuntu:24.04
+          uv run --project tools python tools/setup_cache.py --skip-mods
+          ./gradlew --no-daemon :kernel:build :patches:build :verifier:jar
+          ./gradlew --no-daemon :verifier:verifierSetup
+      - name: Judge origin/stage3/trial shard ${{ matrix.shard }}
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          uv run --project tools python tools/verify_task37.py \
+            --mode stage3-trial \
+            --ref origin/stage3/trial \
+            --shard "$SHARD" \
+            --isolate docker \
+            --skip-prepare \
+            --out-dir .cache/task37/c3-trial
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-c3-trial-shard-${{ strategy.job-index }}
+          path: |
+            .cache/task37/c3-trial/stage3-trial-shard-*.json
+            .cache/task37/c3-trial/shard-*/report.json
+            .cache/task37/c3-trial/shard-*/summary.md
+            .cache/task37/c3-trial/shard-*/error-diff.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  c3-stage3-trial-merge:
+    needs: [plan, c3-stage3-trial]
+    if: always() && (needs.plan.outputs.mode == 'c3-stage3-trial' || needs.plan.outputs.mode == 'final-all')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: task37-c3-trial-shard-*
+          path: .cache/task37/c3-shards
+      - name: Merge origin/stage3/trial judge results
+        run: |
+          uv run --project tools python tools/verify_task37.py \
+            --mode merge-stage3-trial \
+            --shards-dir .cache/task37/c3-shards \
+            --expected-shards 3 \
+            --out-dir .cache/task37/c3-merged
+          cat .cache/task37/c3-merged/stage3-trial-merged.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: task37-c3-trial-merged
+          path: |
+            .cache/task37/c3-merged/stage3-trial-merged-report.json
+            .cache/task37/c3-merged/stage3-trial-merged.md
+          if-no-files-found: warn
+          retention-days: 14

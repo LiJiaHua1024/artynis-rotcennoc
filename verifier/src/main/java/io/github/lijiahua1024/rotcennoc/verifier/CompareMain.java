@@ -29,7 +29,11 @@ public final class CompareMain {
             System.exit(2);
         }
         try {
-            List<Verdict> verdicts = run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]));
+            IntermediaryClassNames actualMappings = Boolean.getBoolean("rotcennoc.remapIntermediary")
+                    ? IntermediaryClassNames.loadDefaultRequired()
+                    : IntermediaryClassNames.EMPTY;
+            List<Verdict> verdicts = run(Path.of(args[0]), Path.of(args[1]), Path.of(args[2]), Path.of(args[3]),
+                    actualMappings);
             Files.writeString(Path.of(args[4]),
                     new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create().toJson(verdicts), StandardCharsets.UTF_8);
             System.exit(exitCode(verdicts));
@@ -47,6 +51,11 @@ public final class CompareMain {
     }
 
     static List<Verdict> run(Path scenarioList, Path forgeDir, Path actualDir, Path ruleFile) throws IOException {
+        return run(scenarioList, forgeDir, actualDir, ruleFile, IntermediaryClassNames.EMPTY);
+    }
+
+    static List<Verdict> run(Path scenarioList, Path forgeDir, Path actualDir, Path ruleFile,
+                             IntermediaryClassNames actualMappings) throws IOException {
         List<String> scenarios = Files.readAllLines(scenarioList, StandardCharsets.UTF_8).stream()
                 .map(String::strip).filter(s -> !s.isEmpty() && !s.startsWith("#")).toList();
         Set<String> listed = new HashSet<>(scenarios);
@@ -57,7 +66,7 @@ public final class CompareMain {
             throw new IllegalArgumentException("Both sides point at the same directory: " + forgeDir);
         }
         List<Rule> rules = Rule.load(ruleFile);
-        TraceComparator comparator = new TraceComparator(rules);
+        TraceComparator comparator = new TraceComparator(rules, actualMappings);
 
         List<Verdict> verdicts = new ArrayList<>();
         for (String scenario : scenarios) {

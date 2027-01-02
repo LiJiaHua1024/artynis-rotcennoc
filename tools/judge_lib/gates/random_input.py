@@ -46,13 +46,23 @@ def failing_case(detail: str) -> int | None:
     return None
 
 
-def _compare(names: list[str], forge_dir: Path, actual_dir: Path, work: Path) -> list[dict]:
+def _compare(
+    names: list[str],
+    forge_dir: Path,
+    actual_dir: Path,
+    work: Path,
+    *,
+    remap_intermediary: bool = True,
+) -> list[dict]:
     scenario_list = work / "scenarios.txt"
     scenario_list.write_text("\n".join(names) + "\n", encoding="utf-8")
     report = work / "report.json"
     gson = find_jar(CACHE / "forge-server" / "libraries", "gson-*.jar")
+    jvm_props = [f"-Drotcennoc.cacheDir={CACHE}"]
+    if remap_intermediary:
+        jvm_props.append("-Drotcennoc.remapIntermediary=true")
     subprocess.run(
-        [java17_exe(), "-cp", os.pathsep.join([str(VERIFIER_JAR), str(gson)]),
+        [java17_exe(), *jvm_props, "-cp", os.pathsep.join([str(VERIFIER_JAR), str(gson)]),
          "io.github.lijiahua1024.rotcennoc.verifier.CompareMain",
          str(scenario_list), str(forge_dir), str(actual_dir), str(RULES_JSON), str(report)],
         cwd=ROOT, check=False,

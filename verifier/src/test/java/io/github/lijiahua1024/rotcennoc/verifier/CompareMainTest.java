@@ -108,4 +108,61 @@ class CompareMainTest {
         Files.writeString(dir.resolve("scenarios.txt"), "# nothing\n");
         assertThrows(IllegalArgumentException.class, this::run);
     }
+
+    @Test
+    void loadsIntermediaryMappingsForClassesMethodsFieldsAndLeavesDefaultRunUnchanged() throws IOException {
+        Path mojMap = dir.resolve("mappings.txt");
+        Files.writeString(mojMap, """
+                # comment
+                net.minecraft.world.item.crafting.RecipeManager -> cfu:
+                    org.slf4j.Logger LOGGER -> b
+                    10:20:void apply(net.minecraft.world.level.Level,int[]) -> a
+                net.minecraft.world.level.Level -> bsu:
+                net.minecraft.world.entity.Marker -> bgc:
+                """);
+        Path interJar = dir.resolve("intermediary.jar");
+        try (java.util.jar.JarOutputStream jos = new java.util.jar.JarOutputStream(Files.newOutputStream(interJar))) {
+            jos.putNextEntry(new java.util.jar.JarEntry("mappings/mappings.tiny"));
+            jos.write(("tiny\t2\t0\tofficial\tintermediary\n"
+                    + "c\tcfu\tnet/minecraft/class_1863\n"
+                    + "\tf\tLorg/slf4j/Logger;\tb\tfield_44006\n"
+                    + "\tm\t(Lbsu;[I)V\ta\tmethod_20705\n"
+                    + "c\tbsu\tnet/minecraft/class_1937\n"
+                    + "c\tbgc\tnet/minecraft/class_6335\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            jos.closeEntry();
+        }
+        IntermediaryClassNames loaded = IntermediaryClassNames.loadFromFiles(mojMap, interJar);
+        assertEquals("net.minecraft.world.item.crafting.RecipeManager", loaded.fullDotMap().get("net.minecraft.class_1863"));
+        assertEquals("Marker", loaded.simpleClassMap().get("class_6335"));
+        assertEquals("apply", loaded.methodMap().get("method_20705"));
+        assertEquals("LOGGER", loaded.fieldMap().get("field_44006"));
+
+        try (TraceWriter fw = new TraceWriter(forge.resolve("hurt.jsonl"), "hurt", 7, "forge");
+             TraceWriter aw = new TraceWriter(actual.resolve("hurt.jsonl"), "hurt", 7, "actual")) {
+            JsonObject fData = new JsonObject();
+            fData.addProperty("logger", "net.minecraft.world.item.crafting.RecipeManager");
+            fData.addProperty("message", "Duplicate Marker['Marker'/2] in apply via LOGGER");
+            fw.record("server", 1, "log", "WARN", fData);
+            JsonObject fRet = new JsonObject();
+            fRet.addProperty("cls", "net.minecraft.world.level.Level");
+            fw.record("server", 1, "return", "check", fRet);
+            fw.complete();
+
+            JsonObject aData = new JsonObject();
+            aData.addProperty("logger", "net.minecraft.class_1863");
+            aData.addProperty("message", "Duplicate class_6335['Marker'/2] in method_20705 via field_44006");
+            aw.record("server", 1, "log", "WARN", aData);
+            JsonObject aRet = new JsonObject();
+            aRet.addProperty("cls", "net.minecraft.class_1937");
+            aw.record("server", 1, "return", "check", aRet);
+            aw.complete();
+        }
+        // Default CompareMain.run (used by revert checks) does NOT remap Intermediary names.
+        List<Verdict> unmapped = CompareMain.run(dir.resolve("scenarios.txt"), forge, actual, dir.resolve("rules.json"));
+        assertEquals(1, CompareMain.exitCode(unmapped));
+
+        // Parity run with loaded mappings succeeds.
+        List<Verdict> verdicts = CompareMain.run(dir.resolve("scenarios.txt"), forge, actual, dir.resolve("rules.json"), loaded);
+        assertEquals(0, CompareMain.exitCode(verdicts));
+    }
 }

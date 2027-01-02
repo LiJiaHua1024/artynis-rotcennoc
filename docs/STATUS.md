@@ -14,7 +14,13 @@
 
 | 任务 | 分支 | 状态 |
 |---|---|---|
+<<<<<<< HEAD
 | `tasks/36-question-trial.md`（写题） | 底座 `stage3/trial`，写题分支 `q/<编号>-<批次>` | 1–4 号题单做完，5、6 号第 2 批起在做（`reports/36-question-trial.md`） |
+=======
+| `tasks/36-question-trial.md`（写题） | 底座 `stage3/trial`，写题分支 `q/<编号>-<批次>` | 1–4 号题单做完，5、6 号做了第 1 批；新增 345 道，328 `PASS`（`reports/36-question-trial.md`） |
+| `tasks/37-question-judge-fixes.md`（修写题暴露的判分器缺陷） | `task/37` | 9 项已完并过验，待审阅验收（`reports/37-question-judge-fixes.md`） |
+| `tasks/38-suspected-kernel-bugs.md`（查 8 道疑似内核缺陷） | `task/38` | 待派发 |
+>>>>>>> origin/task/37
 
 用户说「验收 N」时验收任务 N。
 

@@ -123,10 +123,15 @@ def scan_ref_questions(
             invalid: list[dict] = []
             per_question: list[dict] = []
 
+            exemptions = jqt.load_reviewer_exemptions()
             for qid in question_ids:
+                reviewer_ex = exemptions.get(qid) or {}
                 qentry = {
                     "id": qid,
                     "scenarioClass": f"{jqt.SCENARIO_PKG}.{qid}Scenario",
+                    "approvedAllowedOwners": [
+                        e["owner"] for e in (reviewer_ex.get("allowedOwners") or []) if e.get("owner")
+                    ],
                 }
                 ac = jqt._scan_scenario_anticheat(
                     HARNESS_JAR,

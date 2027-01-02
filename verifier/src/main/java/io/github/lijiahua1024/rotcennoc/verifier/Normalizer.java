@@ -17,24 +17,38 @@ import java.util.TreeMap;
 final class Normalizer {
     private final List<Rule> rules;
     private final int[] hits;
+    private final IntermediaryClassNames intermediaryMappings;
     private final Map<String, Map<String, Integer>> aliases = new HashMap<>();
 
-    private Normalizer(List<Rule> rules, int[] hits) {
+    private Normalizer(List<Rule> rules, int[] hits, IntermediaryClassNames intermediaryMappings) {
         this.rules = rules;
         this.hits = hits;
+        this.intermediaryMappings = intermediaryMappings == null ? IntermediaryClassNames.EMPTY : intermediaryMappings;
     }
 
     /** @param hits incremented per rule for every field it matched */
     static Map<String, List<Trace.Entry>> normalize(Trace trace, List<Rule> rules, int[] hits) {
+        return normalize(trace, rules, hits, IntermediaryClassNames.EMPTY);
+    }
+
+    /** @param hits incremented per rule for every field it matched */
+    static Map<String, List<Trace.Entry>> normalize(
+            Trace trace, List<Rule> rules, int[] hits, IntermediaryClassNames intermediaryMappings
+    ) {
         Map<String, List<Trace.Entry>> channels = new TreeMap<>();
         for (Trace.Entry entry : trace.entries()) {
             channels.computeIfAbsent(entry.channel(), c -> new ArrayList<>()).add(entry);
         }
         // Aliases are numbered channel by channel, so interleaving between channels cannot change them.
-        Normalizer normalizer = new Normalizer(rules, hits);
+        Normalizer normalizer = new Normalizer(rules, hits, intermediaryMappings);
         for (List<Trace.Entry> entries : channels.values()) {
-            entries.replaceAll(e -> new Trace.Entry(e.index(), e.channel(), e.tick(), e.kind(), e.name(),
-                    (JsonObject) normalizer.rewrite(e, e.data(), new ArrayDeque<>())));
+            entries.replaceAll(e -> {
+                String name = normalizer.intermediaryMappings.isEmpty()
+                        ? e.name()
+                        : normalizer.intermediaryMappings.remapText(e.name());
+                return new Trace.Entry(e.index(), e.channel(), e.tick(), e.kind(), name,
+                        (JsonObject) normalizer.rewrite(e, e.data(), new ArrayDeque<>()));
+            });
         }
         return channels;
     }
@@ -48,12 +62,30 @@ final class Normalizer {
                     return replacement(rules.get(i), value);
                 }
             }
+            if (!intermediaryMappings.isEmpty()
+                    && value instanceof JsonPrimitive p
+                    && p.isString()) {
+                String raw = p.getAsString();
+                String mapped = intermediaryMappings.remapText(raw);
+                if (!mapped.equals(raw)) {
+                    return new JsonPrimitive(mapped);
+                }
+            }
         }
         if (value instanceof JsonObject object) {
             JsonObject copy = new JsonObject();
-            // Sorted, so that field order never affects alias numbering.
-            for (Map.Entry<String, JsonElement> field : new TreeMap<>(object.asMap()).entrySet()) {
-                copy.add(field.getKey(), descend(entry, field.getValue(), path, field.getKey()));
+            // Sorted after optional key remapping so that field order never affects alias numbering.
+            TreeMap<String, Map.Entry<String, JsonElement>> ordered = new TreeMap<>();
+            for (Map.Entry<String, JsonElement> field : object.asMap().entrySet()) {
+                String rawKey = field.getKey();
+                String mappedKey = intermediaryMappings.isEmpty()
+                        ? rawKey
+                        : intermediaryMappings.remapText(rawKey);
+                String targetKey = ordered.containsKey(mappedKey) ? rawKey : mappedKey;
+                ordered.put(targetKey, field);
+            }
+            for (Map.Entry<String, Map.Entry<String, JsonElement>> field : ordered.entrySet()) {
+                copy.add(field.getKey(), descend(entry, field.getValue().getValue(), path, field.getKey()));
             }
             return copy;
         }

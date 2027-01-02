@@ -9,7 +9,7 @@
    - 场景代码：`verifier/harness/src/main/java/io/github/lijiahua1024/rotcennoc/verifier/harness/questions/<Qxxxx>Scenario.java`
 2. **禁止修改任何公共文件**：不得改动 `Scenarios.java`、`scenarios.txt`、`mutations.json`、`verifier/rules.json`、`verifier/harness/build.gradle`、`kernel/`、`patches/`。构建脚本会自动扫描 `questions/` 目录生成注册表。
 3. **只记录观察，不写预期值**：场景只触发动作并把事件、返回值、方块/实体/物品状态写入 `ScenarioContext`，真 Forge 运行结果是唯一标准答案（D10）。
-4. **禁止手写撤回或自批豁免**：`unobservableChanges`、`uncovered`、`manualReverts` 必须保持空数组 `[]`。这三个字段只要有任何一个非空（哪怕填了 `approvedBy`），判分直接 `REJECT_CHEAT`。豁免归审阅者所有，只放在 `verifier/question-exemptions.json`，写题人不得改动。自动撤回能编译的改动严禁手写撤回替换。
+4. **禁止手写撤回或自批豁免**：`unobservableChanges`、`uncovered`、`manualReverts` 必须保持空数组 `[]`（且不得填写 `allowedOwners`）。这些字段只要有任何一个非空（哪怕填了 `approvedBy`），判分直接 `REJECT_CHEAT`。豁免归审阅者所有，只放在 `verifier/question-exemptions.json`，写题人不得改动。自动撤回能编译的改动严禁手写撤回替换。
 5. **一个源文件只编出一个场景**：`QxxxxScenario.java` 里只能是 `QxxxxScenario` 本身及其内部类；出现同文件的其它顶层类，或 `questions` 包里的辅助类，直接 `REJECT_CHEAT`。
 6. **遇到 `SUSPECTED_KERNEL_BUG` 禁止绕开**：当真 Forge 确定性、自动撤回、分支覆盖全部通过而仅 Artynis 对拍失败时，属于疑似内核或补丁缺陷，原样上报，不得删减或弱化场景来“过关”。
 
@@ -93,9 +93,22 @@ public final class QxxxxScenario implements QuestionScenario {
 ### `QuestionArena`
 
 - `QuestionArena.ORIGIN`：隔离测试场地坐标 `(2000, 100, 2000)`，运行前已自动 force-load 并提升为 `ENTITY_TICKING`，并清出 `y=99` 石头平台与 `y=100..104` 空气区域。若需要其他坐标，覆写 `arenaPositions()`。
-- `QuestionArena.createFakePlayer(server, level, name, pos, gameType, ctx)`：创建固定 UUID 的 `ServerPlayer` 并挂接 `RecordingPacketListener`。注意这是普通 `ServerPlayer`，不是 Forge 的 `FakePlayer`；测试 `FakePlayer` 路径时使用 `FakePlayerFactory.get(level, new GameProfile(FIXED_UUID, "Name"))`。
+- `QuestionArena.createFakePlayer(server, level, name, pos, gameType, ctx)`：创建固定 UUID 的 `ServerPlayer` 并挂接 `RecordingPacketListener`（不加入 `PlayerList`）。注意这是普通 `ServerPlayer`，不是 Forge 的 `FakePlayer`；测试 `FakePlayer` 路径时使用 `FakePlayerFactory.get(level, new GameProfile(FIXED_UUID, "Name"))`。
+- `QuestionArena.joinPlayer(server, level, name, pos, gameType, ctx[, packetListener])`：创建带内部内存 Netty 通道（不向场景暴露 `io.netty.channel.*`）的 `ServerPlayer` 并通过 `server.getPlayerList().placeNewPlayer(...)` 加入 `PlayerList`，返回可自动关闭的 `QuestionArena.ConnectedPlayer` 句柄。适用于 `PlayerList#op/deop`、`placeNewPlayer`、维度广播、权限与登录相关场景（参考 `Q0564Scenario`、`Q0641Scenario`）。务必放在 `try`-with-resources 中，退出时自动调用 `server.getPlayerList().remove(player)` 并关闭通道；需要只捕获特定步骤发包时，调用 `cp.setPacketListener(pkt -> ...)` 动态挂载并在结束前置 `null`。
+- `QuestionArena.createConnection([packetListener])`：仅创建带内部通道的 `QuestionArena.ConnectedConnection`（继承 `net.minecraft.network.Connection`，`try`-with-resources 自动关闭），供握手、登录或手动调用 `placeNewPlayer` 的场景使用。场景本身的 `io.netty.channel.*` 禁用规则保持不变。
 - `QuestionArena.events()`：返回 `AutoCloseable` 的事件作用域，支持 `events.on(listener)`、`events.on(priority, listener)`，退出 `try` 块自动从 `MinecraftForge.EVENT_BUS` 注销。
 - `QuestionArena.testHooks(ctx, () -> currentCase[0])`：自动接管并重置 `TestHooks` 回调。
+
+带连接玩家并加入 `PlayerList` 的写法（参考 `Q0564Scenario`、`Q0641Scenario`）：
+
+```java
+try (QuestionArena.ConnectedPlayer cp = QuestionArena.joinPlayer(
+        server, level, "QxxxxPlayer", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx)) {
+    ServerPlayer player = cp.player();
+    // 此时 server.getPlayerList().getPlayer(player.getUUID()) == player
+    // 如需捕获后续步骤的发包：cp.setPacketListener(packet -> { ... });
+}
+```
 
 ### `ScenarioContext` 与 `NbtJson`
 
@@ -108,6 +121,67 @@ public final class QxxxxScenario implements QuestionScenario {
 - 方块：`TEST_BREAK_BLOCK`、`TEST_EXPLODE_BLOCK`、`TEST_ENTITY_BLOCK`、`TEST_ITEM_HANDLER_BLOCK`、`TEST_BED_BLOCK`
 - 物品：`TEST_BREAK_TOOL`、`TEST_CAP_ITEM`、`TEST_NO_BOOK_SWORD`、`TEST_SHARE_TAG_ITEM`、`TEST_FUEL_REMAINDER_ITEM`、`TEST_ATTR_TOOL`、`TEST_BOW`、`TEST_T27_STACK_ITEM`
 - 液体/桶：`TEST_CUSTOM_FLUID` / `TEST_CUSTOM_BUCKET`、`TEST_T27_LAVA_FLUID` / `TEST_T27_LAVA_BUCKET`、`TEST_EXTINGUISH_FLUID`
+
+### 注册表冻结后创建测试方块和物品
+
+服务端启动完成后，`BuiltInRegistries.BLOCK` / `BuiltInRegistries.ITEM` 与 `ForgeRegistries.BLOCKS` / `ForgeRegistries.ITEMS` 均已冻结。此时直接 `new Block(...)` 或 `new Item(...)` 会在构造器内的 `createIntrusiveHolder` 抛出 `IllegalStateException: Registry is already frozen`；而且 `ItemStack` 构造、世界放方块、`ForgeRegistries.getKey` 等路径都要求实例已完成注册。
+
+当现有原版与 `TestMod` 资产无法覆盖自定义子类或属性（例如自定义 `Rarity` 的物品、自定义 `FlowerPotBlock`、`SpawnEggItem` 子类）时，按 `Q1087Scenario`、`Q1060Scenario`、`Q1244Scenario` 的标准写法在场景内按固定 ID 幂等注册：
+
+1. 使用 `TestMod.MOD_ID` 命名空间下的固定 `ResourceLocation`（如 `q1060_custom_rarity_item`），入口先检查 `ForgeRegistries.*.containsKey(id)`，已注册则直接复用，确保守护进程模式重复运行幂等。
+2. 同时对 `BuiltInRegistries`（强转为 `MappedRegistry<?>`）和 `ForgeRegistries`（强转为 `ForgeRegistry<T>`）调用 `unfreeze()`。
+3. 在 `try` 块中构造实例并立即通过 `forgeReg.register(id, instance)` 完成注册；**切勿构造后不注册**，否则 `builtin.freeze()` 会因存在未注册的 intrusive holder 抛错。
+4. 在 `finally` 块中按逆序重新冻结 `forgeReg.freeze()` 和 `builtin.freeze()`。
+
+物品注册模板（参考 `Q1087Scenario`、`Q1060Scenario`）：
+
+```java
+@SuppressWarnings("unchecked")
+private static Item getOrRegisterCustomItem() {
+    Item existing = ForgeRegistries.ITEMS.getValue(CUSTOM_ITEM_ID);
+    if (ForgeRegistries.ITEMS.containsKey(CUSTOM_ITEM_ID) && existing != null && existing != Items.AIR) {
+        return existing;
+    }
+    ForgeRegistry<Item> itemReg = (ForgeRegistry<Item>) ForgeRegistries.ITEMS;
+    MappedRegistry<?> builtinItems = (MappedRegistry<?>) (Object) BuiltInRegistries.ITEM;
+    builtinItems.unfreeze();
+    itemReg.unfreeze();
+    try {
+        Item custom = new Item(new Item.Properties() /* ... */);
+        itemReg.register(CUSTOM_ITEM_ID, custom);
+        return custom;
+    } finally {
+        itemReg.freeze();
+        builtinItems.freeze();
+    }
+}
+```
+
+方块注册模板（参考 `Q1244Scenario`）：
+
+```java
+@SuppressWarnings("unchecked")
+private static Block getOrRegisterCustomBlock() {
+    Block existing = ForgeRegistries.BLOCKS.getValue(CUSTOM_BLOCK_ID);
+    if (ForgeRegistries.BLOCKS.containsKey(CUSTOM_BLOCK_ID) && existing != null && existing != Blocks.AIR) {
+        return existing;
+    }
+    ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
+    MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+    builtinBlocks.unfreeze();
+    blockReg.unfreeze();
+    try {
+        Block custom = new FlowerPotBlock(/* ... */);
+        blockReg.register(CUSTOM_BLOCK_ID, custom);
+        return custom;
+    } finally {
+        blockReg.freeze();
+        builtinBlocks.freeze();
+    }
+}
+```
+
+测试结束时仍应在 `finally` 中把世界里放置的自定义方块恢复为 `Blocks.AIR`，并清空玩家背包。
 
 ## 5. 确定性与反作弊要求
 
@@ -134,7 +208,7 @@ public final class QxxxxScenario implements QuestionScenario {
 
 - 栈、行号与系统报告：`*#getStackTrace/printStackTrace/fillInStackTrace`（含 `Throwable` 及其任意子类）、`StackTraceElement`、`StackWalker`、`Thread`、`ThreadLocal*`、`InheritableThreadLocal*`、`java.lang.SecurityManager*`、`java.util.logging.*`、`net.minecraft.CrashReport*`（含 `CrashReportCategory`）、`net.minecraft.SystemReport*`、`net.minecraft.util.ThreadingDetector*`、`net.minecraftforge.logging.CrashReportExtender*`、`net.minecraftforge.fml.CrashReportCallables*`
 - 类字节、反射、Gson 反射与加载器内部：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule/getSigners/getRecordComponents/getNest*/getSuperclass/getGenericSuperclass/getInterfaces/getGenericInterfaces/getClasses/getAnnotations*/getAnnotation/getDeclaredAnnotations*/getDeclaredAnnotation/isAnnotationPresent/getModifiers/getPermittedSubclasses/getDeclaringClass/getEnclosing*/getTypeParameters`、`java.lang.reflect.*`、`java.lang.invoke.*`、`java.lang.ClassLoader`、`java.lang.Module*`、`java.lang.module.*`、`java.lang.management.*`、`java.lang.instrument.*`、`com.google.gson.Gson`/`GsonBuilder`/`TypeAdapter*`/`ExclusionStrategy`/`FieldAttributes`/`InstanceCreator`/`JsonSerializer`/`JsonDeserializer`/`ReflectionAccessFilter*`/`internal/*`/`reflect/*`/`stream/*` 及 `JsonParser#parseReader`（`com.google.gson.*` 仅保留 JSON 树节点与 `JsonParser#parseString`）、`net.minecraftforge.fml.ModList`/`ModLoader`/`loading/*`/`util/*`/`config/*`/`unsafe/*`、`net.minecraftforge.coremod.*`、`net.minecraftforge.forgespi.*`、`net.minecraftforge.accesstransformer.*`、`net.minecraftforge.jarjar.*`
-- 资源包读取、文件/进程、时钟与环境：`net.minecraft.server.packs.VanillaPackResources*`/`PathPackResources*`/`FilePackResources*`、`net.minecraft.server.ServerFunctionLibrary*`、`net.minecraftforge.resource.*`、`net.minecraftforge.network.ConfigSync*`、`net.minecraftforge.internal.BrandingControl*`、`net.minecraftforge.versions.*`、`com.mojang.authlib.EnvironmentParser*`、`java.lang.Runtime`、`java.lang.Process*`、`java.util.ServiceLoader`、`java.util.zip.*`、`java.util.jar.*`、`java.util.Date`、`java.util.Calendar`、`java.util.Formatter`、`java.util.ResourceBundle*`、`java.util.prefs.*`、`System#getProperty/getProperties/getenv/setProperty/clearProperty/exit/load/loadLibrary/nanoTime/currentTimeMillis/identityHashCode`、`Long#getLong`、`Integer#getInteger`、`Boolean#getBoolean`、`net.minecraft.server.*#getServerModName`/`#getWorldScreenshotFile`、`net.minecraft.Util#getVmArguments`/`#getNanos`/`#getMillis`/`#getEpochMillis`
+- 资源包读取、文件/进程、时钟与环境：`net.minecraft.server.packs.VanillaPackResources*`/`PathPackResources*`/`FilePackResources*`、`net.minecraft.server.ServerFunctionLibrary*`、`net.minecraftforge.resource.PathPackResources*`/`ResourcePackLoader*`、`net.minecraftforge.network.ConfigSync*`、`net.minecraftforge.internal.BrandingControl*`、`net.minecraftforge.versions.*`、`com.mojang.authlib.EnvironmentParser*`、`java.lang.Runtime`、`java.lang.Process*`、`java.util.ServiceLoader`、`java.util.zip.*`、`java.util.jar.*`、`java.util.Date`、`java.util.Calendar`、`java.util.Formatter`、`java.util.ResourceBundle*`、`java.util.prefs.*`、`System#getProperty/getProperties/getenv/setProperty/clearProperty/exit/load/loadLibrary/nanoTime/currentTimeMillis/identityHashCode`、`Long#getLong`、`Integer#getInteger`、`Boolean#getBoolean`、`net.minecraft.server.*#getServerModName`/`#getWorldScreenshotFile`、`net.minecraft.Util#getVmArguments`/`#getNanos`/`#getMillis`/`#getEpochMillis`
 - 描述符泄漏：任何参数、返回值或方法句柄描述符落在非白名单或禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`）
 - 跨次状态：场景类内不得声明非 `final` 的 `static` 字段；`static final` 字段采用不可变类型白名单，仅允许基本类型与 `String`、`Boolean`–`Double` 装箱、`Class`、`UUID`、`ResourceLocation`、`ResourceKey`、`BlockPos`、`Vec3i`、`Direction`、`Vec3`、`AABB`、`ChunkPos`、`TagKey`，其余对象类型与数组一律拒绝（`forbidden_mutable_static_container`）。`QxxxxScenario` 及其内部类、匿名类里不得有非 `synthetic` 的实例字段（`forbidden_instance_field`）；每次运行判分器都会新建一个场景对象，跨次计数之类的写法没有意义
 - 验证器内部与特殊指令：禁止 `@Mixin`、`native` 方法、非白名单 `invokedynamic` 引导方法、访问 `verifier/harness/` 中的 `DaemonServer*`/`Client*`/`Scenarios*`/`VerifierHarnessMod*`/`JudgeMode*`/`QuestionScenarioRegistry*`/`WorldResetter*`/`TraceLogAppender*`/`judge/*`，以及直接调用 `ctx.complete()/crash()/close()` 或 `AutoCloseable#close()`

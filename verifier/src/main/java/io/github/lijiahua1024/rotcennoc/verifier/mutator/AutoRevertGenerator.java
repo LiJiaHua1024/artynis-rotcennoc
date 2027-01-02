@@ -173,9 +173,13 @@ public final class AutoRevertGenerator {
             JsonObject q = qEl.getAsJsonObject();
             byQid.put(q.get("id").getAsString(), q);
         }
-        Set<String> serverClasses = loadServerClassSet(env.vanillaSrgServerJar());
+        Path serverJar = Files.isRegularFile(env.forgeServerJar())
+                ? env.forgeServerJar()
+                : env.vanillaSrgServerJar();
+        Set<String> serverClasses = loadServerClassSet(serverJar);
         ForgeMutator mutator = new ForgeMutator(env, false);
         List<ControlItem> items = new ArrayList<>();
+        Set<String> seenControlIds = new HashSet<>();
         for (String qid : questionIds) {
             JsonObject q = byQid.get(qid);
             if (q == null) {
@@ -192,40 +196,58 @@ public final class AutoRevertGenerator {
                 String cls = m.get("moj_class").getAsString();
                 String srg = m.get("srg_method").getAsString();
                 String desc = m.has("desc_moj") ? m.get("desc_moj").getAsString() : "";
-                String targetMethod = cls + "#" + srg + desc;
-                String className = cls.replace('.', '/');
+                String superseded = (m.has("superseded_by_forge_sig") && !m.get("superseded_by_forge_sig").isJsonNull())
+                        ? m.get("superseded_by_forge_sig").getAsString().trim()
+                        : "";
+                String targetMethod = cls + "#" + (!superseded.isEmpty() ? superseded : (srg + desc));
+                String methodNameForEdit = srg;
+                if (!superseded.isEmpty()) {
+                    int paren = superseded.indexOf('(');
+                    methodNameForEdit = paren > 0 ? superseded.substring(0, paren) : superseded;
+                }
+                String targetClassName = cls.replace('.', '/');
+                int dollar = targetClassName.indexOf('$');
+                String sourceClassName = dollar >= 0 ? targetClassName.substring(0, dollar) : targetClassName;
+                String innerTypePath = dollar >= 0 ? targetClassName.substring(dollar + 1) : null;
+                String baseSpecId = "control:" + qid + ":" + srg;
+                String specId = baseSpecId;
+                int dup = 2;
+                while (!seenControlIds.add(specId)) {
+                    specId = baseSpecId + ":" + (dup++);
+                }
                 try {
-                    if (!serverClasses.contains(className)) {
-                        throw new IllegalStateException("class " + className + " is not in the server jar");
+                    if (!serverClasses.contains(targetClassName)) {
+                        throw new IllegalStateException("class " + targetClassName + " is not in the server jar");
                     }
                     ForgeMutator.MutationSpec spec = new ForgeMutator.MutationSpec(
-                            "control:" + qid + ":" + srg,
+                            specId,
                             qid,
                             "control_noop",
                             "server",
-                            className,
+                            sourceClassName,
                             "Behavior-preserving line-number control for " + targetMethod,
                             false,
                             "control_noop",
-                            List.of(new ForgeMutator.Edit("blankLineInMethod", srg, null, null, null, null))
+                            List.of(new ForgeMutator.Edit("blankLineInMethod", methodNameForEdit, innerTypePath, null, null, null))
                     );
                     try {
-                        validateControlCompile(mutator, spec, className);
+                        validateControlCompile(mutator, spec, sourceClassName, targetClassName);
                     } catch (Exception primary) {
-                        // Fallback: blank line after the class declaration still shifts every method's line numbers.
+                        // Fallback: blank line after the enclosing top-level class declaration shifts every
+                        // method's line numbers across the top-level class and all inner classes.
                         ForgeMutator.MutationSpec fallback = new ForgeMutator.MutationSpec(
-                                "control:" + qid + ":" + srg + ":type",
+                                specId + ":type",
                                 qid,
                                 "control_noop",
                                 "server",
-                                className,
+                                sourceClassName,
                                 "Behavior-preserving class-level line-number control for " + targetMethod,
                                 false,
                                 "control_noop",
                                 List.of(new ForgeMutator.Edit("blankLineAfterClassDecl", null, null, null, null, null))
                         );
                         try {
-                            validateControlCompile(mutator, fallback, className);
+                            validateControlCompile(mutator, fallback, sourceClassName, targetClassName);
                             spec = fallback;
                         } catch (Exception ignoredFallback) {
                             throw new IllegalStateException(
@@ -245,22 +267,23 @@ public final class AutoRevertGenerator {
 
     /**
      * Compiles a control spec and proves it is a real rewrite that preserves behavior: the compiled
-     * bytes must differ from the clean compile (line numbers moved), while the debug-stripped behavior
+     * bytes of {@code targetClassName} (which may be an inner class inside {@code sourceClassName})
+     * must differ from the clean compile (line numbers moved), while the debug-stripped behavior
      * digest of every compiled class must equal the clean compile.
      */
     private static void validateControlCompile(
-            ForgeMutator mutator, ForgeMutator.MutationSpec spec, String className
+            ForgeMutator mutator, ForgeMutator.MutationSpec spec, String sourceClassName, String targetClassName
     ) throws Exception {
-        Map<String, byte[]> clean = mutator.getOrCompileCleanClasses(className, "server");
+        Map<String, byte[]> clean = mutator.getOrCompileCleanClasses(sourceClassName, "server");
         ForgeMutator.CompiledClasses mutated = mutator.compileMutatedClasses(spec, null);
-        String mainEntry = className + ".class";
-        byte[] cleanMain = clean.get(mainEntry);
-        byte[] mutatedMain = mutated.classes().get(mainEntry);
-        if (cleanMain == null || mutatedMain == null) {
-            throw new IllegalStateException("control compile missing " + mainEntry);
+        String targetEntry = targetClassName + ".class";
+        byte[] cleanTarget = clean.get(targetEntry);
+        byte[] mutatedTarget = mutated.classes().get(targetEntry);
+        if (cleanTarget == null || mutatedTarget == null) {
+            throw new IllegalStateException("control compile missing " + targetEntry);
         }
-        if (java.util.Arrays.equals(cleanMain, mutatedMain)) {
-            throw new IllegalStateException("control rewrite produced identical class bytes for " + mainEntry);
+        if (java.util.Arrays.equals(cleanTarget, mutatedTarget)) {
+            throw new IllegalStateException("control rewrite produced identical class bytes for " + targetEntry);
         }
         for (Map.Entry<String, byte[]> e : mutated.classes().entrySet()) {
             byte[] cleanBytes = clean.get(e.getKey());

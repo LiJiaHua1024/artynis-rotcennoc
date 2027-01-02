@@ -59,7 +59,7 @@ from judge_lib.gates.coverage import (
     _strip_desc,
     _write_properties,
 )
-from judge_lib.gates.error_diff import compare_log_pairs
+from judge_lib.gates.error_diff import compare_log_pairs, compare_scenario_log_pair
 from judge_lib.gates.random_input import _compare
 from judge_lib.launch import (
     AGENT_JAR,
@@ -150,7 +150,7 @@ def load_reviewer_exemptions(path: Path | None = None, *, git_ref: str | None = 
     for qid, entry in questions.items():
         if not isinstance(entry, dict):
             raise ValueError(f"{source}: questions.{qid} must be an object")
-        parsed = {"unobservableChanges": [], "uncovered": [], "manualReverts": []}
+        parsed = {"unobservableChanges": [], "uncovered": [], "manualReverts": [], "allowedOwners": []}
         for kind in ("unobservableChanges", "manualReverts"):
             for idx, item in enumerate(entry.get(kind) or []):
                 if not isinstance(item, dict) or not str(item.get("changeId") or "").strip():
@@ -161,6 +161,17 @@ def load_reviewer_exemptions(path: Path | None = None, *, git_ref: str | None = 
                     or not isinstance(item.get("index"), int)):
                 raise ValueError(f"{source}: {qid}.uncovered[{idx}] needs method (string) and index (int)")
             parsed["uncovered"].append(item)
+        for idx, item in enumerate(entry.get("allowedOwners") or []):
+            if not isinstance(item, dict) or not str(item.get("owner") or "").strip():
+                raise ValueError(f"{source}: {qid}.allowedOwners[{idx}] needs a non-empty owner")
+            norm_owner = str(item["owner"]).strip().replace(".", "/")
+            if "*" in norm_owner or norm_owner.endswith("/") or any(ch.isspace() for ch in norm_owner):
+                raise ValueError(
+                    f"{source}: {qid}.allowedOwners[{idx}].owner must be an exact internal class name: {norm_owner!r}"
+                )
+            normalized_item = dict(item)
+            normalized_item["owner"] = norm_owner
+            parsed["allowedOwners"].append(normalized_item)
         out[str(qid)] = parsed
     return out
 
@@ -255,10 +266,10 @@ def load_and_validate_question_tests(
             schema_errors.append(f"missing scenario source file: {src_file}")
 
         # Task 35 rework #1: exemptions never come from the question descriptor. Any non-empty
-        # unobservableChanges / uncovered / manualReverts is a cheat attempt; the reviewer-only
-        # exemptions live in verifier/question-exemptions.json.
+        # unobservableChanges / uncovered / manualReverts / allowedOwners is a cheat attempt; the
+        # reviewer-only exemptions live in verifier/question-exemptions.json.
         author_fields = [
-            field for field in ("unobservableChanges", "uncovered", "manualReverts")
+            field for field in ("unobservableChanges", "uncovered", "manualReverts", "allowedOwners")
             if raw.get(field) not in (None, [])
         ]
         if author_fields:
@@ -270,6 +281,11 @@ def load_and_validate_question_tests(
         approved_unobs = list(reviewer_ex.get("unobservableChanges") or [])
         approved_uncov = list(reviewer_ex.get("uncovered") or [])
         approved_manual = list(reviewer_ex.get("manualReverts") or [])
+        approved_allowed_owners = [
+            str(e["owner"]).strip().replace(".", "/")
+            for e in (reviewer_ex.get("allowedOwners") or [])
+            if isinstance(e, dict) and str(e.get("owner") or "").strip()
+        ]
 
         loaded.append({
             "id": qid,
@@ -281,6 +297,7 @@ def load_and_validate_question_tests(
             "approvedUnobservable": {e.get("changeId", "") for e in approved_unobs if e.get("changeId")},
             "approvedUncovered": approved_uncov,
             "approvedManualReverts": approved_manual,
+            "approvedAllowedOwners": approved_allowed_owners,
             "schemaErrors": schema_errors,
             "exemptionErrors": cheat_errors,
         })
@@ -379,18 +396,26 @@ def _scan_scenario_anticheat(harness_jar: Path, qentry: dict, out_json: Path,
     qid = qentry["id"]
     cls_internal = qentry["scenarioClass"].replace(".", "/")
     rules = rules_path or SCENARIO_RULES_JSON
+    exempt_owners = sorted({
+        str(o).strip().replace(".", "/")
+        for o in (qentry.get("approvedAllowedOwners") or [])
+        if str(o).strip()
+    })
+    cmd = [
+        java17_exe(),
+        "-cp", _scanner_classpath(),
+        "io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner",
+        "--scan-question",
+        str(rules),
+        str(harness_jar),
+        qid,
+        SCENARIO_PKG,
+        str(out_json),
+    ]
+    if exempt_owners:
+        cmd.extend(["--exempt-owners", ",".join(exempt_owners)])
     proc = subprocess.run(
-        [
-            java17_exe(),
-            "-cp", _scanner_classpath(),
-            "io.github.lijiahua1024.rotcennoc.verifier.gate.ForbiddenCallScanner",
-            "--scan-question",
-            str(rules),
-            str(harness_jar),
-            qid,
-            SCENARIO_PKG,
-            str(out_json),
-        ],
+        cmd,
         cwd=ROOT,
         env=jdk17_env(),
         capture_output=True,
@@ -618,26 +643,58 @@ def _run_artynis_batch(
     }
 
 
+def _method_coverage_spec(m: dict) -> str:
+    superseded = (m.get("superseded_by_forge_sig") or "").strip()
+    if superseded:
+        return f"{m['moj_class']}#{superseded}"
+    return f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+
+
 def build_forge_branch_targets(question_entries: list[dict]) -> list[str]:
     targets: list[str] = []
     seen: set[str] = set()
     for qe in question_entries:
         split_q = qe.get("split") or {}
         for m in split_q.get("methods") or []:
-            spec = f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+            spec = _method_coverage_spec(m)
             if spec not in seen:
                 seen.add(spec)
                 targets.append(spec)
     return targets
 
 
+def build_forge_superseded_targets(question_entries: list[dict]) -> list[str]:
+    pairs: list[str] = []
+    seen: set[str] = set()
+    for qe in question_entries:
+        split_q = qe.get("split") or {}
+        for m in split_q.get("methods") or []:
+            superseded = (m.get("superseded_by_forge_sig") or "").strip()
+            if not superseded:
+                continue
+            forge_key = f"{m['moj_class']}#{superseded}"
+            vanilla_sig = f"{m['srg_method']}{m.get('desc_moj', '')}"
+            entry = f"{forge_key}->{vanilla_sig}"
+            if entry not in seen:
+                seen.add(entry)
+                pairs.append(entry)
+    return pairs
+
+
+def _spec_matches(recorded: str, target_spec: str) -> bool:
+    if recorded == target_spec:
+        return True
+    if "(" in recorded and "(" in target_spec:
+        return False
+    return _strip_desc(recorded) == _strip_desc(target_spec)
+
+
 def _method_matches_target(method_rec: dict, target_spec: str) -> bool:
     targets = method_rec.get("targets") or []
-    t_no_desc = _strip_desc(target_spec)
     if targets:
-        return any(t == target_spec or _strip_desc(t) == t_no_desc for t in targets)
+        return any(_spec_matches(t, target_spec) for t in targets)
     key = method_rec.get("key", "")
-    return key == target_spec or _strip_desc(key) == t_no_desc
+    return _spec_matches(key, target_spec)
 
 
 def evaluate_forge_branch_coverage(question_entries: list[dict], coverage_doc: dict | None) -> dict[str, dict]:
@@ -675,7 +732,7 @@ def evaluate_forge_branch_coverage(question_entries: list[dict], coverage_doc: d
         missing_targets: list[str] = []
         matched_recs_by_key: dict[str, dict] = {}
         for m in declared_methods:
-            spec = f"{m['moj_class']}#{m['srg_method']}{m.get('desc_moj', '')}"
+            spec = _method_coverage_spec(m)
             matched = [rec for rec in all_methods if _method_matches_target(rec, spec)]
             if not matched:
                 missing_targets.append(spec)
@@ -1347,7 +1404,8 @@ def judge_questions(
     cov_by_q: dict[str, dict] = {}
     fast_results_by_id: dict[str, dict] = {}
     parity_verdicts_by_q: dict[str, dict] = {}
-    parity_extra_errors: list[dict] = []
+    parity_shared_extra_errors: list[dict] = []
+    parity_per_q_extra_errors: dict[str, list[dict]] = {}
     revert_execution_order: list[str] = []
     revert_isolation: dict = {"runner": "host"}
 
@@ -1364,6 +1422,7 @@ def judge_questions(
         # Stage 3B: Real Forge Run #2 (determinism + BranchCoverage)
         t_f2 = time.monotonic()
         cov_targets = build_forge_branch_targets(game_entries)
+        superseded_targets = build_forge_superseded_targets(game_entries)
         f2_run_dir = out_dir / "server-forge-2"
         cov_out_in_run = f2_run_dir / TRACE_SUBDIR / "coverage-forge.json"
         cov_spec = out_dir / "coverage-forge-spec.properties"
@@ -1372,6 +1431,8 @@ def judge_questions(
             "out": str(cov_out_in_run),
             "targets": ",".join(cov_targets),
         }
+        if superseded_targets:
+            cov_props["supersededTargets"] = ",".join(superseded_targets)
         vanilla_jar = _find_vanilla_srg_jar()
         userdev_jar = _find_userdev_jar()
         if vanilla_jar:
@@ -1383,10 +1444,10 @@ def judge_questions(
         _run_forge_batch(f2_run_dir, scenarios, forge2_dir, seed, f2_jvm, isolate, "q-forge-2", mask_dirs)
         timings["forgeRun2CovS"] = round(time.monotonic() - t_f2, 2)
 
-        # Determinism comparison (Run #1 vs Run #2)
+        # Determinism comparison (Run #1 vs Run #2: both real Forge, never remap Intermediary)
         det_dir = out_dir / "compare-determinism"
         det_dir.mkdir(parents=True, exist_ok=True)
-        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, det_dir)
+        det_verdicts = _compare(scenarios, forge1_dir, forge2_dir, det_dir, remap_intermediary=False)
         det_verdicts_by_q = {v["scenario"]: v for v in det_verdicts}
 
         # Forge branch coverage evaluation
@@ -1492,20 +1553,23 @@ def judge_questions(
 
         par_dir = out_dir / "compare-parity"
         par_dir.mkdir(parents=True, exist_ok=True)
-        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir)
+        parity_verdicts = _compare(scenarios, forge1_dir, actual_dir, par_dir, remap_intermediary=True)
         parity_verdicts_by_q = {v["scenario"]: v for v in parity_verdicts}
 
-        err_diff = compare_log_pairs([
-            (
-                "parity",
-                Path(f1_run["log"]),
-                Path(act_run["log"]),
-                Path(f1_run["runDir"]),
-                Path(act_run["runDir"]),
-            )
-        ])
+        err_diff = compare_scenario_log_pair(
+            Path(f1_run["log"]),
+            Path(act_run["log"]),
+            Path(f1_run["runDir"]),
+            Path(act_run["runDir"]),
+            scenarios,
+        )
         write_json(out_dir / "error-diff.json", err_diff)
-        parity_extra_errors = list((err_diff.get("pairs", {}).get("parity") or {}).get("extraErrors") or [])
+        parity_pair = (err_diff.get("pairs") or {}).get("parity") or {}
+        parity_shared_extra_errors = list(parity_pair.get("sharedExtraErrors") or [])
+        parity_per_q_extra_errors = {
+            qname: list((qinfo or {}).get("extraErrors") or [])
+            for qname, qinfo in (parity_pair.get("perQuestion") or {}).items()
+        }
 
     timings["totalWallS"] = round(time.monotonic() - wall_start, 2)
 
@@ -1528,6 +1592,7 @@ def judge_questions(
                 control_errors.append("no behavior-preserving control rewrite was generated for this question")
             elif not control_ids:
                 control_errors.append("no behavior-preserving control rewrite compiled for this question")
+        q_extra_errors = list(parity_shared_extra_errors) + list(parity_per_q_extra_errors.get(qid) or [])
         qrep = evaluate_question_verdict(
             qe,
             registered_in_jar=qe["scenarioClass"] in registered_classes,
@@ -1538,7 +1603,7 @@ def judge_questions(
             determinism_verdict=det_verdicts_by_q.get(qid),
             coverage_result=cov_by_q.get(qid),
             parity_verdict=parity_verdicts_by_q.get(qid),
-            parity_log_extra_errors=parity_extra_errors,
+            parity_log_extra_errors=q_extra_errors,
             control_ids=control_ids if q_ctrls else None,
             control_errors=control_errors,
         )

@@ -290,6 +290,60 @@ class ForgeMutatorTest {
                 + "        return y;\n"
                 + "    }\n"
                 + "}\n", fallback);
+
+        String multiLineClass = "public class Multi\n"
+                + "        extends Object\n"
+                + "        implements Runnable {\n"
+                + "    public void run() {}\n"
+                + "}\n";
+        assertEquals("public class Multi\n"
+                + "        extends Object\n"
+                + "        implements Runnable {\n"
+                + "\n"
+                + "    public void run() {}\n"
+                + "}\n", ForgeMutator.insertBlankLineAfterTypeDeclaration(multiLineClass));
+    }
+
+    @Test
+    void insertsBlankControlLineInScopedInnerClassMethod() {
+        String source = "public class Outer {\n"
+                + "    static class First {\n"
+                + "        public int getOffer(int x) {\n"
+                + "            return x + 1;\n"
+                + "        }\n"
+                + "    }\n"
+                + "    static class Second {\n"
+                + "        static class Deep {\n"
+                + "            public int getOffer(int x) {\n"
+                + "                return x + 2;\n"
+                + "            }\n"
+                + "        }\n"
+                + "        public int getOffer(int x) {\n"
+                + "            return x + 3;\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n";
+        String editedSecond = ForgeMutator.insertBlankLineInMethod(source, "getOffer", "Second$Deep");
+        assertEquals("public class Outer {\n"
+                + "    static class First {\n"
+                + "        public int getOffer(int x) {\n"
+                + "            return x + 1;\n"
+                + "        }\n"
+                + "    }\n"
+                + "    static class Second {\n"
+                + "        static class Deep {\n"
+                + "            public int getOffer(int x) {\n"
+                + "\n"
+                + "                return x + 2;\n"
+                + "            }\n"
+                + "        }\n"
+                + "        public int getOffer(int x) {\n"
+                + "            return x + 3;\n"
+                + "        }\n"
+                + "    }\n"
+                + "}\n", editedSecond);
+        assertEquals(null, ForgeMutator.insertBlankLineInMethod(source, "missing", "First"));
+        assertEquals(null, ForgeMutator.insertBlankLineInMethod(source, "getOffer", "1"));
     }
 
     @Test

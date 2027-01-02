@@ -168,6 +168,58 @@ class TraceComparatorTest {
         assertFails(Verdict.Cause.HEADER, "seed 2", compare(forge, other));
     }
 
+    @Test
+    void intermediaryNamesMapInLogsAndScenarioDataAndStillCompareStrictly() {
+        IntermediaryClassNames mappings = IntermediaryClassNames.of(
+                java.util.Map.of(
+                        "net.minecraft.class_1863", "net.minecraft.world.item.crafting.RecipeManager",
+                        "net.minecraft.class_1937", "net.minecraft.world.level.Level",
+                        "net.minecraft.class_5579", "net.minecraft.world.level.entity.PersistentEntitySectionManager",
+                        "net.minecraft.class_6335", "net.minecraft.world.entity.Marker",
+                        "net.minecraft.class_1707", "net.minecraft.world.inventory.ChestMenu",
+                        "net.minecraft.class_3218$class_5526", "net.minecraft.server.level.ServerLevel$EntityCallbacks"
+                ),
+                java.util.Map.of("method_20705", "apply"),
+                java.util.Map.of("field_44006", "LOGGER")
+        );
+
+        // 1. Log logger name (Q1112 / Q1341) maps to Mojang and still compares strictly.
+        Trace.Entry forgeLog = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.world.item.crafting.RecipeManager\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualMatching = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_1863\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualWrongClass = new Trace.Entry(0, "server", 1, "log", "ERROR",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_1937\",\"level\":\"ERROR\",\"message\":\"bad\",\"thrown\":null}").getAsJsonObject());
+
+        TraceComparator cmp = new TraceComparator(List.of(), mappings);
+        assertEquals(Verdict.Outcome.PASS, cmp.compare(trace(forgeLog), trace(actualMatching)).outcome());
+        assertFails(Verdict.Cause.VALUE, "net.minecraft.world.level.Level",
+                cmp.compare(trace(forgeLog), trace(actualWrongClass)));
+
+        // 2. Log message body with simple class_NNNN name (Q0576) and anonymous inner suffix.
+        Trace.Entry forgeMsg = new Trace.Entry(0, "server", 1, "log", "WARN",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.world.level.entity.PersistentEntitySectionManager\",\"level\":\"WARN\",\"message\":\"UUID of added entity already exists: Marker['Marker'/2] in RecipeManager$1\",\"thrown\":null}").getAsJsonObject());
+        Trace.Entry actualMsg = new Trace.Entry(0, "server", 1, "log", "WARN",
+                JsonParser.parseString("{\"logger\":\"net.minecraft.class_5579\",\"level\":\"WARN\",\"message\":\"UUID of added entity already exists: class_6335['Marker'/2] in class_1863$1\",\"thrown\":null}").getAsJsonObject());
+        assertEquals(Verdict.Outcome.PASS, cmp.compare(trace(forgeMsg), trace(actualMsg)).outcome());
+
+        // 3. Scenario recorded strings: runtime class name (Q0582), inner class, slash/descriptor, method_, field_.
+        Trace forgeData = hurt("{\"containerClass\":\"net.minecraft.world.inventory.ChestMenu\",\"inner\":\"net.minecraft.server.level.ServerLevel$EntityCallbacks\",\"ref\":\"(Lnet/minecraft/world/inventory/ChestMenu;)V apply LOGGER\",\"leaf\":\"EntityCallbacks\"}");
+        Trace actualData = hurt("{\"containerClass\":\"net.minecraft.class_1707\",\"inner\":\"net.minecraft.class_3218$class_5526\",\"ref\":\"(Lnet/minecraft/class_1707;)V method_20705 field_44006\",\"leaf\":\"class_5526\"}");
+        assertEquals(Verdict.Outcome.PASS, cmp.compare(forgeData, actualData).outcome());
+
+        // Wrong method/field/class still fails after remapping (never ignored).
+        Trace actualWrongData = hurt("{\"containerClass\":\"net.minecraft.class_1937\",\"inner\":\"net.minecraft.class_3218$class_5526\",\"ref\":\"(Lnet/minecraft/class_1707;)V method_20705 field_44006\",\"leaf\":\"class_5526\"}");
+        assertFails(Verdict.Cause.VALUE, "net.minecraft.world.level.Level", cmp.compare(forgeData, actualWrongData));
+
+        // 4. Forge side (left) is never rewritten, and default comparator (used by revert checks) never rewrites either side.
+        Trace forgeWithInter = hurt("{\"containerClass\":\"net.minecraft.class_1707\"}");
+        Trace actualWithMoj = hurt("{\"containerClass\":\"net.minecraft.world.inventory.ChestMenu\"}");
+        assertFails(Verdict.Cause.VALUE, "data/containerClass", cmp.compare(forgeWithInter, actualWithMoj));
+        assertFails(Verdict.Cause.VALUE, "data/containerClass",
+                new TraceComparator(List.of()).compare(forgeData, actualData));
+    }
+
     /** Any single change to a random trace must be caught. */
     @Test
     void randomSingleChangesAreCaught() {
