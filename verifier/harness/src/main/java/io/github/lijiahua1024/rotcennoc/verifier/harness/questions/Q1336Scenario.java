@@ -48,7 +48,7 @@ public final class Q1336Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Block customBlock = getOrRegisterCustomBlock();
-        BlockEntityType<BlockEntity> customBeType = getOrRegisterCustomBeType(customBlock);
+        BlockEntityType<?> customBeType = getOrRegisterCustomBeType(customBlock);
 
         level.setBlock(BE_POS, customBlock.defaultBlockState(), Block.UPDATE_CLIENTS);
         LevelChunk chunk = level.getChunkAt(BE_POS);
@@ -108,17 +108,17 @@ public final class Q1336Scenario implements QuestionScenario {
     }
 
     @SuppressWarnings("unchecked")
-    private static BlockEntityType<BlockEntity> getOrRegisterCustomBeType(Block block) {
+    private static BlockEntityType<?> getOrRegisterCustomBeType(Block block) {
         BlockEntityType<?> existing = ForgeRegistries.BLOCK_ENTITY_TYPES.getValue(CUSTOM_BE_ID);
         if (ForgeRegistries.BLOCK_ENTITY_TYPES.containsKey(CUSTOM_BE_ID) && existing != null) {
-            return (BlockEntityType<BlockEntity>) existing;
+            return existing;
         }
         ForgeRegistry<BlockEntityType<?>> beReg = (ForgeRegistry<BlockEntityType<?>>) ForgeRegistries.BLOCK_ENTITY_TYPES;
         MappedRegistry<?> builtinBe = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK_ENTITY_TYPE;
         builtinBe.unfreeze();
         beReg.unfreeze();
         try {
-            BlockEntityType<BlockEntity> type = BlockEntityType.Builder
+            BlockEntityType<CustomUpdateTagBlockEntity> type = BlockEntityType.Builder
                     .of(CustomUpdateTagBlockEntity::new, block)
                     .build(null);
             beReg.register(CUSTOM_BE_ID, type);
