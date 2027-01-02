@@ -64,9 +64,9 @@ public final class Q0698Scenario implements QuestionScenario {
         pig.setNoGravity(true);
 
         try {
-            buildTankWalls(level, Blocks.STONE.defaultBlockState());
-
             // Case 1 (#8.1 + #9.3): Precision rounding difference on moveDist + level() call count.
+            // Run in open air before building the 1-block tank walls so the full PRECISION_STEP is traveled.
+            buildTankWalls(level, Blocks.AIR.defaultBlockState());
             setTankInterior(level, Blocks.AIR.defaultBlockState());
             pig.setPos(CENTER.getX() + 0.5D, CENTER.getY(), CENTER.getZ() + 0.5D);
             pig.setOnGround(true);
@@ -83,6 +83,8 @@ public final class Q0698Scenario implements QuestionScenario {
             precisionOut.addProperty("flyDist", NbtJson.f(pig.flyDist));
             precisionOut.addProperty("levelCalls", levelCalls[0]);
             ctx.recordReturn("Entity.move", precisionOut);
+
+            buildTankWalls(level, Blocks.STONE.defaultBlockState());
 
             // Case 2 (#9.1 + #9.2 true): On fire inside TEST_EXTINGUISH_FLUID -> extinguished on Forge, stays burning on revert.
             BlockState extFluid = TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState();

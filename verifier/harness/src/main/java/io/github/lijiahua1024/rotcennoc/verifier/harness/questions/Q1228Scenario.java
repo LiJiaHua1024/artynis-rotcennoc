@@ -16,6 +16,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.DropperBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.DispenserBlockEntity;
+import net.minecraft.world.level.block.entity.DropperBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.core.Direction;
 import net.minecraft.world.entity.item.ItemEntity;
@@ -50,6 +51,8 @@ public final class Q1228Scenario implements QuestionScenario {
             runCase(ctx, level, "insert_item_handler", new ItemStack(Items.APPLE, 3), TestMod.TEST_ITEM_HANDLER_BLOCK.get().defaultBlockState());
             // Case 3: Facing AIR -> dropperInsertHook returns true, vanilla drops item entity.
             runCase(ctx, level, "drop_to_air", new ItemStack(Items.APPLE, 1), Blocks.AIR.defaultBlockState());
+            // Case 4: getRandomSlot selects populated slot 0 while getItem(0) returns EMPTY (covers branch#1 taken).
+            runLieEmptyCase(ctx, level);
         } finally {
             clearArena(level);
         }
@@ -91,6 +94,34 @@ public final class Q1228Scenario implements QuestionScenario {
         out.addProperty("case", caseName);
         out.addProperty("remainingInDropper", remainingInDropper);
         out.addProperty("insertedInHandler", insertedInHandler);
+        out.addProperty("droppedItemEntities", dropped.size());
+        ctx.recordReturn("DropperBlock.dispenseFrom", out);
+        clearArena(level);
+    }
+
+    private static void runLieEmptyCase(ScenarioContext ctx, ServerLevel level) {
+        clearArena(level);
+        BlockState dropperState = Blocks.DROPPER.defaultBlockState().setValue(DropperBlock.FACING, Direction.UP);
+        level.setBlock(DROPPER_POS, dropperState, Block.UPDATE_CLIENTS);
+        level.setBlock(TARGET_POS, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+
+        DropperBlockEntity fake = new DropperBlockEntity(DROPPER_POS, dropperState) {
+            @Override
+            public ItemStack getItem(int slot) {
+                return this.getPersistentData().getBoolean("lie_empty") ? ItemStack.EMPTY : super.getItem(slot);
+            }
+        };
+        fake.setItem(0, new ItemStack(Items.APPLE, 1));
+        fake.getPersistentData().putBoolean("lie_empty", true);
+        level.setBlockEntity(fake);
+
+        BlockState triggered = dropperState.setValue(DropperBlock.TRIGGERED, true);
+        level.setBlock(DROPPER_POS, triggered, Block.UPDATE_CLIENTS);
+        triggered.tick(level, DROPPER_POS, RandomSource.create(1228L));
+
+        List<ItemEntity> dropped = level.getEntitiesOfClass(ItemEntity.class, QuestionArena.ARENA_BOX);
+        JsonObject out = new JsonObject();
+        out.addProperty("case", "lie_empty_selected_slot");
         out.addProperty("droppedItemEntities", dropped.size());
         ctx.recordReturn("DropperBlock.dispenseFrom", out);
         clearArena(level);
