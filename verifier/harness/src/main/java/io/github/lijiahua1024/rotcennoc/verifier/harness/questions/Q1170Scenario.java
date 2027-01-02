@@ -9,13 +9,16 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.MobCategory;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.NaturalSpawner;
+import net.minecraft.world.level.biome.MobSpawnSettings;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraftforge.event.entity.living.LivingPackSizeEvent;
 import net.minecraftforge.event.entity.living.MobSpawnEvent;
+import net.minecraftforge.event.level.LevelEvent;
 import net.minecraftforge.eventbus.api.Event;
 
 /**
@@ -46,6 +49,11 @@ public final class Q1170Scenario implements QuestionScenario {
         final int[] spawned = new int[]{0};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
+            events.on((LevelEvent.PotentialSpawns event) -> {
+                if (event.getLevel() == level && event.getMobCategory() == MobCategory.CREATURE) {
+                    event.addSpawnerData(new MobSpawnSettings.SpawnerData(EntityType.PIG, 100000, 4, 4));
+                }
+            });
             events.on((MobSpawnEvent.PositionCheck event) -> {
                 if (event.getLevel().getLevel() == level) {
                     event.setResult(Event.Result.ALLOW);
@@ -57,27 +65,18 @@ public final class Q1170Scenario implements QuestionScenario {
                 event.setResult(Event.Result.ALLOW);
             });
 
-            MobCategory[] categories = new MobCategory[]{
-                    MobCategory.CREATURE, MobCategory.MONSTER
-            };
-
             // Case 1: maxPackSize = 1 -> stops at 1 mob (hits j >= maxPackSize branch).
             cap[0] = 1;
             fired[0] = false;
             spawned[0] = 0;
             for (int i = 0; i < 120 && spawned[0] == 0; i++) {
-                for (MobCategory cat : categories) {
-                    if (spawned[0] > 0) {
-                        break;
-                    }
-                    NaturalSpawner.spawnCategoryForPosition(
-                            cat, level, chunk, SPAWN_POS,
-                            (type, pos, c) -> true,
-                            (mob, c) -> {
-                                spawned[0]++;
-                                mob.discard();
-                            });
-                }
+                NaturalSpawner.spawnCategoryForPosition(
+                        MobCategory.CREATURE, level, chunk, SPAWN_POS,
+                        (type, pos, c) -> true,
+                        (mob, c) -> {
+                            spawned[0]++;
+                            mob.discard();
+                        });
             }
             boolean case1Fired = fired[0];
             boolean case1SingleOnly = spawned[0] == 1;
@@ -88,19 +87,13 @@ public final class Q1170Scenario implements QuestionScenario {
             spawned[0] = 0;
             for (int i = 0; i < 120 && spawned[0] < 2; i++) {
                 spawned[0] = 0;
-                for (MobCategory cat : categories) {
-                    if (spawned[0] >= 2) {
-                        break;
-                    }
-                    spawned[0] = 0;
-                    NaturalSpawner.spawnCategoryForPosition(
-                            cat, level, chunk, SPAWN_POS,
-                            (type, pos, c) -> true,
-                            (mob, c) -> {
-                                spawned[0]++;
-                                mob.discard();
-                            });
-                }
+                NaturalSpawner.spawnCategoryForPosition(
+                        MobCategory.CREATURE, level, chunk, SPAWN_POS,
+                        (type, pos, c) -> true,
+                        (mob, c) -> {
+                            spawned[0]++;
+                            mob.discard();
+                        });
             }
             boolean case2SpawnedMultiple = spawned[0] >= 2;
 
@@ -119,7 +112,7 @@ public final class Q1170Scenario implements QuestionScenario {
         for (int dx = -12; dx <= 12; dx++) {
             for (int dz = -12; dz <= 12; dz++) {
                 level.setBlock(SPAWN_POS.offset(dx, -1, dz),
-                        (place ? Blocks.STONE : Blocks.AIR).defaultBlockState(), 3);
+                        (place ? Blocks.GRASS_BLOCK : Blocks.AIR).defaultBlockState(), 3);
                 level.setBlock(SPAWN_POS.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
                 level.setBlock(SPAWN_POS.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
             }

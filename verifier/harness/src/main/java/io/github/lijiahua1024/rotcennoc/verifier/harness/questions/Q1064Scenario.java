@@ -16,6 +16,7 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraftforge.common.capabilities.Capability;
+import net.minecraftforge.common.capabilities.ForgeCapabilities;
 import net.minecraftforge.common.capabilities.ICapabilitySerializable;
 import net.minecraftforge.common.util.LazyOptional;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -54,6 +55,10 @@ public final class Q1064Scenario implements QuestionScenario {
     }
 
     private static void record(ScenarioContext ctx, String caseName, ItemStack stack) {
+        // Trigger lazy capability initialization so serializeCaps() reflects attached providers.
+        if (!stack.isEmpty()) {
+            stack.getCapability(ForgeCapabilities.ITEM_HANDLER);
+        }
         CompoundTag saved = stack.save(new CompoundTag());
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
