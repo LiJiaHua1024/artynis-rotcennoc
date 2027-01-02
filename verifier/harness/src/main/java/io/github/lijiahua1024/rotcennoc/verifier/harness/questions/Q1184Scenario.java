@@ -6,12 +6,14 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockBehaviour;
@@ -62,14 +64,14 @@ public final class Q1184Scenario implements QuestionScenario {
                         border ? frameBlock : Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
             }
         }
-        BlockPos ignitePos = BASE.offset(1, 1, 0);
-        level.setBlock(ignitePos, Blocks.FIRE.defaultBlockState(), Block.UPDATE_ALL);
-        BlockState afterState = level.getBlockState(ignitePos);
+        // Place probe position in mid-air next to the left wall (dy=2, below is AIR) so canSurvive is false
+        // and BaseFireBlock.canBePlacedAt must enter BaseFireBlock#isPortal.
+        BlockPos probePos = BASE.offset(1, 2, 0);
+        boolean canPlace = BaseFireBlock.canBePlacedAt(level, probePos, Direction.SOUTH);
 
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.addProperty("blockAtIgnite", BuiltInRegistries.BLOCK.getKey(afterState.getBlock()).toString());
-        out.addProperty("becamePortal", afterState.is(Blocks.NETHER_PORTAL));
+        out.addProperty("canBePlacedAt", canPlace);
         ctx.recordReturn("BaseFireBlock.isPortal", out);
     }
 
