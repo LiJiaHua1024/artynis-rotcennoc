@@ -58,6 +58,28 @@ public final class Q0957Scenario implements QuestionScenario {
 
             // Case 7 (#9.3): custom air drag 0.5 vs vanilla 0.95.
             runCase(ctx, cart, cart::comeOffTrack, "air_custom_drag", false, 1.0f, 0.0f, 0.5, 0.2, 0.0, 0.0);
+
+            // Case 8 (coverage): fresh Minecart with maxSpeedAirLateral == null (IFNONNULL notTaken).
+            var defaultCart = new Minecart(level,
+                    QuestionArena.ORIGIN.getX() + 0.5,
+                    QuestionArena.ORIGIN.getY() + 1.0,
+                    QuestionArena.ORIGIN.getZ() + 0.5) {
+                @Override
+                public void comeOffTrack() {
+                    super.comeOffTrack();
+                }
+            };
+            try {
+                defaultCart.setOnGround(false);
+                defaultCart.setDeltaMovement(1.0, 0.0, 0.0);
+                defaultCart.comeOffTrack();
+                JsonObject out = new JsonObject();
+                out.addProperty("case", "air_default_lateral_cap");
+                out.add("motionAfter", NbtJson.vec3(defaultCart.getDeltaMovement()));
+                ctx.recordReturn("AbstractMinecart.comeOffTrack", out);
+            } finally {
+                defaultCart.discard();
+            }
         } finally {
             cart.discard();
         }

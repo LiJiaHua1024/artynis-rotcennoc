@@ -42,34 +42,47 @@ public final class Q0890Scenario implements QuestionScenario {
             public void holdInOffHand(ItemStack stack) {
                 super.holdInOffHand(stack);
             }
+
+            @Override
+            public float getEquipmentDropChance(EquipmentSlot slot) {
+                return super.getEquipmentDropChance(slot);
+            }
         };
         piglin.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
         piglin.setNoAi(true);
         try {
             // Case 1: custom currency item (not gold ingot) -> Forge equips to offhand with drop chance 2.0f.
             piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
             piglin.holdInOffHand(new ItemStack(currency));
-            record(ctx, "custom_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), currency);
+            record(ctx, "custom_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), currency,
+                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
 
             // Case 2: vanilla gold ingot.
             piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
             piglin.holdInOffHand(new ItemStack(Items.GOLD_INGOT));
-            record(ctx, "gold_ingot", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.GOLD_INGOT);
+            record(ctx, "gold_ingot", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.GOLD_INGOT,
+                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
 
             // Case 3: non-currency item.
             piglin.setItemSlot(EquipmentSlot.OFFHAND, ItemStack.EMPTY);
+            piglin.setDropChance(EquipmentSlot.OFFHAND, 0.085f);
             piglin.holdInOffHand(new ItemStack(Items.STICK));
-            record(ctx, "stick_non_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.STICK);
+            record(ctx, "stick_non_currency", piglin.getItemBySlot(EquipmentSlot.OFFHAND), Items.STICK,
+                    piglin.getEquipmentDropChance(EquipmentSlot.OFFHAND));
         } finally {
             piglin.discard();
         }
     }
 
-    private static void record(ScenarioContext ctx, String caseName, ItemStack offhand, Item expected) {
+    private static void record(ScenarioContext ctx, String caseName, ItemStack offhand, Item expected,
+                               float dropChance) {
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
         out.addProperty("offhandMatches", offhand.is(expected));
         out.addProperty("offhandItem", BuiltInRegistries.ITEM.getKey(offhand.getItem()).toString());
+        out.addProperty("dropChance", dropChance);
         ctx.recordReturn("Piglin.holdInOffHand", out);
     }
 

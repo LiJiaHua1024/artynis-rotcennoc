@@ -77,21 +77,26 @@ public final class Q0611Scenario implements QuestionScenario {
         };
         ServerLoginPacketListenerImpl login = new ServerLoginPacketListenerImpl(server, conn);
         login.handleHello(new ServerboundHelloPacket(name, Optional.empty()));
-        String tickOutcome = "ok";
+        String tick1Outcome = "ok";
         try {
             login.tick();
         } catch (Exception e) {
-            tickOutcome = "exception:" + e.getClass().getSimpleName();
+            tick1Outcome = "exception:" + e.getClass().getSimpleName();
         }
-        String userName = login.getUserName();
+        String tick2Outcome = "ok";
+        try {
+            login.tick();
+        } catch (Exception e) {
+            tick2Outcome = "exception:" + e.getClass().getSimpleName();
+        }
         JsonArray pkts = new JsonArray();
         for (String p : sentPackets) {
             pkts.add(p);
         }
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.addProperty("tickOutcome", tickOutcome);
-        out.addProperty("hasUserName", userName != null);
+        out.addProperty("tick1Outcome", tick1Outcome);
+        out.addProperty("tick2Outcome", tick2Outcome);
         out.add("sentPackets", pkts);
         ctx.recordReturn("ServerLoginPacketListenerImpl.handleHello", out);
     }

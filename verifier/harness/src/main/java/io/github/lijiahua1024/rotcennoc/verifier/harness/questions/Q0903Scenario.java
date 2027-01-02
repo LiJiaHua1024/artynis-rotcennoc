@@ -13,6 +13,7 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.npc.Villager;
 import net.minecraft.world.entity.npc.VillagerProfession;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 
 /**
@@ -53,8 +54,28 @@ public final class Q0903Scenario implements QuestionScenario {
             boolean tradingStand = villager.isTrading();
             villager.setTradingPlayer(null);
             record(ctx, "standing", standResult, tradingStand);
+
+            // Covers IF_ACMPEQ line 258 taken branch (VILLAGER_SPAWN_EGG).
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.VILLAGER_SPAWN_EGG));
+            InteractionResult eggResult = villager.mobInteract(player, InteractionHand.MAIN_HAND);
+            boolean tradingEgg = villager.isTrading();
+            villager.setTradingPlayer(null);
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
+            record(ctx, "spawn_egg", eggResult, tradingEgg);
+
+            // Covers IFNE line 258 taken branch (villager.isSleeping()).
+            villager.startSleeping(QuestionArena.ORIGIN);
+            InteractionResult sleepResult = villager.mobInteract(player, InteractionHand.MAIN_HAND);
+            boolean tradingSleep = villager.isTrading();
+            villager.stopSleeping();
+            villager.setTradingPlayer(null);
+            record(ctx, "sleeping", sleepResult, tradingSleep);
         } finally {
+            player.setItemInHand(InteractionHand.MAIN_HAND, ItemStack.EMPTY);
             player.setShiftKeyDown(false);
+            if (villager.isSleeping()) {
+                villager.stopSleeping();
+            }
             villager.setTradingPlayer(null);
             villager.discard();
         }

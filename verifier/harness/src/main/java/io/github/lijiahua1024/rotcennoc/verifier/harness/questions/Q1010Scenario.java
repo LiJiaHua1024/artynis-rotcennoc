@@ -8,6 +8,7 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.MappedRegistry;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
@@ -87,7 +88,7 @@ public final class Q1010Scenario implements QuestionScenario {
             return existing;
         }
         ForgeRegistry<Block> blockReg = (ForgeRegistry<Block>) ForgeRegistries.BLOCKS;
-        MappedRegistry<?> builtinBlocks = (MappedRegistry<?>) (Object) BuiltInRegistries.BLOCK;
+        MappedRegistry<Block> builtinBlocks = (MappedRegistry<Block>) (Object) BuiltInRegistries.BLOCK;
         builtinBlocks.unfreeze();
         blockReg.unfreeze();
         try {
@@ -98,7 +99,7 @@ public final class Q1010Scenario implements QuestionScenario {
                     return toolAction == expectedAction ? resultBlock.defaultBlockState() : null;
                 }
             };
-            blockReg.register(id, block);
+            Registry.register(builtinBlocks, id, block);
             return block;
         } finally {
             blockReg.freeze();
