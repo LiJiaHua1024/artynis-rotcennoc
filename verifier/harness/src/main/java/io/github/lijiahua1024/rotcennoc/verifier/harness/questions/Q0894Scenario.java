@@ -36,6 +36,7 @@ public final class Q0894Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item customCurrency = getOrRegisterCustomCurrency();
         Piglin piglin = new Piglin(EntityType.PIGLIN, level);
+        piglin.setCanPickUpLoot(true);
         try {
             record(ctx, "custom_currency", piglin.wantsToPickUp(new ItemStack(customCurrency)));
             record(ctx, "gold_ingot", piglin.wantsToPickUp(new ItemStack(Items.GOLD_INGOT)));

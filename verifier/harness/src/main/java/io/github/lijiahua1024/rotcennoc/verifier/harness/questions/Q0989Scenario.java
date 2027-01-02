@@ -79,7 +79,7 @@ public final class Q0989Scenario implements QuestionScenario {
             Item item = new Item(new Item.Properties()) {
                 @Override
                 public int getBurnTime(ItemStack itemStack, RecipeType<?> recipeType) {
-                    return 200;
+                    return recipeType == RecipeType.SMELTING ? 200 : 0;
                 }
             };
             itemReg.register(CUSTOM_FUEL_ID, item);

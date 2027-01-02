@@ -79,7 +79,7 @@ public final class Q0857Scenario implements QuestionScenario {
             out.addProperty("case", caseName);
             out.addProperty("arrowCount", arrows.size());
             if (!arrows.isEmpty()) {
-                out.addProperty("baseDamage", NbtJson.d(arrows.get(0).getBaseDamage()));
+                out.addProperty("isCustomDamage", arrows.get(0).getBaseDamage() == 9.5D);
             }
             ctx.recordReturn("AbstractSkeleton.performRangedAttack", out);
         } finally {

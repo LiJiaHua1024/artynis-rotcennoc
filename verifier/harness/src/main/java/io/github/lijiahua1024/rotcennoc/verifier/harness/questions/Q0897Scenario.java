@@ -25,6 +25,8 @@ import net.minecraft.world.level.GameType;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
+import java.util.List;
+
 /**
  * Q0897: {@code net/minecraft/world/entity/monster/piglin/PiglinAi#m_34918_} (hasCrossbow).
  *
@@ -62,7 +64,7 @@ public final class Q0897Scenario implements QuestionScenario {
             Brain<Piglin> brain = (Brain<Piglin>) piglin.getBrain();
             brain.setMemory(MemoryModuleType.ATTACK_TARGET, target);
             brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES,
-                    NearestVisibleLivingEntities.empty());
+                    new NearestVisibleLivingEntities(piglin, List.of(target)));
             // Tick brain + entity AI via public Brain#tick (runs active FIGHT behaviors that query hasCrossbow).
             brain.setActiveActivityIfPossible(net.minecraft.world.entity.schedule.Activity.FIGHT);
             brain.tick(level, piglin);

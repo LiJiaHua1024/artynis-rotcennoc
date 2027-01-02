@@ -54,12 +54,16 @@ public final class Q0781Scenario implements QuestionScenario {
                 CrossbowItem.setCharged(held, true);
             }
             piglin.setItemInHand(InteractionHand.MAIN_HAND, held);
+            if (charge) {
+                piglin.startUsingItem(InteractionHand.MAIN_HAND);
+            }
             piglin.setChargingCrossbow(true);
             behavior.doStop(level, piglin, 0L);
 
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
             out.addProperty("isChargedAfter", charge && CrossbowItem.isCharged(piglin.getMainHandItem()));
+            out.addProperty("isUsingAfter", piglin.isUsingItem());
             ctx.recordReturn("CrossbowAttack.stop", out);
         } finally {
             piglin.discard();
