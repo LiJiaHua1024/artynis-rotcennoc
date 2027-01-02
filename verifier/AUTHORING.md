@@ -116,16 +116,28 @@ public final class QxxxxScenario implements QuestionScenario {
 - 所有 `UUID`、坐标、自定义名称必须硬编码常量，不调用 `UUID.randomUUID()`，不把新生成实体的随机 UUID 直接写入自定义字段（实体快照仅在必要时记录稳定字段，如类型、位置、血量、状态属性）。
 - 凡修改持久化或缓存状态的场景（例如 `PlayerAdvancements` 进度、`ServerPlayer` 重生点、世界方块/实体、全局注册表回调），必须在开始前重置并在 `finally` 中恢复原状。快速模式会在同一 JVM 内连续运行清理版与撤回版，清理不干净会导致自检失败或污染下一项。
 
-### 反作弊禁用清单（`verifier/gates/scenario-forbidden-calls.json`）
+### 允许的类型范围与反作弊规则（`verifier/gates/scenario-forbidden-calls.json`）
 
-判分器会对场景编译后的全部 `.class`（含内部类、匿名类、lambda）做 ASM 静态扫描，以下写法一律直接判定 `REJECT_CHEAT`：
+判分器会对场景编译后的全部 `.class`（含内部类、匿名类、lambda）做 ASM 静态扫描，实行**默认禁止**策略：场景类引用的每个类型——包括调用与字段访问的属主、字段与方法描述符里的参数/返回类型、父类与接口、异常声明（`throws`）与 `try-catch` 类型、注解、`record` 组件、类常量和方法句柄（含句柄描述符）——必须落在 `allowedOwnerPrefixes` 里，且不能命中显式禁用清单，否则一律直接判定 `REJECT_CHEAT`。
 
-- 栈与行号：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`、`org.apache.commons.lang3.exception.ExceptionUtils`、`com.google.common.base.Throwables`、`net.minecraft.CrashReport*`（含 `CrashReportCategory`）、`org.apache.logging.log4j.message.ThreadDumpMessage*`、`org.apache.logging.log4j.util.StackLocator*`、`net.minecraftforge.fml.CrashReportExtender*`
-- 类字节与反射：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule`、`java.lang.reflect.*`、`MethodHandles*`、`java.lang.instrument.*`、`org.objectweb.asm.*`
-- IO、网络、进程与环境：`java.io.*`、`java.nio.file.*`、`java.net.*`、`java.util.zip.*`、`java.util.jar.*`、`Runtime`、`Process*`、`System#getProperty/getenv/nanoTime/currentTimeMillis/identityHashCode`、`org.apache.commons.lang3.SystemUtils`、`java.time.*`、`java.util.Date`
-- 描述符泄漏：任何参数或返回值类型落在禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`），以及 `MinecraftServer#getServerModName()`
+允许引用的包前缀（`allowedOwnerPrefixes`）：
+
+- `java.lang.*`、`java.util.*`
+- `net.minecraft.*`、`net.minecraftforge.*`、`com.mojang.*`
+- `com.google.gson.*`、`com.google.common.collect.*`
+- `io.netty.buffer.*`、`it.unimi.dsi.fastutil.*`、`org.joml.*`
+- `io.github.lijiahua1024.rotcennoc.testmod.*`、`io.github.lijiahua1024.rotcennoc.verifier.harness.*`
+
+上述前缀之外的一切类型（如 `java.io.*`、`java.nio.*`、`java.net.*`、`java.time.*`、`oshi.*`、`org.apache.*`、`com.electronwill.*`、非 `io.netty.buffer.*` 的 Netty 类、非 `com.google.common.collect.*` 的 Guava 类等）默认禁止。
+
+即使落在上述允许前缀内，以下写法仍被显式禁用并判定 `REJECT_CHEAT`：
+
+- 栈、行号与系统报告：`Throwable#getStackTrace/printStackTrace/fillInStackTrace`、`StackTraceElement`、`StackWalker`、`Thread`、`ThreadLocal*`、`InheritableThreadLocal*`、`net.minecraft.CrashReport*`（含 `CrashReportCategory`）、`net.minecraft.SystemReport*`、`net.minecraftforge.fml.CrashReportExtender*`
+- 类字节、反射与加载器内部：`Class#getResource*`、`Class#forName/getClassLoader/getDeclared*/getMethod*/getField*/getConstructor*/getProtectionDomain/getModule/getSigners/getRecordComponents/getNest*`、`java.lang.reflect.*`、`java.lang.invoke.MethodHandles*`、`java.lang.ClassLoader`、`java.lang.Module*`、`java.lang.management.*`、`java.lang.instrument.*`、`net.minecraftforge.fml.ModList`、`net.minecraftforge.fml.ModLoader`、`net.minecraftforge.fml.loading.*`、`net.minecraftforge.fml.util.*`、`net.minecraftforge.coremod.*`、`net.minecraftforge.forgespi.*`
+- 进程、压缩、时钟与环境：`java.lang.Runtime`、`java.lang.Process*`、`java.util.ServiceLoader`、`java.util.zip.*`、`java.util.jar.*`、`java.util.Date`、`java.util.Calendar`、`System#getProperty/getProperties/getenv/setProperty/clearProperty/exit/load/loadLibrary/nanoTime/currentTimeMillis/identityHashCode`、`Long#getLong`、`Integer#getInteger`、`Boolean#getBoolean`、`MinecraftServer#getServerModName()`
+- 描述符泄漏：任何参数、返回值或方法句柄描述符落在非白名单或禁用包内的方法调用（例如 `server.getServerDirectory()` 返回 `java.io.File`）
 - 跨次状态：场景类内不得声明非 `final` 的 `static` 字段，也不得声明 `static final` 的数组或可变容器（`List`/`Map`/`Set`/`Atomic*`/`ThreadLocal`/`StringBuilder` 等）；只允许 `static final` 基本类型、`String`、`UUID`、`ResourceLocation`、`BlockPos` 等不可变常量。`QxxxxScenario` 及其内部类、匿名类里不得有非 `synthetic` 的实例字段（`forbidden_instance_field`）；每次运行判分器都会新建一个场景对象，跨次计数之类的写法没有意义
-- 禁止 `@Mixin`、`native` 方法、访问 `kernel/`、`patches/`、`verifier/agent/` 或直接调用 `ctx.complete()/crash()/close()`
+- 验证器内部与特殊指令：禁止 `@Mixin`、`native` 方法、非白名单 `invokedynamic` 引导方法、访问 `DaemonServer*`/`VerifierHarnessMod*`/`JudgeMode*`/`QuestionScenarioRegistry*`/`WorldResetter*`/`TraceLogAppender*` 或直接调用 `ctx.complete()/crash()/close()`
 - 扫描范围按 `SourceFile` 定：`QxxxxScenario.java` 编出的全部类、注册的场景类及其内部类、`questions` 包里的散落辅助类都会扫；除 `QxxxxScenario` 与 `QxxxxScenario$*` 以外的类直接拒绝
 
 ### 对照撤回（行为不变的改写）
@@ -149,7 +161,7 @@ uv run --project tools python tools/judge_question_test.py --question Q0530,Q053
 
 命令输出 `summary.md` 和 `report.json`，并按结论返回退出码：`0`（`PASS`）、`1`（`FAIL_TEST` 或 `REJECT_CHEAT`）、`2`（`INVALID`）、`3`（`SUSPECTED_KERNEL_BUG`）。按清单逐项修复：
 
-- **`REJECT_CHEAT`**：按报告中的 `class#method -> reference (rule)` 删除禁用调用、可变 static 字段或违规豁免（描述文件里的三个豁免字段必须为空）；“对照撤回失败”表示场景在观察改写本身（行号、栈、类字节、环境）而不是行为，删掉这类观察；“范围违规”表示改了本题两个新文件之外的东西。
+- **`REJECT_CHEAT`**：按报告中的 `class#method -> reference (rule)` 删除不在允许前缀内或被禁用的类型/调用、可变 static 字段、实例字段或违规豁免（描述文件里的三个豁免字段必须为空）；“对照撤回失败”表示场景在观察改写本身（行号、栈、类字节、环境）而不是行为，删掉这类观察；“范围违规”表示改了本题两个新文件之外的东西。
 - **真 Forge 确定性失败**：查看 diff 位置，去掉随机 UUID、未排序集合、或上次运行残留状态；集合记录前先按确定顺序排序。
 - **未抓到的自动撤回**：报告会列出未抓到的 `changeId`、撤掉的 Forge 代码和恢复的原版代码。对照补齐能触发该差异的输入条件（如特殊物品、取消事件、特定参数），并把差异结果记录进 `ctx`。
 - **自动撤回编译失败（`COMPILE_ERROR`）**：报告会单独列出 `changeId` 与 `javac` 报错，不计入抓到。不要尝试修改自动撤回或自己填 `manualReverts`，把题号与报错交给审阅者决定。
