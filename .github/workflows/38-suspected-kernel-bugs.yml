@@ -136,6 +136,13 @@ jobs:
               "patches/net/minecraft/world/item/crafting/Recipe.java.patch",
               "patches/net/minecraft/world/level/storage/loot/LootDataManager.java.patch",
               "patches/net/minecraft/world/entity/Entity.java.patch",
+              "patches/net/minecraft/core/RegistrySynchronization.java.patch",
+              "patches/net/minecraft/server/MinecraftServer.java.patch",
+              "patches/net/minecraft/tags/TagLoader.java.patch",
+              "patches/net/minecraft/client/renderer/texture/SpriteLoader.java.patch",
+              "patches/net/minecraft/data/recipes/RecipeProvider.java.patch",
+              "patches/net/minecraft/data/registries/RegistriesDatapackGenerator.java.patch",
+              "patches/net/minecraft/data/tags/TagsProvider.java.patch",
           ]
           with zipfile.ZipFile(userdev) as zf:
               lines = []
@@ -482,7 +489,7 @@ jobs:
               }
           }
           JAVAEOF
-          ASM_JAR=$(find .cache/forge-server/libraries -name 'asm-9.*.jar' | head -n1)
+          ASM_JAR=$(realpath "$(find .cache/forge-server/libraries -name 'asm-9.*.jar' | head -n1)")
           cat << 'MFEOF' > /tmp/t38agent/MANIFEST.MF
           Manifest-Version: 1.0
           Premain-Class: t38probe.T38ProbeAgent
