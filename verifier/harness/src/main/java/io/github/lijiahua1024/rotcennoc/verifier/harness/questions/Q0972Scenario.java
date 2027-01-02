@@ -44,7 +44,8 @@ public final class Q0972Scenario implements QuestionScenario {
             cart.unpackChestVehicleLootTable(player);
             record(ctx, "minecart_chest", !cart.isEmpty());
 
-            boat.setLootTable(DUNGEON_LOOT, 42L);
+            boat.setLootTable(DUNGEON_LOOT);
+            boat.setLootTableSeed(42L);
             boat.unpackChestVehicleLootTable(player);
             record(ctx, "chest_boat", !boat.isEmpty());
         } finally {
