@@ -1,6 +1,8 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
+import com.google.common.collect.ImmutableMap;
 import com.google.gson.JsonObject;
+import com.mojang.serialization.MapCodec;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
@@ -8,10 +10,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.BlockGetter;
-import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntity;
-import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.level.material.Fluids;
@@ -36,9 +36,12 @@ public final class Q1143Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        final Block customLightBlock = new Block(BlockBehaviour.Properties.copy(Blocks.STONE).lightLevel(state -> 2)) {
+        final BlockState dynamicLightState = new BlockState(
+                Blocks.STONE,
+                ImmutableMap.of(),
+                MapCodec.unit(Blocks.STONE.defaultBlockState())) {
             @Override
-            public int getLightEmission(BlockState state, BlockGetter getter, BlockPos pos) {
+            public int getLightEmission(BlockGetter getter, BlockPos pos) {
                 return pos.getY() >= 100 ? 13 : 4;
             }
         };
@@ -52,7 +55,7 @@ public final class Q1143Scenario implements QuestionScenario {
             @Override
             public BlockState getBlockState(BlockPos pos) {
                 if (POS_HIGH.equals(pos) || POS_LOW.equals(pos)) {
-                    return customLightBlock.defaultBlockState();
+                    return dynamicLightState;
                 }
                 if (POS_GLOW.equals(pos)) {
                     return Blocks.GLOWSTONE.defaultBlockState();

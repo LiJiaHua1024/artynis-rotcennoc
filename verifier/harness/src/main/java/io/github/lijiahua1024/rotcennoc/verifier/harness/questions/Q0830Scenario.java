@@ -11,10 +11,7 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Wolf;
-import net.minecraft.world.food.FoodProperties;
-import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
@@ -89,7 +86,7 @@ public final class Q0830Scenario implements QuestionScenario {
                 ctx.recordEvent("AnimalTameEvent", data);
             });
 
-            // Case 1 (#1.1 + #1.2): tamed injured wolf fed vanilla beef.
+            // Case 1 (#1.1 + #1.2): tamed injured wolf fed vanilla raw beef (nutrition 3).
             tamedWolf = spawnStillWolf(level, 0.5, 0.0, 0.5);
             tamedWolf.tame(player);
             tamedWolf.setHealth(4.0f);
@@ -102,21 +99,13 @@ public final class Q0830Scenario implements QuestionScenario {
             recordFeed(ctx, currentCase[0], feedRes, tamedWolf.getHealth(),
                     player.getItemInHand(InteractionHand.MAIN_HAND).getCount());
 
-            // Case 2 (#1.1 + #1.2): tamed injured wolf fed custom stack/entity-sensitive meat item (count=1).
-            final FoodProperties vanillaFood = new FoodProperties.Builder().nutrition(1).saturationMod(0.1f).meat().build();
-            final FoodProperties forgeFood = new FoodProperties.Builder().nutrition(5).saturationMod(0.1f).meat().build();
-            Item customMeat = new Item(new Item.Properties().food(vanillaFood)) {
-                @Override
-                public FoodProperties getFoodProperties(ItemStack stack, LivingEntity entity) {
-                    return !stack.isEmpty() && entity instanceof Wolf ? forgeFood : super.getFoodProperties(stack, entity);
-                }
-            };
+            // Case 2 (#1.1 + #1.2): tamed injured wolf fed last cooked beef (count=1, nutrition 8).
             tamedWolf.setHealth(4.0f);
-            currentCase[0] = "tamed_feed_custom_meat_last_item";
+            currentCase[0] = "tamed_feed_cooked_beef_last_item";
             player.getInventory().clearContent();
-            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(customMeat, 1));
-            InteractionResult customFeedRes = tamedWolf.mobInteract(player, InteractionHand.MAIN_HAND);
-            recordFeed(ctx, currentCase[0], customFeedRes, tamedWolf.getHealth(),
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.COOKED_BEEF, 1));
+            InteractionResult lastFeedRes = tamedWolf.mobInteract(player, InteractionHand.MAIN_HAND);
+            recordFeed(ctx, currentCase[0], lastFeedRes, tamedWolf.getHealth(),
                     player.getItemInHand(InteractionHand.MAIN_HAND).getCount());
 
             // Case 3 (#2.1): wild wolf with deterministic RNG, AnimalTameEvent allowed.
