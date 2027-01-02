@@ -1,9 +1,11 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.RecordingPacketListener;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.Registry;
@@ -24,6 +26,8 @@ import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import net.minecraftforge.registries.ForgeRegistry;
 
+import java.util.UUID;
+
 /**
  * Q0716: {@code net/minecraft/world/entity/LivingEntity#m_142106_} (updateUsingItem).
  *
@@ -42,8 +46,16 @@ public final class Q0716Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item tickItem = getOrRegisterTickItem();
-        ServerPlayer player = QuestionArena.createFakePlayer(
-                server, level, "Q0716Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
+        UUID uuid = UUID.fromString("00000000-0000-4000-8000-000000000716");
+        var player = new ServerPlayer(server, level, new GameProfile(uuid, "Q0716Player")) {
+            @Override
+            public void updateUsingItem(ItemStack stack) {
+                super.updateUsingItem(stack);
+            }
+        };
+        RecordingPacketListener.attach(server, player, ctx, false);
+        player.setPos(QuestionArena.ORIGIN.getX() + 0.5, QuestionArena.ORIGIN.getY(), QuestionArena.ORIGIN.getZ() + 0.5);
+        player.gameMode.changeGameModeForPlayer(GameType.SURVIVAL);
         final int[] forcedDuration = new int[]{-999};
         final int[] tickEvents = new int[]{0};
         final String[] currentCase = new String[]{""};
