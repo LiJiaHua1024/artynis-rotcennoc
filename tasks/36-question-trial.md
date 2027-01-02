@@ -1,4 +1,4 @@
-# 任务 36：写题目测试（第一批）
+# 任务 36：写题目测试
 
 阶段 3 有 1,404 道题，每道是 Forge 对原版的一处改动，需要一个测试：在真 Forge 上记录游戏行为，撤掉那处改动后记录要变。判分由机器做。你的任务是按题单写题。
 
@@ -6,7 +6,7 @@
 
 ## 题单
 
-你的题单是 `tasks/36-lists/writer-<你的编号>.txt`，按顺序做，每批 10 道。做几批由派活的提示词定，没说就只做第一批。
+你的题单是 `tasks/36-lists/writer-<你的编号>.txt`，按顺序做，每批 10 道；`tasks/36-lists/skip.txt` 里的题号跳过（判分器现在判不了，任务 37 在修）。做几批由派活的提示词定，没说就只做第一批。
 
 ## 每批的做法
 
@@ -16,9 +16,11 @@
 4. 按报告修到 `PASS`，再推送。
 5. 一批处理完，还有批次就直接开下一批。
 
+注册表冻结后要自建测试方块或物品时，先解冻再注册再冻结，写法见 `Q1087Scenario.java` 的 `getOrRegisterCustomEgg`。
+
 ## 场景能用什么
 
-场景类只引用这些包里的类型：`java.lang`、`java.util`、`net.minecraft`、`net.minecraftforge`、`com.mojang`、`com.google.gson`、`com.google.common.collect`、`io.netty.buffer`、`it.unimi.dsi.fastutil`、`org.joml`、本项目的 `testmod` 和 `verifier.harness`。场景只通过调用游戏和记录结果来区分撤回，不读文件、资源、类字节、调用栈、环境或反射。判分器之后会按这条重扫全部题，违反的作废。
+场景类只引用这些包里的类型：`java.lang`、`java.util`、`net.minecraft`、`net.minecraftforge`、`com.mojang`、`com.google.gson`、`com.google.common.collect`、`io.netty.buffer`、`it.unimi.dsi.fastutil`（`fastutil.io` 除外）、`org.joml`、本项目的 `testmod` 和 `verifier.harness`。场景只通过调用游戏和记录结果来区分撤回，不读文件、资源、类字节、调用栈、环境或反射。判分器之后会按这条重扫全部题，违反的作废。
 
 ## 判定与放弃
 
