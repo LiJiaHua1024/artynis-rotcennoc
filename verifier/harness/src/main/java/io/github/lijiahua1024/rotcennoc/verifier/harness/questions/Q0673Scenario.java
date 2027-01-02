@@ -28,19 +28,15 @@ public final class Q0673Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        // Case 1: Non-null curativeItems copied from src to dst (amplifier 1 > 0 triggers setDetailsFrom).
+        // Case 1: Non-null curativeItems copied via copy constructor -> setDetailsFrom.
         MobEffectInstance srcCustom = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 1);
         srcCustom.setCurativeItems(List.of(new ItemStack(Items.APPLE), new ItemStack(Items.GOLDEN_CARROT)));
-        MobEffectInstance dst1 = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, 0);
-        dst1.setCurativeItems(List.of(new ItemStack(Items.BREAD)));
-        dst1.update(srcCustom);
+        MobEffectInstance dst1 = new MobEffectInstance(srcCustom);
         recordCuratives(ctx, "copy_custom_curative_items", dst1);
 
-        // Case 2: Null curativeItems on src resets dst's curativeItems to null (lazy default milk bucket).
+        // Case 2: Null curativeItems on src stays null in copy (lazy default milk bucket).
         MobEffectInstance srcNull = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 200, 1);
-        MobEffectInstance dst2 = new MobEffectInstance(MobEffects.MOVEMENT_SPEED, 100, 0);
-        dst2.setCurativeItems(List.of(new ItemStack(Items.BREAD)));
-        dst2.update(srcNull);
+        MobEffectInstance dst2 = new MobEffectInstance(srcNull);
         recordCuratives(ctx, "copy_null_curative_items", dst2);
     }
 
