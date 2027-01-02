@@ -12,6 +12,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.monster.EnderMan;
@@ -40,11 +41,14 @@ public final class Q0859Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
+        Difficulty savedDiff = level.getDifficulty();
         Item mask = getOrRegisterMask();
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q0859Player", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
         boolean playerAdded = false;
         try {
+            // verify_forge_parity.py sets difficulty=peaceful while fast-catalog uses easy; pin NORMAL for EnderMan anger.
+            server.setDifficulty(Difficulty.NORMAL, true);
             level.addNewPlayer(player);
             playerAdded = true;
             runCase(ctx, level, player, "custom_mask", new ItemStack(mask));
@@ -55,6 +59,7 @@ public final class Q0859Scenario implements QuestionScenario {
             if (playerAdded) {
                 level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
             }
+            server.setDifficulty(savedDiff, true);
         }
     }
 
