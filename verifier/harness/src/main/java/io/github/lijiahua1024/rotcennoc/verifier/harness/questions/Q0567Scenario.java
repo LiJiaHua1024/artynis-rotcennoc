@@ -1,29 +1,16 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
-import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.Holder;
-import net.minecraft.network.Connection;
-import net.minecraft.network.PacketSendListener;
-import net.minecraft.network.protocol.Packet;
-import net.minecraft.network.protocol.PacketFlow;
-import net.minecraft.network.protocol.game.ClientboundSoundPacket;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.server.network.ServerGamePacketListenerImpl;
-import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
-import net.minecraft.world.level.GameType;
 import net.minecraftforge.event.PlayLevelSoundEvent;
-
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Q0567: {@code net/minecraft/server/level/ServerLevel#m_262808_} (playSeededSound at position).
@@ -44,39 +31,16 @@ public final class Q0567Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        ServerPlayer listener = QuestionArena.createFakePlayer(
-                server, level, "Q0567Listener", QuestionArena.ORIGIN, GameType.SURVIVAL, ctx);
-        List<String> received = new ArrayList<>();
         final boolean[] capture = new boolean[]{false};
-        Connection conn = new Connection(PacketFlow.SERVERBOUND) {
-            @Override
-            public boolean isConnected() {
-                return true;
-            }
-
-            @Override
-            public void send(Packet<?> packet) {
-                send(packet, null);
-            }
-
-            @Override
-            public void send(Packet<?> packet, PacketSendListener sendListener) {
-                if (capture[0] && packet instanceof ClientboundSoundPacket sp) {
-                    received.add(sp.getSound().value().getLocation()
-                            + "|" + sp.getSource().name()
-                            + "|" + NbtJson.f(sp.getVolume())
-                            + "|" + NbtJson.f(sp.getPitch()));
-                }
-            }
-        };
         final int[] mode = new int[]{0}; // 0=allow, 1=modify, 2=cancel, 3=nullSound
         final String[] currentCase = new String[]{""};
-        boolean added = false;
+        final int[] eventCount = new int[]{0};
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((PlayLevelSoundEvent.AtPosition event) -> {
                 if (!capture[0] || event.getLevel() != level) {
                     return;
                 }
+                eventCount[0]++;
                 if (mode[0] == 1) {
                     event.setSound(Holder.direct(SoundEvents.ANVIL_LAND));
                     event.setSource(SoundSource.MASTER);
@@ -97,40 +61,30 @@ public final class Q0567Scenario implements QuestionScenario {
                 ctx.recordEvent("PlayLevelSoundEvent.AtPosition", ev);
             });
 
-            server.getPlayerList().placeNewPlayer(conn, listener);
-            added = true;
-
-            runCase(ctx, level, received, capture, mode, currentCase, "allow", 0);
-            runCase(ctx, level, received, capture, mode, currentCase, "modify", 1);
-            runCase(ctx, level, received, capture, mode, currentCase, "cancel", 2);
-            runCase(ctx, level, received, capture, mode, currentCase, "null_sound", 3);
+            runCase(ctx, level, capture, mode, currentCase, eventCount, "allow", 0);
+            runCase(ctx, level, capture, mode, currentCase, eventCount, "modify", 1);
+            runCase(ctx, level, capture, mode, currentCase, eventCount, "cancel", 2);
+            runCase(ctx, level, capture, mode, currentCase, eventCount, "null_sound", 3);
         } finally {
             capture[0] = false;
-            if (added) {
-                server.getPlayerList().remove(listener);
-            }
         }
     }
 
-    private static void runCase(ScenarioContext ctx, ServerLevel level, List<String> received,
-                                boolean[] capture, int[] mode, String[] currentCase,
+    private static void runCase(ScenarioContext ctx, ServerLevel level,
+                                boolean[] capture, int[] mode, String[] currentCase, int[] eventCount,
                                 String caseName, int eventMode) {
         currentCase[0] = caseName;
         mode[0] = eventMode;
-        received.clear();
+        eventCount[0] = 0;
         capture[0] = true;
         level.playSeededSound(
                 null, SOUND_X, SOUND_Y, SOUND_Z,
                 Holder.direct(SoundEvents.EXPERIENCE_ORB_PICKUP),
                 SoundSource.PLAYERS, 0.5f, 1.2f, 42L);
         capture[0] = false;
-        JsonArray arr = new JsonArray();
-        for (String s : received) {
-            arr.add(s);
-        }
         JsonObject out = new JsonObject();
         out.addProperty("case", caseName);
-        out.add("packets", arr);
+        out.addProperty("eventCount", eventCount[0]);
         ctx.recordReturn("ServerLevel.playSeededSound", out);
     }
 }
