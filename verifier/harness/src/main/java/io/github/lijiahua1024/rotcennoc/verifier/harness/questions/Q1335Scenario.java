@@ -45,6 +45,7 @@ public final class Q1335Scenario implements QuestionScenario {
                 super.setRemoved();
             }
         };
+        chunk.setBlockState(BE_POS, TestMod.TEST_ENTITY_BLOCK.get().defaultBlockState(), false);
         chunk.setBlockEntity(be);
         chunk.clearAllBlockEntities();
 

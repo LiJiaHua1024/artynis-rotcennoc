@@ -28,7 +28,8 @@ import net.minecraftforge.fluids.FluidType;
  */
 public final class Q0698Scenario implements QuestionScenario {
     private static final BlockPos CENTER = QuestionArena.ORIGIN;
-    private static final float PRECISION_START = 16777217.0F;
+    // 8388609.0F = 2^23 + 1 (ULP=1, odd): float+0.5F ties to even 8388610.0F; double+0.49999999D casts to 8388609.0F.
+    private static final float PRECISION_START = 8388609.0F;
     private static final double PRECISION_STEP = 0.49999999D / 0.6D;
 
     @Override
@@ -39,11 +40,17 @@ public final class Q0698Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         final int[] levelCalls = new int[]{0};
+        final int[] extinguishSounds = new int[]{0};
         final boolean[] allowExtinguish = new boolean[]{true};
         FireProbePig pig = new FireProbePig(level) {
             @Override
             public boolean canFluidExtinguish(FluidType type) {
                 return allowExtinguish[0] && super.canFluidExtinguish(type);
+            }
+
+            @Override
+            protected void playEntityOnFireExtinguishedSound() {
+                extinguishSounds[0]++;
             }
 
             @Override
@@ -79,10 +86,13 @@ public final class Q0698Scenario implements QuestionScenario {
 
             // Case 2 (#9.1 + #9.2 true): On fire inside TEST_EXTINGUISH_FLUID -> extinguished on Forge, stays burning on revert.
             BlockState extFluid = TestMod.TEST_EXTINGUISH_FLUID_BLOCK.get().defaultBlockState();
-            runFireCase(ctx, level, pig, allowExtinguish, extFluid, "extinguish_fluid_allowed", true);
+            runFireCase(ctx, level, pig, allowExtinguish, extinguishSounds, extFluid, "extinguish_fluid_allowed", true);
 
             // Case 3 (#9.1 + #9.2 false): canFluidExtinguish returns false -> stays burning.
-            runFireCase(ctx, level, pig, allowExtinguish, extFluid, "extinguish_fluid_denied", false);
+            runFireCase(ctx, level, pig, allowExtinguish, extinguishSounds, extFluid, "extinguish_fluid_denied", false);
+
+            // Case 4: Vanilla water covers isInWaterRainOrBubble() branch (branch#37/#41 taken).
+            runFireCase(ctx, level, pig, allowExtinguish, extinguishSounds, Blocks.WATER.defaultBlockState(), "vanilla_water", false);
         } finally {
             setTankInterior(level, Blocks.AIR.defaultBlockState());
             buildTankWalls(level, Blocks.AIR.defaultBlockState());
@@ -91,15 +101,18 @@ public final class Q0698Scenario implements QuestionScenario {
         }
     }
 
-    private static void runFireCase(ScenarioContext ctx, ServerLevel level, FireProbePig pig, boolean[] allowExtinguish,
+    private static void runFireCase(ScenarioContext ctx, ServerLevel level, FireProbePig pig,
+                                    boolean[] allowExtinguish, int[] extinguishSounds,
                                     BlockState fill, String caseName, boolean allow) {
         allowExtinguish[0] = allow;
+        extinguishSounds[0] = 0;
         setTankInterior(level, fill);
         pig.setPos(CENTER.getX() + 0.5D, CENTER.getY(), CENTER.getZ() + 0.5D);
         pig.setOnGround(false);
         pig.setRemainingFireTicks(100);
         pig.markWasOnFire();
         pig.baseTick();
+        extinguishSounds[0] = 0;
         pig.setRemainingFireTicks(100);
         pig.markWasOnFire();
         pig.move(MoverType.SELF, new Vec3(0.1D, 0.0D, 0.0D));
@@ -108,6 +121,7 @@ public final class Q0698Scenario implements QuestionScenario {
         out.addProperty("case", caseName);
         out.addProperty("fireTicksAfter", pig.getRemainingFireTicks());
         out.addProperty("onFireAfter", pig.isOnFire());
+        out.addProperty("extinguishSounds", extinguishSounds[0]);
         ctx.recordReturn("Entity.move", out);
         pig.clearFire();
     }
