@@ -25,8 +25,8 @@ import net.minecraftforge.eventbus.api.Event;
  * checks {@code ForgeEventFactory.getMaxSpawnPackSize(mob)} instead of {@code mob.getMaxSpawnClusterSize()}.
  */
 public final class Q1170Scenario implements QuestionScenario {
-    private static final BlockPos SPAWN_POS = QuestionArena.ORIGIN;
-    private static final BlockPos PLAYER_POS = QuestionArena.ORIGIN.east(30);
+    private static final BlockPos SPAWN_POS = new BlockPos(2000, 150, 2000);
+    private static final BlockPos PLAYER_POS = new BlockPos(2030, 150, 2000);
 
     @Override
     public String questionId() {
@@ -38,56 +38,91 @@ public final class Q1170Scenario implements QuestionScenario {
         ServerPlayer player = QuestionArena.createFakePlayer(
                 server, level, "Q1170Player", PLAYER_POS, GameType.SURVIVAL, ctx);
         level.addNewPlayer(player);
-        level.setBlock(SPAWN_POS.below(), Blocks.STONE.defaultBlockState(), 3);
-        level.setBlock(SPAWN_POS, Blocks.AIR.defaultBlockState(), 3);
-        level.setBlock(SPAWN_POS.above(), Blocks.AIR.defaultBlockState(), 3);
+        buildPlatform(level, true);
         LevelChunk chunk = level.getChunkAt(SPAWN_POS);
 
-        final boolean[] packSizeFired = new boolean[]{false};
+        final int[] cap = new int[]{1};
+        final boolean[] fired = new boolean[]{false};
         final int[] spawned = new int[]{0};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((MobSpawnEvent.PositionCheck event) -> {
-                if (event.getLevel().getLevel() != level) {
-                    return;
+                if (event.getLevel().getLevel() == level) {
+                    event.setResult(Event.Result.ALLOW);
                 }
-                event.setResult(Event.Result.ALLOW);
             });
             events.on((LivingPackSizeEvent event) -> {
-                packSizeFired[0] = true;
-                event.setMaxPackSize(1);
+                fired[0] = true;
+                event.setMaxPackSize(cap[0]);
                 event.setResult(Event.Result.ALLOW);
             });
 
             MobCategory[] categories = new MobCategory[]{
-                    MobCategory.MONSTER, MobCategory.CREATURE, MobCategory.WATER_CREATURE
+                    MobCategory.CREATURE, MobCategory.MONSTER
             };
-            for (int i = 0; i < 60 && !packSizeFired[0] && spawned[0] == 0; i++) {
+
+            // Case 1: maxPackSize = 1 -> stops at 1 mob (hits j >= maxPackSize branch).
+            cap[0] = 1;
+            fired[0] = false;
+            spawned[0] = 0;
+            for (int i = 0; i < 120 && spawned[0] == 0; i++) {
                 for (MobCategory cat : categories) {
-                    if (packSizeFired[0] || spawned[0] > 0) {
+                    if (spawned[0] > 0) {
                         break;
                     }
                     NaturalSpawner.spawnCategoryForPosition(
-                            cat,
-                            level,
-                            chunk,
-                            SPAWN_POS,
+                            cat, level, chunk, SPAWN_POS,
                             (type, pos, c) -> true,
                             (mob, c) -> {
                                 spawned[0]++;
                                 mob.discard();
-                            }
-                    );
+                            });
                 }
             }
+            boolean case1Fired = fired[0];
+            boolean case1SingleOnly = spawned[0] == 1;
+
+            // Case 2: maxPackSize = 4 -> allows > 1 mob in a pack (hits j < maxPackSize branch).
+            cap[0] = 4;
+            fired[0] = false;
+            spawned[0] = 0;
+            for (int i = 0; i < 120 && spawned[0] < 2; i++) {
+                spawned[0] = 0;
+                for (MobCategory cat : categories) {
+                    if (spawned[0] >= 2) {
+                        break;
+                    }
+                    spawned[0] = 0;
+                    NaturalSpawner.spawnCategoryForPosition(
+                            cat, level, chunk, SPAWN_POS,
+                            (type, pos, c) -> true,
+                            (mob, c) -> {
+                                spawned[0]++;
+                                mob.discard();
+                            });
+                }
+            }
+            boolean case2SpawnedMultiple = spawned[0] >= 2;
 
             JsonObject out = new JsonObject();
-            out.addProperty("packSizeEventFired", packSizeFired[0]);
-            out.addProperty("spawnedAny", spawned[0] > 0);
-            out.addProperty("exceededSinglePackCap", spawned[0] > 1);
+            out.addProperty("case1PackSizeEventFired", case1Fired);
+            out.addProperty("case1SingleOnly", case1SingleOnly);
+            out.addProperty("case2SpawnedMultiple", case2SpawnedMultiple);
             ctx.recordReturn("NaturalSpawner.spawnCategoryForPosition", out);
         } finally {
+            buildPlatform(level, false);
             level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+        }
+    }
+
+    private static void buildPlatform(ServerLevel level, boolean place) {
+        for (int dx = -12; dx <= 12; dx++) {
+            for (int dz = -12; dz <= 12; dz++) {
+                level.setBlock(SPAWN_POS.offset(dx, -1, dz),
+                        (place ? Blocks.STONE : Blocks.AIR).defaultBlockState(), 3);
+                level.setBlock(SPAWN_POS.offset(dx, 0, dz), Blocks.AIR.defaultBlockState(), 3);
+                level.setBlock(SPAWN_POS.offset(dx, 1, dz), Blocks.AIR.defaultBlockState(), 3);
+            }
         }
     }
 }

@@ -8,6 +8,8 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.AbstractPackResources;
 import net.minecraft.server.packs.PackResources;
 
+import java.util.List;
+
 /**
  * Q0617: {@code net/minecraft/server/packs/AbstractPackResources#toString}.
  *
@@ -22,18 +24,23 @@ public final class Q0617Scenario implements QuestionScenario {
 
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
-        PackResources vanillaPack = server.getResourceManager().listPacks()
-                .filter(p -> p instanceof AbstractPackResources && "vanilla".equals(p.packId()))
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Expected vanilla AbstractPackResources"));
-
-        String text = vanillaPack.toString();
-        String expectedSuffix = ": " + vanillaPack.packId();
-        boolean matchesFormat = text.endsWith(expectedSuffix) && !text.contains("@");
-
+        List<PackResources> packs = server.getResourceManager().listPacks()
+                .filter(p -> p instanceof AbstractPackResources)
+                .toList();
+        if (packs.isEmpty()) {
+            throw new IllegalStateException("Expected at least one AbstractPackResources");
+        }
+        boolean allMatchFormat = true;
+        for (PackResources pack : packs) {
+            String text = pack.toString();
+            String expectedSuffix = ": " + pack.packId();
+            if (!text.endsWith(expectedSuffix) || text.contains("@")) {
+                allMatchFormat = false;
+            }
+        }
         JsonObject out = new JsonObject();
-        out.addProperty("packId", vanillaPack.packId());
-        out.addProperty("endsWithPackIdFormat", matchesFormat);
+        out.addProperty("foundAny", true);
+        out.addProperty("allMatchPackIdFormat", allMatchFormat);
         ctx.recordReturn("AbstractPackResources.toString", out);
     }
 }

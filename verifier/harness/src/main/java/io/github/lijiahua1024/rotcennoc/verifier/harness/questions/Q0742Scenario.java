@@ -1,13 +1,13 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import io.github.lijiahua1024.rotcennoc.testmod.TestHooks;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.MappedRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
@@ -24,7 +24,7 @@ import net.minecraftforge.registries.ForgeRegistry;
  * Q0742: {@code net/minecraft/world/entity/LivingEntity#m_21329_} (updatingUsingItem).
  *
  * <p>Covers {@code patches/net/minecraft/world/entity/LivingEntity.java.patch#49.1}:
- * calls {@code ForgeHooks.canContinueUsing(useItem, handStack)} instead of strict {@code ItemStack.matches}.
+ * calls {@code ForgeHooks.canContinueUsing(useItem, handStack)} instead of vanilla item comparison.
  */
 public final class Q0742Scenario implements QuestionScenario {
     private static final ResourceLocation CONTINUE_ITEM_ID =
@@ -38,24 +38,21 @@ public final class Q0742Scenario implements QuestionScenario {
     @Override
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         Item continueItem = getOrRegisterContinueItem();
+        final String[] currentCase = new String[]{""};
+        try (QuestionArena.TestHookScope hooks = QuestionArena.testHooks(ctx, () -> currentCase[0])) {
+            // Case 1: swapped to STICK while canContinueUsing returns true -> Forge keeps using, vanilla stops.
+            currentCase[0] = "swap_to_stick_continue";
+            runCase(ctx, level, currentCase[0], new ItemStack(continueItem), new ItemStack(Items.STICK));
 
-        // Case 1: same item with changed NBT -> Forge keeps using via canContinueUsing; vanilla stops.
-        ItemStack initial = new ItemStack(continueItem);
-        CompoundTag t1 = new CompoundTag();
-        t1.putInt("v", 1);
-        initial.setTag(t1);
-        ItemStack updatedTag = new ItemStack(continueItem);
-        CompoundTag t2 = new CompoundTag();
-        t2.putInt("v", 2);
-        updatedTag.setTag(t2);
-        runCase(ctx, level, "tag_changed_continue", initial, updatedTag);
+            // Case 2: swapped to DIRT while canContinueUsing returns false -> stops using.
+            currentCase[0] = "swap_to_dirt_stop";
+            runCase(ctx, level, currentCase[0], new ItemStack(continueItem), new ItemStack(Items.DIRT));
 
-        // Case 2: swapped to different item -> stops using (false branch).
-        runCase(ctx, level, "different_item_stop", new ItemStack(continueItem), new ItemStack(Items.STICK));
-
-        // Case 3: identical stack -> continues using.
-        ItemStack same = new ItemStack(continueItem);
-        runCase(ctx, level, "same_stack_continue", same, same);
+            // Case 3: identical stack -> continues using.
+            currentCase[0] = "same_stack_continue";
+            ItemStack same = new ItemStack(continueItem);
+            runCase(ctx, level, currentCase[0], same, same);
+        }
     }
 
     private static void runCase(ScenarioContext ctx, ServerLevel level, String caseName,
@@ -100,7 +97,10 @@ public final class Q0742Scenario implements QuestionScenario {
 
                 @Override
                 public boolean canContinueUsing(ItemStack oldStack, ItemStack newStack) {
-                    return newStack.is(oldStack.getItem());
+                    boolean sameItem = newStack.is(oldStack.getItem());
+                    boolean isStick = newStack.is(Items.STICK);
+                    TestHooks.emit("Q0742.canContinueUsing", "sameItem", sameItem, "isStick", isStick);
+                    return sameItem || isStick;
                 }
             };
             itemReg.register(CONTINUE_ITEM_ID, item);
