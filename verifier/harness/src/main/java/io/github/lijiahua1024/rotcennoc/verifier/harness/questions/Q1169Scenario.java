@@ -7,9 +7,13 @@ import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.MobCategory;
-import net.minecraft.world.entity.animal.Animal;
+import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.NaturalSpawner;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.chunk.ChunkAccess;
@@ -23,7 +27,8 @@ import java.util.List;
  *
  * <p>Covers {@code patches/net/minecraft/world/level/NaturalSpawner.java.patch#4.1}:
  * {@code return ForgeEventFactory.checkSpawnPosition(mob, level, MobSpawnType.NATURAL);}.
- * Invokes {@link NaturalSpawner#spawnCategoryForPosition} because {@code isValidPositionForMob} is private.
+ * Invokes {@link NaturalSpawner#spawnCategoryForPosition} with a fake player 32 blocks away
+ * (so {@code getNearestPlayer} and {@code isRightDistanceToPlayerAndSpawnPoint} pass).
  */
 public final class Q1169Scenario implements QuestionScenario {
     @Override
@@ -35,24 +40,33 @@ public final class Q1169Scenario implements QuestionScenario {
     public void run(MinecraftServer server, ServerLevel level, ScenarioContext ctx, long seed) {
         QuestionArena.clearArena(level);
         prepareGrassPlatform(level, true);
+        long origDayTime = level.getDayTime();
+        Difficulty origDifficulty = server.getWorldData().getDifficulty();
+        // Place player 32 blocks away (24 <= dist < 128 required by NaturalSpawner).
+        ServerPlayer player = QuestionArena.createFakePlayer(
+                server, level, "Q1169Player", QuestionArena.ORIGIN.offset(32, 0, 0), GameType.SURVIVAL, ctx);
+        level.addNewPlayer(player);
+        server.setDifficulty(Difficulty.NORMAL, true);
 
-        final String[] currentCase = new String[]{""};
         final Event.Result[] forcedResult = new Event.Result[]{Event.Result.DEFAULT};
         final boolean[] eventFired = new boolean[]{false};
         final boolean[] anySpawned = new boolean[]{false};
 
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             events.on((MobSpawnEvent.PositionCheck event) -> {
-                if (event.getSpawnType() != net.minecraft.world.entity.MobSpawnType.NATURAL) {
+                if (event.getSpawnType() != MobSpawnType.NATURAL) {
                     return;
                 }
                 eventFired[0] = true;
                 event.setResult(forcedResult[0]);
             });
 
-            runCase(level, "deny_event", Event.Result.DENY, currentCase, forcedResult, eventFired, anySpawned, ctx);
-            runCase(level, "allow_event", Event.Result.ALLOW, currentCase, forcedResult, eventFired, anySpawned, ctx);
+            runCase(level, "deny_event", Event.Result.DENY, forcedResult, eventFired, anySpawned, ctx);
+            runCase(level, "allow_event", Event.Result.ALLOW, forcedResult, eventFired, anySpawned, ctx);
         } finally {
+            level.removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            level.setDayTime(origDayTime);
+            server.setDifficulty(origDifficulty, true);
             cleanupSpawned(level);
             prepareGrassPlatform(level, false);
             QuestionArena.clearArena(level);
@@ -60,23 +74,18 @@ public final class Q1169Scenario implements QuestionScenario {
     }
 
     private static void runCase(ServerLevel level, String caseName, Event.Result result,
-                                String[] currentCase, Event.Result[] forcedResult,
-                                boolean[] eventFired, boolean[] anySpawned, ScenarioContext ctx) {
-        currentCase[0] = caseName;
+                                Event.Result[] forcedResult, boolean[] eventFired,
+                                boolean[] anySpawned, ScenarioContext ctx) {
         forcedResult[0] = result;
         eventFired[0] = false;
         anySpawned[0] = false;
 
         ChunkAccess chunk = level.getChunk(QuestionArena.ORIGIN);
-        BlockPos[] seeds = new BlockPos[]{
-                QuestionArena.ORIGIN,
-                QuestionArena.ORIGIN.offset(2, 0, 0),
-                QuestionArena.ORIGIN.offset(-2, 0, 0),
-                QuestionArena.ORIGIN.offset(0, 0, 2),
-                QuestionArena.ORIGIN.offset(0, 0, -2)
-        };
+        BlockPos pos = QuestionArena.ORIGIN;
         try {
-            for (BlockPos pos : seeds) {
+            // Try CREATURE at noon first, then MONSTER at midnight so any biome triggers isValidPositionForMob.
+            level.setDayTime(6000L);
+            for (int i = 0; i < 40 && !eventFired[0]; i++) {
                 NaturalSpawner.spawnCategoryForPosition(
                         MobCategory.CREATURE, level, chunk, pos,
                         (type, p, c) -> true,
@@ -84,6 +93,18 @@ public final class Q1169Scenario implements QuestionScenario {
                             anySpawned[0] = true;
                             mob.discard();
                         });
+            }
+            if (!eventFired[0]) {
+                level.setDayTime(18000L);
+                for (int i = 0; i < 40 && !eventFired[0]; i++) {
+                    NaturalSpawner.spawnCategoryForPosition(
+                            MobCategory.MONSTER, level, chunk, pos,
+                            (type, p, c) -> true,
+                            (mob, c) -> {
+                                anySpawned[0] = true;
+                                mob.discard();
+                            });
+                }
             }
             JsonObject out = new JsonObject();
             out.addProperty("case", caseName);
@@ -96,12 +117,12 @@ public final class Q1169Scenario implements QuestionScenario {
     }
 
     private static void prepareGrassPlatform(ServerLevel level, boolean grass) {
-        for (int dx = -6; dx <= 6; dx++) {
-            for (int dz = -6; dz <= 6; dz++) {
+        for (int dx = -8; dx <= 8; dx++) {
+            for (int dz = -8; dz <= 8; dz++) {
                 BlockPos floor = QuestionArena.ORIGIN.offset(dx, -1, dz);
                 level.setBlock(floor, (grass ? Blocks.GRASS_BLOCK : Blocks.STONE).defaultBlockState(), 3);
                 if (grass) {
-                    for (int dy = 0; dy <= 2; dy++) {
+                    for (int dy = 0; dy <= 3; dy++) {
                         BlockPos air = QuestionArena.ORIGIN.offset(dx, dy, dz);
                         if (!level.getBlockState(air).isAir()) {
                             level.setBlock(air, Blocks.AIR.defaultBlockState(), 3);
@@ -113,8 +134,7 @@ public final class Q1169Scenario implements QuestionScenario {
     }
 
     private static void cleanupSpawned(ServerLevel level) {
-        List<Mob> mobs = level.getEntitiesOfClass(Mob.class, QuestionArena.ARENA_BOX.inflate(16.0),
-                m -> m instanceof Animal || m.getType().getCategory() == MobCategory.CREATURE);
+        List<Mob> mobs = level.getEntitiesOfClass(Mob.class, QuestionArena.ARENA_BOX.inflate(16.0));
         for (Mob mob : mobs) {
             mob.discard();
         }
