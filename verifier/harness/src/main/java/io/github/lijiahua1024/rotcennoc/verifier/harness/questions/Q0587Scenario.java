@@ -1,11 +1,13 @@
 package io.github.lijiahua1024.rotcennoc.verifier.harness.questions;
 
 import com.google.gson.JsonObject;
+import com.mojang.authlib.GameProfile;
 import io.github.lijiahua1024.rotcennoc.testmod.TestCounterCapability;
 import io.github.lijiahua1024.rotcennoc.testmod.TestMod;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.NbtJson;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionArena;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.QuestionScenario;
+import io.github.lijiahua1024.rotcennoc.verifier.harness.RecordingPacketListener;
 import io.github.lijiahua1024.rotcennoc.verifier.harness.ScenarioContext;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -27,6 +29,7 @@ import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 
 import java.util.List;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -42,6 +45,7 @@ import java.util.function.Consumer;
  */
 public final class Q0587Scenario implements QuestionScenario {
     private static final String PLAYER_NAME = "Q0587Player";
+    private static final UUID STALE_PLAYER_UUID = UUID.fromString("00000000-0000-4000-8000-000000000587");
     private static final ResourceLocation CAP_KEY = new ResourceLocation(TestMod.MOD_ID, "q0587_revive_probe");
     private static final BlockPos MARKER_POS = QuestionArena.ORIGIN;
 
@@ -84,6 +88,7 @@ public final class Q0587Scenario implements QuestionScenario {
         final String[] currentCase = new String[]{""};
         final boolean[] cancelTravel = new boolean[]{false};
         ServerPlayer player = null;
+        ServerPlayer staleGameModePlayer = null;
         MinecraftForge.EVENT_BUS.addGenericListener(Entity.class, attachListener);
         try (QuestionArena.EventScope events = QuestionArena.events()) {
             attachingTarget[0] = true;
@@ -138,7 +143,7 @@ public final class Q0587Scenario implements QuestionScenario {
             targetPlayer.teleportTo(nether, MARKER_POS.getX() + 0.5, MARKER_POS.getY(), MARKER_POS.getZ() + 0.5, 90.0F, 0.0F);
             recordState(ctx, currentCase[0], targetPlayer, capQueried);
 
-            // Case 4 (#17.3): gameMode.setLevel(nether) makes destroyBlock act on Nether, not Overworld.
+            // Case 4: Plain ServerPlayer destroyBlock after teleport (setServerLevel already updates gameMode).
             level.setBlock(MARKER_POS, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
             nether.setBlock(MARKER_POS, Blocks.DIAMOND_BLOCK.defaultBlockState(), 3);
             boolean destroyed = targetPlayer.gameMode.destroyBlock(MARKER_POS);
@@ -150,11 +155,38 @@ public final class Q0587Scenario implements QuestionScenario {
             breakOut.addProperty("netherBlock",
                     BuiltInRegistries.BLOCK.getKey(nether.getBlockState(MARKER_POS).getBlock()).toString());
             ctx.recordReturn("ServerPlayer.teleportTo", breakOut);
+
+            // Case 5 (#17.3): Subclass overriding setServerLevel to skip gameMode.setLevel isolates the
+            // Forge-added this.gameMode.setLevel(target) call in teleportTo.
+            staleGameModePlayer = new ServerPlayer(server, level, new GameProfile(STALE_PLAYER_UUID, "Q0587StalePlayer")) {
+                @Override
+                public void setServerLevel(ServerLevel target) {
+                    this.setLevel(target);
+                }
+            };
+            RecordingPacketListener.attach(server, staleGameModePlayer, ctx, false);
+            staleGameModePlayer.setPos(MARKER_POS.getX() + 0.5, MARKER_POS.getY(), MARKER_POS.getZ() + 0.5);
+            staleGameModePlayer.gameMode.changeGameModeForPlayer(GameType.CREATIVE);
+            staleGameModePlayer.teleportTo(nether, MARKER_POS.getX() + 0.5, MARKER_POS.getY(), MARKER_POS.getZ() + 0.5, 0.0F, 0.0F);
+            level.setBlock(MARKER_POS, Blocks.GOLD_BLOCK.defaultBlockState(), 3);
+            nether.setBlock(MARKER_POS, Blocks.DIAMOND_BLOCK.defaultBlockState(), 3);
+            boolean staleDestroyed = staleGameModePlayer.gameMode.destroyBlock(MARKER_POS);
+            JsonObject staleBreakOut = new JsonObject();
+            staleBreakOut.addProperty("case", "gamemode_destroy_stale_setserverlevel");
+            staleBreakOut.addProperty("destroyed", staleDestroyed);
+            staleBreakOut.addProperty("overworldBlock",
+                    BuiltInRegistries.BLOCK.getKey(level.getBlockState(MARKER_POS).getBlock()).toString());
+            staleBreakOut.addProperty("netherBlock",
+                    BuiltInRegistries.BLOCK.getKey(nether.getBlockState(MARKER_POS).getBlock()).toString());
+            ctx.recordReturn("ServerPlayer.teleportTo", staleBreakOut);
         } finally {
             level.setBlock(MARKER_POS, Blocks.AIR.defaultBlockState(), 3);
             nether.setBlock(MARKER_POS, Blocks.AIR.defaultBlockState(), 3);
             if (player != null) {
                 player.serverLevel().removePlayerImmediately(player, Entity.RemovalReason.DISCARDED);
+            }
+            if (staleGameModePlayer != null) {
+                staleGameModePlayer.serverLevel().removePlayerImmediately(staleGameModePlayer, Entity.RemovalReason.DISCARDED);
             }
             holder.invalidate();
             MinecraftForge.EVENT_BUS.unregister(attachListener);
