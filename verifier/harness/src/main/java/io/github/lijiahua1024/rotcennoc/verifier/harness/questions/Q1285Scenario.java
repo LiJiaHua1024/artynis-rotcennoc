@@ -69,6 +69,16 @@ public final class Q1285Scenario implements QuestionScenario {
             customTnt.onPlace(customTnt.defaultBlockState(), level, TNT_POS, customTnt.defaultBlockState(), false);
             record(ctx, "same_block", level.getBlockState(MARKER_POS).is(Blocks.GOLD_BLOCK),
                     level.getEntitiesOfClass(PrimedTnt.class, QuestionArena.ARENA_BOX).size());
+
+            // Case 4: vanilla TNT powered placement covers TntBlock#onCaughtFire base implementation.
+            level.setBlock(MARKER_POS, Blocks.AIR.defaultBlockState(), 2);
+            level.setBlock(POWER_POS, Blocks.REDSTONE_BLOCK.defaultBlockState(), 3);
+            level.setBlock(TNT_POS, Blocks.TNT.defaultBlockState(), 2);
+            clearPrimed(level);
+            Blocks.TNT.onPlace(Blocks.TNT.defaultBlockState(), level, TNT_POS, Blocks.AIR.defaultBlockState(), false);
+            record(ctx, "vanilla_powered", level.getBlockState(MARKER_POS).is(Blocks.GOLD_BLOCK),
+                    level.getEntitiesOfClass(PrimedTnt.class, QuestionArena.ARENA_BOX).size());
+            clearPrimed(level);
         } finally {
             clearPrimed(level);
             level.setBlock(MARKER_POS, Blocks.AIR.defaultBlockState(), 3);

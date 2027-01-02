@@ -49,6 +49,8 @@ public final class Q0803Scenario implements QuestionScenario {
             runCase(ctx, level, zombie, "zombie_exact_eq_x", x0 + zCenter + zMaxDist, y0, z0 + zCenter);
             runCase(ctx, level, zombie, "zombie_exact_eq_z", x0 + zCenter, y0, z0 + zCenter + zMaxDist);
             runCase(ctx, level, zombie, "zombie_outside", x0 + 5.0, y0, z0 + 5.0);
+            // Keeps d0 within maxDist while pushing d2 past maxDist (covers branch#2 IFGT line 235 taken).
+            runCase(ctx, level, zombie, "zombie_outside_z", x0 + zCenter, y0, z0 + 5.0);
 
             double cCenter = (cow.getBbWidth() + 1.0) / 2.0;
             runCase(ctx, level, cow, "cow_wide_center", x0 + cCenter + 0.2, y0, z0 + cCenter);
@@ -70,11 +72,8 @@ public final class Q0803Scenario implements QuestionScenario {
         int bx = QuestionArena.ORIGIN.getX();
         int by = QuestionArena.ORIGIN.getY();
         int bz = QuestionArena.ORIGIN.getZ();
-        Path path = new Path(List.of(
-                new Node(bx, by, bz),
-                new Node(bx + 1, by, bz),
-                new Node(bx + 2, by, bz)
-        ), QuestionArena.ORIGIN.east(2), true);
+        // Single-node path prevents shouldTargetNextNodeInDirection from skipping ahead past node 0.
+        Path path = new Path(List.of(new Node(bx, by, bz)), QuestionArena.ORIGIN, true);
         nav.moveTo(path, 1.0);
         int beforeIdx = path.getNextNodeIndex();
         nav.followThePath();

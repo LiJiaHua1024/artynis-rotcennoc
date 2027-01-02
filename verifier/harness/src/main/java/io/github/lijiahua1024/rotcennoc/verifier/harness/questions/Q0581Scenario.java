@@ -93,6 +93,13 @@ public final class Q0581Scenario implements QuestionScenario {
             player.startUsingItem(InteractionHand.MAIN_HAND);
             runCase(ctx, level, player, currentCase, cancelToss, "using_two_drop_all", true, false);
 
+            // Using offhand item -> drop(true) on main hand keeps offhand active (covers branch#3 IF_ACMPNE taken).
+            player.getInventory().clearContent();
+            player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE, 2));
+            player.setItemInHand(InteractionHand.OFF_HAND, new ItemStack(usableItem, 2));
+            player.startUsingItem(InteractionHand.OFF_HAND);
+            runCase(ctx, level, player, currentCase, cancelToss, "using_offhand_drop_main", true, false);
+
             // Toss canceled.
             player.getInventory().clearContent();
             player.setItemInHand(InteractionHand.MAIN_HAND, new ItemStack(Items.APPLE, 3));

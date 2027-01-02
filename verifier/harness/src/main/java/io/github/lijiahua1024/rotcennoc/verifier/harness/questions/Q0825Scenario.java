@@ -41,6 +41,8 @@ public final class Q0825Scenario implements QuestionScenario {
                     return;
                 }
                 if (cancelPre[0]) {
+                    // Invoke the conversion timer lambda so Pig#lambda$thunderHit$0 is covered.
+                    event.setConversionTimer(10);
                     event.setCanceled(true);
                 }
                 JsonObject ev = new JsonObject();

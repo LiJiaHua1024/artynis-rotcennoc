@@ -97,17 +97,39 @@ public final class Q1209Scenario implements QuestionScenario {
             clearBox(level);
             level.setBlock(FLOWER_POS.below(2), Blocks.STONE.defaultBlockState(), 2);
             level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
-            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_stone", 0, Event.Result.DEFAULT);
+            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_stone_s0", 0, Event.Result.DEFAULT, 0L);
+
+            clearBox(level);
+            level.setBlock(FLOWER_POS.below(2), Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
+            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_stone_s1", 0, Event.Result.DEFAULT, 1L);
+
+            clearBox(level);
+            level.setBlock(FLOWER_POS.below(2), Blocks.STONE.defaultBlockState(), 2);
+            level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
+            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_stone_s42", 0, Event.Result.DEFAULT, 42L);
+
+            // Case 3b: END_STONE under stem (covers branch#9 IFNE line 58 taken).
+            clearBox(level);
+            level.setBlock(FLOWER_POS.below(2), Blocks.END_STONE.defaultBlockState(), 2);
+            level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
+            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_end_stone", 0, Event.Result.DEFAULT, 1L);
+
+            // Case 3c: DIRT under stem (covers branch#10 IFEQ line 58 taken).
+            clearBox(level);
+            level.setBlock(FLOWER_POS.below(2), Blocks.DIRT.defaultBlockState(), 2);
+            level.setBlock(FLOWER_POS.below(), Blocks.CHORUS_PLANT.defaultBlockState(), 2);
+            runCase(ctx, level, preResult, currentCase, capturing, "stem_on_dirt", 0, Event.Result.DEFAULT, 1L);
 
             // Case 4: vanilla END_STONE base.
             clearBox(level);
             level.setBlock(FLOWER_POS.below(), Blocks.END_STONE.defaultBlockState(), 2);
-            runCase(ctx, level, preResult, currentCase, capturing, "end_stone", 0, Event.Result.DEFAULT);
+            runCase(ctx, level, preResult, currentCase, capturing, "end_stone", 0, Event.Result.DEFAULT, 42L);
 
             // Case 5: age 5 (does not grow).
             clearBox(level);
             level.setBlock(FLOWER_POS.below(), Blocks.END_STONE.defaultBlockState(), 2);
-            runCase(ctx, level, preResult, currentCase, capturing, "age_5", 5, Event.Result.DEFAULT);
+            runCase(ctx, level, preResult, currentCase, capturing, "age_5", 5, Event.Result.DEFAULT, 42L);
         } finally {
             capturing[0] = false;
             blockReg.bindTags(origTags);
@@ -118,12 +140,18 @@ public final class Q1209Scenario implements QuestionScenario {
     private static void runCase(ScenarioContext ctx, ServerLevel level,
                                 Event.Result[] preResult, String[] currentCase, boolean[] capturing,
                                 String caseName, int age, Event.Result result) {
+        runCase(ctx, level, preResult, currentCase, capturing, caseName, age, result, 42L);
+    }
+
+    private static void runCase(ScenarioContext ctx, ServerLevel level,
+                                Event.Result[] preResult, String[] currentCase, boolean[] capturing,
+                                String caseName, int age, Event.Result result, long rngSeed) {
         BlockState flower = Blocks.CHORUS_FLOWER.defaultBlockState().setValue(ChorusFlowerBlock.AGE, age);
         level.setBlock(FLOWER_POS, flower, 2);
         currentCase[0] = caseName;
         preResult[0] = result;
         capturing[0] = true;
-        Blocks.CHORUS_FLOWER.randomTick(flower, level, FLOWER_POS, RandomSource.create(42L));
+        Blocks.CHORUS_FLOWER.randomTick(flower, level, FLOWER_POS, RandomSource.create(rngSeed));
         capturing[0] = false;
         BlockState after = level.getBlockState(FLOWER_POS);
         BlockState above = level.getBlockState(FLOWER_POS.above());
