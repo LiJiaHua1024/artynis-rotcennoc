@@ -15,6 +15,7 @@ import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.CraftingMenu;
 import net.minecraft.world.inventory.TransientCraftingContainer;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.item.crafting.BannerDuplicateRecipe;
 import net.minecraft.world.item.crafting.CraftingBookCategory;
 import net.minecraft.world.level.GameType;
@@ -41,6 +42,7 @@ public final class Q1098Scenario implements QuestionScenario {
         ItemStack fuelItem = new ItemStack(TestMod.TEST_FUEL_REMAINDER_ITEM.get());
         fuelItem.getOrCreateTag().putString("rem_tag", "q1098_marker");
         container.setItem(0, fuelItem);
+        container.setItem(1, new ItemStack(Items.STICK));
 
         BannerDuplicateRecipe recipe = new BannerDuplicateRecipe(RECIPE_ID, CraftingBookCategory.MISC);
         NonNullList<ItemStack> remaining = recipe.getRemainingItems(container);
